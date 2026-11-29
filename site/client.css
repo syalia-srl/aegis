@@ -2852,6 +2852,22 @@
 .a2[data-theme=blueprint] .md h1,.a2[data-theme=blueprint] .md h2,.a2[data-theme=blueprint] .md h3{font-size:1.2em;border-bottom:1px solid var(--rule);padding-bottom:3px}
 .a2[data-theme=blueprint] .composer .box{border-color:#fff;background:rgba(14,61,120,.6)}
 .a2[data-theme=blueprint] .md pre,.a2[data-theme=blueprint] .diff{border:1px solid var(--rule);background:rgba(10,48,96,.6)}
+/* Cobalt: a neutral graphite dark theme with a blue accent and brighter thinking text. */
+.a2[data-theme=cobalt]{
+  --bg:#111111;--chrome:#090909;--side:#0d0d0e;--surface:#191919;--raised:#202020;--rule:#323232;
+  --ink:#ededed;--strong:#fff;--muted:#c3c3c3;--faint:#a3a3a3;
+  --accent:#5b9dff;--accent-soft:rgba(91,157,255,.18);--on-accent:#06101f;
+  --ok:#78d6a1;--err:#ff8f86;--err-bg:#281416;--warn:#f2b45e;--comms:#b9a6ff;
+  --add-bg:#142019;--del-bg:#281416;
+  --h-kw:#7fb7ff;--h-str:#8fdcae;--h-num:#f2b45e;--h-com:#8f929b;--h-fn:#e0e6f2;--h-type:#c9b3ff;--h-var:#d0d0d0;--h-meta:#a8abb3;
+  --font-ui:'Inter',sans-serif;--font-prose:'SS4',serif;--font-mono:'JBM',monospace;
+  --font-chrome:'JBM',monospace;--font-head:'JBM',monospace;
+  --prose-size:16.5px;--r:6px;--r-lg:10px;--time:none;--thread:block;--row-cols:22px 1fr;--fill:var(--accent);
+}
+.a2[data-theme=cobalt] .side .title{font-family:var(--font-ui)}
+/* Thinking is body text here, not a whisper: brighter and not italic. */
+.a2[data-theme=cobalt] .row.think{color:var(--muted)}
+.a2[data-theme=cobalt] .row.think .md{color:var(--ink);font-style:normal}
 /* Electric: ultraviolet night; the thread is a lit trace and the glyphs are its nodes. */
 .a2[data-theme=electric]{
   --bg:#07071c;--chrome:#050514;--side:#06061a;--surface:#0d0d2b;--raised:#14143a;--rule:#23235a;
