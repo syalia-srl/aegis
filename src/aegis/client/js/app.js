@@ -241,6 +241,7 @@ const THEMES = [
   { value: "solari", label: "Solari" },
   { value: "aizome", label: "Aizome" },
   { value: "poster", label: "Poster" },
+  { value: "cobalt", label: "Cobalt" },
 ];
 function setTheme(name) {
   // A host's page keeps its own theme attribute and favicon (m5); the mount

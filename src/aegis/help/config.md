@@ -1048,10 +1048,12 @@ setup).
 ## The theme
 
 The theme is not in the file: each browser keeps its own. The Settings page
-starts with a row for this browser, where the Theme chip picks one of ten:
-Ink, Logbook, Electric, Phosphor, Blueprint, Amphora, Riso, Solari, Aizome and
-Poster. The whole page changes at once, the colours of code in the transcript
-and the pages agents send included.
+starts with a row for this browser, where the Theme chip picks one of eleven:
+Ink, Logbook, Electric, Phosphor, Blueprint, Amphora, Riso, Solari, Aizome,
+Poster and Cobalt. Cobalt is a neutral graphite dark theme with blue accents
+and higher-contrast thinking text; pick it in the same Theme chip. The whole
+page changes at once, the colours of code in the transcript and the pages
+agents send included.
 
 ## Check it
 
