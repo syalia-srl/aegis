@@ -135,6 +135,9 @@ EMPTY_STANDING: dict = {
     "report": None,
     "turn_error": "",
     "last_message": "",
+    # When the person last read something of this session's: their own
+    # message, or the agent's prose (nudges.silence).
+    "read_at": None,
     "clock": None,
     "ended": None,
     "plan_mark": None,
@@ -664,11 +667,16 @@ class Fold:
             self._turn_open = True
             self._sent_at = ts
             self._clock(ts, "work")
-            self._stand(
+            changes: dict[str, Any] = dict(
                 report=None,
                 turn_error="",
                 nudged=_nudged(self.standing["nudged"], str(rec.get("text") or "")),
             )
+            # The person is reading now. aegis's own inbox and a steer into a
+            # running turn are not them (nudges.silence).
+            if ts is not None and not rec.get("inbox") and not rec.get("steered"):
+                changes["read_at"] = ts
+            self._stand(**changes)
             # The person is back and writing: the recap has done its job.
             folded: list[dict] = []
             for rid in self._recaps:
@@ -1718,7 +1726,10 @@ class Fold:
                     detail={"paths": paths} if paths else None,
                 )
             )
-            self._stand(last_message=eid)
+            self._stand(
+                last_message=eid,
+                **({"read_at": ts} if ts is not None else {}),
+            )
             return ops
 
         if isinstance(ev, Thinking):

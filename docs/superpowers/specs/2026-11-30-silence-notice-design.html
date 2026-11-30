@@ -131,7 +131,7 @@ pre{font-family:var(--font-mono);font-size:12px;line-height:1.55;background:var(
     <span class="pill acc">spec</span>
     <span class="pill">2026-11-30</span>
     <span class="pill">#1205</span>
-    <span class="pill">draft</span>
+    <span class="pill">built</span>
   </span>
 </div>
 
@@ -152,7 +152,7 @@ pre{font-family:var(--font-mono);font-size:12px;line-height:1.55;background:var(
 <main>
 <h1>Silence: tell an agent that has not written to the person where it is</h1>
 <p class="lede">An agent that works for an hour on tool calls writes nothing the person can read, and nothing in aegis notices. This adds one per-session notice source, <code>silence</code>, that counts the minutes since the agent last wrote prose and asks it, once per window, for four sentences on where it is. It rides the same tool result as the plan-untouched warning and inherits each harness's existing delivery.</p>
-<p class="meta"><span>issue syalia-srl/aegis#1205</span><span>·</span><span>status: draft</span><span>·</span><span>against origin/main, 2.22.0</span></p>
+<p class="meta"><span>issue syalia-srl/aegis#1205</span><span>·</span><span>status: built in #1205</span></p>
 
 <h2 id="delivers"><span class="n">01</span>What this delivers</h2>
 <p>Mid-turn, when the agent has written no prose to the person for the window, aegis adds a warning to the agent's next tool result. The agent reads it, writes the four sentences, and carries on in the same turn. Nothing starts a turn, nothing reaches the system prompt, and the person gets one paragraph instead of a growing list of rows.</p>
@@ -271,7 +271,7 @@ you are and what you are doing now, then continue.</pre>
   <thead><tr><th>harness</th><th class="why">where the notice lands</th><th>today</th></tr></thead>
   <tbody>
     <tr><td>Claude Code</td><td class="why">The next tool call of any kind, written into the running turn by <code>Session._steer_owed</code> (<code>steers_notices = True</code>).</td><td>works</td></tr>
-    <tr><td>OpenCode</td><td class="why">The next tool call of any kind, by the same route: <code>proc.send</code> posts a prompt to <code>/api/session/&lt;id&gt;/prompt</code>, which OpenCode enqueues into the running execution.</td><td>measured 2026-11-30, flag off</td></tr>
+    <tr><td>OpenCode</td><td class="why">The next tool call of any kind, by the same route: <code>proc.send</code> posts a prompt to <code>/api/session/&lt;id&gt;/prompt</code>, which OpenCode enqueues into the running execution.</td><td>measured 2026-11-30, on</td></tr>
     <tr><td>Codex, Cursor, pi, web agents</td><td class="why">The next aegis tool result (<code>mcp.py</code>), so a Bash-only stretch waits.</td><td>works late</td></tr>
   </tbody>
 </table>

@@ -1,7 +1,8 @@
-"""One real Claude Code session through aegis: a prompt, an interrupt, a stop
-and a resume that keeps the context.
+"""Real harness sessions through aegis: a Claude Code prompt, an interrupt, a
+stop and a resume that keeps the context; and a notice steered into a running
+OpenCode turn.
 
-Spends a few cents of Haiku. Run with ``make test-live``."""
+Spends a few cents. Run with ``make test-live``."""
 
 import json
 import shutil
@@ -10,8 +11,9 @@ from pathlib import Path
 import pytest
 
 from aegis.meta import MetaStore
-from aegis.session import Session, SpawnSpec
-from aegis.transcript.entries import fold_records
+from aegis.monitors import iso_now
+from aegis.session import Host, Session, SpawnSpec
+from aegis.transcript.entries import NOTICE_HEADER, fold_records
 from aegis.transcript.store import Store, read_store
 
 from .conftest import until
@@ -3111,3 +3113,70 @@ async def test_real_agent_knowledge_synthesis_journey(tmp_path: Path):
         assert opened() == citations, (reply, opened(), citations)
     finally:
         await world.stop()
+
+
+# What a real OpenCode turn costs here is a few cents of a cheap model; the
+# notice route is the one #1205 needed measured before the flag went on.
+OPENCODE = "opencode-go/deepseek-v4.1-flash"
+
+
+class Owes(Host):
+    """A host that owes one notice, so a live turn can be steered mid-way."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.sent = 0
+
+    def notice_blocks(self, session: Session, at: str) -> str:
+        if at != "tool" or self.sent:
+            return ""
+        self.sent += 1
+        return f"{NOTICE_HEADER}silence:silent:1 · warn · {iso_now()}\n{self.text}"
+
+
+async def test_a_real_opencode_turn_takes_a_notice_at_a_tool_call(tmp_path: Path):
+    opencode = shutil.which("opencode")
+    assert opencode, "opencode is not on PATH"
+    host = Owes(
+        "The person has not read anything in 15 minutes. In 4 sentences or "
+        "less, say where you are and what you are doing now, then continue."
+    )
+    s = Session(
+        log_id="live-opencode",
+        spec=SpawnSpec(
+            "opencode", OPENCODE, "low", "full", tmp_path, harness="opencode"
+        ),
+        handle="live-opencode",
+        store=Store(tmp_path / "log.jsonl"),
+        stderr_path=tmp_path / "stderr.log",
+        claude_bin=shutil.which("claude") or "claude",
+        opencode_bin=opencode,
+        publish=lambda ch, ops: None,
+        metas=MetaStore(tmp_path / "sessions"),
+        host=host,
+    )
+    await s.start()
+    try:
+        await s.send(
+            "Run exactly three bash commands, one per tool call, in this order: "
+            "`sleep 4; echo one`, then `sleep 4; echo two`, then "
+            "`sleep 4; echo three`. After the third, reply with the single word "
+            "DONE."
+        )
+        await until(lambda: host.sent == 1, timeout=120, what="the steered notice")
+        await until(lambda: s.status == "idle", timeout=120, what="the turn's end")
+        rows = [i for i, e in enumerate(s.entries()) if e["kind"] == "inbox"]
+        assert rows, "the notice made no row"
+        row = s.entries()[rows[0]]
+        assert row["title"].startswith("aegis:notice · silence:silent:1 · warn")
+        assert "has not read anything" in row["md"]
+        # Inside the turn: the notice made its row before the turn's one
+        # result. A notice written after the execution ended would open a
+        # second turn and leave a second result row.
+        ends = [
+            i for i, e in enumerate(s.entries()) if e["summary"].startswith("done in")
+        ]
+        assert len(ends) == 1, ends
+        assert rows[0] < ends[0], "the notice landed after the turn"
+    finally:
+        await s.stop()
