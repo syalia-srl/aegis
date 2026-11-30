@@ -271,11 +271,13 @@ you are and what you are doing now, then continue.</pre>
   <thead><tr><th>harness</th><th class="why">where the notice lands</th><th>today</th></tr></thead>
   <tbody>
     <tr><td>Claude Code</td><td class="why">The next tool call of any kind, written into the running turn by <code>Session._steer_owed</code> (<code>steers_notices = True</code>).</td><td>works</td></tr>
+    <tr><td>OpenCode</td><td class="why">The next tool call of any kind, by the same route: <code>proc.send</code> posts a prompt to <code>/api/session/&lt;id&gt;/prompt</code>, which OpenCode enqueues into the running execution.</td><td>measured 2026-11-30, flag off</td></tr>
     <tr><td>Codex, Cursor, pi, web agents</td><td class="why">The next aegis tool result (<code>mcp.py</code>), so a Bash-only stretch waits.</td><td>works late</td></tr>
-    <tr><td>OpenCode</td><td class="why">The next aegis tool result: <code>steers_notices</code> and <code>steers_mid_turn</code> are both false, untested mid-turn since #880.</td><td>works late</td></tr>
   </tbody>
 </table>
-<p>On OpenCode, the harness this workspace runs, an agent that spends 20 minutes in Bash sees the notice at its next <code>turn_end</code> or <code>plan_update</code>, which may be after the silence that mattered. Turning on <code>steers_notices</code> there is a live check of its own: a real model, one turn, and a look at whether the steer is read as a notice or as a new request. It is task 6 of the plan, and if it fails the source still ships and the issue records the limit.</p>
+<p>OpenCode was measured on 2026-11-30, on 2.1.2 with a cheap model, against a real turn of three shell calls. A prompt posted 0.3 s after the first tool succeeded was enqueued into the running execution 10.2 s into a 25.7 s turn, delivered after the call in flight at 16.4 s, and read by the model inside the same turn: it wrote the answer as prose and went on with the remaining call. One <code>session.execution.succeeded</code> closed the whole turn. The same event, folded through the OpenCode parser, leaves one user row and one inbox row, so the notice is never drawn as the person's words: the text starts with the notice header, which the fold already routes to its own row.</p>
+<p>What is left for OpenCode is the flag, a fixture of that enqueue in <code>tests/fixtures/opencode/</code>, and the live case. One edge the live case must include: a notice written at the turn's last tool call can arrive after the execution has ended, and OpenCode would then start a new turn with it, which the source is not supposed to do. The stream knows the execution is still open (<code>session.execution.started</code> with no end yet), so a write gated on that is the fallback if the last call shows the race. #880 ran the same last-call case on Claude Code for this reason.</p>
+<p>Codex, Cursor, pi and web agents keep the aegis-tool route: their mid-turn write is either untested (#880 left it off) or, for the web agents, impossible. On those the notice can still arrive after the silence that mattered, and the issue records it.</p>
 
 <h2 id="config"><span class="n">07</span>Config and help</h2>
 <p>The source declares one key, so <code>config.py</code> checks it without naming the source and <code>aegis doctor</code> reports a wrong value. The block grows one line:</p>
@@ -299,7 +301,7 @@ you are and what you are doing now, then continue.</pre>
   <li><span class="b">app</span> A turn that ends, a queue worker and a workflow node get none.</li>
   <li><span class="b">gate</span> <code>make lint-docs</code>, because the help page changed.</li>
   <li><span class="b">browser</span> Against an <code>aegis serve</code> started after the change: the notice row renders, at desktop and at 390 px, with screenshots in the PR.</li>
-  <li><span class="b">live</span> <code>make test-live -k opencode</code> for task 6 only, on a cheap model, once.</li>
+  <li><span class="b">live</span> <code>make test-live -k opencode</code>: one turn, a tool call, a notice, and a last call, on a cheap model, once. It is what turns the flag on.</li>
 </ul>
 <p>Passing looks like: the four app assertions named above, a green <code>make check</code> on the branch, and two screenshots that show the row where it will be read.</p>
 
