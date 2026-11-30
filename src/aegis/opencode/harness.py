@@ -14,8 +14,11 @@ class OpenCode:
     name = "opencode"
     src = "opencode"
     label = LABEL
-    steers_mid_turn = False  # untested mid-turn; held until a live check
-    steers_notices = False
+    # A notice written at a tool call is read inside the running turn: measured
+    # on 2.1.2 with a real model, 2026-11-30 (#1205). A person's message still
+    # waits for the turn to end, which is the route #880 left untested.
+    steers_mid_turn = False
+    steers_notices = True
     mcp_transports = frozenset({"http", "stdio"})
     contains = frozenset({"harness_tools", "isolated"})
     tool_prefix = "aegis_"
