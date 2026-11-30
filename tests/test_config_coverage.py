@@ -79,6 +79,7 @@ notices:
   monitors: {stall_min: 20, broken_checks: 5, overdue_min: 15, wake: false}
   feeds: {wake: false}
   plan: {stale_min: 5}
+  silence: {min: 10}
   queues: false
   held: false
   guard: false

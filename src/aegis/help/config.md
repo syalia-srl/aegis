@@ -652,6 +652,7 @@ notices:
   queues:   true
   held:     true
   guard:    true
+  silence:  {min: 15}
   status:   {lines: 5}
 ```
 
@@ -660,7 +661,7 @@ agent is warned. `monitors.stall_min` is the minutes a monitor's progress may
 sit still (and at least three intervals), `monitors.broken_checks` how many intervals a
 check may fail to run, and `monitors.overdue_min` how far past its ETA a monitor may
 run, before its owner is warned; with `wake: true` the warning wakes an idle
-owner. `feeds` warns a busy agent that a feed's items wait for its turn's end, and an idle one, with `wake: true`, that a feed paused after three failed reads. `held` warns a busy agent of each message held for its turn's end. `guard` tells an agent its quota guard is closed ([Guard an agent or a queue](#guard-an-agent-or-a-queue)). `status.lines` caps the status block. Minutes may be fractions.
+owner. `feeds` warns a busy agent that a feed's items wait for its turn's end, and an idle one, with `wake: true`, that a feed paused after three failed reads. `held` warns a busy agent of each message held for its turn's end. `guard` tells an agent its quota guard is closed ([Guard an agent or a queue](#guard-an-agent-or-a-queue)). `silence.min` is the minutes a running turn may go without writing anything the person can read; at the next tool call it is told to say where it is in four sentences and carry on, once per window. A session that writes to nobody, such as a queue worker or a workflow node, is never told. `status.lines` caps the status block. Minutes may be fractions.
 `false` in place of a source turns it off; `status: false` drops the status
 block and keeps the warnings. A name no installed source declares is ignored,
 and `aegis doctor` warns about it.

@@ -883,9 +883,14 @@ per level, with its own clear text; `info` items from every source make one
 `status` block that rides on prompts only, when its lines changed. An item with
 `wake` (the monitor warnings: stalled, broken, overdue) is delivered at once
 through the inbox to an idle owner, or at its turn's end, so a waiting agent is
-not left asleep until a monitor's timeout. What a session was told of these is
-`items_sent` in its meta, apart from `notices_sent`, whose keys the host kinds'
-restore reads; a compaction empties it so the fresh context is told again.
+not left asleep until a monitor's timeout. The `silence` source (`nudges.py`)
+counts the minutes since `read_at` in the standing, which the fold moves on the
+person's own message and on the agent's prose, and warns a running turn once
+per window; it is set only for a turn that has someone to write to, never for a
+queue worker, a workflow node or a product agent. What a session was told of
+these is `items_sent` in its meta, apart from `notices_sent`, whose keys the
+host kinds' restore reads; a compaction empties it so the fresh context is told
+again.
 While the server boots, `Notices` holds every per-session notice until each
 source has set its items (`boot_begin`, `boot_end` in `App.boot`), so a
 restart's continue neither forgets what a session was told nor says it tracks
