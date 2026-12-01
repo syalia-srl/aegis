@@ -105,6 +105,8 @@ def test_the_request_pins_at_the_last_pixel_and_expands_in_place(server, page): 
     assert state["text"] == request
     assert state["role"] == "button" and state["expanded"] == "false" and state["more"]
     assert page.locator(".reqpin-msg b").count() == 0
+    assert page.locator('.reqpin-glyph use[href="#g-pin"]').is_visible()
+    assert page.locator('.reqpin-more use[href="#g-caret-d"]').is_visible()
 
     two = page.evaluate(
         """() => {

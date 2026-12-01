@@ -114,7 +114,7 @@ export class Transcript {
     pinTime.className = "t";
     const pinGlyph = document.createElement("span");
     pinGlyph.className = "reqpin-glyph";
-    pinGlyph.innerHTML = icon("pin");
+    pinGlyph.append(icon("pin"));
     this.pinTextNode = document.createElement("div");
     this.pinTextNode.className = "reqpin-text";
     this.pinTextNode.tabIndex = -1;
@@ -123,7 +123,7 @@ export class Transcript {
     this.pinMore = document.createElement("span");
     this.pinMore.className = "reqpin-more";
     this.pinMore.hidden = true;
-    this.pinMore.innerHTML = icon("caret-d");
+    this.pinMore.append(icon("caret-d"));
     this.pinMoreLabel = document.createElement("span");
     this.pinMore.append(this.pinMoreLabel);
     this.pinTextNode.append(this.pinMsg, this.pinMore);
