@@ -27,8 +27,9 @@ A message you send while reading history waits below the reading area and does
 not disturb the header, or your place. Once its row passes above the top it
 takes over, closed.
 
-A short message shows in one line. A longer one shows two lines with Show more
-under it: press it, or Tab to it and press Enter or Space, to open the whole
+A pin in the transcript margin marks the header. A short message shows in one
+line. A longer one shows two lines with Show more at the end of the preview.
+Press it, or Tab to it and press Enter or Space, to open the whole
 message in place, up to half the transcript's height; a longer paste scrolls
 inside it. Show less closes it again and leaves your reading position where it
 was. An attachment sent with no text is named by its file.
