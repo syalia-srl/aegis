@@ -27,7 +27,8 @@ A message you send while reading history waits below the reading area and does
 not disturb the header, or your place. Once its row passes above the top it
 takes over, closed.
 
-A pin in the transcript margin marks the header. A short message shows in one
+A pin in the transcript margin marks the header. It renders Markdown like the
+original request. A short message shows in one
 line. A longer one shows two lines with Show more at the end of the preview.
 Press it, or Tab to it and press Enter or Space, to open the whole
 message in place, up to half the transcript's height; a longer paste scrolls
@@ -35,9 +36,10 @@ inside it. Show less closes it again and leaves your reading position where it
 was. An attachment sent with no text is named by its file.
 
 The header leaves a message as soon as any part of its row is back in view,
-handing over to the one before it; above every message there is no header. It
-is a reading aid: open the original row to use its attachments, its copy button
-or its links, or to quote it. Reopening a transcript at its tail shows the
+handing over to the one before it; above every message there is no header.
+Open the original row to use its attachments, copy the whole request, or quote
+it. Links and code or table copy controls are available when the full Markdown
+is shown. Reopening a transcript at its tail shows the
 header even when the request's row is still above the mounted part of the
 transcript.
 
