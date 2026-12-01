@@ -110,6 +110,11 @@ export class Transcript {
     this.pin = document.createElement("div");
     this.pin.className = "reqpin";
     this.pin.hidden = true;
+    const pinTime = document.createElement("span");
+    pinTime.className = "t";
+    const pinGlyph = document.createElement("span");
+    pinGlyph.className = "reqpin-glyph";
+    pinGlyph.innerHTML = icon("pin");
     this.pinTextNode = document.createElement("div");
     this.pinTextNode.className = "reqpin-text";
     this.pinTextNode.tabIndex = -1;
@@ -118,8 +123,11 @@ export class Transcript {
     this.pinMore = document.createElement("span");
     this.pinMore.className = "reqpin-more";
     this.pinMore.hidden = true;
+    this.pinMore.innerHTML = icon("caret-d");
+    this.pinMoreLabel = document.createElement("span");
+    this.pinMore.append(this.pinMoreLabel);
     this.pinTextNode.append(this.pinMsg, this.pinMore);
-    this.pin.append(this.pinTextNode);
+    this.pin.append(pinTime, pinGlyph, this.pinTextNode);
     this.scroller.parentElement?.insertBefore(this.pin, this.scroller);
     this.pinTextNode.addEventListener("click", () => this.togglePin());
     this.pinTextNode.addEventListener("keydown", (ev) => {
@@ -410,6 +418,7 @@ export class Transcript {
   // collapsed header shows. Measured unclamped, before the next paint.
   measurePin() {
     const msg = this.pinMsg;
+    this.pinMore.hidden = true;
     msg.classList.remove("clamp");
     const style = getComputedStyle(msg);
     const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5 || 21;
@@ -426,7 +435,7 @@ export class Transcript {
       t.setAttribute("aria-expanded", String(this.pinExpanded));
       this.pinMore.hidden = false;
       const more = this.t(this.pinExpanded ? "transcript.pin.hide" : "transcript.pin.show");
-      if (this.pinMore.textContent !== more) this.pinMore.textContent = more;
+      if (this.pinMoreLabel.textContent !== more) this.pinMoreLabel.textContent = more;
       this.pinMsg.classList.toggle("clamp", !this.pinExpanded);
       t.classList.toggle("expanded", this.pinExpanded);
       const max = this.pinExpanded ? `${Math.round(this.scroller.clientHeight / 2)}px` : "";
