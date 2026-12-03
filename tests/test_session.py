@@ -139,6 +139,66 @@ async def test_notices_never_start_a_turn(h):
     assert h.session.status == "idle"
 
 
+def _assistant(cache_read: int = 0, inp: int = 10, out: int = 1) -> str:
+    return json.dumps(
+        {
+            "type": "assistant",
+            "message": {
+                "content": [{"type": "text", "text": "hi"}],
+                "usage": {
+                    "input_tokens": inp,
+                    "cache_creation_input_tokens": 0,
+                    "cache_read_input_tokens": cache_read,
+                    "output_tokens": out,
+                },
+            },
+        }
+    )
+
+
+def _result(cache_read: int = 0, inp: int = 10, out: int = 20) -> str:
+    return json.dumps(
+        {
+            "type": "result",
+            "subtype": "success",
+            "is_error": False,
+            "duration_ms": 100,
+            "total_cost_usd": 0.01,
+            "usage": {
+                "input_tokens": inp,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": cache_read,
+                "output_tokens": out,
+            },
+        }
+    )
+
+
+async def test_cache_reported_only_in_the_result_fills_the_window(h):
+    """Command Code's stream: the assistant line sends the whole prompt as
+    input with zero cache, and only the final result names what was read."""
+    h.session._on_line(_assistant(cache_read=0, inp=26301, out=1))
+    h.session._on_line(_result(cache_read=768, inp=25533, out=73))
+    assert h.session.cache_recent[-1][:2] == [768, 26301]
+    # The result is the turn's sum, not a message: context stays the line's.
+    assert h.session.context_tokens == 26302
+
+
+async def test_a_result_counts_its_turn_once_though_messages_preceded_it(h):
+    h.session._on_line(_assistant(cache_read=0, inp=100, out=1))
+    h.session._on_line(_assistant(cache_read=0, inp=110, out=1))
+    h.session._on_line(_result(cache_read=10, inp=200, out=2))
+    assert [e[:2] for e in h.session.cache_recent] == [[10, 210]]
+
+
+async def test_a_message_cache_is_not_counted_again_from_the_result(h):
+    """Anthropic reports the cache on every message, and its result repeats
+    the turn's sum: counting that again would halve the rate."""
+    h.session._on_line(_assistant(cache_read=1000, inp=10, out=1))
+    h.session._on_line(_result(cache_read=1010, inp=10, out=2))
+    assert [e[:2] for e in h.session.cache_recent] == [[1000, 1010]]
+
+
 async def test_a_prompt_sent_mid_turn_is_echoed_in_order_and_one_result_ends_both(h):
     await h.session.send("/busy 0.4")
     await until(lambda: tools(h.session), what="the tool call")

@@ -173,6 +173,10 @@ class Result:
     error_text: str | None = None
     # The turn failed because the harness could not sign in (claude/login.py).
     auth_failed: bool = False
+    # The turn's whole usage. Anthropic also reports each call on its assistant
+    # line; an endpoint such as Command Code reports the cache only here, so a
+    # session fills its cache window from this when its messages had none.
+    usage: Usage | None = None
 
 
 @dataclass(frozen=True)
@@ -380,6 +384,7 @@ def _parse(obj: dict) -> list[Event]:
                 else None,
                 error_text=_str(obj.get("result")) if is_error else None,
                 auth_failed=is_error and _sign_in_failed(obj),
+                usage=_usage(obj.get("usage")),
             )
         ]
 
