@@ -34,6 +34,7 @@ from dataclasses import dataclass, replace
 from functools import cache
 from importlib import resources
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .claude.control import Model
 
@@ -73,25 +74,39 @@ class Ranking:
     def score(self, model: str) -> Score | None:
         return self.models.get(model)
 
-    def _key(self, model: str) -> tuple[float, float] | None:
+    def score_for(self, model: str, provider: str | None = None) -> Score | None:
+        """``model``'s score, read under ``provider`` when the same id is not
+        keyed on its own. A connection's catalog names ``deepseek-v4.1-flash``
+        where the file keys the endpoint's ``opencode-go/deepseek-v4.1-flash``.
+        """
         s = self.models.get(model)
+        if s is None and provider:
+            s = self.models.get(f"{provider}/{model}")
+        return s
+
+    def _key(
+        self, model: str, provider: str | None = None
+    ) -> tuple[float, float] | None:
+        s = self.score_for(model, provider)
         if s is None or s.intelligence is None:
             return None
         return (s.intelligence, s.coding if s.coding is not None else -1.0)
 
-    def order(self, models: Sequence[str]) -> list[str]:
+    def order(self, models: Sequence[str], provider: str | None = None) -> list[str]:
         """The models by Intelligence Index, higher first, the Coding Index
         breaking ties; those with no Intelligence Index last, as given."""
-        ranked = [m for m in models if self._key(m) is not None]
-        ranked.sort(key=lambda m: self._key(m) or (0.0, 0.0), reverse=True)
-        return ranked + [m for m in models if self._key(m) is None]
+        ranked = [m for m in models if self._key(m, provider) is not None]
+        ranked.sort(key=lambda m: self._key(m, provider) or (0.0, 0.0), reverse=True)
+        return ranked + [m for m in models if self._key(m, provider) is None]
 
-    def rank(self, model: str, among: Sequence[str]) -> int | None:
+    def rank(
+        self, model: str, among: Sequence[str], provider: str | None = None
+    ) -> int | None:
         """The model's 1-based place in ``order(among)``, or None when it is
         not among them or has no Intelligence Index."""
-        if model not in among or self._key(model) is None:
+        if model not in among or self._key(model, provider) is None:
             return None
-        return self.order(among).index(model) + 1
+        return self.order(among, provider).index(model) + 1
 
 
 NIGHTLY_URL = (
@@ -171,15 +186,33 @@ def ranking() -> Ranking:
     return Ranking.from_dict(data)
 
 
-def annotate(models: Sequence[Model], r: Ranking | None = None) -> tuple[Model, ...]:
+def provider_of(pool: str | None, base_url: str | None) -> str | None:
+    """The catalog provider a connection's model id is keyed by: the pool that
+    pays for its sessions, else the endpoint's own name, read as the label
+    before its public suffix (``api.commandcode.ai`` -> ``commandcode``)."""
+    if pool and pool != "none":
+        return pool
+    host = urlsplit(base_url or "").hostname or ""
+    labels = host.split(".")
+    if len(labels) >= 2:
+        return labels[-2]
+    return host or None
+
+
+def annotate(
+    models: Sequence[Model],
+    r: Ranking | None = None,
+    provider: str | None = None,
+) -> tuple[Model, ...]:
     """The models with their scores and rank among themselves, and the file's
     price where the harness gave none. Pass one harness's catalog: the rank
-    is among the models given."""
+    is among the models given. A connection's catalog gives a bare model id;
+    ``provider`` keys it as the ranking file does."""
     r = r or ranking()
     among = [m.value for m in models]
     out = []
     for m in models:
-        s = r.score(m.value)
+        s = r.score_for(m.value, provider)
         if s is None:
             out.append(m)
             continue
@@ -187,7 +220,7 @@ def annotate(models: Sequence[Model], r: Ranking | None = None) -> tuple[Model, 
         out.append(
             replace(
                 m,
-                rank=r.rank(m.value, among),
+                rank=r.rank(m.value, among, provider),
                 coding=s.coding,
                 intelligence=s.intelligence,
                 price_in=m.price_in if own else s.price_in,

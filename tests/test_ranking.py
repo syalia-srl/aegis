@@ -5,7 +5,7 @@ from pathlib import Path
 
 from aegis.claude.control import Model
 from aegis.opencode.config import catalog_from
-from aegis.ranking import Ranking, Score, annotate, ranking
+from aegis.ranking import Ranking, Score, annotate, provider_of, ranking
 
 
 def small() -> Ranking:
@@ -128,6 +128,62 @@ def test_a_free_model_wires_free_true_and_zero_price():
 def test_annotate_reads_the_packaged_file_by_default():
     (m,) = annotate([bare("no-such/model")])
     assert m.wire()["rank"] is None
+
+
+def connected() -> Ranking:
+    return Ranking.from_dict(
+        {
+            "refreshed": "2026-12-03",
+            "models": {
+                "opencode-go/deepseek-v4.1-flash": {
+                    "aa": "d",
+                    "intelligence": 32.0,
+                    "price_in": 0.3,
+                    "price_out": 1.2,
+                },
+                "commandcode/deepseek/deepseek-v4.1-flash": {
+                    "aa": "d",
+                    "intelligence": None,
+                    "price_in": 0.3,
+                    "price_out": 1.2,
+                },
+                "opencode-go/other": {"aa": "o", "intelligence": 40.0},
+            },
+        }
+    )
+
+
+def test_provider_of_prefers_the_pool_then_names_the_endpoint():
+    assert (
+        provider_of("opencode-go", "https://opencode.ai/inference/go/anthropic")
+        == "opencode-go"
+    )
+    assert provider_of("none", "https://api.commandcode.ai/provider") == "commandcode"
+    assert provider_of(None, "https://api.commandcode.ai/provider") == "commandcode"
+    assert provider_of("none", None) is None
+
+
+def test_a_bare_model_reads_under_its_provider_key():
+    """A connection's catalog names the model without the provider the
+    ranking file keys it by; the same id alone has no score."""
+    r = connected()
+    assert r.score_for("deepseek-v4.1-flash") is None
+    assert r.score_for("deepseek-v4.1-flash", "opencode-go") is not None
+    assert r.score_for("deepseek/deepseek-v4.1-flash", "commandcode") is not None
+
+
+def test_annotate_keys_a_connection_model_by_its_provider():
+    (go,) = annotate([bare("deepseek-v4.1-flash")], connected(), provider="opencode-go")
+    assert (go.price_in, go.price_out, go.intelligence, go.rank) == (0.3, 1.2, 32.0, 1)
+
+
+def test_a_provider_ranks_only_among_the_models_given():
+    go, other = annotate(
+        [bare("deepseek-v4.1-flash"), bare("other")],
+        connected(),
+        provider="opencode-go",
+    )
+    assert (other.rank, go.rank) == (1, 2)
 
 
 def _file(path: Path, refreshed: str, intelligence: float | None = 50.0) -> Path:
