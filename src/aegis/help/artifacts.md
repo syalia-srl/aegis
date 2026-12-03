@@ -97,6 +97,18 @@ Limits the checks cannot catch: an event name is one word matching
 and a submit's data are at most 64 KB each; at most 20 emits a minute; a
 submit's label is one line of at most 140 characters.
 
+## Theme tokens
+
+Pages that keep `/static/css/artifact.css` paint with the person's theme.
+`aegis.ready` receives those colours; the host also sets them as CSS
+variables on the page (`--bg`, `--ink`, `--muted`, `--surface`, `--rule`,
+`--accent`, `--on-accent`, fonts, radii) and they win over author `:root`
+overrides. Do not redefine those variables, and do not use `--fg` (it is not
+a theme token): `artifact_send` refuses both while the stylesheet link stays.
+Use `button.secondary` for non-primary actions so labels stay readable on
+dark themes; bare `button` / `button.primary` is the CTA. To invent a look of
+your own, drop the stylesheet link.
+
 ## Take dictation or a file
 
 A page can take long spoken answers, one field per question, and files of up
