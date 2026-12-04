@@ -294,6 +294,24 @@ def _common_hint(marker: Path) -> Path:
         return gitdir
 
 
+def _pin_roots(cwd: Path) -> Iterator[Path]:
+    for parent in (cwd, *cwd.parents):
+        marker = parent / ".git"
+        try:
+            if (
+                not marker.exists()
+                or not (_common_hint(marker) / DIRECTORY / "pins.json").exists()
+            ):
+                continue
+        except FileNotFoundError:
+            continue
+        yield parent
+
+
+def has_pins(cwd: Path) -> bool:
+    return next(_pin_roots(cwd), None) is not None
+
+
 @dataclass
 class Admission:
     # common directory -> worktree -> (worktree identity, admitted generations)
@@ -315,16 +333,7 @@ def admit(cwd: Path, *, controlled: bool = False) -> Admission:
 
 def _admit(cwd: Path, admitted: Admission) -> None:
     """Record divergences before dispatch, including in linked worktrees."""
-    for parent in (cwd, *cwd.parents):
-        marker = parent / ".git"
-        try:
-            if (
-                not marker.exists()
-                or not (_common_hint(marker) / DIRECTORY / "pins.json").exists()
-            ):
-                continue
-        except FileNotFoundError:
-            continue
+    for parent in _pin_roots(cwd):
         repo = repository(parent)
         if repo is None:
             continue

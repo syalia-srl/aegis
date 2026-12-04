@@ -2274,54 +2274,59 @@ class Workflows:
                 watch = asyncio.create_task(self._watch_progress(st, inst, *progress))
             seen = self._seen_out[(st.run, inst)] = {}
             cwd = self._cwd(st)
-            admission = asyncio.create_task(
-                asyncio.to_thread(
-                    file_locks.admit, Path(cwd).resolve(), controlled=True
+            root = Path(cwd).resolve()
+            if not file_locks.has_pins(root):
+                code, out, err = await run_sh(cmd, cwd, pid, env, seen)
+            else:
+                admission = asyncio.create_task(
+                    asyncio.to_thread(file_locks.admit, root, controlled=True)
                 )
-            )
-            try:
-                admitted = await asyncio.shield(admission)
-            except asyncio.CancelledError:
-                # The worker thread cannot be cancelled while acquiring its claim.
-                if not admission.done():
-                    with contextlib.suppress(OSError, OpError):
-                        await asyncio.to_thread(file_locks.release, await admission)
-                elif not admission.cancelled() and admission.exception() is None:
-                    await asyncio.to_thread(file_locks.release, admission.result())
-                raise
-            try:
-                if admitted.conflicts:
+                try:
+                    admitted = await asyncio.shield(admission)
+                except asyncio.CancelledError:
+                    # The worker thread cannot be cancelled while acquiring its claim.
+                    if not admission.done():
+                        with contextlib.suppress(OSError, OpError):
+                            await asyncio.to_thread(file_locks.release, await admission)
+                    elif not admission.cancelled() and admission.exception() is None:
+                        await asyncio.to_thread(file_locks.release, admission.result())
+                    raise
+                try:
+                    if admitted.conflicts:
+                        raise OpError(
+                            "lock_conflict",
+                            f"Existing file lock conflict: {', '.join(admitted.conflicts)}",
+                        )
+                    try:
+                        tracer = (
+                            await asyncio.to_thread(file_lock_trace.executable)
+                            if admitted.members
+                            else None
+                        )
+                        with file_lock_trace.command(
+                            ["bash", "-c", cmd], admitted.members, tracer
+                        ) as trace:
+                            code, out, err = await run_sh(
+                                cmd, cwd, pid, env, seen, trace=trace
+                            )
+                            writes = (
+                                await asyncio.to_thread(trace.writes) if trace else []
+                            )
+                    finally:
+                        after = await asyncio.to_thread(file_locks.reconcile, admitted)
+                finally:
+                    await asyncio.to_thread(file_locks.release, admitted)
+                if after or writes:
+                    status = f"Shell exited {code}. " if code else ""
+                    detail = []
+                    if after:
+                        detail.append(", ".join(after))
+                    if writes:
+                        detail.append(f"Workflow command wrote {', '.join(writes)}")
                     raise OpError(
                         "lock_conflict",
-                        f"Existing file lock conflict: {', '.join(admitted.conflicts)}",
+                        f"{status}File lock conflict: {'. '.join(detail)}",
                     )
-                try:
-                    tracer = (
-                        await asyncio.to_thread(file_lock_trace.executable)
-                        if admitted.members
-                        else None
-                    )
-                    with file_lock_trace.command(
-                        ["bash", "-c", cmd], admitted.members, tracer
-                    ) as trace:
-                        code, out, err = await run_sh(
-                            cmd, cwd, pid, env, seen, trace=trace
-                        )
-                        writes = await asyncio.to_thread(trace.writes) if trace else []
-                finally:
-                    after = await asyncio.to_thread(file_locks.reconcile, admitted)
-            finally:
-                await asyncio.to_thread(file_locks.release, admitted)
-            if after or writes:
-                status = f"Shell exited {code}. " if code else ""
-                detail = []
-                if after:
-                    detail.append(", ".join(after))
-                if writes:
-                    detail.append(f"Workflow command wrote {', '.join(writes)}")
-                raise OpError(
-                    "lock_conflict", f"{status}File lock conflict: {'. '.join(detail)}"
-                )
         except OpError as e:
             self._fail(st, inst, str(e), retry=False)
             self.changed()

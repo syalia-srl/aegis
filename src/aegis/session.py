@@ -1342,8 +1342,11 @@ class Session:
         if not steered:
             if self._file_lock_scan is not None:
                 await self._file_lock_scan
-            self._file_lock_admission = await asyncio.to_thread(
-                file_locks.admit, self.spec.cwd.resolve()
+            cwd = self.spec.cwd.resolve()
+            self._file_lock_admission = (
+                await asyncio.to_thread(file_locks.admit, cwd)
+                if file_locks.has_pins(cwd)
+                else file_locks.Admission()
             )
             if self._file_lock_admission.conflicts:
                 paths = ", ".join(self._file_lock_admission.conflicts)
