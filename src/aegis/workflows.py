@@ -1570,11 +1570,25 @@ class Workflows:
         if wf_ref.get("probe") == "judge":
             j = n.judges.get(wf_ref.get("round", ""), {}) if n is not None else {}
             if j.get("log_id") == s.log_id and "pass" not in j:
-                why = f"its judge's session exited with code {code}"
-                self._fail(st, wf_ref["node"], why)
+                why = (
+                    s.turn_failed
+                    if s.pin_limit
+                    else f"its judge's session exited with code {code}"
+                )
+                self._fail(
+                    st,
+                    wf_ref["node"],
+                    why or "its judge stopped",
+                    retry=not s.pin_limit,
+                )
             return
         if n is not None and n.status == "running" and n.log_id == s.log_id:
-            self._fail(st, wf_ref["node"], f"its session exited with code {code}")
+            why = (
+                s.turn_failed if s.pin_limit else f"its session exited with code {code}"
+            )
+            self._fail(
+                st, wf_ref["node"], why or "its session stopped", retry=not s.pin_limit
+            )
 
     # -- the pass ---------------------------------------------------------------
     async def step(self) -> None:
@@ -2275,6 +2289,8 @@ class Workflows:
                 elif not admission.cancelled() and admission.exception() is None:
                     await asyncio.to_thread(file_locks.release, admission.result())
                 raise
+            interrupted = False
+            code, out, err = 0, "", ""
             try:
                 if admitted.conflicts:
                     raise OpError(
@@ -2290,10 +2306,17 @@ class Workflows:
                     with file_lock_trace.command(
                         ["bash", "-c", cmd], admitted.members, tracer
                     ) as trace:
-                        code, out, err = await run_sh(
-                            cmd, cwd, pid, env, seen, trace=trace
-                        )
+                        try:
+                            code, out, err = await run_sh(
+                                cmd, cwd, pid, env, seen, trace=trace
+                            )
+                        except asyncio.CancelledError:
+                            interrupted = True
                         writes = await asyncio.to_thread(trace.writes) if trace else []
+                        if writes:
+                            writes = await asyncio.to_thread(
+                                file_locks.active_writes, admitted, writes
+                            )
                 finally:
                     after = await asyncio.to_thread(file_locks.reconcile, admitted)
             finally:
@@ -2302,7 +2325,10 @@ class Workflows:
                 status = f"Shell exited {code}. " if code else ""
                 detail = []
                 if after:
-                    detail.append(", ".join(after) + ". Writer unknown")
+                    observed = ", ".join(after) + ". Writer unknown"
+                    detail.append(observed)
+                    if st.status == "running":
+                        self.note(st.run, observed)
                 if writes:
                     detail.append(f"Workflow command wrote {', '.join(writes)}")
                     if st.pin_strikes < 3 and st.status == "running":
@@ -2317,11 +2343,21 @@ class Workflows:
                                     f"Third file lock strike at {inst}. {detail[-1]}.",
                                 )
                             )
+                        else:
+                            await self._tell_owner(
+                                st,
+                                "file lock notice",
+                                f"File lock strike {st.pin_strikes}/3 at {inst}. {detail[-1]}.",
+                            )
                     detail.append(f"Strike {st.pin_strikes}/3")
+                if interrupted:
+                    raise asyncio.CancelledError
                 raise OpError(
                     "lock_write" if writes else "lock_conflict",
                     f"{status}File lock conflict: {'. '.join(detail)}",
                 )
+            if interrupted:
+                raise asyncio.CancelledError
         return code, out, err
 
     async def _run_sh(

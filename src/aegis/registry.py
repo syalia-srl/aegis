@@ -970,6 +970,7 @@ class Registry(Host):
             recap_cost_usd=meta.get("recap_cost_usd") or 0.0,
             btw_cost_usd=meta.get("btw_cost_usd") or 0.0,
             last_exit=meta.get("last_exit"),
+            pin_calls=meta.get("pin_calls"),
             restart_continues=meta.get("restart_continues") or 0,
             quota_paused=meta.get("quota_paused"),
             notices_sent=meta.get("notices_sent"),
