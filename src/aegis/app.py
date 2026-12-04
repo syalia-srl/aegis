@@ -139,7 +139,7 @@ from .knowledge_ops import (
 from .repos.service import Repos
 from .layout_ops import register_layout_ops
 from .fs_ops import register_fs_ops
-from . import fs_paths, fs_trash
+from . import file_locks, fs_paths, fs_trash
 from .schedule_ops import register_schedule_ops
 from .schedules import Schedules
 from .workflow_ops import register_workflow_ops
@@ -805,6 +805,7 @@ class App:
         register_gc_ops(self)
         self.secrets = self.sessions.secrets = register_secret_ops(self)
         register_layout_ops(self)
+        self.file_writes = asyncio.Lock()
         self.fs_index, self.fs_tickets = register_fs_ops(self)
         register_term_ops(self)
         register_browser_ops(self)
@@ -2577,6 +2578,20 @@ class App:
             )
         if name == "btw":
             return self.side_notes.ask(s, arg)
+        if name in ("lock", "unlock"):
+            if caller.is_agent or caller.link:
+                raise OpError("forbidden", "file locks require a local person")
+            try:
+                async with self.file_writes:
+                    return await asyncio.to_thread(
+                        file_locks.change,
+                        s.spec.cwd.resolve(),
+                        arg,
+                        name,
+                        guard=self.roots.state_root.resolve(),
+                    )
+            except (OSError, ValueError) as e:
+                raise OpError("file_lock_error", str(e)) from e
         if name == "help":
             return None  # the client opens its menu or the Help tab; nothing goes to claude
         if name == "tutorial":

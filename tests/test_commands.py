@@ -166,6 +166,8 @@ async def test_commands_list_puts_aegis_first_and_hides_what_it_shadows(app):
         "announce",
         "archive",
         "close",
+        "lock",
+        "unlock",
         "help",
         "tutorial",
     ]
