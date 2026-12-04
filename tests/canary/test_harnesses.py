@@ -149,6 +149,35 @@ async def test_the_agents_shell_runs_a_command(canary):
     assert out.read_text().strip() == "canary"
 
 
+@pytest.mark.parametrize("setup", ["codex", "codex-openai"], indirect=True)
+async def test_native_codex_reconciles_file_pin_before_turn_completion(canary):
+    from ..test_file_locks import git
+
+    git(canary.root, "init")
+    pin = canary.root / "pin.txt"
+    pin.write_text("before")
+    session = await canary.spawn()
+    locked = await canary.send(session, "/lock pin.txt")
+    assert locked["selector"] == "pin.txt"
+    canary.model.script(
+        Rule(
+            "CANARY-PIN",
+            [Shell("printf changed > pin.txt; exit 7"), Say("CANARY-PIN-DONE")],
+        )
+    )
+    await canary.send(session, "CANARY-PIN")
+    await until(
+        lambda: said(session, "CANARY-PIN-DONE") and session.status == "idle",
+        timeout=TURN,
+        what="the turn after the failed shell call",
+    )
+    assert pin.read_text() == "before"
+    assert any(
+        "restored. Writer unknown." in (entry.get("summary") or "")
+        for entry in session.entries()
+    )
+
+
 async def test_an_interrupt_ends_a_running_turn(canary):
     canary.model.script(
         Rule("CANARY-SLOW", [Say("CANARY-TOO-LATE", delay=60)]),
