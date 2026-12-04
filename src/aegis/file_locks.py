@@ -1,16 +1,21 @@
-"""Git-common file pins and non-destructive conflict checks."""
+"""Git-common file pins and reconciliation of admitted worktrees."""
 
 from __future__ import annotations
 
 import base64
+import ctypes
+import errno
 import fcntl
 import json
 import os
+import secrets
+import shutil
 import stat
 import subprocess
 import tempfile
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +24,10 @@ from .ops import OpError
 
 LIMIT = 16 * 1024 * 1024
 DIRECTORY = "aegis-file-locks"
+# Access while holding the corresponding manifest transaction.
+_workflow_claims: set[Path] = set()
+
+DIR_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY | os.O_CLOEXEC
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
@@ -51,7 +60,14 @@ def _parts(rel: Path) -> tuple[str, ...]:
     return rel.parts
 
 
-def _snapshot(root: Path, rel: Path, *, tree: bool) -> dict[str, str | None]:
+def _snapshot(
+    root: Path,
+    rel: Path,
+    *,
+    tree: bool,
+    root_fd: int | None = None,
+    observed: dict[str, os.stat_result] | None = None,
+) -> dict[str, str | None]:
     entries: dict[str, str | None] = {}
     remaining = LIMIT
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
@@ -60,8 +76,20 @@ def _snapshot(root: Path, rel: Path, *, tree: bool) -> dict[str, str | None]:
         nonlocal remaining
         if name == ".git":
             raise OpError("bad_lock_path", f"{path} contains Git metadata")
+        if observed is not None:
+            link = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            if stat.S_ISLNK(link.st_mode):
+                observed[str(path)] = link
+                entries[str(path)] = "link:" + os.readlink(name, dir_fd=parent)
+                if _signature(link) != _signature(
+                    os.stat(name, dir_fd=parent, follow_symlinks=False)
+                ):
+                    raise OpError("lock_conflict", f"{path} changed while being read")
+                return
         with _open(parent, name, flags) as fd:
             before = os.fstat(fd)
+            if observed is not None:
+                observed[str(path)] = before
             if stat.S_ISDIR(before.st_mode) and tree:
                 entries[str(path)] = None
                 for child in sorted(os.listdir(fd)):
@@ -90,8 +118,11 @@ def _snapshot(root: Path, rel: Path, *, tree: bool) -> dict[str, str | None]:
             with _open(fd, parts[0], flags | os.O_DIRECTORY) as child:
                 descend(child, parts[1:])
 
-    with _open(None, str(root), flags | os.O_DIRECTORY) as fd:
-        descend(fd, _parts(rel))
+    if root_fd is not None:
+        descend(root_fd, _parts(rel))
+    else:
+        with _open(None, str(root), flags | os.O_DIRECTORY) as fd:
+            descend(fd, _parts(rel))
     return entries
 
 
@@ -116,6 +147,8 @@ class Pins:
     def __init__(self, common: Path) -> None:
         self.directory = common / DIRECTORY
         self.manifest = self.directory / "pins.json"
+        self.generations: dict[str, str] = {}
+        self.worktrees: dict[str, dict[str, list[str]]] = {}
 
     @contextmanager
     def transaction(self, *, create: bool = False) -> Iterator[dict[str, Any]]:
@@ -131,7 +164,13 @@ class Pins:
             try:
                 with _open(fd, self.manifest.name, os.O_RDONLY | os.O_NOFOLLOW) as m:
                     with os.fdopen(os.dup(m), encoding="utf-8") as stream:
-                        pins = json.load(stream)
+                        data = json.load(stream)
+                if data.get("version") == 1:
+                    pins = data["pins"]
+                    self.generations = data["generations"]
+                    self.worktrees = data["worktrees"]
+                else:
+                    pins = data
             except FileNotFoundError:
                 pins = {}
             yield pins
@@ -144,7 +183,15 @@ class Pins:
         ) as stream:
             tmp = Path(stream.name)
             try:
-                json.dump(pins, stream)
+                json.dump(
+                    {
+                        "version": 1,
+                        "pins": pins,
+                        "generations": self.generations,
+                        "worktrees": self.worktrees,
+                    },
+                    stream,
+                )
                 stream.flush()
                 os.fsync(stream.fileno())
                 os.replace(tmp, self.manifest)
@@ -176,14 +223,279 @@ def _matches(pins: dict[str, Any], path: Path, *, subtree: bool = False) -> list
     ]
 
 
+def _matches_disk(root: Path, member: str, saved: dict[str, str | None]) -> bool:
+    try:
+        return _snapshot(root, Path(member), tree=saved[member] is None) == saved
+    except (OSError, OpError):
+        return False
+
+
 def _diverges(root: Path, rule: dict[str, Any]) -> bool:
-    for member, saved in rule.items():
+    return any(not _matches_disk(root, name, saved) for name, saved in rule.items())
+
+
+def _worktrees(root: Path) -> list[Path]:
+    listing = _git(root, "worktree", "list", "--porcelain", "-z")
+    if listing.returncode:
+        raise OpError(
+            "worktrees_unavailable", "Git could not enumerate linked worktrees"
+        )
+    return [
+        Path(os.fsdecode(field.removeprefix(b"worktree ")))
+        for field in listing.stdout.split(b"\0")
+        if field.startswith(b"worktree ")
+    ]
+
+
+def _identity(root: Path) -> str:
+    with _open(None, str(root), DIR_FLAGS) as fd:
+        info = os.fstat(fd)
+    return f"{root}:{info.st_dev}:{info.st_ino}"
+
+
+def _common_hint(marker: Path) -> Path:
+    if marker.is_dir():
+        return marker
+    line = marker.read_text(errors="surrogateescape").rstrip("\n")
+    if not line.startswith("gitdir: "):
+        return marker
+    gitdir = marker.parent / line.removeprefix("gitdir: ")
+    try:
+        return gitdir / (gitdir / "commondir").read_text(
+            errors="surrogateescape"
+        ).rstrip("\n")
+    except FileNotFoundError:
+        return gitdir
+
+
+@dataclass
+class Admission:
+    # common directory -> worktree -> (worktree identity, admitted generations)
+    roots: dict[Path, dict[Path, tuple[str, set[str]]]] = field(default_factory=dict)
+    conflicts: list[str] = field(default_factory=list)
+    controlled: bool = False
+
+
+def admit(cwd: Path, *, controlled: bool = False) -> Admission:
+    admitted = Admission(controlled=controlled)
+    try:
+        _admit(cwd, admitted)
+    except BaseException:
+        release(admitted)
+        raise
+    return admitted
+
+
+def _admit(cwd: Path, admitted: Admission) -> None:
+    """Record divergences before dispatch, including in linked worktrees."""
+    for parent in (cwd, *cwd.parents):
+        marker = parent / ".git"
         try:
-            if _snapshot(root, Path(member), tree=saved[member] is None) != saved:
-                return True
-        except (OSError, OpError):
+            if (
+                not marker.exists()
+                or not (_common_hint(marker) / DIRECTORY / "pins.json").exists()
+            ):
+                continue
+        except FileNotFoundError:
+            continue
+        repo = repository(parent)
+        if repo is None:
+            continue
+        root, common = repo
+        if common in admitted.roots:
+            continue
+        store = Pins(common)
+        with store.transaction() as pins:
+            if not pins:
+                continue
+            if common in _workflow_claims:
+                if admitted.controlled:
+                    raise OpError(
+                        "lock_busy", f"a workflow is already using file pins in {root}"
+                    )
+                continue
+            if admitted.controlled:
+                _workflow_claims.add(common)
+            roots = admitted.roots[common] = {}
+            dirty = False
+            for key in pins:
+                if key not in store.generations:
+                    store.generations[key] = secrets.token_hex(16)
+                    dirty = True
+            for worktree in _worktrees(root):
+                try:
+                    identity = _identity(worktree)
+                except OSError:
+                    continue
+                states = store.worktrees.setdefault(identity, {})
+                for key, rule in pins.items():
+                    generation = store.generations[key]
+                    previous = states.get(generation)
+                    blocked = sorted(
+                        set(previous or ())
+                        | {
+                            name
+                            for name, saved in rule.items()
+                            if not _matches_disk(worktree, name, saved)
+                        }
+                    )
+                    if blocked != previous:
+                        states[generation] = blocked
+                        dirty = True
+                    if blocked and worktree == root:
+                        admitted.conflicts.append(f"{worktree / key}")
+                roots[worktree] = (identity, set(states))
+            if dirty:
+                store.save(pins)
+
+
+def release(admitted: Admission) -> None:
+    if admitted.controlled:
+        for common in admitted.roots:
+            with Pins(common).transaction():
+                _workflow_claims.discard(common)
+
+
+def _rename(stage: int, parent: int, dest: str, flag: int) -> None:
+    rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+    if rename is None:
+        raise OSError(errno.ENOTSUP, "atomic pin replacement is unavailable")
+    if rename(stage, b"entry", parent, os.fsencode(dest), flag):
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), dest)
+
+
+def _parent(root: Path, rel: Path, stack: ExitStack) -> int:
+    fd = stack.enter_context(_open(None, str(root), DIR_FLAGS))
+    for part in _parts(rel)[:-1]:
+        fd = stack.enter_context(_open(fd, part, DIR_FLAGS))
+    return fd
+
+
+def _restore(root: Path, member: str, saved: dict[str, str | None]) -> bool:
+    rel = Path(member)
+    with ExitStack() as stack:
+        parent = _parent(root, rel, stack)
+        try:
+            before = os.stat(rel.name, dir_fd=parent, follow_symlinks=False)
+        except FileNotFoundError:
+            before = None
+        observed: dict[str, os.stat_result] = {}
+        current = (
+            _snapshot(root, rel, tree=True, observed=observed)
+            if before is not None
+            else None
+        )
+        if current == saved:
+            return False
+        if current is not None and (current[member] is None) != (saved[member] is None):
+            raise OpError("lock_conflict", "pin changed entry type; preserved")
+        stage = f".aegis-restore-{secrets.token_hex(12)}"
+        os.mkdir(stage, mode=0o700, dir_fd=parent)
+        stage_fd = stack.enter_context(_open(parent, stage, DIR_FLAGS))
+        staging = Path(f"/proc/self/fd/{stage_fd}")
+        keep = False
+        try:
+            for name, data in saved.items():
+                target = staging / "entry" / Path(name).relative_to(rel)
+                if data is None:
+                    target.mkdir()
+                else:
+                    target.write_bytes(base64.b64decode(data))
+            for name in reversed(list(saved)):
+                info = observed.get(name)
+                if info is not None and not stat.S_ISLNK(info.st_mode):
+                    target = staging / "entry" / Path(name).relative_to(rel)
+                    target.chmod(stat.S_IMODE(info.st_mode) & 0o777)
+            with ExitStack() as check:
+                live_parent = _parent(root, rel, check)
+                if not os.path.samestat(os.fstat(parent), os.fstat(live_parent)):
+                    raise OpError("lock_conflict", "pin parent moved; preserved")
+            latest: dict[str, os.stat_result] = {}
+            if before is not None and (
+                _snapshot(root, rel, tree=True, observed=latest) != current
+                or {k: _signature(v) for k, v in latest.items()}
+                != {k: _signature(v) for k, v in observed.items()}
+            ):
+                raise OpError(
+                    "lock_conflict", "pin changed during reconciliation; preserved"
+                )
+            # NOREPLACE creates a missing pin. EXCHANGE keeps the displaced entry
+            # available in case a writer won the race after the last check.
+            _rename(stage_fd, parent, rel.name, 1 if before is None else 2)
+            if before is not None:
+                keep = True
+                displaced: dict[str, os.stat_result] = {}
+                try:
+                    recovered = _snapshot(
+                        root,
+                        Path("entry"),
+                        tree=True,
+                        root_fd=stage_fd,
+                        observed=displaced,
+                    )
+
+                    def original(name: str) -> str:
+                        return str(rel / Path(name).relative_to("entry"))
+
+                    remapped = {original(k): v for k, v in recovered.items()}
+                    keep = remapped != current or any(
+                        not os.path.samestat(v, observed[original(k)])
+                        for k, v in displaced.items()
+                    )
+                except (OSError, OpError):
+                    pass
+                if keep:
+                    raise OpError(
+                        "lock_conflict",
+                        f"concurrent content retained at {root / rel.parent / stage / 'entry'}",
+                    )
             return True
-    return False
+        finally:
+            if not keep and os.path.samestat(
+                os.fstat(stage_fd), os.stat(stage, dir_fd=parent, follow_symlinks=False)
+            ):
+                shutil.rmtree(stage, dir_fd=parent)
+
+
+def reconcile(admitted: Admission) -> list[str]:
+    """Restore members known clean at admission; report events, not writers."""
+    events = []
+    for common, roots in admitted.roots.items():
+        store = Pins(common)
+        with store.transaction() as pins:
+            if common in _workflow_claims and not admitted.controlled:
+                continue
+            dirty = False
+            for root, (identity, generations) in roots.items():
+                try:
+                    if _identity(root) != identity:
+                        continue
+                except OSError:
+                    continue
+                states = store.worktrees.get(identity, {})
+                for key, rule in pins.items():
+                    generation = store.generations.get(key)
+                    if (
+                        generation is None
+                        or generation not in generations
+                        or generation not in states
+                    ):
+                        continue
+                    blocked = states[generation]
+                    for name, saved in rule.items():
+                        if name in blocked:
+                            continue
+                        try:
+                            if _restore(root, name, saved):
+                                events.append(f"{root / name}: restored")
+                        except (OSError, OpError) as error:
+                            blocked.append(name)
+                            dirty = True
+                            events.append(f"{root / name}: {error}")
+            if dirty:
+                store.save(pins)
+    return events
 
 
 def conflicts(cwd: Path) -> list[str]:
@@ -227,6 +539,9 @@ def change(
             if key not in pins:
                 raise OpError("unknown_lock", f"no lock for selector {key}")
             del pins[key]
+            if generation := store.generations.pop(key, None):
+                for states in store.worktrees.values():
+                    states.pop(generation, None)
             store.save(pins)
             return {"selector": key, "conflicts": []}
         if key in pins:
@@ -256,18 +571,23 @@ def change(
             )
             if encoded_size > 4 * ((LIMIT + 2) // 3):
                 raise OpError("lock_too_large", "a single pin may hold up to 16 MiB")
-        listing = _git(root, "worktree", "list", "--porcelain", "-z")
-        if listing.returncode:
-            raise OpError(
-                "worktrees_unavailable", "Git could not enumerate linked worktrees"
-            )
-        worktrees = [
-            Path(os.fsdecode(field.removeprefix(b"worktree ")))
-            for field in listing.stdout.split(b"\0")
-            if field.startswith(b"worktree ")
-        ]
-        divergent = [str(path) for path in worktrees if _diverges(path, rule)]
+        generation = secrets.token_hex(16)
+        divergent = []
+        for worktree in _worktrees(root):
+            blocked = [
+                name
+                for name, saved in rule.items()
+                if not _matches_disk(worktree, name, saved)
+            ]
+            if blocked:
+                divergent.append(str(worktree))
+            try:
+                identity = _identity(worktree)
+            except OSError:
+                continue
+            store.worktrees.setdefault(identity, {})[generation] = blocked
         pins[key] = rule
+        store.generations[key] = generation
         store.save(pins)
         return {"selector": key, "conflicts": divergent}
 

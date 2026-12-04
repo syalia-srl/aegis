@@ -617,7 +617,8 @@ class Session:
         self.artifacts = Board(self)
         self._file_lock_scan: asyncio.Task[None] | None = None
         self._file_lock_dirty = False
-        self._file_lock_conflicts: set[str] = set()
+        self._file_lock_admission = file_locks.Admission()
+        self._file_lock_notices: list[str] = []
         # The harness version the last untested notice, or a person's "start
         # once", covered (harness_versions.py): a relaunch on it says nothing
         # again. "?" for a version that could not be read. In the meta.
@@ -1337,6 +1338,20 @@ class Session:
             ]
             if extra := "\n\n".join(b for b in blocks if b):
                 text = f"{text}\n\n{extra}"
+        if not steered:
+            if self._file_lock_scan is not None:
+                await self._file_lock_scan
+            self._file_lock_admission = await asyncio.to_thread(
+                file_locks.admit, self.spec.cwd.resolve()
+            )
+            if self._file_lock_admission.conflicts:
+                paths = ", ".join(self._file_lock_admission.conflicts)
+                self._file_lock_notices.append(
+                    f"Existing file lock divergence preserved: {paths}."
+                )
+            if self._file_lock_notices:
+                text += "\n\n" + "\n".join(self._file_lock_notices)
+                self._file_lock_notices.clear()
         record: dict = {"kind": "send", "text": text}
         if inbox:
             record["inbox"] = inbox
@@ -1652,9 +1667,7 @@ class Session:
             return
         self._record({"src": self.harness.src, "line": line}, events)
         if any(isinstance(ev, (ToolOutput, Result)) for ev in events):
-            self._file_lock_dirty = True
-            if self._file_lock_scan is None or self._file_lock_scan.done():
-                self._file_lock_scan = asyncio.create_task(self._observe_file_locks())
+            self._schedule_file_lock_reconciliation()
         changes: dict[str, object] = {}
         tasks = len(self.open_tasks)
         recent, tools, compactions = (
@@ -1739,26 +1752,36 @@ class Session:
         if any(isinstance(ev, Result) for ev in events) and not falling:
             self._turn_over()
 
-    async def _observe_file_locks(self) -> None:
+    def _schedule_file_lock_reconciliation(self) -> None:
+        if not self._file_lock_admission.roots:
+            return
+        self._file_lock_dirty = True
+        if self._file_lock_scan is None or self._file_lock_scan.done():
+            self._file_lock_scan = asyncio.create_task(self._reconcile_file_locks())
+
+    async def _reconcile_file_locks(self) -> None:
         while self._file_lock_dirty:
             self._file_lock_dirty = False
             try:
-                current = set(
-                    await asyncio.to_thread(file_locks.conflicts, self.spec.cwd)
+                events = await asyncio.to_thread(
+                    file_locks.reconcile, self._file_lock_admission
                 )
             except (OSError, ValueError, OpError) as e:
-                log.warning("%s: could not check file locks: %s", self.handle, e)
+                log.warning("%s: could not reconcile file locks: %s", self.handle, e)
                 return
-            new = current - self._file_lock_conflicts
-            self._file_lock_conflicts = current
-            if new and not self.archived:
-                paths = ", ".join(sorted(new))
-                self._record(
-                    {
-                        "kind": "file_lock_conflict",
-                        "text": f"File lock conflict: {paths}. Disk changes preserved; writer unknown.",
-                    }
+            if events and not self.archived:
+                notice = (
+                    f"File lock reconciliation: {'; '.join(events)}. Writer unknown."
                 )
+                self._record({"kind": "file_lock_conflict", "text": notice})
+                if (
+                    self.status == "working"
+                    and self.harness.steers_notices
+                    and self._proc is not None
+                ):
+                    await self._steer(notice)
+                else:
+                    self._file_lock_notices.append(notice)
 
     def _steer_owed(self) -> None:
         """What the session is owed goes into the running turn: this tool
@@ -1878,6 +1901,7 @@ class Session:
         return self._fall_to
 
     def _on_exit(self, code: int, stderr_tail: list[str]) -> None:
+        self._schedule_file_lock_reconciliation()
         if self._stopping:
             return
         self._proc = None

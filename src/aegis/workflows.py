@@ -2272,15 +2272,21 @@ class Workflows:
                 watch = asyncio.create_task(self._watch_progress(st, inst, *progress))
             seen = self._seen_out[(st.run, inst)] = {}
             cwd = self._cwd(st)
-            before = await asyncio.to_thread(file_locks.conflicts, Path(cwd))
-            if before:
-                raise OpError(
-                    "lock_conflict", f"Existing file lock conflict: {', '.join(before)}"
-                )
+            admitted = await asyncio.to_thread(
+                file_locks.admit, Path(cwd).resolve(), controlled=True
+            )
             try:
-                code, out, err = await run_sh(cmd, cwd, pid, env, seen)
+                if admitted.conflicts:
+                    raise OpError(
+                        "lock_conflict",
+                        f"Existing file lock conflict: {', '.join(admitted.conflicts)}",
+                    )
+                try:
+                    code, out, err = await run_sh(cmd, cwd, pid, env, seen)
+                finally:
+                    after = await asyncio.to_thread(file_locks.reconcile, admitted)
             finally:
-                after = await asyncio.to_thread(file_locks.conflicts, Path(cwd))
+                await asyncio.to_thread(file_locks.release, admitted)
             if after:
                 status = f"Shell exited {code}. " if code else ""
                 raise OpError(
