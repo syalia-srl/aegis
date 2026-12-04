@@ -16,7 +16,8 @@ li { margin-block: .4rem; }
 <main>
 <h1>Aegis file locks</h1>
 <p>Draft implementation for issue 1216. The current patch implements pin
-management, Files guards, and non-destructive conflict reporting.</p>
+management, Files guards, restoration of admitted pins, and evidence for
+a subset of writes in controlled workflow shell commands.</p>
 <h2>Pin identity and storage</h2>
 <p>One Git common directory names a repository. A manifest records normalized
 selectors, current file bytes, and explicit directories with their recursive
@@ -24,25 +25,27 @@ membership. A glob expands once. File changes that have yet to be committed
 are captured from disk. Linked worktrees share the file under Git metadata,
 including those created after the pin.</p>
 <p>Pin capture walks descriptor-relative components without following links.
-A changed entry fails the snapshot. An existing or newly discovered mismatch
-is reported and left in place. Unlock removes the manifest entry.</p>
+A changed entry fails the snapshot. A mismatch at lock or admission is
+preserved for that worktree and pin generation. Unlock removes the
+manifest entry and invalidates outstanding admissions for it.</p>
 <h2>Authorization and enforcement</h2>
 <p>The Files editor and composer use the local browser principal. Shell
 commands speak the loopback browser protocol with an explicit admin credential
 file. The agent MCP token does not carry this authority. Processes sharing the
 server's OS identity retain that identity's filesystem access.</p>
 <p>Files refuses a write that touches a pin. Workflow shell steps check at the
-main command's boundaries. Sessions sample on normalized tool output and
-turn results. A sample reports a persistent mismatch and an unknown writer.
+main command's boundaries. Sessions reconcile on normalized tool output and
+turn results. Reconciliation publishes a complete staged file or directory at
+once and reports unsafe drift. The workflow shell can trace positive writes
+by its child processes independently of those filesystem observations.
 An agent can still expose transient contents to another process.</p>
 <h2>Remaining acceptance criteria</h2>
 <ul>
 <li>Trace actual per-call writes across the supported harnesses, direct MCP
 writes, worker and workflow paths, and detached descendants. A transcript
 result or a filesystem difference does not prove a writer.</li>
-<li>Develop a restoration transaction that preserves all concurrent and
-preexisting work, including links, unrelated children of moved trees, and
-in-flight writes. Measure how long a concurrent reader can see changed bytes.</li>
+<li>Cover arbitrary concurrent writes through old open descriptors and
+measure how long a concurrent reader can see changed bytes.</li>
 <li>Carry proven call identity into one strike per call, include self-restoring
 edits, and terminate the responsible agent on the third strike. Verify that
 the terminal error reaches the worker or workflow caller.</li>

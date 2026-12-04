@@ -617,6 +617,7 @@ class Session:
         self.artifacts = Board(self)
         self._file_lock_scan: asyncio.Task[None] | None = None
         self._file_lock_dirty = False
+        self._file_lock_turn_finishing = False
         self._file_lock_admission = file_locks.Admission()
         self._file_lock_notices: list[str] = []
         # The harness version the last untested notice, or a person's "start
@@ -1736,7 +1737,7 @@ class Session:
                     if ev.is_error and not interrupting
                     else None
                 )
-                if not falling:
+                if not falling and not self._file_lock_admission.roots:
                     changes["status"] = "idle"
                 if not ev.is_error:
                     changes["restart_continues"] = 0
@@ -1750,6 +1751,20 @@ class Session:
             self._publish_now()  # waiting on a background task shows on the card
             self._host.status_changed(self)
         if any(isinstance(ev, Result) for ev in events) and not falling:
+            if self._file_lock_admission.roots:
+                self._file_lock_turn_finishing = True
+                asyncio.create_task(self._finish_reconciled_turn(self._proc))
+            else:
+                self._turn_over()
+
+    async def _finish_reconciled_turn(self, proc: Process | None) -> None:
+        try:
+            if self._file_lock_scan is not None:
+                await self._file_lock_scan
+        finally:
+            self._file_lock_turn_finishing = False
+        if proc is self._proc and not self._stopping and not self.archived:
+            self._set(status="idle")
             self._turn_over()
 
     def _schedule_file_lock_reconciliation(self) -> None:
@@ -1776,6 +1791,7 @@ class Session:
                 self._record({"kind": "file_lock_conflict", "text": notice})
                 if (
                     self.status == "working"
+                    and not self._file_lock_turn_finishing
                     and self.harness.steers_notices
                     and self._proc is not None
                 ):

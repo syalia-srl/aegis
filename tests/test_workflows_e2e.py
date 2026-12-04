@@ -308,3 +308,101 @@ root:
     ), result.story
     assert pin.read_text() == "before"
     assert (tmp_path / target).read_text() == "before"
+
+
+async def test_workflow_traces_background_child_that_restores_bytes_and_mtime(
+    world, tmp_path
+):
+    from aegis.file_lock_trace import executable
+
+    from .test_file_locks import git
+
+    if executable() is None:
+        pytest.skip("local strace could not trace a child")
+    git(tmp_path, "init")
+    pin = tmp_path / "pinned.txt"
+    pin.write_text("before")
+    baseline_mtime = pin.stat().st_mtime_ns
+    await world.app.registry.call("fs.lock", {"path": "pinned.txt", "action": "lock"})
+    main = await world.spawn()
+    definition = """
+id: lock-check
+title: Lock check
+say: Check a changed pin.
+root:
+  id: change
+  say: Change and restore a pinned file.
+  sh: touch -r pinned.txt clock; (printf changed > pinned.txt; printf before > pinned.txt; touch -r clock pinned.txt) & wait
+"""
+    run = ok(await turn(main, mcp("workflow_arm", definition=definition, args={})))[
+        "run"
+    ]
+    await world.app.registry.call("workflow.approve", {"run": run})
+    result = await give_up(world, run)
+    assert result.status == "failed"
+    assert any(
+        "Workflow command wrote" in str(row) and str(pin) in str(row)
+        for row in result.story
+    )
+    assert pin.read_text() == "before"
+    assert pin.stat().st_mtime_ns == baseline_mtime
+
+
+async def test_queue_worker_reconciles_before_its_completion_callback(world, tmp_path):
+    from .test_file_locks import git
+
+    git(tmp_path, "init")
+    pin = tmp_path / "pinned.txt"
+    pin.write_text("before")
+    await world.app.registry.call("fs.lock", {"path": "pinned.txt", "action": "lock"})
+    owner = await world.spawn()
+    result = ok(
+        await turn(
+            owner,
+            mcp(
+                "queue_enqueue",
+                queue="general",
+                payload="/sh printf changed > pinned.txt; exit 7",
+            ),
+        )
+    )
+    task = world.app.queues.tasks[result["task_id"]]
+    await until(lambda: task.status == "completed", timeout=12)
+    assert pin.read_text() == "before"
+    entries = world.app.sessions.transcript(task.worker)()["entries"]
+    assert any(
+        "restored. Writer unknown." in (entry.get("summary") or "") for entry in entries
+    )
+
+
+async def test_workflow_observer_does_not_get_credit_for_external_write(
+    world, tmp_path
+):
+    from .test_file_locks import git
+
+    git(tmp_path, "init")
+    pin = tmp_path / "pinned.txt"
+    pin.write_text("before")
+    await world.app.registry.call("fs.lock", {"path": "pinned.txt", "action": "lock"})
+    main = await world.spawn()
+    definition = """
+id: lock-check
+title: Lock check
+say: Check for a pin change.
+root:
+  id: observe
+  say: Wait for an external writer before reading the pin.
+  sh: touch ready; until test -f observed; do sleep .02; done; cat pinned.txt
+"""
+    run = ok(await turn(main, mcp("workflow_arm", definition=definition, args={})))[
+        "run"
+    ]
+    await world.app.registry.call("workflow.approve", {"run": run})
+    await until((tmp_path / "ready").exists, timeout=5)
+    pin.write_text("external")
+    (tmp_path / "observed").touch()
+    result = await give_up(world, run)
+    assert result.status == "failed"
+    assert any("restored" in str(row) for row in result.story)
+    assert all("Workflow command wrote" not in str(row) for row in result.story)
+    assert pin.read_text() == "before"

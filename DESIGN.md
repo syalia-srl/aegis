@@ -1981,9 +1981,26 @@ conflict, and local browser authorization covers both the editor and composer.
 The loopback CLI uses the browser protocol with an explicit admin credential
 file. Session MCP credentials carry a different identity and cannot mutate pins.
 
-Checks at lock creation read existing linked worktrees. Later Files status,
-normalized session output and workflow shell boundaries check the current
-checkout, so a worktree created after locking uses the same manifest.
-Checks preserve divergence in place. Tool events and checkout scans cannot
-prove who changed a file or identify a self-restoring edit. Automatic repair
-and per-call enforcement remain open.
+Pin creation records the initial state of each linked worktree. Admission
+checks that state again before dispatch and records divergent members in
+the Git-common manifest, keyed by worktree identity and pin generation.
+Unlock invalidates admissions for that generation. Reconciliation visits
+clean, admitted members in the launch repository and linked worktrees.
+A completed workflow shell reconciles even on a nonzero exit. Session and
+worker reconciliation runs on normalized output, with turn completion
+waiting for the final scan. These scans describe filesystem changes.
+
+Replacement stages the complete member on the same filesystem and uses
+descriptor-relative Linux rename operations to publish it. A missing entry
+uses no-replace semantics. An existing entry is exchanged and its previous
+contents are inspected before cleanup. Unsafe entries and newly detected
+divergences are preserved. Reconciliation operates at dispatch boundaries,
+so direct writers and concurrent readers can still observe transient bytes.
+
+The main workflow shell launcher can run under strace when a local probe
+confirms support. Positive traced fd writes on admitted pinned paths can
+be assigned to that command even when bytes and mtime are restored.
+The trace includes the command's descendants. This evidence is limited
+to supported write syscalls and unambiguous path renderings. Native
+harness output carries no equivalent writer identity. Workflow probes,
+progress commands and per-call strike enforcement remain open.
