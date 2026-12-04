@@ -679,6 +679,7 @@ export class Files {
       '<div class="fbar"><button class="btn tbtn" type="button" title="Folders" aria-label="Folders"><svg class="ic i-folder" aria-hidden="true"><use href="#g-folder"/></svg></button>' +
       '<span class="crumbs"></span><span class="dirty" title="Unsaved changes" hidden><svg class="ic i-dot" aria-hidden="true"><use href="#g-dot"/></svg></span>' +
       '<span class="gap"></span><button class="btn pick" type="button" title="Open a file (Alt+O)">Alt+O</button>' +
+      '<button class="btn pin-file" type="button" hidden>Lock</button>' +
       '<button class="btn primary save" type="button" disabled>Save</button></div>' +
       '<div class="fbody"><nav class="ftree"></nav><div class="fmain">' +
       '<div class="fbanner" role="alert" hidden><span class="t"></span>' +
@@ -692,6 +693,7 @@ export class Files {
     this.tree = new FileTree(this.$(".ftree"), conn, this);
     this.$(".tbtn").addEventListener("click", () => this.drawer(!box.hasAttribute("data-drawer")));
     this.$(".pick").addEventListener("click", () => onPick());
+    this.$(".pin-file").addEventListener("click", () => this.togglePin());
     this.$(".save").addEventListener("click", () => this.save());
     // A selection in the editor or the rendered Markdown, and a right-click in
     // the latter: the editor keeps the browser's menu, with its paste.
@@ -801,6 +803,8 @@ export class Files {
   }
 
   close() {
+    this.pin = null;
+    this.$(".pin-file").hidden = true;
     this.annotation?.destroy();
     this.annotation = null;
     this.shown = null;
@@ -838,6 +842,7 @@ export class Files {
     try {
       const st = await this.conn.call("fs.stat", { path }).catch((e) => e);
       if (stale()) return;
+      void this.refreshPin(path);
       if (st instanceof Error) {
         if (st.code === "not_found" && !this.ed) {
           this.close();
@@ -911,6 +916,7 @@ export class Files {
     this.hash = r.hash;
     this.stat = { size: r.size, mtime: r.mtime };
     this.kind = r.kind;
+    void this.refreshPin(path);
     if (r.text === undefined) {
       const stage = this.preview(r);
       pane.append(stage);
@@ -1139,9 +1145,42 @@ export class Files {
     this.load(w.path, w.line);
   }
 
+  async refreshPin(path) {
+    const pin = await this.conn.call("fs.lock", { path, action: "status" }).catch(() => null);
+    if (path !== this.path) return;
+    this.pin = pin;
+    const button = this.$(".pin-file");
+    button.hidden = !pin?.available;
+    button.disabled = !!pin?.locks.length && !pin.direct;
+    button.textContent = pin?.direct ? "Unlock" : pin?.locks.length ? "Locked" : "Lock";
+    button.title = pin?.conflicts.length
+      ? `Lock conflict: ${pin.conflicts.join(", ")}`
+      : pin?.locks.join(", ") || "Lock the current bytes on disk";
+    this.mark(this.dirty());
+  }
+
+  async togglePin() {
+    const path = this.path;
+    if (!path || !this.pin) return;
+    const action = this.pin.direct ? "unlock" : "lock";
+    if (action === "lock" && this.dirty()) {
+      if (!await ask("Lock the bytes on disk? Unsaved editor changes are excluded.", { ok: "Lock" })) return;
+      if (this.path !== path) return;
+    }
+    try {
+      const result = await this.conn.call("fs.lock", { path, action });
+      if (result.conflicts.length) {
+        this.toast(`Conflicting worktrees: ${result.conflicts.join(", ")}`, { kind: "error" });
+      }
+      await this.refreshPin(path);
+    } catch (e) {
+      this.toast(e.message, { kind: "error" });
+    }
+  }
+
   mark(dirty) {
     this.$(".dirty").hidden = !dirty;
-    this.$(".save").disabled = !this.ed || this.readOnly || !dirty;
+    this.$(".save").disabled = !this.ed || this.readOnly || !dirty || !!this.pin?.locks.length;
   }
 
   // True when the buffer is on disk afterwards.

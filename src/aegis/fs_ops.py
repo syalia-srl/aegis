@@ -34,13 +34,13 @@ import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from urllib.parse import quote
 
 from pydantic import BaseModel
 
 from . import launch
-from . import files, fs_trash
+from . import file_locks, files, fs_trash
 from .fs_index import FsIndex, _is_repo, ignore_dir, ignore_file
 from .fs_paths import Place, resolve
 from .ops import Caller, NoParams, OpError
@@ -64,6 +64,11 @@ _MAYBE_TEXT = ("other", "audio", "video")
 class FsPath(BaseModel):
     model_config = {"extra": "forbid"}
     path: str
+
+
+class FsLock(FsPath):
+    action: Literal["status", "lock", "unlock"]
+    cwd: str | None = None
 
 
 class FsList(BaseModel):
@@ -353,6 +358,7 @@ def _mkdir(place: Place, rel: str) -> None:
     path = resolve(place.root, place.guard, rel, must_exist=False)
     if path.exists() or path.is_symlink():
         raise OpError("exists", f"{rel} already exists")
+    file_locks.guard_write(path)
     path.mkdir()
 
 
@@ -364,6 +370,8 @@ def _move(place: Place, rel: str, to: str) -> int:
     if dst.exists() or dst.is_symlink():
         raise OpError("exists", f"{to} already exists")
     size = fs_trash.count(src)[1]
+    file_locks.guard_write(src, subtree=True)
+    file_locks.guard_write(dst, subtree=True)
     shutil.move(src, dst)
     return size
 
@@ -371,6 +379,7 @@ def _move(place: Place, rel: str, to: str) -> int:
 def _restore(place: Place, trash_id: str) -> tuple[str, int]:
     rel = fs_trash.manifest(place.trash, trash_id)["path"]
     dest = resolve(place.root, place.guard, rel, must_exist=False)
+    file_locks.guard_write(dest, subtree=True)
     fs_trash.restore(place.trash, trash_id, dest)
     return rel, fs_trash.count(dest)[1]
 
@@ -386,7 +395,7 @@ def register_fs_ops(app: App) -> tuple[FsIndex, Tickets]:
     tickets = Tickets()
     # One save at a time, so two saves on the same base cannot both pass the
     # hash check (_save).
-    writing = asyncio.Lock()
+    writing = app.file_writes
     log_path = state / "fs-log.jsonl"
 
     def index_of(place: Place) -> FsIndex:
@@ -410,6 +419,44 @@ def register_fs_ops(app: App) -> tuple[FsIndex, Tickets]:
         """Every listed file under the root with its mtime in ms, newest first."""
         entries = await index_of(app.place_of(caller)).entries()
         return {"files": [[rel, m] for rel, m in entries]}
+
+    @r.op("fs.lock", FsLock, local=True)
+    async def lock(p: FsLock, caller: Caller):
+        """Read or change the file's repository pin."""
+        place = app.place_of(caller)
+
+        def apply():
+            if p.cwd is not None:
+                root = place.root.resolve()
+                cwd = Path(p.cwd)
+                if not cwd.is_relative_to(root):
+                    raise OpError(
+                        "outside_root", "the shell is outside the server's root"
+                    )
+                rel = cwd.relative_to(root)
+                if rel.parts:
+                    cwd = resolve(root, place.guard, str(rel))
+                return file_locks.change(
+                    cwd, p.path, p.action, guard=place.guard.resolve()
+                )
+            path = resolve(place.root, place.guard, p.path, must_exist=False)
+            if path != place.root.resolve() / Path(p.path):
+                raise OpError(
+                    "bad_lock_path", "file locks require a path without links"
+                )
+            return file_locks.change(
+                path.parent,
+                path.name,
+                p.action,
+                literal=True,
+                guard=place.guard.resolve(),
+            )
+
+        try:
+            async with writing:
+                return await asyncio.to_thread(apply)
+        except (OSError, ValueError) as e:
+            raise OpError("file_lock_error", str(e)) from e
 
     @r.op("fs.read", FsPath, local=True, server=True, access="read")
     async def read(p: FsPath, caller: Caller):
@@ -464,6 +511,7 @@ def register_fs_ops(app: App) -> tuple[FsIndex, Tickets]:
 
         def save():
             path = resolve(place.root, place.guard, p.path, must_exist=False)
+            file_locks.guard_write(path)
             return _save(path, p.path, data, p.base)
 
         async with writing:
@@ -519,7 +567,9 @@ def register_fs_ops(app: App) -> tuple[FsIndex, Tickets]:
         who = r.who(caller).name
 
         def delete():
-            return fs_trash.delete(place.trash, _entry(place, p.path), p.path, who)
+            path = _entry(place, p.path)
+            file_locks.guard_write(path, subtree=True)
+            return fs_trash.delete(place.trash, path, p.path, who)
 
         async with writing:
             t = await asyncio.to_thread(delete)

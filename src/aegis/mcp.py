@@ -253,7 +253,9 @@ aegis's help pages say how to use its tools, commands and features, for the \
 version you are running. Before you answer a question about how to do \
 something in aegis, or start work with an aegis feature you have not used in \
 this session ({features}), call help_search \
-with what you want to do, then help_read the section it points to.
+with what you want to do, then help_read the section it points to. If a \
+repository file is pinned, ask the person before changing it. Search help \
+for file locks when you encounter a pin conflict.
 
 """
 

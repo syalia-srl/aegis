@@ -43,6 +43,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from . import file_lock_native, file_lock_trace, file_locks
 from . import attachments, cache, harness_versions, launch as launching, restarts
 from . import layout as canvas
 from .artifacts import ArtifactError, Board
@@ -58,6 +59,7 @@ from .claude.stream import (
     Result,
     Title,
     ToolCall,
+    ToolOutput,
 )
 from .harness import CONTAINS, Launch, Process, harness_for, isolated_dirs
 from .meta import MetaStore
@@ -448,6 +450,7 @@ class Session:
         recap_cost_usd: float = 0.0,
         btw_cost_usd: float = 0.0,
         last_exit: dict | None = None,
+        pin_calls: list[str] | None = None,
         restart_continues: int = 0,
         quota_paused: str | None = None,
         notices_sent: dict[str, str] | None = None,
@@ -613,6 +616,13 @@ class Session:
         # The current process's catalog; None as a result when it did not answer.
         self.catalog_task: asyncio.Task[Catalog | None] | None = None
         self.artifacts = Board(self)
+        self._native_shells: file_lock_native.NativeShells | None = None
+        self._pin_calls = list(pin_calls or ())
+        self._file_lock_scan: asyncio.Task[None] | None = None
+        self._file_lock_dirty = False
+        self._file_lock_turn_finishing = False
+        self._file_lock_admission = file_locks.Admission()
+        self._file_lock_notices: list[str] = []
         # The harness version the last untested notice, or a person's "start
         # once", covered (harness_versions.py): a relaunch on it says nothing
         # again. "?" for a version that could not be read. In the meta.
@@ -679,6 +689,7 @@ class Session:
             "pid": self.pid,
             "pid_started": self._pid_started if self._proc else None,
             "last_exit": self.last_exit,
+            "pin_calls": self._pin_calls,
             "restart_continues": self.restart_continues,
             "quota_paused": self.quota_paused,
             "notices_sent": self.notices_sent,
@@ -887,7 +898,13 @@ class Session:
             if not self.running:
                 await self._start_process()
 
+    @property
+    def pin_limit(self) -> bool:
+        return len(self._pin_calls) >= 3
+
     async def _start_process(self) -> None:
+        if self.pin_limit:
+            raise OpError("lock_strike_limit", file_lock_native.LIMIT_MESSAGE)
         self._generation += 1
         generation = self._generation
 
@@ -942,6 +959,23 @@ class Session:
             attachments.ensure_inbox, self.state_root, self.log_id
         )
         self.exit_via = launching.resolve_via(self.spec.agent)
+        native = None
+        if (
+            self.harness.name in {"claude-code", "codex", "opencode"}
+            and self.spec.permission == "full"
+            and self.spec.harness_tools
+            and (tracer := await asyncio.to_thread(file_lock_trace.executable))
+        ):
+            native = file_lock_native.NativeShells(self, tracer)
+            try:
+                await native.start()
+            except OSError:
+                native.close()
+                native = None
+                log.exception(
+                    "%s: could not start the file lock invocation listener", self.handle
+                )
+        self._native_shells = native
         proc = self.harness.process(
             Launch(
                 via=self.exit_via,
@@ -961,19 +995,38 @@ class Session:
                 log_id=self.log_id,
                 keep_harness_tools=self.spec.keep_harness_tools,
                 knowledge_native=self.spec.knowledge_native,
-                env=self.host_env,
+                env={
+                    **self.host_env,
+                    **(
+                        {file_lock_native.SOCKET_ENV: str(native.path)}
+                        if native and self.harness.name == "codex"
+                        else {}
+                    ),
+                },
                 extra_mcp=extra_mcp,
                 harness_tools=self.spec.harness_tools,
                 home=home,
+                pin_hook=native.claude_hook
+                if native and self.harness.name == "claude-code"
+                else None,
+                pin_plugin=native.opencode_plugin()
+                if native and self.harness.name == "opencode"
+                else None,
                 web=self._host.web_bridge(self),
             )
         )
         # Before the start: a harness can speak while it starts (OpenCode's
         # session.created), and a line read while stopping is dropped.
         self._stopping = False
-        await proc.start()
+        try:
+            await proc.start()
+        except BaseException:
+            self._close_native_shells()
+            raise
         self._proc = proc
         self._pid_started = restarts.started_at(proc.pid) if proc.pid else None
+        if native is not None and proc.pid is not None:
+            native.root = (proc.pid, self._pid_started)
         self.last_exit = None
         self.catalog_task = asyncio.create_task(self._fetch_catalog(proc))
         self.open_tasks.clear()
@@ -1332,6 +1385,25 @@ class Session:
             ]
             if extra := "\n\n".join(b for b in blocks if b):
                 text = f"{text}\n\n{extra}"
+        if not steered:
+            if self._file_lock_scan is not None:
+                await self._file_lock_scan
+            cwd = self.spec.cwd.resolve()
+            self._file_lock_admission = (
+                await asyncio.to_thread(file_locks.admit, cwd)
+                if file_locks.has_pins(cwd)
+                else file_locks.Admission()
+            )
+            if self._native_shells is not None:
+                self._native_shells.enable(bool(self._file_lock_admission.members))
+            if self._file_lock_admission.conflicts:
+                paths = ", ".join(self._file_lock_admission.conflicts)
+                self._file_lock_notices.append(
+                    f"Existing file lock divergence preserved: {paths}."
+                )
+            if self._file_lock_notices:
+                text += "\n\n" + "\n".join(self._file_lock_notices)
+                self._file_lock_notices.clear()
         record: dict = {"kind": "send", "text": text}
         if inbox:
             record["inbox"] = inbox
@@ -1433,16 +1505,26 @@ class Session:
         self._metas.write(self.meta())
 
     # -- internals ---------------------------------------------------------
+    def _close_native_shells(self) -> None:
+        listener, self._native_shells = self._native_shells, None
+        if listener is not None:
+            listener.close()
+
     async def _end_process(self) -> None:
         if self._interrupt_timer:
             self._interrupt_timer.cancel()
         if self.catalog_task is not None and not self.catalog_task.done():
             self.catalog_task.cancel()
+        if self._native_shells is not None:
+            self._native_shells.stop()
         proc, self._proc = self._proc, None
-        if proc is not None:
-            self._stopping = True
-            await proc.terminate()
-            self._host.released(self)
+        try:
+            if proc is not None:
+                self._stopping = True
+                await proc.terminate()
+                self._host.released(self)
+        finally:
+            self._close_native_shells()
 
     async def _interrupt_deadline(self) -> None:
         await asyncio.sleep(self._interrupt_timeout)
@@ -1626,7 +1708,7 @@ class Session:
             log.exception("%s: a line from the harness was dropped", self.handle)
 
     def _take_line(self, line: str) -> None:
-        if self._stopping:
+        if self._stopping or self.pin_limit:
             return
         fold = self.fold()
         events = fold.parse(self.harness.src, line)
@@ -1646,6 +1728,8 @@ class Session:
             )
             return
         self._record({"src": self.harness.src, "line": line}, events)
+        if any(isinstance(ev, (ToolOutput, Result)) for ev in events):
+            self._schedule_file_lock_reconciliation()
         changes: dict[str, object] = {}
         tasks = len(self.open_tasks)
         recent, tools, compactions = (
@@ -1714,7 +1798,7 @@ class Session:
                     if ev.is_error and not interrupting
                     else None
                 )
-                if not falling:
+                if not falling and not self._file_lock_admission.roots:
                     changes["status"] = "idle"
                 if not ev.is_error:
                     changes["restart_continues"] = 0
@@ -1728,7 +1812,87 @@ class Session:
             self._publish_now()  # waiting on a background task shows on the card
             self._host.status_changed(self)
         if any(isinstance(ev, Result) for ev in events) and not falling:
+            if self._file_lock_admission.roots:
+                self._file_lock_turn_finishing = True
+                asyncio.create_task(self._finish_reconciled_turn(self._proc))
+            else:
+                self._turn_over()
+
+    async def _finish_reconciled_turn(self, proc: Process | None) -> None:
+        try:
+            if self._file_lock_scan is not None:
+                await self._file_lock_scan
+        finally:
+            self._file_lock_turn_finishing = False
+        if proc is self._proc and not self._stopping and not self.archived:
+            self._set(status="idle")
             self._turn_over()
+
+    async def _native_pin_result(
+        self, call: str, admission: file_locks.Admission, writes: list[str]
+    ) -> str:
+        # The listener issues this after the traced child has exited, before
+        # the tool returns to the model. A tool ID only deduplicates evidence.
+        if self._file_lock_admission is not admission or self.archived:
+            return ""
+        if self.pin_limit:
+            return file_lock_native.LIMIT_MESSAGE
+        if not writes or call in self._pin_calls:
+            return ""
+        writes = await asyncio.to_thread(file_locks.active_writes, admission, writes)
+        if not writes:
+            return ""
+        await asyncio.to_thread(file_locks.reconcile, admission)
+        if self.pin_limit or call in self._pin_calls:
+            return ""
+        self._pin_calls.append(call)
+        notice = f"File lock strike {len(self._pin_calls)}/3. Traced writes: {', '.join(writes)}."
+        if self.pin_limit:
+            notice += f" {file_lock_native.LIMIT_MESSAGE}"
+        self._metas.write(self.meta())
+        self._record({"kind": "file_lock_conflict", "text": notice, "call": call})
+        if self.pin_limit:
+            asyncio.create_task(self._stop_for_file_locks())
+        return notice
+
+    async def _stop_for_file_locks(self) -> None:
+        await self._end_process()
+        self.open_tasks.clear()
+        self.turn_failed = file_lock_native.LIMIT_MESSAGE
+        self._set(status="asleep", asleep_why="file_lock_strikes")
+        self._host.exited(self, 126, [self.turn_failed])
+
+    def _schedule_file_lock_reconciliation(self) -> None:
+        if not self._file_lock_admission.roots:
+            return
+        self._file_lock_dirty = True
+        if self._file_lock_scan is None or self._file_lock_scan.done():
+            self._file_lock_scan = asyncio.create_task(self._reconcile_file_locks())
+
+    async def _reconcile_file_locks(self) -> None:
+        while self._file_lock_dirty:
+            self._file_lock_dirty = False
+            try:
+                events = await asyncio.to_thread(
+                    file_locks.reconcile, self._file_lock_admission
+                )
+            except (OSError, ValueError, OpError) as e:
+                log.warning("%s: could not reconcile file locks: %s", self.handle, e)
+                return
+            if events and not self.archived:
+                notice = (
+                    f"File lock reconciliation: {'; '.join(events)}. Writer unknown."
+                )
+                self._record({"kind": "file_lock_conflict", "text": notice})
+                if (
+                    self.status == "working"
+                    and not self._file_lock_turn_finishing
+                    and self.harness.steers_notices
+                    and self._proc is not None
+                ):
+                    await self._steer(notice)
+                else:
+                    self._file_lock_notices.append(notice)
 
     def _steer_owed(self) -> None:
         """What the session is owed goes into the running turn: this tool
@@ -1848,8 +2012,12 @@ class Session:
         return self._fall_to
 
     def _on_exit(self, code: int, stderr_tail: list[str]) -> None:
+        self._schedule_file_lock_reconciliation()
         if self._stopping:
             return
+        if self.pin_limit:
+            return  # the strike supervisor reports the terminal reason
+        self._close_native_shells()
         self._proc = None
         self._host.released(self)
         self.open_tasks.clear()

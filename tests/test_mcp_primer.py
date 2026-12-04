@@ -10,10 +10,10 @@ from aegis.mcp import primer
 from aegis.scopes import ANY, GROUPS, TOOLS, Scope
 
 # SHA-256 of the unscoped primer for this session, without and with the
-# browsers paragraph. The baseline includes the current Send audio gesture.
+# browsers paragraph. The baseline includes guidance on file pins.
 BASELINE = {
-    False: "baf57bc7e6a9f3bd0c92f3dc5a5010a38d705905f71018a7d55e21f98155b180",
-    True: "304ffe0b3e9445e66d5ba28b2faf8ae3a5c45ca94ab197c55ca4d330672981b9",
+    False: "c426b3f6a00c0edee787731e2514e9aa9d925d6ac9e84ac545125e19c719132f",
+    True: "f4abc862a385d15fa47dd9520776e382b3a913d3b97e5af1cdc17a79af7e2be9",
 }
 
 

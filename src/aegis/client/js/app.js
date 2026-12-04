@@ -2862,6 +2862,11 @@ async function sendLine(text, fromComposer, attachments = [], target = focused()
   const call = app.callFor(s.key, "session.send", params);
   const sent = (r) => {
     unconfirmed.delete(s.key);
+    if (/^\/(lock|unlock)\s/.test(text) && r?.selector) {
+      const verb = text.startsWith("/unlock") ? "Unlocked" : "Locked";
+      const conflict = r.conflicts.length ? `. Conflicting worktrees: ${r.conflicts.join(", ")}` : "";
+      toast(`${verb} ${r.selector}${conflict}`);
+    }
     if (/^\/model\s/.test(text)) menu.forget(s.key); // its efforts may differ
     if (fromComposer) {
       localStorage.removeItem(`aegis.draft.${s.key}`);

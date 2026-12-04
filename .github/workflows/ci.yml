@@ -66,6 +66,11 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
+      - run: sudo apt-get update -q && sudo apt-get install -yq strace
+      - name: workflow file-lock strikes
+        run: |
+          strace -f -qq --kill-on-exit -o /dev/null /bin/true
+          uv run pytest -q -o addopts="" tests/test_workflows_e2e.py -k third_pin_strike
       - run: uv run pytest -q -n auto -m "not slow and not live and not quarantine" --cov=aegis --cov-report=
       - name: coverage summary
         if: always()

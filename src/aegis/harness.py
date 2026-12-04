@@ -96,6 +96,8 @@ class Launch:
     # An isolated session's own config directory (isolated_dirs); None reads
     # the person's, as every other session does.
     home: Path | None = None
+    pin_hook: str | None = None
+    pin_plugin: str | None = None
     # The host's private, session-bound browser bridge, for a web harness.
     web: Callable[[str, dict], Awaitable[dict]] | None = None
 

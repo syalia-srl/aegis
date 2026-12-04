@@ -401,6 +401,14 @@ class _fs:
         """Every listed file under the root with its mtime in ms, newest first."""
     async def list(self, *, dir: str = ..., ignored: bool = ...) -> Any:
         """One folder's entries, folders first, each alphabetical; ignored ones only when asked for, except a folder holding a repository."""
+    async def lock(
+        self,
+        *,
+        path: str,
+        action: Literal["status", "lock", "unlock"],
+        cwd: str | None = ...,
+    ) -> Any:
+        """Read or change the file's repository pin."""
     async def mkdir(self, *, path: str) -> Any:
         """Create a folder; refuses a name that exists."""
     async def move(self, *, path: str, to: str) -> Any:

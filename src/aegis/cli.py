@@ -915,6 +915,78 @@ def token_revoke(
     typer.echo(new)
 
 
+async def _lock_request(port: int, token: str, params: dict) -> dict:
+    import json
+
+    from websockets.asyncio.client import connect
+    from websockets.typing import Origin
+
+    from .links import PROTO
+    from .ops import OpError
+
+    host = f"127.0.0.1:{port}"
+    async with connect(f"ws://{host}/ws", origin=Origin(f"http://{host}")) as ws:
+        await ws.send(json.dumps({"t": "hello", "proto": PROTO, "token": token}))
+        async with asyncio.timeout(60):
+            welcome = json.loads(await ws.recv())
+            if welcome.get("t") != "welcome":
+                raise OpError(
+                    "connection_failed", "the Aegis server refused the connection"
+                )
+            await ws.send(
+                json.dumps({"t": "call", "id": 1, "op": "fs.lock", "params": params})
+            )
+            while True:
+                message = json.loads(await ws.recv())
+                if message.get("t") == "reply" and message.get("id") == 1:
+                    if error := message.get("error"):
+                        raise OpError(error["code"], error["message"])
+                    return message["result"]
+
+
+def _file_lock_cli(action: str, selector: str, token_file: Path, port: int) -> None:
+    from websockets.exceptions import WebSocketException
+
+    from .ops import OpError
+
+    try:
+        cwd = str(Path.cwd().resolve())
+        token = token_file.read_text(encoding="utf-8").strip()
+        result = asyncio.run(
+            _lock_request(port, token, {"action": action, "path": selector, "cwd": cwd})
+        )
+    except (OSError, ValueError, OpError, WebSocketException) as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from e
+    typer.echo(f"{'Locked' if action == 'lock' else 'Unlocked'} {result['selector']}")
+    for path in result["conflicts"]:
+        typer.echo(f"Lock conflict (preserved): {path}", err=True)
+
+
+@app.command("lock")
+def lock(
+    selector: str = typer.Argument(..., help="Repository path or quoted glob."),
+    token_file: Path = typer.Option(
+        ..., help="File containing the browser admin token."
+    ),
+    port: int = typer.Option(DEFAULT_PORT, help="Local Aegis server port."),
+) -> None:
+    """Pin current files using the local Aegis server's browser credential."""
+    _file_lock_cli("lock", selector, token_file, port)
+
+
+@app.command("unlock")
+def unlock(
+    selector: str = typer.Argument(..., help="The selector originally locked."),
+    token_file: Path = typer.Option(
+        ..., help="File containing the browser admin token."
+    ),
+    port: int = typer.Option(DEFAULT_PORT, help="Local Aegis server port."),
+) -> None:
+    """Release a pin using the local Aegis server's browser credential."""
+    _file_lock_cli("unlock", selector, token_file, port)
+
+
 @app.command("call")
 def call(
     tool: str = typer.Argument(..., help="The tool, e.g. session_list."),
