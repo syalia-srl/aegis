@@ -164,6 +164,28 @@ def test_result_reads_cost_and_context_window():
     )
 
 
+def test_result_carries_the_turns_usage():
+    """Some endpoints (Command Code) report the prompt cache only here, on the
+    final result, while every assistant line before it says the whole prompt
+    was new."""
+    (ev,) = parse(
+        line(
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "usage": {
+                    "input_tokens": 25533,
+                    "cache_creation_input_tokens": 0,
+                    "cache_read_input_tokens": 768,
+                    "output_tokens": 73,
+                },
+            }
+        )
+    )
+    assert ev.usage == Usage(input=25533, cache_creation=0, cache_read=768, output=73)
+
+
 def test_system_notices():
     for sub in (
         "thinking_tokens",
