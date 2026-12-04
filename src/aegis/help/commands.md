@@ -60,6 +60,8 @@ that is free, such as a prompt, completes nothing.
 | `/handoff [text]` | continue this work in a new session that gets `text` as what to do next, and close this one to messages; flags `--agent`, `--model`, `--effort`, `--permission` and `--cwd` go before the text. See handoffs#continue-in-a-fresh-session |
 | `/archive` | archive the session; Reopen in the archive brings it back. The browser asks first unless the session is done |
 | `/close` | alias of `/archive` |
+| `/lock <path or glob>` | pin current repository files from the session directory ([file locks](file-locks)) |
+| `/unlock <selector>` | release a pin ([file locks](file-locks)) |
 | `/help` | open the menu listing every command |
 | `/help <query>` | open the Help tab with those words searched, such as `/help queues` |
 | `/tutorial [page]` | start a guide session in a new tab that walks you through a help page, one step per turn. With no page it runs `getting-started`; after the space, the menu lists the tutorial pages. Typed in a session, the guide runs on the agent `default_agent:` names, in that session's directory, and nothing is sent to the session you typed it in. The hint under the new tab's chips does the same with the agent and chips you picked there. |
@@ -82,6 +84,8 @@ and no aegis command is refused before it costs a turn.
 | `aegis` | serve this directory's root and open a browser window on it |
 | `aegis serve` | serve the root: `--port` (8742), `--host` (127.0.0.1), `--name` (this server's name, the host name by default), `--origin` for a public proxy's address, `--window` to open a window, `--detach` to run in the background |
 | `aegis init` | write a first `.aegis.yaml` from the harnesses installed here; `--yes` takes every proposal |
+| `aegis lock <path or glob>` | pin files with a local browser admin credential ([file locks](file-locks)) |
+| `aegis unlock <selector>` | release a pin with the same credential ([file locks](file-locks)) |
 | `aegis doctor` | check `.aegis.yaml`, the harnesses it names and the state directory, and warn where an installed aegis systemd unit differs from what `aegis service install` writes; exits 1 on an error |
 | `aegis service install` | write a systemd unit for `aegis serve` with the recommended settings and print the `sudo` commands that install it; `--yes` takes every default, `--dry-run` prints the unit, `--output` names the file. See the systemd page |
 | `aegis link add <name> <url>` | link another aegis server, reading its token from standard input; `--as` names this server there; the link goes both ways ([links](links)) |

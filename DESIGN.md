@@ -1965,3 +1965,25 @@ launch gates and session turns. Selectors resolve before launch into a frozen
 cascade; the selector and observation time persist with the session. Every
 turn and model change revalidates free eligibility, without adding new models
 to an existing cascade. Failed refreshes do not renew metadata age.
+
+### Repository file pins
+
+A file pin is scoped by Git's common directory and named by its normalized
+repository-relative selector. The manifest stores the selected file bytes and
+explicit directory membership. A directory lock in Git metadata serializes
+manifest changes. Aegis publishes a replacement manifest only after writing
+and syncing the new data. The local Files operations and slash commands
+serialize pin changes and Files writes through one application lock.
+
+Files checks pins before saving, moving, deleting, creating or restoring
+entries. The Files editor shows the applicable pin and current checkout
+conflict, and local browser authorization covers both the editor and composer.
+The loopback CLI uses the browser protocol with an explicit admin credential
+file. Session MCP credentials carry a different identity and cannot mutate pins.
+
+Checks at lock creation read existing linked worktrees. Later Files status,
+normalized session output and workflow shell boundaries check the current
+checkout, so a worktree created after locking uses the same manifest.
+Checks preserve divergence in place. Tool events and checkout scans cannot
+prove who changed a file or identify a self-restoring edit. Automatic repair
+and per-call enforcement remain open.

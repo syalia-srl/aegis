@@ -43,6 +43,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from . import file_locks
 from . import attachments, cache, harness_versions, launch as launching, restarts
 from . import layout as canvas
 from .artifacts import ArtifactError, Board
@@ -58,6 +59,7 @@ from .claude.stream import (
     Result,
     Title,
     ToolCall,
+    ToolOutput,
 )
 from .harness import CONTAINS, Launch, Process, harness_for, isolated_dirs
 from .meta import MetaStore
@@ -613,6 +615,9 @@ class Session:
         # The current process's catalog; None as a result when it did not answer.
         self.catalog_task: asyncio.Task[Catalog | None] | None = None
         self.artifacts = Board(self)
+        self._file_lock_scan: asyncio.Task[None] | None = None
+        self._file_lock_dirty = False
+        self._file_lock_conflicts: set[str] = set()
         # The harness version the last untested notice, or a person's "start
         # once", covered (harness_versions.py): a relaunch on it says nothing
         # again. "?" for a version that could not be read. In the meta.
@@ -1646,6 +1651,10 @@ class Session:
             )
             return
         self._record({"src": self.harness.src, "line": line}, events)
+        if any(isinstance(ev, (ToolOutput, Result)) for ev in events):
+            self._file_lock_dirty = True
+            if self._file_lock_scan is None or self._file_lock_scan.done():
+                self._file_lock_scan = asyncio.create_task(self._observe_file_locks())
         changes: dict[str, object] = {}
         tasks = len(self.open_tasks)
         recent, tools, compactions = (
@@ -1729,6 +1738,27 @@ class Session:
             self._host.status_changed(self)
         if any(isinstance(ev, Result) for ev in events) and not falling:
             self._turn_over()
+
+    async def _observe_file_locks(self) -> None:
+        while self._file_lock_dirty:
+            self._file_lock_dirty = False
+            try:
+                current = set(
+                    await asyncio.to_thread(file_locks.conflicts, self.spec.cwd)
+                )
+            except (OSError, ValueError, OpError) as e:
+                log.warning("%s: could not check file locks: %s", self.handle, e)
+                return
+            new = current - self._file_lock_conflicts
+            self._file_lock_conflicts = current
+            if new and not self.archived:
+                paths = ", ".join(sorted(new))
+                self._record(
+                    {
+                        "kind": "file_lock_conflict",
+                        "text": f"File lock conflict: {paths}. Disk changes preserved; writer unknown.",
+                    }
+                )
 
     def _steer_owed(self) -> None:
         """What the session is owed goes into the running turn: this tool

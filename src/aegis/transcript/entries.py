@@ -1452,6 +1452,17 @@ class Fold:
             return self._upsert(
                 _entry(f"e{i}", "system", "ok", ts, d.SYSTEM_GLYPH, summary=line)
             )
+        if kind == "file_lock_conflict":
+            return self._upsert(
+                _entry(
+                    f"e{i}",
+                    "system",
+                    "ok",
+                    ts,
+                    d.SYSTEM_GLYPH,
+                    summary=str(rec["text"]),
+                )
+            )
         if kind == "harness_error":
             ops: list[dict] = []
             line = rec.get("line")

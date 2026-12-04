@@ -231,3 +231,59 @@ async def test_a_stop_mid_node_shows_the_node_and_its_seq_stopped(world):
     assert late.value.code == "not_a_node"
     await world.restart()
     assert states(world.app.workflows.wire(run)) == want
+
+
+async def test_file_lock_reports_a_failed_agent_tool_without_attribution(
+    world, tmp_path
+):
+    from .test_file_locks import git
+
+    git(tmp_path, "init")
+    pin = tmp_path / "pinned.txt"
+    pin.write_text("before")
+    main = await world.spawn()
+    locked = await world.app.registry.call(
+        "session.send", {"log_id": main.log_id, "text": "/lock pinned.txt"}
+    )
+    assert locked["selector"] == "pinned.txt"
+    await turn(main, "/sh printf changed > pinned.txt; exit 7")
+    await until(
+        lambda: any(
+            "Disk changes preserved; writer unknown." in (e.get("summary") or "")
+            for e in main.entries()
+        ),
+        timeout=10,
+    )
+    assert pin.read_text() == "changed"
+    assert (
+        await world.app.registry.call(
+            "session.send", {"log_id": main.log_id, "text": "/unlock pinned.txt"}
+        )
+    )["selector"] == "pinned.txt"
+
+
+async def test_file_lock_conflict_is_a_workflow_shell_error(world, tmp_path):
+    from .test_file_locks import git
+
+    git(tmp_path, "init")
+    pin = tmp_path / "pinned.txt"
+    pin.write_text("before")
+    await world.app.registry.call("fs.lock", {"path": "pinned.txt", "action": "lock"})
+    main = await world.spawn()
+    definition = """
+id: lock-check
+title: Lock check
+say: Check a changed pin.
+root:
+  id: change
+  say: Change the pinned file.
+  sh: printf changed > pinned.txt; exit 7
+"""
+    run = ok(await turn(main, mcp("workflow_arm", definition=definition, args={})))[
+        "run"
+    ]
+    await world.app.registry.call("workflow.approve", {"run": run})
+    result = await give_up(world, run)
+    assert result.status == "failed"
+    assert any("Shell exited 7. File lock conflict" in str(row) for row in result.story)
+    assert pin.read_text() == "changed"

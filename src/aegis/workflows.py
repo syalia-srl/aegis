@@ -44,6 +44,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from . import file_locks
 from . import layout as canvas
 from . import launch, refs, restarts
 from .agents import PERMISSION_ORDER, resolve
@@ -2270,7 +2271,25 @@ class Workflows:
             if progress:
                 watch = asyncio.create_task(self._watch_progress(st, inst, *progress))
             seen = self._seen_out[(st.run, inst)] = {}
-            code, out, err = await run_sh(cmd, self._cwd(st), pid, env, seen)
+            cwd = self._cwd(st)
+            before = await asyncio.to_thread(file_locks.conflicts, Path(cwd))
+            if before:
+                raise OpError(
+                    "lock_conflict", f"Existing file lock conflict: {', '.join(before)}"
+                )
+            try:
+                code, out, err = await run_sh(cmd, cwd, pid, env, seen)
+            finally:
+                after = await asyncio.to_thread(file_locks.conflicts, Path(cwd))
+            if after:
+                status = f"Shell exited {code}. " if code else ""
+                raise OpError(
+                    "lock_conflict", f"{status}File lock conflict: {', '.join(after)}"
+                )
+        except OpError as e:
+            self._fail(st, inst, str(e), retry=False)
+            self.changed()
+            return
         except ValueError:  # a NUL byte, from a value: every attempt would
             # fail the same way, so it fails once, never retried (below)
             code, out, err = None, "", NUL
