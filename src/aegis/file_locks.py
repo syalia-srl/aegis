@@ -368,12 +368,6 @@ def _admit(cwd: Path, admitted: Admission) -> None:
                     # temporarily. Use the clean baseline it admitted.
                     if overlapping and previous is None:
                         continue
-                    if admitted.controlled:
-                        admitted.members.update(
-                            (worktree / name, saved[name] is None)
-                            for name, saved in rule.items()
-                            if name not in (previous or ())
-                        )
                     blocked = sorted(
                         set(previous or ())
                         | {
@@ -382,6 +376,11 @@ def _admit(cwd: Path, admitted: Admission) -> None:
                             if not overlapping
                             and not _matches_disk(worktree, name, saved)
                         }
+                    )
+                    admitted.members.update(
+                        (worktree / name, rule[name] is None)
+                        for name in rule
+                        if name not in blocked
                     )
                     if blocked != previous:
                         states[generation] = blocked
@@ -544,6 +543,43 @@ def reconcile(admitted: Admission) -> list[str]:
             if dirty:
                 store.save(pins)
     return events
+
+
+def active_writes(admitted: Admission, writes: list[str]) -> list[str]:
+    """Retain evidence only for a still-pinned, clean admission generation."""
+    found: set[str] = set()
+    for common, roots in admitted.roots.items():
+        store = Pins(common)
+        with store.transaction() as pins:
+            for root, (identity, generations) in roots.items():
+                try:
+                    if _identity(root) != identity:
+                        continue
+                except OSError:
+                    continue
+                states = store.worktrees.get(identity, {})
+                for key, rule in pins.items():
+                    generation = store.generations.get(key)
+                    if (
+                        generation is None
+                        or generation not in generations
+                        or generation not in states
+                    ):
+                        continue
+                    for target in writes:
+                        path = Path(target)
+                        if not path.is_relative_to(root):
+                            continue
+                        for candidate in (path, *path.parents):
+                            if not candidate.is_relative_to(root):
+                                break
+                            name = candidate.relative_to(root).as_posix()
+                            if name in states[generation] or name not in rule:
+                                continue
+                            if candidate == path or rule[name] is None:
+                                found.add(target)
+                                break
+    return sorted(found)
 
 
 def conflicts(cwd: Path) -> list[str]:

@@ -83,6 +83,7 @@ class ClaudeSession:
             disallowed=disallowed,
             mcp_names=tuple(m.name for m in launch.extra_mcp),
             own_tools=launch.harness_tools,
+            pin_hook=launch.pin_hook,
         )
         self._proc = ClaudeProcess(
             argv,
