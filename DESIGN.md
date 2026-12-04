@@ -1986,9 +1986,11 @@ checks that state again before dispatch and records divergent members in
 the Git-common manifest, keyed by worktree identity and pin generation.
 Unlock invalidates admissions for that generation. Reconciliation visits
 clean, admitted members in the launch repository and linked worktrees.
-A completed workflow shell reconciles even on a nonzero exit. Session and
-worker reconciliation runs on normalized output, with turn completion
-waiting for the final scan. These scans describe filesystem changes.
+Workflow main shells, checks, branch probes and progress readers reconcile
+at their invocation boundaries, including after nonzero exit. Native
+sessions and workers also reconcile on normalized output, with turn
+completion waiting for the final scan. These scans describe filesystem
+changes independently of attribution.
 
 Replacement stages the complete member on the same filesystem and uses
 descriptor-relative Linux rename operations to publish it. A missing entry
@@ -1997,10 +1999,18 @@ contents are inspected before cleanup. Unsafe entries and newly detected
 divergences are preserved. Reconciliation operates at dispatch boundaries,
 so direct writers and concurrent readers can still observe transient bytes.
 
-The main workflow shell launcher can run under strace when a local probe
-confirms support. Positive traced fd writes on admitted pinned paths can
-be assigned to that command even when bytes and mtime are restored.
-The trace includes the command's descendants. This evidence is limited
-to supported write syscalls and unambiguous path renderings. Native
-harness output carries no equivalent writer identity. Workflow probes,
-progress commands and per-call strike enforcement remain open.
+Each controlled shell can run under strace when a local probe confirms
+support. Positive fd writes to paths from the active pin generation count
+once per invocation, including self-restoring commands. A workflow run
+persists strikes in its event log and ends at three.
+
+Claude Code's Bash pre-tool hook, OpenCode's tool plugin and Codex's trusted
+Bash hook can launch the native wrapper in full-permission sessions. The
+session supervisor verifies the Unix socket peer's process ancestry. Each
+successful connection traces a separate child tree, and the invocation ID
+deduplicates evidence within that session. The wrapper waits for
+reconciliation and returns the first two notices in tool output. On the
+third, the supervisor ends the harness and active traced invocations and
+uses the worker exit path to report failure. Session metadata preserves the
+strike IDs. Direct writes, unsupported native tool paths and ambiguous
+trace rows remain reconciliation observations.

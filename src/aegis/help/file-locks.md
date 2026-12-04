@@ -32,27 +32,58 @@ identity can access any credentials that identity can read.
 
 ## Lock conflicts
 
-Files refuses saves and relevant file operations on pinned paths. Aegis
-checks the launch repository and its linked worktrees before dispatching a
-session turn, queue worker turn or main workflow shell command. A mismatch
-found at lock creation or before dispatch is preserved for that pin generation.
+Files refuses file operations that would change pinned paths. Aegis checks
+the launch repository and its linked worktrees before dispatching a session,
+queue worker or workflow shell command. A mismatch present at admission is
+preserved for that pin generation.
 
-After tool output, a turn result or a main workflow shell exit, Aegis
-reconciles members that were clean before dispatch. It restores pin bytes
-and directory membership by publishing a staged replacement. A failing
-shell still reaches reconciliation. If a parent moves or Aegis cannot
-safely replace an entry, it reports the path and preserves the affected
-content. A replacement that races the final exchange can leave a retained
-entry in a hidden staging directory next to the pin.
+After tool output, turn completion or a workflow shell exit, Aegis
+reconciles members that were clean before dispatch. Workflow shell checks,
+branch probes and progress commands also reconcile. Aegis publishes a staged
+replacement to restore pin bytes and directory membership. If it cannot
+safely replace an entry, it reports and preserves the affected content.
 
 Direct writes can reach disk before reconciliation. Concurrent readers can
-see those changes. The session notice reports the affected paths. A checkout
-difference alone carries no writer identity. On a Linux host with usable
-`strace`, Aegis can separately report a positive write to a pinned path by a
-main workflow shell command or its traced child. This can fail the step
-even if the command restores the original bytes and mtime.
+see those changes. Aegis reports restored paths with unknown writers when it
+has only filesystem observations. On Linux with working `strace`, positive
+writes to pinned paths by a traced invocation or its children count as one
+strike per invocation, even if the command restores the bytes and mtime.
+
+Workflow shell strikes accumulate on the run, including across command
+retries, checks and progress readings. The third strike ends the run and its
+remaining commands, and reports the failure to its owner. Native shell
+strikes accumulate on the session. Aegis sends the first two notices in the
+tool output. On the third it stops the session and reports the failure to its
+queue or workflow caller. The stopped session remains readable. Start a new
+session to continue.
+
+Native tracing applies to full-permission Claude Code Bash and OpenCode
+shell calls. Codex can use the trusted Bash hook below. Other native tools
+and unsupported syscall or path forms can produce restoration notices
+without writer attribution. Aegis does not use a tool result or a Codex PTY
+handle as a writer identity.
 
 Unlocking releases the recorded pin and leaves disk contents in place.
 To accept a preserved edit and establish a new baseline, unlock and pin it
-again. Per-call attribution and third-strike enforcement for native
-harness tools remain pending.
+again.
+
+## Codex Bash hook
+
+For a full-permission Codex session, add this hook to the Codex user config
+and review and trust it in Codex's hook UI. Use the Python executable from
+the environment where Aegis is installed. This path was exercised with
+Codex 0.172.0 and local execution.
+
+```toml
+[[hooks.PreToolUse]]
+matcher = "Bash"
+
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "/path/to/aegis-venv/bin/python -m aegis.file_lock_native hook"
+```
+
+The hook is inactive outside a full-permission Aegis session with admitted
+pins. When active, it runs the Bash command through Aegis's per-invocation
+tracer. Custom shells and tools that bypass the Bash hook remain outside
+this coverage.

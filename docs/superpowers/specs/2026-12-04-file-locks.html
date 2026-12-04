@@ -15,9 +15,8 @@ li { margin-block: .4rem; }
 <body>
 <main>
 <h1>Aegis file locks</h1>
-<p>Draft implementation for issue 1216. The current patch implements pin
-management, Files guards, restoration of admitted pins, and evidence for
-a subset of writes in controlled workflow shell commands.</p>
+<p>Implementation for issue 1216. The patch restores admitted pins and
+enforces three strikes on positive writes traced in owned shell invocations.</p>
 <h2>Pin identity and storage</h2>
 <p>One Git common directory names a repository. A manifest records normalized
 selectors, current file bytes, and explicit directories with their recursive
@@ -33,22 +32,28 @@ manifest entry and invalidates outstanding admissions for it.</p>
 commands speak the loopback browser protocol with an explicit admin credential
 file. The agent MCP token does not carry this authority. Processes sharing the
 server's OS identity retain that identity's filesystem access.</p>
-<p>Files refuses a write that touches a pin. Workflow shell steps check at the
-main command's boundaries. Sessions reconcile on normalized tool output and
-turn results. Reconciliation publishes a complete staged file or directory at
-once and reports unsafe drift. The workflow shell can trace positive writes
-by its child processes independently of those filesystem observations.
-An agent can still expose transient contents to another process.</p>
-<h2>Remaining acceptance criteria</h2>
+<p>Files refuses writes to pinned paths. Workflow commands, check and branch
+probes, and progress readers reconcile at exit. Sessions also reconcile at
+tool and turn boundaries. A complete staged replacement restores a pin.
+Concurrent readers can still observe transient contents.</p>
+<h2>Writer evidence and strike limit</h2>
+<p>A workflow shell launch traces its own process tree. Full-permission
+native shell invocations enter through Claude Code PreToolUse, the OpenCode
+tool plugin, or a Codex Bash hook trusted by the user. The session supervisor
+checks the wrapper's process ancestry. Invocation identity groups traced
+writes and deduplicates strikes. Reconciliation on tool output can report
+other changes without attributing them to the tool.</p>
+<p>Workflow logs and session metadata preserve strikes. The two early
+notices reach the workflow owner or the native tool caller. A third strike
+fails the workflow run or stops the native harness and reports its failure
+to the queue or workflow caller.</p>
+<h2>Remaining coverage</h2>
 <ul>
-<li>Trace actual per-call writes across the supported harnesses, direct MCP
-writes, worker and workflow paths, and detached descendants. A transcript
-result or a filesystem difference does not prove a writer.</li>
-<li>Cover arbitrary concurrent writes through old open descriptors and
-measure how long a concurrent reader can see changed bytes.</li>
-<li>Carry proven call identity into one strike per call, include self-restoring
-edits, and terminate the responsible agent on the third strike. Verify that
-the terminal error reaches the worker or workflow caller.</li>
+<li>Trace coverage is limited to positive writes with unambiguous file
+descriptor paths. Native in-process tools, other mutation syscalls and
+execution backends without the wrapper can still produce unattributed drift.</li>
+<li>Measure the transient read window and cover arbitrary concurrent writes
+through open descriptors.</li>
 </ul>
 </main>
 </body>
