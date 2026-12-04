@@ -348,6 +348,59 @@ root:
     assert pin.stat().st_mtime_ns == baseline_mtime
 
 
+async def test_workflow_third_pin_strike_ends_only_its_run(world, tmp_path):
+    from aegis.file_lock_trace import executable
+
+    from .test_file_locks import git
+
+    if executable() is None:
+        pytest.skip("local strace could not trace a child")
+    git(tmp_path, "init")
+    pin = tmp_path / "pinned.txt"
+    pin.write_text("before")
+    await world.app.registry.call("fs.lock", {"path": "pinned.txt", "action": "lock"})
+    main = await world.spawn()
+    reader = await world.spawn()
+    writer_definition = """
+id: lock-writer
+title: Lock writer
+say: Check and report progress.
+root:
+  id: check
+  say: Try a traced check.
+  check:
+    sh: touch -r pinned.txt clock; printf edited > pinned.txt; printf before > pinned.txt; touch -r clock pinned.txt; exit 1
+    every: 5s
+  progress: printf edited > pinned.txt; echo 50
+"""
+    reader_definition = """
+id: lock-reader
+title: Lock reader
+say: Read while the other run writes.
+root:
+  id: read
+  say: Read the pinned path.
+  sh: cat pinned.txt; sleep 6; touch reader-finished
+"""
+    reader_run = ok(
+        await turn(reader, mcp("workflow_arm", definition=reader_definition, args={}))
+    )["run"]
+    writer_run = ok(
+        await turn(main, mcp("workflow_arm", definition=writer_definition, args={}))
+    )["run"]
+    await world.app.registry.call("workflow.approve", {"run": reader_run})
+    await world.app.registry.call("workflow.approve", {"run": writer_run})
+    result = await give_up(world, writer_run)
+    assert result.status == "failed"
+    assert result.pin_strikes == 3
+    assert "Third file lock strike" in str(result.story)
+    peer = await give_up(world, reader_run)
+    assert peer.status == "done"
+    assert peer.pin_strikes == 0
+    assert (tmp_path / "reader-finished").exists()
+    assert pin.read_text() == "before"
+
+
 async def test_queue_worker_reconciles_before_its_completion_callback(world, tmp_path):
     from .test_file_locks import git
 
