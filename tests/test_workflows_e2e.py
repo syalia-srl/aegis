@@ -348,6 +348,7 @@ root:
     assert pin.stat().st_mtime_ns == baseline_mtime
 
 
+@pytest.mark.slow
 async def test_workflow_third_pin_strike_ends_only_its_run(world, tmp_path):
     from aegis.file_lock_trace import executable
 
