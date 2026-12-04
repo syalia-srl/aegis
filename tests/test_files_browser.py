@@ -559,12 +559,20 @@ def test_file_lock_editor_and_shell(server, page, tmp_path):  # noqa: F811
     import subprocess
     import sys
 
+    from aegis.web import cookie_name
+
     from .test_file_locks import git
 
     git(tmp_path, "init")
     path = tmp_path / "file.txt"
     path.write_text("uncommitted\n")
-    page.goto(server.url, wait_until="domcontentloaded")
+    state = tmp_path / ".aegis" / "state"
+    token = state / "token"
+    url = f"http://127.0.0.1:{server.port}/"
+    page.context.add_cookies(
+        [{"name": cookie_name(state), "value": token.read_text().strip(), "url": url}]
+    )
+    page.goto(url, wait_until="domcontentloaded")
     page.wait_for_selector("#conn-dot.ready", state="attached")
     page.evaluate("location.hash = '#files=file.txt'")
     page.wait_for_selector(EDITOR)
@@ -608,7 +616,6 @@ def test_file_lock_editor_and_shell(server, page, tmp_path):  # noqa: F811
     bad = tmp_path / "wrong-token"
     bad.write_text("not-the-browser-token")
     assert cli("unlock", bad).returncode == 1
-    token = tmp_path / ".aegis" / "state" / "token"
     assert cli("unlock", token).stdout == "Unlocked file.txt\n"
     lock.wait_for()
     assert cli("lock", token).stdout == "Locked file.txt\n"

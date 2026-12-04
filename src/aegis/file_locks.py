@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from . import launch
 from .ops import OpError
 
 LIMIT = 16 * 1024 * 1024
@@ -22,9 +23,10 @@ DIRECTORY = "aegis-file-locks"
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    return subprocess.run(
-        ["git", "-C", str(cwd), *args], env=env, capture_output=True, check=False
-    )
+    try:
+        return launch.run(["git", "-C", str(cwd), *args], env=env, timeout=30)
+    except subprocess.TimeoutExpired as e:
+        raise OpError("git_timeout", f"Git did not respond for {cwd}") from e
 
 
 def repository(cwd: Path) -> tuple[Path, Path] | None:
@@ -38,7 +40,7 @@ def repository(cwd: Path) -> tuple[Path, Path] | None:
         "--git-common-dir",
     )
     if result.returncode:
-        return None
+        raise OpError("git_metadata_unavailable", f"Git could not resolve {cwd}")
     root, common = os.fsdecode(result.stdout).rstrip("\n").rsplit("\n", 1)
     return Path(root), Path(common)
 
