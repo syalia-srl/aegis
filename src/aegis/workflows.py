@@ -44,7 +44,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import file_locks
+from . import file_lock_trace, file_locks
 from . import layout as canvas
 from . import launch, refs, restarts
 from .agents import PERMISSION_ORDER, resolve
@@ -142,6 +142,8 @@ async def run_sh(
     on_pid,
     env: dict[str, str] | None = None,
     seen: dict | None = None,
+    *,
+    trace: file_lock_trace.Trace | None = None,
 ) -> tuple[int, str, str]:
     """An sh node's command under bash, with ``env`` (its values, see
     shell_command) added to the server's, in its own process group, so a
@@ -150,7 +152,7 @@ async def run_sh(
     soon as the group is empty. The SIGKILL goes even when bash has
     exited, since a member may ignore SIGTERM and outlive it."""
     proc = await launch.child(
-        ["bash", "-c", cmd],
+        trace.command if trace else ["bash", "-c", cmd],
         cwd=cwd,
         env={**os.environ, **(env or {})},
         stdout=launch.PIPE,
@@ -2272,9 +2274,21 @@ class Workflows:
                 watch = asyncio.create_task(self._watch_progress(st, inst, *progress))
             seen = self._seen_out[(st.run, inst)] = {}
             cwd = self._cwd(st)
-            admitted = await asyncio.to_thread(
-                file_locks.admit, Path(cwd).resolve(), controlled=True
+            admission = asyncio.create_task(
+                asyncio.to_thread(
+                    file_locks.admit, Path(cwd).resolve(), controlled=True
+                )
             )
+            try:
+                admitted = await asyncio.shield(admission)
+            except asyncio.CancelledError:
+                # The worker thread cannot be cancelled while acquiring its claim.
+                if not admission.done():
+                    with contextlib.suppress(OSError, OpError):
+                        await asyncio.to_thread(file_locks.release, await admission)
+                elif not admission.cancelled() and admission.exception() is None:
+                    await asyncio.to_thread(file_locks.release, admission.result())
+                raise
             try:
                 if admitted.conflicts:
                     raise OpError(
@@ -2282,15 +2296,31 @@ class Workflows:
                         f"Existing file lock conflict: {', '.join(admitted.conflicts)}",
                     )
                 try:
-                    code, out, err = await run_sh(cmd, cwd, pid, env, seen)
+                    tracer = (
+                        await asyncio.to_thread(file_lock_trace.executable)
+                        if admitted.members
+                        else None
+                    )
+                    with file_lock_trace.command(
+                        ["bash", "-c", cmd], admitted.members, tracer
+                    ) as trace:
+                        code, out, err = await run_sh(
+                            cmd, cwd, pid, env, seen, trace=trace
+                        )
+                        writes = await asyncio.to_thread(trace.writes) if trace else []
                 finally:
                     after = await asyncio.to_thread(file_locks.reconcile, admitted)
             finally:
                 await asyncio.to_thread(file_locks.release, admitted)
-            if after:
+            if after or writes:
                 status = f"Shell exited {code}. " if code else ""
+                detail = []
+                if after:
+                    detail.append(", ".join(after))
+                if writes:
+                    detail.append(f"Workflow command wrote {', '.join(writes)}")
                 raise OpError(
-                    "lock_conflict", f"{status}File lock conflict: {', '.join(after)}"
+                    "lock_conflict", f"{status}File lock conflict: {'. '.join(detail)}"
                 )
         except OpError as e:
             self._fail(st, inst, str(e), retry=False)

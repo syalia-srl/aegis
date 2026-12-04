@@ -32,15 +32,27 @@ identity can access any credentials that identity can read.
 
 ## Lock conflicts
 
-Files refuses saves and relevant file operations on pinned paths. A workflow
-shell step checks the checkout before and after the main command. A session
-checks for persistent differences after recognized tool output and turn results.
-Direct writes by agent tools, shell commands and other processes can still
-reach disk, and concurrent readers can see their changes. A notice identifies
-a divergence; it does not identify the writer.
+Files refuses saves and relevant file operations on pinned paths. Aegis
+checks the launch repository and its linked worktrees before dispatching a
+session turn, queue worker turn or main workflow shell command. A mismatch
+found at lock creation or before dispatch is preserved for that pin generation.
 
-Existing and subsequently discovered differences remain in their worktrees.
-Aegis reports them without auto-restoring or issuing strikes. If an agent
-encounters a pin or conflict, leave the pinned path as found and ask the person
-which version to keep. Unlocking releases the recorded pin and leaves disk
-contents in place.
+After tool output, a turn result or a main workflow shell exit, Aegis
+reconciles members that were clean before dispatch. It restores pin bytes
+and directory membership by publishing a staged replacement. A failing
+shell still reaches reconciliation. If a parent moves or Aegis cannot
+safely replace an entry, it reports the path and preserves the affected
+content. A replacement that races the final exchange can leave a retained
+entry in a hidden staging directory next to the pin.
+
+Direct writes can reach disk before reconciliation. Concurrent readers can
+see those changes. The session notice reports the affected paths. A checkout
+difference alone carries no writer identity. On a Linux host with usable
+`strace`, Aegis can separately report a positive write to a pinned path by a
+main workflow shell command or its traced child. This can fail the step
+even if the command restores the original bytes and mtime.
+
+Unlocking releases the recorded pin and leaves disk contents in place.
+To accept a preserved edit and establish a new baseline, unlock and pin it
+again. Per-call attribution and third-strike enforcement for native
+harness tools remain pending.

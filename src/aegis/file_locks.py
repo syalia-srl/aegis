@@ -91,6 +91,10 @@ def _snapshot(
             if observed is not None:
                 observed[str(path)] = before
             if stat.S_ISDIR(before.st_mode) and tree:
+                if observed is not None and _mount_id(fd) != _mount_id(parent):
+                    raise OpError(
+                        "lock_conflict", f"{path} contains a mount; preserved"
+                    )
                 entries[str(path)] = None
                 for child in sorted(os.listdir(fd)):
                     visit(fd, child, path / child)
@@ -121,7 +125,7 @@ def _snapshot(
     if root_fd is not None:
         descend(root_fd, _parts(rel))
     else:
-        with _open(None, str(root), flags | os.O_DIRECTORY) as fd:
+        with _open_root(root) as fd:
             descend(fd, _parts(rel))
     return entries
 
@@ -137,6 +141,23 @@ def _open(parent: int | None, name: str, flags: int) -> Iterator[int]:
         yield fd
     finally:
         os.close(fd)
+
+
+@contextmanager
+def _open_root(root: Path) -> Iterator[int]:
+    with ExitStack() as stack:
+        fd = stack.enter_context(_open(None, root.anchor, DIR_FLAGS))
+        for part in root.parts[1:]:
+            fd = stack.enter_context(_open(fd, part, DIR_FLAGS))
+        yield fd
+
+
+def _mount_id(fd: int) -> str:
+    with Path(f"/proc/self/fdinfo/{fd}").open() as info:
+        for line in info:
+            if line.startswith("mnt_id:"):
+                return line
+    raise OSError(errno.ENOTSUP, "cannot verify the pin's mount")
 
 
 def _within(child: Path, parent: Path) -> bool:
@@ -178,6 +199,11 @@ class Pins:
             os.close(fd)
 
     def save(self, pins: dict[str, Any]) -> None:
+        if not pins:
+            self.manifest.unlink(missing_ok=True)
+            with _open(None, str(self.directory), DIR_FLAGS) as fd:
+                os.fsync(fd)
+            return
         with tempfile.NamedTemporaryFile(
             mode="w", encoding="utf-8", dir=self.directory, delete=False
         ) as stream:
@@ -248,7 +274,7 @@ def _worktrees(root: Path) -> list[Path]:
 
 
 def _identity(root: Path) -> str:
-    with _open(None, str(root), DIR_FLAGS) as fd:
+    with _open_root(root) as fd:
         info = os.fstat(fd)
     return f"{root}:{info.st_dev}:{info.st_ino}"
 
@@ -273,6 +299,7 @@ class Admission:
     # common directory -> worktree -> (worktree identity, admitted generations)
     roots: dict[Path, dict[Path, tuple[str, set[str]]]] = field(default_factory=dict)
     conflicts: list[str] = field(default_factory=list)
+    members: dict[Path, bool] = field(default_factory=dict)
     controlled: bool = False
 
 
@@ -330,6 +357,11 @@ def _admit(cwd: Path, admitted: Admission) -> None:
                 states = store.worktrees.setdefault(identity, {})
                 for key, rule in pins.items():
                     generation = store.generations[key]
+                    if admitted.controlled:
+                        admitted.members.update(
+                            (worktree / name, saved[name] is None)
+                            for name, saved in rule.items()
+                        )
                     previous = states.get(generation)
                     blocked = sorted(
                         set(previous or ())
@@ -366,7 +398,7 @@ def _rename(stage: int, parent: int, dest: str, flag: int) -> None:
 
 
 def _parent(root: Path, rel: Path, stack: ExitStack) -> int:
-    fd = stack.enter_context(_open(None, str(root), DIR_FLAGS))
+    fd = stack.enter_context(_open_root(root))
     for part in _parts(rel)[:-1]:
         fd = stack.enter_context(_open(fd, part, DIR_FLAGS))
     return fd
