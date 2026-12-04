@@ -88,6 +88,7 @@ class RunState:
     story: list[dict] = field(default_factory=list)
     version: int = 1
     replaced_by: str | None = None
+    pin_strikes: int = 0
     asks: int = 0  # questions asked so far, for the next q id
     # What the run waits on, by the id the main agent answers to: a failed
     # node's or a gate's instance path, a question's q<n>, an edit's v<n>.
@@ -364,6 +365,12 @@ def _apply(st: RunState, r: dict) -> None:
         }
         q = r.get("question") or ""
         _tell(st, t, "ask", f"{node.say} Asks the main agent ({r['q']}): {q}".strip())
+    elif ev == "pin_strike":
+        st.pin_strikes += 1
+        paths = ", ".join(r["paths"])
+        _tell(
+            st, t, "bad", f"File lock strike {st.pin_strikes}/3 at {r['node']}: {paths}"
+        )
     elif ev == "pid":
         node.pid, node.pstart = r.get("pid"), r.get("start")
     elif ev == "judge_started":

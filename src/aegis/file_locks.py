@@ -25,7 +25,7 @@ from .ops import OpError
 LIMIT = 16 * 1024 * 1024
 DIRECTORY = "aegis-file-locks"
 # Access while holding the corresponding manifest transaction.
-_workflow_claims: set[Path] = set()
+_workflow_claims: dict[Path, int] = {}
 
 DIR_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY | os.O_CLOEXEC
 
@@ -344,14 +344,11 @@ def _admit(cwd: Path, admitted: Admission) -> None:
         with store.transaction() as pins:
             if not pins:
                 continue
-            if common in _workflow_claims:
-                if admitted.controlled:
-                    raise OpError(
-                        "lock_busy", f"a workflow is already using file pins in {root}"
-                    )
+            overlapping = common in _workflow_claims
+            if overlapping and not admitted.controlled:
                 continue
             if admitted.controlled:
-                _workflow_claims.add(common)
+                _workflow_claims[common] = _workflow_claims.get(common, 0) + 1
             roots = admitted.roots[common] = {}
             dirty = False
             for key in pins:
@@ -366,18 +363,24 @@ def _admit(cwd: Path, admitted: Admission) -> None:
                 states = store.worktrees.setdefault(identity, {})
                 for key, rule in pins.items():
                     generation = store.generations[key]
+                    previous = states.get(generation)
+                    # Another traced invocation may have changed the bytes
+                    # temporarily. Use the clean baseline it admitted.
+                    if overlapping and previous is None:
+                        continue
                     if admitted.controlled:
                         admitted.members.update(
                             (worktree / name, saved[name] is None)
                             for name, saved in rule.items()
+                            if name not in (previous or ())
                         )
-                    previous = states.get(generation)
                     blocked = sorted(
                         set(previous or ())
                         | {
                             name
                             for name, saved in rule.items()
-                            if not _matches_disk(worktree, name, saved)
+                            if not overlapping
+                            and not _matches_disk(worktree, name, saved)
                         }
                     )
                     if blocked != previous:
@@ -394,7 +397,11 @@ def release(admitted: Admission) -> None:
     if admitted.controlled:
         for common in admitted.roots:
             with Pins(common).transaction():
-                _workflow_claims.discard(common)
+                remaining = _workflow_claims[common] - 1
+                if remaining:
+                    _workflow_claims[common] = remaining
+                else:
+                    del _workflow_claims[common]
 
 
 def _rename(stage: int, parent: int, dest: str, flag: int) -> None:
