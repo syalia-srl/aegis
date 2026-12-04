@@ -11,12 +11,11 @@ import shlex
 import signal
 import socket
 import struct
-import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import file_lock_trace, restarts
+from . import file_lock_trace, launch, restarts
 from .cgroups import _ancestry
 
 LIMIT_MESSAGE = "Third file lock strike. Aegis stopped the session."
@@ -178,7 +177,7 @@ def shell(path: str, call: str, command: str) -> int:
         try:
             sock.connect(path)
         except OSError:
-            os.execv(argv[0], argv)
+            launch.replace(argv)
         with sock.makefile("rwb") as stream:
             try:
                 stream.write(call.encode() + b"\n")
@@ -191,8 +190,8 @@ def shell(path: str, call: str, command: str) -> int:
             except (OSError, ValueError):
                 trace = []
             if not trace:
-                os.execv(argv[0], argv)
-            child = subprocess.Popen([*trace, *argv])
+                launch.replace(argv)
+            child = launch.foreground([*trace, *argv])
 
             def stop(_signal, _frame):
                 with contextlib.suppress(ProcessLookupError):
