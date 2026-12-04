@@ -564,7 +564,9 @@ def test_file_lock_editor_and_shell(server, page, tmp_path):  # noqa: F811
     git(tmp_path, "init")
     path = tmp_path / "file.txt"
     path.write_text("uncommitted\n")
-    page.goto(f"{server.url}#files=file.txt", wait_until="domcontentloaded")
+    page.goto(server.url, wait_until="domcontentloaded")
+    page.wait_for_selector("#conn-dot.ready", state="attached")
+    page.evaluate("location.hash = '#files=file.txt'")
     page.wait_for_selector(EDITOR)
     lock = page.get_by_role("button", name="Lock", exact=True)
     unlock = page.get_by_role("button", name="Unlock", exact=True)
