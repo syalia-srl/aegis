@@ -249,12 +249,12 @@ async def test_file_lock_reports_a_failed_agent_tool_without_attribution(
     await turn(main, "/sh printf changed > pinned.txt; exit 7")
     await until(
         lambda: any(
-            "Disk changes preserved; writer unknown." in (e.get("summary") or "")
+            "restored. Writer unknown." in (e.get("summary") or "")
             for e in main.entries()
         ),
         timeout=10,
     )
-    assert pin.read_text() == "changed"
+    assert pin.read_text() == "before"
     assert (
         await world.app.registry.call(
             "session.send", {"log_id": main.log_id, "text": "/unlock pinned.txt"}
@@ -262,22 +262,40 @@ async def test_file_lock_reports_a_failed_agent_tool_without_attribution(
     )["selector"] == "pinned.txt"
 
 
-async def test_file_lock_conflict_is_a_workflow_shell_error(world, tmp_path):
+@pytest.mark.parametrize("linked", [False, True])
+async def test_file_lock_conflict_is_a_workflow_shell_error(world, tmp_path, linked):
     from .test_file_locks import git
 
     git(tmp_path, "init")
     pin = tmp_path / "pinned.txt"
     pin.write_text("before")
+    if linked:
+        git(tmp_path, "add", "pinned.txt")
+        git(
+            tmp_path,
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.test",
+            "commit",
+            "-m",
+            "fixture",
+        )
+        peer = tmp_path / "linked"
+        git(tmp_path, "worktree", "add", "--detach", str(peer))
+        target = "linked/pinned.txt"
+    else:
+        target = "pinned.txt"
     await world.app.registry.call("fs.lock", {"path": "pinned.txt", "action": "lock"})
     main = await world.spawn()
-    definition = """
+    definition = f"""
 id: lock-check
 title: Lock check
 say: Check a changed pin.
 root:
   id: change
   say: Change the pinned file.
-  sh: printf changed > pinned.txt; exit 7
+  sh: printf changed > {target}; exit 7
 """
     run = ok(await turn(main, mcp("workflow_arm", definition=definition, args={})))[
         "run"
@@ -285,5 +303,8 @@ root:
     await world.app.registry.call("workflow.approve", {"run": run})
     result = await give_up(world, run)
     assert result.status == "failed"
-    assert any("Shell exited 7. File lock conflict" in str(row) for row in result.story)
-    assert pin.read_text() == "changed"
+    assert any(
+        "Shell exited 7. File lock conflict" in str(row) for row in result.story
+    ), result.story
+    assert pin.read_text() == "before"
+    assert (tmp_path / target).read_text() == "before"
