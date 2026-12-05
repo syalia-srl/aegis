@@ -263,7 +263,10 @@ def register_artifact_ops(app: App) -> None:
         event data and the submit's data are at most 64 KB each; at most 20
         emits a minute; a submit's label is one line of at most 140
         characters. Keep the skeleton's script tag and stylesheet link, or
-        drop the stylesheet for your own look."""
+        drop the stylesheet for your own look. While the stylesheet stays,
+        use theme tokens (--ink, --muted, --rule, --accent, --on-accent),
+        never --fg or reassign those variables; use button.secondary for
+        non-primary actions."""
         s = own(caller)
         if p.state is not None:
             _sized(p.state, "state")
