@@ -2816,12 +2816,7 @@ class App:
             permission=p.permission,
             cwd=p.cwd,
         )
-        if fall:
-            # The pending fall stays until the new session has the task: the
-            # flag is read from it.
-            old._set(continued_by="starting")
-        else:
-            old.mark_continued("starting")
+        old.mark_continued("starting")
         try:
             r = await self._spawn_far(params, name, far, old, caller)
         except BaseException:
@@ -2874,7 +2869,12 @@ class App:
             raise OpError("quota_closed", refusal(spec.owner or self.user, g))
         # Set before the spawn awaits, so a second click in that window is
         # refused rather than starting a second session.
-        old.mark_continued("starting")
+        if fall:
+            # The pending fall stays until the new session has the task: the
+            # flag is read from it.
+            old._set(continued_by="starting")
+        else:
+            old.mark_continued("starting")
         try:
             s = await reg.spawn(spec)
         except (OSError, TimeoutError) as e:

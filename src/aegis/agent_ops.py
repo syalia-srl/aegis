@@ -582,10 +582,22 @@ def handoff_opening(
     return "\n\n".join(parts)
 
 
+_OPENING_START = "You continue the work of session "
+_FIRST_AT = "Its first message:\n\n"
+_FIRST_ENDS = ("Its brief for you:\n\n", "Its last turns:\n\n", "What to do now:\n\n")
+
+
 def first_message(entries: list[dict]) -> str:
     """The session's first user message as ``peer_read`` renders it, cut to
-    ``SPAWN_TAIL_CHARS``: a cascade handoff's task (spec 2026-12-07)."""
+    ``SPAWN_TAIL_CHARS``: a cascade handoff's task (spec 2026-12-07). When the
+    session itself began as a handoff, its first message is the opening, which
+    carries the task it was given: that is what a second fall passes on."""
     e = next((e for e in entries if e["kind"] == "user"), None)
+    md = (e.get("md") or "") if e else ""
+    if md.startswith(_OPENING_START):
+        _, _, rest = md.partition(_FIRST_AT)
+        ends = [i for h in _FIRST_ENDS if (i := rest.find("\n\n" + h)) >= 0]
+        return rest[: min(ends)][:SPAWN_TAIL_CHARS] if ends else rest[:SPAWN_TAIL_CHARS]
     text = _render(e, False) if e else ""
     return (text or "")[:SPAWN_TAIL_CHARS]
 

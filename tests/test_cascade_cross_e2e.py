@@ -97,6 +97,8 @@ async def test_a_queue_task_follows_the_fall_and_completes(world, monkeypatch):
     await until(lambda: t.status not in ("pending", "running"), timeout=15)
     assert t.status == "completed", (t.status, t.error)
     assert t.worker != first and model_of(world, t.worker) == "sonnet"
+    # The new session's answer, which echoes its opening, not the failed one's.
+    assert "The previous model" in t.result, t.result
 
 
 async def test_a_called_off_fall_fails_the_task_with_its_reason(world, monkeypatch):
@@ -317,7 +319,9 @@ async def test_a_fall_runs_the_leg_and_model_it_named_without_a_re_pick(
         lambda: old.continued_by not in (None, "pending", "starting"), timeout=10
     )
     new = world.session(old.continued_by)
-    fell = [r for r in read_store(old.store.path)[0] if r.get("kind") == "cascade_handoff"]
+    fell = [
+        r for r in read_store(old.store.path)[0] if r.get("kind") == "cascade_handoff"
+    ]
     assert new.spec.model == fell[0]["to"] == "sonnet"
 
 

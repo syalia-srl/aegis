@@ -46,3 +46,13 @@ def test_the_instruction_names_the_handle_and_how_to_read_it():
     )
     assert text.count("old-1") == 2
     assert "peer_read target=old-1 last=200 tools=true" in text
+
+
+def test_first_message_of_a_handoff_session_is_the_task_it_carries():
+    first = first_message([{"kind": "user", "md": "fix the login bug"}])
+    opening = handoff_opening("old-1", None, "tail text", first=first, instruction="go")
+    again = first_message(
+        [{"kind": "user", "md": opening}, {"kind": "prose", "md": "x"}]
+    )
+    assert again == "user: fix the login bug"
+    assert "You continue the work" not in again
