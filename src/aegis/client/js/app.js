@@ -2296,7 +2296,7 @@ const offKeys = installKeys(
     fileNext: onTranscript(() => pageShownFile(1)),
     copy: onTranscript(() => transcript.selected && copyRow(transcript.selected, transcript.nodes.get(transcript.selected), copyDeps)),
     foldLevel: () => foldLevel((transcript.foldLevel + 1) % 3),
-    walk() {},
+    walk: onTranscript((ev) => transcript.walk(ev)),
     fleetNext: () => fleet.move(1),
     fleetPrev: () => fleet.move(-1),
     fleetOpen: () => fleet.openSel(),
@@ -2306,7 +2306,7 @@ const offKeys = installKeys(
       const at = document.activeElement?.closest?.("[data-id], .trow, .rp");
       if (cmenu.openFor(at)) return;
       const v = route().view;
-      if (v === "session" || v === "read") cmenu.openFor(transcript.selected && transcript.nodes.get(transcript.selected));
+      if (v === "session" || v === "read") cmenu.openFor(transcript.selected && transcript.rowOf(transcript.selected));
       else if (v === "fleet") cmenu.openFor(fleet.selected());
     },
     spawn: () => spawn.open(),

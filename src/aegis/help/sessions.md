@@ -253,8 +253,11 @@ When `turn_end` offers replies, they show as chips under the composer:
   the caret (or replaces a selection) without sending; the draft that was
   already there stays. Spawn opens New session with the chip text as the
   starting prompt, so you can amplify it, pick model/agent, and start.
-- From the keyboard, Tab to the chip, then Menu or Shift+F10 opens that same
-  menu (arrows and Enter pick an item). The chips stay until the next send.
+- From the keyboard: with the transcript focused, **j** (or **G**) lands on the
+  reply-chip row when chips are showing; **Tab** / **Shift+Tab** walk only that
+  row's chips (not the rest of the UI). Menu or Shift+F10 on a focused chip
+  opens the same menu (arrows and Enter pick an item). The chips stay until
+  the next send.
 
 ## When a background task ends
 
