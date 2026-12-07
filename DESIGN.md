@@ -962,15 +962,18 @@ changed file does not move a running session. `start_spec` and
 `queues.guard_gate` walk the spec's own cascade and then each leg, and a model
 cools by its endpoint (`cooling_owner`), not by harness alone. When a turn
 exhausts the current leg, `Host.cascade_leg` picks the next leg with a free
-model; the session records `cascade_handoff`, marks a pending handoff with the
-`cascade` params and sets `cascade_handoff`, which makes `queues.turn_ended`
-leave its task alone. `registry.turn_ended` then starts that handoff on a spec
+model; the session records `cascade_handoff` and marks a pending handoff with
+the `cascade` params. `Session.cascade_handoff` is derived from that pending
+handoff, so it survives a restart, and it makes `queues.turn_ended` leave the
+task alone. `registry.turn_ended` then starts that handoff on a spec
 built by `with_leg`; its first message is the task and last turns plus an
 instruction to `peer_read` the old session, and `Queues.move_worker` points the
 task at the new session, or back at the old one when the start is called off,
 which fails the task with the reason. A workflow node never falls across
-engines. `cascade_handoff` is not persisted: a restart between the failed turn
-and the new session's start leaves an ordinary pending handoff. The card's
+engines, and a fall never overwrites a handoff the agent asked for in the same
+turn. The fall starts the leg and model `cascade_leg` named, with no second
+pick. A later fall carries the original task, read out of the handoff opening.
+The card's
 `cascade.next` lists the legs left.
 
 **A link federates two servers** (#985). One socket, opened by the near server,
