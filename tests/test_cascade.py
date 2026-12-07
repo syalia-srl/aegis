@@ -2,7 +2,15 @@ import time
 
 import pytest
 
-from aegis.cascade import DEFAULT_COOL_S, Cooling, Fall, classify, cooling_owner, pick
+from aegis.cascade import (
+    DEFAULT_COOL_S,
+    Cooling,
+    Fall,
+    classify,
+    cooling_owner,
+    pick,
+    pick_legs,
+)
 from aegis.quota_gate import NONE, Gate
 
 # The verdict task 1 recorded in cascade.py's docstring.
@@ -282,3 +290,52 @@ def test_a_catalogue_row_sees_a_fall_written_under_its_resolved_id():
     assert c.latest("claude-code", "opus", T, claude) is None
     assert c.latest("claude-code", ["opus", "claude-opus-5-5"], T, claude) == T + 60
     assert c.latest("claude-code", ["opus", "opus"], T, claude) is None
+
+
+def test_pick_legs_starts_on_the_first_free_leg():
+    """A cascade whose first engine is all cooling starts on the second,
+    returning that leg's index and its first free model."""
+    c = Cooling()
+    c.cool("a.example", "a1", Fall("model", None), T)
+    legs = [
+        (["a1"], "a.example", open_gate, lambda m: None),
+        (["b1", "b2"], "b.example", open_gate, lambda m: None),
+    ]
+    assert pick_legs(legs, c, T) == (1, "b1", "")
+
+
+def test_pick_legs_answers_the_first_leg_when_it_is_free():
+    legs = [
+        (["a1"], "a.example", open_gate, lambda m: None),
+        (["b1"], "b.example", open_gate, lambda m: None),
+    ]
+    assert pick_legs(legs, Cooling(), T) == (0, "a1", "")
+
+
+def test_pick_legs_names_the_earliest_end_across_every_leg():
+    c = Cooling()
+    c.cool("a.example", "a1", Fall("model", 600.0), T)
+    c.cool("b.example", "b1", Fall("model", 60.0), T)
+    c.cool("b.example", "b2", Fall("model", 300.0), T)
+    legs = [
+        (["a1"], "a.example", open_gate, lambda m: None),
+        (["b1", "b2"], "b.example", open_gate, lambda m: None),
+    ]
+    clock = time.strftime("%H:%M", time.localtime(T + 60))
+    assert pick_legs(legs, c, T) == (
+        None,
+        None,
+        f"every model in the cascade is cooling or gated; the first is free again at {clock}",
+    )
+    assert c.earliest(T) == T + 60
+
+
+def test_pick_legs_skips_a_gated_leg():
+    def shut(model: str) -> Gate:
+        return Gate("closed", "no", resets_at=T + 30)
+
+    legs = [
+        (["a1"], "a.example", shut, lambda m: None),
+        (["b1"], "b.example", open_gate, lambda m: None),
+    ]
+    assert pick_legs(legs, Cooling(), T) == (1, "b1", "")

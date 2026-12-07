@@ -225,6 +225,30 @@ def _clock(ts: float) -> str:
     return time.strftime("%H:%M", time.localtime(ts))
 
 
+def _scan(
+    models: Sequence[str],
+    after: int,
+    owner: str,
+    gate: Callable[[str], Gate],
+    cooling: Cooling,
+    now: float,
+    pool_of: Callable[[str], str | None],
+) -> tuple[str | None, list[float]]:
+    """The first model below ``after`` that is neither cooling nor gated, and
+    when every model scanned is unavailable, when each of them is free."""
+    frees: list[float] = []
+    for model in models[after + 1 :]:
+        if (end := cooling.until(owner, model, now, pool_of(model))) is not None:
+            frees.append(end)
+            continue
+        g = gate(model)
+        if g.may_start:
+            return model, frees
+        if g.resets_at:
+            frees.append(g.resets_at)
+    return None, frees
+
+
 def pick(
     models: Sequence[str],
     after: int,
@@ -239,17 +263,35 @@ def pick(
     ``owner`` is the one cool wrote the fall under (cooling_owner), and
     ``pool_of`` the pool of each candidate: a cascade with no connection can
     change pool from one model to the next."""
-    frees: list[float] = []
-    for model in models[after + 1 :]:
-        if (end := cooling.until(owner, model, now, pool_of(model))) is not None:
-            frees.append(end)
-            continue
-        g = gate(model)
-        if g.may_start:
-            return model, ""
-        if g.resets_at:
-            frees.append(g.resets_at)
+    model, frees = _scan(models, after, owner, gate, cooling, now, pool_of)
+    if model is not None:
+        return model, ""
     why = "every model in the cascade is cooling or gated"
     if frees:
         why += f"; the first is free again at {_clock(min(frees))}"
     return None, why
+
+
+# One leg of a cascade at start: its models, the owner its falls are keyed
+# by, the gate its models pass and the pool of each one.
+Candidate = tuple[
+    Sequence[str], str, Callable[[str], Gate], Callable[[str], str | None]
+]
+
+
+def pick_legs(
+    legs: Sequence[Candidate], cooling: Cooling, now: float
+) -> tuple[int | None, str | None, str]:
+    """The first leg, in order, with a model that is neither cooling nor
+    gated, and that model; or None and why, naming when the first of any
+    leg is free again (spec 2026-12-07)."""
+    frees: list[float] = []
+    for i, (models, owner, gate, pool_of) in enumerate(legs):
+        model, f = _scan(models, -1, owner, gate, cooling, now, pool_of)
+        if model is not None:
+            return i, model, ""
+        frees += f
+    why = "every model in the cascade is cooling or gated"
+    if frees:
+        why += f"; the first is free again at {_clock(min(frees))}"
+    return None, None, why

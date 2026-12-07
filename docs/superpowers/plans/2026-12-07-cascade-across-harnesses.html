@@ -378,7 +378,7 @@ def _with_legs(a: Agent, by: dict[str, Agent]) -> Agent:
 <h2 id="s2"><span class="n">S2</span>Start on the first free leg</h2>
 <p>After this slice, a spawn or a queue worker of <code>surgeon</code> starts on OpenCode Go when Command Code is cooling, without failing a turn. Nothing falls mid-turn across engines yet.</p>
 
-<details class="task" id="task-5" data-state="pending"><summary><span class="n">5</span><span class="t"><code>cascade.pick_legs</code></span><span class="s">pending</span><span class="f">src/aegis/cascade.py, tests/test_cascade.py</span></summary>
+<details class="task" id="task-5" data-state="done"><summary><span class="n">5</span><span class="t"><code>cascade.pick_legs</code></span><span class="s">done</span><span class="f">src/aegis/cascade.py, tests/test_cascade.py</span></summary>
 <ol>
   <li>Tests in <code>tests/test_cascade.py</code>: two candidates <code>(models, owner, gate, pool_of)</code>. The first is all cooling and the second free, which answers <code>(1, its first model, "")</code>. All cooling answers <code>(None, None, why)</code>, with <code>why</code> naming the earliest end across both. The first free answers index 0. <code>pick</code>'s existing tests stay unchanged.</li>
   <li>Split <code>pick</code>'s loop into <code>_scan(models, after, owner, gate, cooling, now, pool_of) -&gt; tuple[str | None, list[float]]</code>. <code>pick</code> keeps its signature and message and calls <code>_scan</code>. Add:
