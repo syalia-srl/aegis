@@ -37,9 +37,14 @@ class Context:
     evidence: Path | None = None
     artifacts: Path | None = None
     pull_request: int | None = None
+    head: str | None = None
+    merge_candidate: bool = False
     implementers: set[str] = field(default_factory=set)
+    signed_keys: set[str] = field(default_factory=set)
     execute: bool = True
     all_articles: bool = False
+    candidate_kind: str = "head"
+    tree: str = ""
 
     @property
     def checker_changed(self) -> bool:
@@ -330,6 +335,7 @@ def check_verify3(ctx: Context) -> Result:
             pull_request=ctx.pull_request,
             required_articles=required,
             implementers=ctx.implementers,
+            signed_keys=ctx.signed_keys,
         )
     except verdicts.VerdictError as exc:
         return Result("VERIFY-3", "fail", str(exc), _command("VERIFY-3"))
@@ -338,7 +344,10 @@ def check_verify3(ctx: Context) -> Result:
         "pass",
         f"{proof['reviewer']} signed {', '.join(proof['articles'])} and took no part in the change",
         _command("VERIFY-3"),
-        [f"reviewer_key={proof['fingerprint']}"],
+        [
+            f"reviewer_key={proof['fingerprint']}",
+            f"signed_commits_checked={proof['signed_commits_checked']}",
+        ],
     )
 
 
@@ -607,7 +616,11 @@ def context_dict(ctx: Context) -> dict:
         "pull_request": ctx.pull_request,
         "paths": ctx.paths[:200],
         "implementers": sorted(ctx.implementers),
+        "signed_keys": sorted(ctx.signed_keys),
         "all_articles": ctx.all_articles,
+        "head": ctx.head,
+        "candidate_kind": ctx.candidate_kind,
+        "tree": ctx.tree,
     }
 
 

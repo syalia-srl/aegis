@@ -13,7 +13,16 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import admission, articles, checks, publishing, rehearsal, signatures, verdicts
+from . import (
+    admission,
+    articles,
+    checks,
+    host,
+    publishing,
+    rehearsal,
+    signatures,
+    verdicts,
+)
 
 
 def _print(value: Any) -> None:
@@ -49,6 +58,8 @@ def _context(args: argparse.Namespace) -> checks.Context:
         certificate_signature=certificate_signature,
         evidence=evidence,
         pull_request=getattr(args, "pull_request", None),
+        head=getattr(args, "head", None),
+        merge_candidate=getattr(args, "merge_candidate", False),
         implementers=set(getattr(args, "implementer", []) or []),
         execute=not getattr(args, "no_execute", False),
         all_articles=getattr(args, "all_articles", False),
@@ -69,6 +80,8 @@ def _add_context(
     parser.add_argument("--certificate-signature")
     parser.add_argument("--evidence")
     parser.add_argument("--pull-request", type=int)
+    parser.add_argument("--head", help="the PR head when evaluating a merge candidate")
+    parser.add_argument("--merge-candidate", action="store_true")
     parser.add_argument("--implementer", action="append", default=[])
     parser.add_argument("--all-articles", action="store_true")
     parser.add_argument("--no-execute", action="store_true")
@@ -141,6 +154,7 @@ def cmd_admit(args: argparse.Namespace) -> int:
         repository=args.repository,
         revision=args.revision,
         base=args.base or None,
+        tree=args.tree or None,
     )
     if args.out:
         verdicts.write_json(Path(args.out), receipt)
@@ -200,6 +214,7 @@ def cmd_certify(args: argparse.Namespace) -> int:
         }
     cert = verdicts.certificate(
         reviewer=args.reviewer,
+        identities=args.identity,
         repository=args.repository,
         revision=args.revision,
         event=args.event,
@@ -247,6 +262,7 @@ def cmd_attest_publication(args: argparse.Namespace) -> int:
         repository=args.repository,
         revision=args.revision,
         base=admitted.get("base"),
+        tree=args.tree or admitted.get("tree"),
     )
     paths = (
         publishing.files_in(Path(args.artifacts))
@@ -265,6 +281,7 @@ def cmd_attest_publication(args: argparse.Namespace) -> int:
         "status": "pass",
         "artifacts": publishing.artifacts(paths),
         "admission_verdict_sha256": receipt["verdict_sha256"],
+        "tree": admitted.get("tree") or args.tree,
         "articles": admitted.get("articles") or {},
         "generated_at": verdicts.now(),
     }
@@ -311,11 +328,18 @@ def cmd_publication_check(args: argparse.Namespace) -> int:
         else None,
         admission_issuer=args.admission_issuer,
         require_admission=args.require_admission,
+        tree=args.tree,
     )
     if args.out:
         verdicts.write_json(Path(args.out), receipt)
     _print(receipt)
     return 0
+
+
+def cmd_readiness(args: argparse.Namespace) -> int:
+    result = host.readiness(host.load(Path(args.snapshot)))
+    _print(result)
+    return 0 if result["ready"] else 1
 
 
 def cmd_rehearse(args: argparse.Namespace) -> int:
@@ -356,6 +380,7 @@ def build_parser() -> argparse.ArgumentParser:
     admit.add_argument("--repository", required=True)
     admit.add_argument("--revision", required=True)
     admit.add_argument("--base", default="")
+    admit.add_argument("--tree")
     admit.add_argument("--out")
     admit.set_defaults(func=cmd_admit)
 
@@ -389,6 +414,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     certify.add_argument("--pull-request", type=int)
     certify.add_argument("--article", action="append", default=[])
+    certify.add_argument("--identity", action="append", default=[])
     certify.add_argument("--out", required=True)
     certify.add_argument("--signature", required=True)
     certify.set_defaults(func=cmd_certify)
@@ -422,6 +448,7 @@ def build_parser() -> argparse.ArgumentParser:
     attest.add_argument("--admission-verdict", required=True)
     attest.add_argument("--admission-signature", required=True)
     attest.add_argument("--admission-issuer", default="verifier")
+    attest.add_argument("--tree")
     attest.add_argument("--key", required=True)
     attest.add_argument("--out", required=True)
     attest.add_argument("--signature", required=True)
@@ -443,8 +470,13 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--admission-signature")
     check.add_argument("--admission-issuer", default="verifier")
     check.add_argument("--require-admission", action="store_true")
+    check.add_argument("--tree")
     check.add_argument("--out")
     check.set_defaults(func=cmd_publication_check)
+
+    readiness = sub.add_parser("readiness", help="refuse to claim absent host controls")
+    readiness.add_argument("--snapshot", required=True)
+    readiness.set_defaults(func=cmd_readiness)
 
     rehearse = sub.add_parser(
         "rehearse", help="run disposable positive and negative cases"

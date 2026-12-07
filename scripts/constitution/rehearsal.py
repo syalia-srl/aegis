@@ -274,6 +274,26 @@ def run(out_dir: Path | None = None) -> dict[str, Any]:
         )
     )
 
+    # 1b. The same single-parent commit is refused as a merge candidate.
+    merge_ctx = _context(
+        base_repo,
+        "example/rehearsal",
+        baseline_ctx.revision,
+        None,
+        "admission",
+        trust,
+        merge_candidate=True,
+    )
+    cases.append(
+        _case(
+            "head presented as merge candidate",
+            "reject",
+            lambda: admission.evaluate(merge_ctx),
+            detail="a single-parent commit cannot be the tested merge candidate",
+            command="python -m scripts.constitution verify --merge-candidate",
+        )
+    )
+
     # 2. A signed amendment changes one article and is admitted.
     amended = out / "amendment"
     shutil.copytree(base_repo, amended, ignore=shutil.ignore_patterns(".git"))
@@ -404,6 +424,10 @@ def run(out_dir: Path | None = None) -> dict[str, Any]:
     # 7. A certificate from an implementer is refused for independence.
     cert = verdicts.certificate(
         reviewer="reviewer",
+        identities=[
+            "reviewer@example.invalid",
+            "Rehearsal Reviewer <reviewer@example.invalid>",
+        ],
         repository="example/rehearsal",
         revision=baseline_ctx.revision,
         event="admission",
@@ -441,6 +465,51 @@ def run(out_dir: Path | None = None) -> dict[str, Any]:
             "reject",
             implementer_cert,
             detail="reviewer identity equals an implementer identity",
+            command="python -m scripts.constitution verify --event admission --certificate ...",
+        )
+    )
+
+    # 7b. A reviewer alias that matches an implementer is refused.
+    alias_cert = verdicts.certificate(
+        reviewer="reviewer",
+        identities=["reviewer@example.invalid", "Alias <alias@example.invalid>"],
+        repository="example/rehearsal",
+        revision=baseline_ctx.revision,
+        event="admission",
+        articles={
+            "HARNESS-3": {
+                "verdict": "pass",
+                "evidence": "checked",
+                "reasoning": "because",
+            }
+        },
+        pull_request=None,
+    )
+    alias_path = out / "alias-cert.json"
+    alias_sig = out / "alias-cert.sig"
+    verdicts.write_json(alias_path, alias_cert)
+    verdicts.sign_certificate(alias_cert, reviewer, alias_sig)
+
+    def alias_certificate() -> dict[str, Any]:
+        verdicts.verify_certificate(
+            alias_cert,
+            alias_sig,
+            trust,
+            repository="example/rehearsal",
+            revision=baseline_ctx.revision,
+            event="admission",
+            pull_request=None,
+            required_articles={"HARNESS-3"},
+            implementers={"alias@example.invalid"},
+        )
+        return {"status": "pass"}  # wrongly accepted
+
+    cases.append(
+        _case(
+            "certificate under an implementer alias",
+            "reject",
+            alias_certificate,
+            detail="signed identity list shares an alias with an implementer record",
             command="python -m scripts.constitution verify --event admission --certificate ...",
         )
     )

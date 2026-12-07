@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from . import signatures
+from . import identity, signatures
 
 CERTIFICATE_KIND = "aegis-constitution-certificate/v1"
 VERDICT_KIND = "aegis-constitution-verdict/v1"
@@ -101,11 +101,16 @@ def certificate(
     revision: str,
     event: str,
     articles: dict[str, dict[str, str]],
+    identities: list[str] | None = None,
     pull_request: int | None = None,
 ) -> dict[str, Any]:
+    declared = list(identities or [])
+    if reviewer not in declared:
+        declared.insert(0, reviewer)
     return {
         "kind": CERTIFICATE_KIND,
         "reviewer": reviewer,
+        "identities": declared,
         "repository": repository,
         "revision": revision,
         "event": event,
@@ -121,13 +126,6 @@ def sign_certificate(cert: dict[str, Any], key: Path, signature: Path) -> Path:
     )
 
 
-def _normalized_identity(value: str) -> str:
-    value = value.strip().lower()
-    if "@" in value and value.startswith("<") and value.endswith(">"):
-        value = value[1:-1]
-    return value
-
-
 def verify_certificate(
     cert: dict[str, Any],
     signature: Path,
@@ -139,6 +137,7 @@ def verify_certificate(
     pull_request: int | None,
     required_articles: set[str],
     implementers: set[str],
+    signed_keys: set[str] | None = None,
     max_age: timedelta = timedelta(hours=72),
 ) -> dict[str, Any]:
     if cert.get("kind") != CERTIFICATE_KIND:
@@ -173,10 +172,21 @@ def verify_certificate(
         identity=reviewer,
         namespace=signatures.CERTIFICATE_NAMESPACE,
     )
-    reviewer_key = _normalized_identity(reviewer)
-    if reviewer_key in implementers:
+    declared = cert.get("identities")
+    if not isinstance(declared, list) or not declared:
         raise VerdictError(
-            f"reviewer {reviewer!r} is also an implementer of this candidate"
+            "certificate declares no identities; aliases cannot be compared"
+        )
+    reviewer_tokens = identity.identity_tokens({reviewer, *map(str, declared)})
+    overlap = reviewer_tokens & set(implementers)
+    if overlap:
+        raise VerdictError(
+            f"reviewer {reviewer!r} is also an implementer of this candidate "
+            f"(shared identity: {', '.join(sorted(overlap))})"
+        )
+    if signed_keys and fingerprint in signed_keys:
+        raise VerdictError(
+            f"reviewer key {fingerprint} also signed commits in this candidate"
         )
     age = datetime.now(UTC) - parse_time(str(cert.get("issued_at") or ""))
     if age > max_age:
@@ -198,7 +208,9 @@ def verify_certificate(
     return {
         "reviewer": reviewer,
         "fingerprint": fingerprint,
+        "identities": sorted(reviewer_tokens),
         "articles": sorted(required_articles),
+        "signed_commits_checked": bool(signed_keys),
     }
 
 

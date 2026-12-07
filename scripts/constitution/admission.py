@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from . import articles, checks, verdicts
+from . import articles, checks, identity, verdicts
 
 
 class AdmissionError(RuntimeError):
@@ -26,6 +26,29 @@ def prepare(ctx: checks.Context) -> checks.Context:
             "an admission verdict must judge the exact candidate"
         )
     ctx.revision = head if ctx.revision in ("worktree", "HEAD") else ctx.revision
+    parents = checks._git(ctx.root, "rev-list", "--parents", "-n1", ctx.revision)
+    parts = parents.stdout.split()
+    if not parts:
+        raise AdmissionError(f"{ctx.revision} is not a commit in this checkout")
+    ctx.tree = checks._git(
+        ctx.root, "rev-parse", f"{ctx.revision}^{{tree}}"
+    ).stdout.strip()
+    if ctx.merge_candidate:
+        if len(parts) != 3:
+            raise AdmissionError(f"{ctx.revision} is not a two-parent merge candidate")
+        if ctx.base and not parts[1].startswith(ctx.base[:12]):
+            raise AdmissionError(
+                f"merge candidate's first parent {parts[1]} is not base {ctx.base}"
+            )
+        if ctx.head and not parts[2].startswith(ctx.head[:12]):
+            raise AdmissionError(
+                f"merge candidate's second parent {parts[2]} is not head {ctx.head}"
+            )
+        ctx.candidate_kind = "merge"
+    ctx.implementers = identity.collect(
+        ctx.root, ctx.base, ctx.revision, extra=sorted(ctx.implementers)
+    )
+    ctx.signed_keys |= identity.signed_commit_keys(ctx.root, ctx.base, ctx.revision)
     try:
         ctx.paths = ctx.paths_for()
     except articles.ConstitutionError as exc:
@@ -120,6 +143,9 @@ def evaluate(ctx: checks.Context) -> dict[str, Any]:
         "repository": ctx.repository,
         "revision": ctx.revision,
         "base": ctx.base,
+        "head": ctx.head,
+        "tree": ctx.tree,
+        "candidate_kind": ctx.candidate_kind,
         "event": ctx.event,
         "pull_request": ctx.pull_request,
         "status": status,
@@ -157,6 +183,7 @@ def check_admission(
     repository: str,
     revision: str,
     base: str | None,
+    tree: str | None = None,
 ) -> dict[str, Any]:
     proof = verdicts.verify_verdict(
         verdict,
@@ -171,12 +198,18 @@ def check_admission(
         raise verdicts.VerdictError(
             f"verdict was evaluated against base {verdict.get('base')!r}, not {base!r}"
         )
+    if tree is not None and verdict.get("tree") != tree:
+        raise verdicts.VerdictError(
+            f"verdict covers tree {verdict.get('tree')!r}, candidate tree is {tree!r}"
+        )
     require_pass(verdict)
     return {
         "kind": verdicts.ADMISSION_KIND,
         "repository": repository,
         "revision": revision,
         "base": base,
+        "tree": verdict.get("tree"),
+        "candidate_kind": verdict.get("candidate_kind", "head"),
         "issuer": proof["issuer"],
         "issuer_fingerprint": proof["fingerprint"],
         "verdict_sha256": proof["digest"],

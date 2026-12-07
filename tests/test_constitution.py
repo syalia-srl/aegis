@@ -155,6 +155,7 @@ def test_a_certificate_from_an_implementer_is_refused(tmp_path: Path) -> None:
     trust = verdicts.TrustRoot.load(trust_root, candidate=tmp_path / "candidate")
     cert = verdicts.certificate(
         reviewer="reviewer",
+        identities=["reviewer@example.invalid"],
         repository="example/rehearsal",
         revision="a" * 40,
         event="admission",
@@ -444,3 +445,200 @@ def test_publication_requires_an_admission_from_the_same_revision(
             admission_issuer="verifier",
             require_admission=True,
         )
+
+
+def _commit(root: Path, message: str, name: str, email: str) -> str:
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(root),
+            "-c",
+            f"user.name={name}",
+            "-c",
+            f"user.email={email}",
+            "commit",
+            "-qm",
+            message,
+        ],
+        check=True,
+    )
+    return subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+
+def test_identity_collection_reads_trailers_and_committers(tmp_path: Path) -> None:
+    from scripts.constitution import identity
+
+    repo = tmp_path / "identity"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    (repo / "a").write_text("one")
+    base = _commit(repo, "base", "Base", "base@example.invalid")
+    (repo / "a").write_text("two")
+    head = _commit(
+        repo,
+        "change\n\nCo-authored-by: Alias Person <alias@example.invalid>\n",
+        "Committer Name",
+        "committer@example.invalid",
+    )
+    tokens = identity.collect(repo, base, head)
+    assert {
+        "committer@example.invalid",
+        "alias@example.invalid",
+        "committer",
+        "alias",
+    } <= tokens
+    assert identity.identity_tokens(["Alias Person <alias@example.invalid>"]) & tokens
+
+
+@needs_ssh_keygen
+def test_a_reviewer_sharing_a_coauthor_alias_is_refused(tmp_path: Path) -> None:
+    key = tmp_path / "reviewer"
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True
+    )
+    trust_root = tmp_path / "trust"
+    target = trust_root / "reviewers" / "allowed_signers"
+    target.parent.mkdir(parents=True)
+    target.write_text(f"reviewer {key.with_suffix('.pub').read_text().strip()}\n")
+    trust = verdicts.TrustRoot.load(trust_root, candidate=tmp_path / "candidate")
+    cert = verdicts.certificate(
+        reviewer="reviewer",
+        identities=["Reviewer <alias@example.invalid>"],
+        repository="example/rehearsal",
+        revision="a" * 40,
+        event="admission",
+        articles={"HARNESS-3": {"verdict": "pass", "evidence": "e", "reasoning": "r"}},
+    )
+    signature = tmp_path / "cert.sig"
+    verdicts.sign_certificate(cert, key, signature)
+    with pytest.raises(verdicts.VerdictError, match="also an implementer"):
+        verdicts.verify_certificate(
+            cert,
+            signature,
+            trust,
+            repository="example/rehearsal",
+            revision="a" * 40,
+            event="admission",
+            pull_request=None,
+            required_articles={"HARNESS-3"},
+            implementers={"alias", "alias@example.invalid"},
+        )
+
+
+def test_a_merge_candidate_must_have_the_declared_parents(tmp_path: Path) -> None:
+    from scripts.constitution import admission
+
+    repo = tmp_path / "merge"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    (repo / "a").write_text("base")
+    base = _commit(repo, "base", "Base", "base@example.invalid")
+    subprocess.run(["git", "-C", str(repo), "checkout", "-qb", "head"], check=True)
+    (repo / "a").write_text("head")
+    head = _commit(repo, "head", "Head", "head@example.invalid")
+    subprocess.run(["git", "-C", str(repo), "checkout", "-q", base], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=Merge",
+            "-c",
+            "user.email=merge@example.invalid",
+            "merge",
+            "--no-ff",
+            "-m",
+            "merge",
+            "head",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    merge = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    ctx = checks.Context(
+        root=repo,
+        repository="example/rehearsal",
+        revision=merge,
+        base=base,
+        head=head,
+        merge_candidate=True,
+        event="admission",
+        execute=False,
+    )
+    prepared = admission.prepare(ctx)
+    assert prepared.candidate_kind == "merge"
+    assert prepared.tree
+    wrong = checks.Context(
+        root=repo,
+        repository="example/rehearsal",
+        revision=merge,
+        base=base,
+        head="0" * 40,
+        merge_candidate=True,
+        event="admission",
+        execute=False,
+    )
+    with pytest.raises(admission.AdmissionError, match="second parent"):
+        admission.prepare(wrong)
+
+
+def test_readiness_refuses_the_observed_absent_controls() -> None:
+    from scripts.constitution import host
+
+    result = host.readiness(
+        {
+            "protection": {"message": "Branch not protected"},
+            "environments": {"pypi": {"protection_rules": []}},
+            "rulesets": [],
+            "actions": {"sha_pinning_required": False},
+            "trust_root_external": False,
+            "verifier_external": False,
+        }
+    )
+    assert result["ready"] is False
+    assert any("branch protection" in item for item in result["missing"])
+    assert any("constitution-issuer" in item for item in result["missing"])
+    assert any("trust root" in item for item in result["missing"])
+
+
+def test_readiness_accepts_a_fully_controlled_snapshot() -> None:
+    from scripts.constitution import host
+
+    environment = {
+        "protection_rules": [{"type": "required_reviewers"}],
+        "deployment_branch_policy": {"protected_branches": True},
+        "can_admins_bypass": False,
+    }
+    result = host.readiness(
+        {
+            "protection": {
+                "allow_force_pushes": {"enabled": False},
+                "allow_deletions": {"enabled": False},
+                "enforce_admins": {"enabled": True},
+                "required_status_checks": {"checks": [{"context": "constitution"}]},
+            },
+            "environments": {
+                "pypi": environment,
+                "constitution-issuer": environment,
+                "github-pages": environment,
+            },
+            "rulesets": [{"id": 1}],
+            "actions": {"sha_pinning_required": True},
+            "trust_root_external": True,
+            "verifier_external": True,
+        }
+    )
+    assert result["ready"] is True, result["missing"]

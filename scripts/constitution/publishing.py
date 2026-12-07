@@ -50,7 +50,12 @@ def artifacts(paths: list[Path]) -> dict[str, Any]:
 def files_in(directory: Path) -> list[Path]:
     if not directory.is_dir():
         raise PublicationError(f"no artifact directory at {directory}")
-    found = [path for path in sorted(directory.rglob("*")) if path.is_file()]
+    found = [
+        path
+        for path in sorted(directory.rglob("*"))
+        if path.is_file()
+        and not any(part.startswith(".") for part in path.relative_to(directory).parts)
+    ]
     if not found:
         raise PublicationError(f"{directory} holds no files")
     return found
@@ -100,6 +105,7 @@ def check_publication(
     admission_signature: Path | None = None,
     admission_issuer: str | None = None,
     require_admission: bool = True,
+    tree: str | None = None,
 ) -> dict[str, Any]:
     if verdict.get("event") != "publication":
         raise verdicts.VerdictError(f"verdict event is {verdict.get('event')!r}")
@@ -119,6 +125,10 @@ def check_publication(
     if verdict.get("publication_kind") != kind:
         raise verdicts.VerdictError(
             f"verdict covers {verdict.get('publication_kind')!r}, not {kind!r}"
+        )
+    if tree is not None and verdict.get("tree") != tree:
+        raise verdicts.VerdictError(
+            f"verdict covers tree {verdict.get('tree')!r}, artifact tree is {tree!r}"
         )
     actual = artifacts(artifact_paths)
     compare(verdict.get("artifacts") or {}, actual)
@@ -140,6 +150,7 @@ def check_publication(
             repository=repository,
             revision=revision,
             base=admission_verdict.get("base"),
+            tree=tree or admission_verdict.get("tree"),
         )
         if (
             verdict.get("admission_verdict_sha256")
