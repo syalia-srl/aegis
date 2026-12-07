@@ -19,8 +19,9 @@ These are measurements, not requirements. Absence is recorded as absence.
 | `main` branch protection | `GET .../branches/main/protection` returned 404, "Branch not protected" |
 | Repository rulesets | `GET .../rulesets` returned `[]` |
 | Force pushes and deletions | the repository endpoint returned `null` for both; with no protection rule, both are permitted |
-| `pypi` environment | `protection_rules: []`, `deployment_branch_policy: null` |
-| `github-pages` environment | one `branch_policy` rule; custom branch policies, protected branches `false` |
+| `pypi` environment | `protection_rules: []`, `deployment_branch_policy: null`, `can_admins_bypass: true` |
+| `constitution-issuer` environment | not configured; the workflow names it but it has no protection rules |
+| `github-pages` environment | one `branch_policy` rule; custom branch policies, protected branches `false`, `can_admins_bypass: true` |
 | Actions permissions | `allowed_actions: all`, `sha_pinning_required: false` |
 | Secrets present | `AA_API_KEY`, `AEGIS_KEYSTORE_B64`, `AEGIS_KEYSTORE_PASSWORD` (names only; values were not read) |
 | Initial maintainer key | `SHA256:5Z52zZT/q6oQi/vesjHIGUNfrqkbakpVNjQh39EINpM`, signature verifies over `github.com/syalia-srl/aegis`, `old=absent`, `new=cd63d509af231f115ac630a3dfe61be7006e8f13acb6a9d83bcdbc1e8a9148db` |
@@ -69,6 +70,9 @@ uv run python -m scripts.constitution publication-check \
 
 # The whole positive and negative rehearsal, including PyPI and Pages event paths.
 uv run python -m scripts.constitution rehearse --out-dir /tmp/constitution-rehearsal
+
+# Refuse to call the host ready while a control is absent or candidate-owned.
+uv run python -m scripts.constitution readiness --snapshot host-snapshot.json
 ```
 
 Every command prints one JSON document and exits non-zero on a refusal. A
@@ -121,12 +125,18 @@ A certificate is canonical JSON with these fields:
 
 Sign it with `certify --key <reviewer key>`; the namespace is
 `constitution-certificate` and the principal is the reviewer's name in the
-trusted `reviewers/allowed_signers`. The verifier authenticates the signature,
-requires the exact repository, revision, event and pull request, checks the
-certificate is no older than 72 hours, and compares the reviewer identity with
-every implementer identity collected from `git log base..head` and
-`--implementer`. A reviewer who implemented the change is refused even when the
-signature is valid. A certificate for another revision is stale and refused.
+trusted `reviewers/allowed_signers`. `identities` is signed and must name every
+alias the reviewer used, because the verifier compares normalized emails, local
+parts, GitHub noreply names and display-name words against every author,
+committer, `Co-authored-by` and `Signed-off-by` trailer in `base..head`, plus
+`--implementer`. It also reads `git verify-commit --raw` and refuses a reviewer
+key that signed a commit in the range. A reviewer who implemented the change is
+refused even when the signature is valid. A certificate for another revision is
+stale and refused.
+
+Unsigned commits contribute no key fingerprint, so the alias comparison then
+rests on the identities the reviewer signed. That residual risk is why
+`HARNESS-3`, `SCOPE-1` and `SCOPE-2` still need an independent reviewer.
 
 The trust root is a directory outside the candidate:
 
@@ -163,6 +173,22 @@ variable or an independent checkout), never from the candidate.
    enforcement files. AUTH-2 compares `.constitution/authority/*`, the
    constitution workflow, `release.yml`, `pages.yml` and the checker package to
    the base revision; an edit there is refused once a constitution exists.
+
+## The merge candidate, not the pull request head
+
+For a pull request the workflow checks out `refs/pull/<n>/merge`, the two-parent
+commit GitHub reports as the tested merge candidate. `--merge-candidate`
+requires exactly two parents, the first equal to the base and the second equal
+to the PR head. `merge_group` uses the queue's head commit under the same check.
+A direct push to `main` is a post-merge audit, not an admission. The verdict and
+the admission receipt carry the candidate tree, and a publisher compares that
+tree with the tag's tree, so a rebased or substituted commit cannot reuse the
+verdict.
+
+A verdict was produced against the GitHub merge ref of this PR (two parents:
+the base and the PR head). The exact SHA, parents and tree are recorded in the
+PR evidence; that verdict is not an admission verdict and the unresolved
+articles below still block it.
 
 ## Publication
 
@@ -211,6 +237,30 @@ change:
 6. Set `CONSTITUTION_ENFORCEMENT=enabled` only after the admission rehearsal
    passes and recovery is confirmed. Removing the variable is the documented
    break-glass and requires repository administration.
+
+## Readiness and review limits
+
+`readiness` reads a snapshot of the host and returns `ready: false` while any
+required control is absent or candidate-owned. The observed snapshot for this
+repository is `c80c2660…`: no branch protection, no ruleset, `pypi` without
+protection rules or a deployment branch policy, `constitution-issuer`
+unconfigured, Actions not requiring SHA pinning, and neither the trust root nor
+the verifier administered outside the candidate. The workflow is dormant and
+candidate-owned; setting a repository variable would not create any of those
+controls.
+
+The rehearsal is a mechanism rehearsal. It builds disposable repositories,
+keys, a real wheel, a sdist and a Pages tar under a temporary directory and
+publishes to a filesystem destination. It does not exercise a protected branch,
+a protected environment, a real issuer environment or PyPI. The built-wheel
+evidence is real bytes (`4374785d…` and `6dd7f80f…`) bound to a revision and
+tree, but its publication verdict was signed by a disposable issuer with
+`require_admission=False`; it proves the hash boundary, not admission.
+
+`AUTH-2` passing on the initial adoption is a bootstrap consistency check: the
+candidate enrolls the pinned key and the trust root is outside the tree. It is
+not evidence that an external authority exists. Treating the rehearsal or the
+bootstrap as production enforcement would be wrong.
 
 ## Open verdicts on this adoption candidate
 
