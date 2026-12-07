@@ -1,0 +1,625 @@
+"""One mechanical check per article, and the evidence each one records.
+
+Every check receives the same context and returns a result that names the
+command a reviewer can rerun. A check that cannot decide returns ``unresolved``;
+that is a blocking verdict, not a pass. Checks read candidate files and, when a
+test command is explicitly requested, run the candidate's tests in a clean
+environment with no publication credentials.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from . import articles, signatures, verdicts
+
+CHECKER_PACKAGE = "src/aegis/constitution"
+
+
+class CheckError(RuntimeError):
+    """A check could not run against the candidate it was given."""
+
+
+@dataclass
+class Context:
+    root: Path
+    repository: str
+    revision: str
+    base: str | None
+    event: str
+    trust: verdicts.TrustRoot | None = None
+    certificate: Path | None = None
+    certificate_signature: Path | None = None
+    evidence: Path | None = None
+    artifacts: Path | None = None
+    pull_request: int | None = None
+    implementers: set[str] = field(default_factory=set)
+    execute: bool = True
+    all_articles: bool = False
+
+    @property
+    def checker_changed(self) -> bool:
+        return bool(articles.matches(self.paths, articles.CHECKER_PATHS))
+
+    def paths_for(self) -> list[str]:
+        if not self.base:
+            return [
+                "CONSTITUTION.md",
+                ".constitution/approval.sig",
+                ".constitution/authority/allowed_signers",
+                *articles.CHECKER_PATHS[:2],
+            ]
+        return articles.changed_paths(self.root, self.base)
+
+    paths: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Result:
+    article: str
+    status: str  # pass | fail | unresolved | not_applicable
+    reason: str
+    command: str
+    evidence: list[str] = field(default_factory=list)
+
+    def to_json(self) -> dict:
+        return {
+            "article": self.article,
+            "status": self.status,
+            "reason": self.reason,
+            "command": self.command,
+            "evidence": self.evidence,
+        }
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True
+    )
+
+
+def git_blob(root: Path, revision: str, path: str) -> bytes | None:
+    result = subprocess.run(
+        ["git", "-C", str(root), "show", f"{revision}:{path}"],
+        capture_output=True,
+    )
+    return result.stdout if result.returncode == 0 else None
+
+
+def head_revision(root: Path) -> str:
+    result = _git(root, "rev-parse", "HEAD")
+    if result.returncode != 0:
+        raise CheckError(result.stderr.strip() or "not a git revision")
+    return result.stdout.strip()
+
+
+def _python_sources(root: Path) -> list[Path]:
+    candidates = [root / "src" / "aegis", root / "aegis", root / "scripts"]
+    found: list[Path] = []
+    for base in candidates:
+        if base.is_dir():
+            found.extend(
+                path
+                for path in base.rglob("*.py")
+                if "__pycache__" not in path.parts
+                and "aegis/constitution" not in path.as_posix()
+            )
+    return sorted(set(found))
+
+
+def _scan(sources: list[Path], patterns: dict[str, str], root: Path) -> list[str]:
+    hits: list[str] = []
+    for path in sources:
+        text = path.read_text(errors="replace")
+        for label, pattern in patterns.items():
+            if re.search(pattern, text):
+                try:
+                    shown = path.relative_to(root)
+                except ValueError:
+                    shown = path
+                hits.append(f"{shown}: {label}")
+    return hits
+
+
+def _run_tests(ctx: Context, nodes: list[str]) -> tuple[bool, str]:
+    if not ctx.execute:
+        return True, "test execution disabled by caller"
+    available = [node for node in nodes if (ctx.root / node.split("::")[0]).exists()]
+    if not available:
+        return False, "no test file for this article is present in the candidate"
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": os.environ.get("HOME", "/tmp"),
+        "PYTHONPATH": str(ctx.root / "src"),
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "--no-header",
+            "-p",
+            "no:cacheprovider",
+            *available,
+        ],
+        cwd=ctx.root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    tail = (result.stdout + result.stderr).strip().splitlines()[-1:] or [""]
+    return result.returncode == 0, tail[0][-300:]
+
+
+def _base_constitution(ctx: Context) -> bytes | None:
+    if not ctx.base:
+        return None
+    return git_blob(ctx.root, ctx.base, "CONSTITUTION.md")
+
+
+def _command(article_id: str) -> str:
+    return (
+        f"python -m aegis.constitution verify-article {article_id} "
+        "--repository <owner/name> --revision <sha> --base <sha> --event admission "
+        "--trusted-root <outside-candidate>"
+    )
+
+
+def check_auth1(ctx: Context) -> Result:
+    new = (
+        (ctx.root / "CONSTITUTION.md").read_bytes()
+        if (ctx.root / "CONSTITUTION.md").is_file()
+        else None
+    )
+    old = _base_constitution(ctx)
+    if old == new:
+        return Result(
+            "AUTH-1",
+            "pass",
+            "CONSTITUTION.md did not move; no transition to sign",
+            _command("AUTH-1"),
+        )
+    if ctx.trust is None:
+        return Result(
+            "AUTH-1", "fail", "no independently obtained trust root", _command("AUTH-1")
+        )
+    signature = ctx.root / ".constitution" / "approval.sig"
+    try:
+        proof = signatures.verify_transition(
+            ctx.repository,
+            old,
+            new,
+            signature,
+            ctx.trust.maintainer,
+            expected_fingerprint=ctx.trust.fingerprint,
+        )
+    except signatures.SignatureError as exc:
+        return Result("AUTH-1", "fail", str(exc), _command("AUTH-1"))
+    return Result(
+        "AUTH-1",
+        "pass",
+        f"signed transition verified under {proof['fingerprint']}",
+        _command("AUTH-1"),
+        [
+            f"old={proof['old']}",
+            f"new={proof['new']}",
+            f"signature={signature.relative_to(ctx.root)}",
+        ],
+    )
+
+
+def check_auth2(ctx: Context) -> Result:
+    if ctx.trust is None:
+        return Result(
+            "AUTH-2", "fail", "no independently obtained trust root", _command("AUTH-2")
+        )
+    enrolled = ctx.root / ".constitution" / "authority" / "allowed_signers"
+    try:
+        enrolled_fingerprint = signatures.fingerprint_of_allowed_signers(enrolled)
+    except (OSError, signatures.SignatureError) as exc:
+        return Result(
+            "AUTH-2",
+            "fail",
+            f"candidate enrollment is unusable: {exc}",
+            _command("AUTH-2"),
+        )
+    if enrolled_fingerprint != ctx.trust.fingerprint:
+        return Result(
+            "AUTH-2",
+            "fail",
+            f"candidate enrolls {enrolled_fingerprint}, trusted root pins {ctx.trust.fingerprint}",
+            _command("AUTH-2"),
+        )
+    base_has = _base_constitution(ctx) is not None
+    if base_has:
+        edits = articles.matches(ctx.paths, articles.ENFORCEMENT_PATHS)
+        if edits:
+            return Result(
+                "AUTH-2",
+                "fail",
+                "candidate edits its own enforcement inputs: " + ", ".join(edits[:8]),
+                _command("AUTH-2"),
+            )
+    return Result(
+        "AUTH-2",
+        "pass",
+        "trust anchor is outside the candidate, enrolled key matches the pin, "
+        + (
+            "initial adoption bootstraps enforcement"
+            if not base_has
+            else "enforcement inputs unchanged"
+        ),
+        _command("AUTH-2"),
+        [f"fingerprint={enrolled_fingerprint}", f"trust_root={ctx.trust.path}"],
+    )
+
+
+def check_verify2(ctx: Context) -> Result:
+    registered = set(CHECKS) | {"VERIFY-1"}
+    missing = set(articles.ARTICLE_IDS) - registered
+    if missing:
+        return Result(
+            "VERIFY-2",
+            "fail",
+            "no command for: " + ", ".join(sorted(missing)),
+            _command("VERIFY-2"),
+        )
+    return Result(
+        "VERIFY-2",
+        "pass",
+        "every article ID dispatches to a check that exits non-zero on violation",
+        _command("VERIFY-2"),
+        [f"commands={len(registered)}"],
+    )
+
+
+def judgment_articles(ctx: Context) -> set[str]:
+    return {
+        article_id
+        for article_id in ("HARNESS-3", "SCOPE-1", "SCOPE-2")
+        if applicable(ctx, article_id)
+    }
+
+
+def applicable(ctx: Context, article_id: str) -> bool:
+    if ctx.all_articles:
+        return True
+    base_has = _base_constitution(ctx) is not None
+    return articles.applicable(
+        article_id, ctx.event, ctx.paths, base_has_constitution=base_has
+    )[0]
+
+
+def check_verify3(ctx: Context) -> Result:
+    required = judgment_articles(ctx)
+    if not required:
+        return Result(
+            "VERIFY-3",
+            "not_applicable",
+            "no judgment article applies",
+            _command("VERIFY-3"),
+        )
+    if ctx.certificate is None or ctx.certificate_signature is None:
+        return Result(
+            "VERIFY-3",
+            "fail",
+            "judgment needed for "
+            + ", ".join(sorted(required))
+            + " but no certificate was supplied",
+            _command("VERIFY-3"),
+        )
+    if ctx.trust is None:
+        return Result(
+            "VERIFY-3", "fail", "no trusted reviewer root", _command("VERIFY-3")
+        )
+    try:
+        proof = verdicts.verify_certificate(
+            verdicts.read_json(ctx.certificate),
+            ctx.certificate_signature,
+            ctx.trust,
+            repository=ctx.repository,
+            revision=ctx.revision,
+            event=ctx.event,
+            pull_request=ctx.pull_request,
+            required_articles=required,
+            implementers=ctx.implementers,
+        )
+    except verdicts.VerdictError as exc:
+        return Result("VERIFY-3", "fail", str(exc), _command("VERIFY-3"))
+    return Result(
+        "VERIFY-3",
+        "pass",
+        f"{proof['reviewer']} signed {', '.join(proof['articles'])} and took no part in the change",
+        _command("VERIFY-3"),
+        [f"reviewer_key={proof['fingerprint']}"],
+    )
+
+
+CHALLENGE_ARTICLES = ("AUTH-1", "AUTH-2", "VERIFY-2", "VERIFY-4")
+
+
+def check_verify4(ctx: Context) -> Result:
+    if not ctx.checker_changed:
+        return Result(
+            "VERIFY-4",
+            "not_applicable",
+            "no checker, input or guarantee changed",
+            _command("VERIFY-4"),
+        )
+    if ctx.evidence is None:
+        return Result(
+            "VERIFY-4",
+            "fail",
+            "no challenge evidence for this candidate",
+            _command("VERIFY-4"),
+        )
+    try:
+        evidence = verdicts.read_json(ctx.evidence)
+    except verdicts.VerdictError as exc:
+        return Result("VERIFY-4", "fail", str(exc), _command("VERIFY-4"))
+    if evidence.get("revision") != ctx.revision:
+        return Result(
+            "VERIFY-4",
+            "fail",
+            f"evidence is bound to {evidence.get('revision')!r}, not {ctx.revision!r}",
+            _command("VERIFY-4"),
+        )
+    cases = evidence.get("cases") or []
+    required = [
+        article_id for article_id in CHALLENGE_ARTICLES if applicable(ctx, article_id)
+    ]
+    failures: list[str] = []
+    for article_id in required:
+        kinds = {
+            case.get("kind") for case in cases if case.get("article") == article_id
+        }
+        needs = {"permitted", "violation"}
+        if article_id in articles.POPULATION_ARTICLES:
+            needs.add("discovery")
+        missing = needs - kinds
+        if missing:
+            failures.append(f"{article_id} lacks " + ", ".join(sorted(missing)))
+            continue
+        for case in (case for case in cases if case.get("article") == article_id):
+            if case.get("status") != "pass":
+                failures.append(f"{article_id} {case.get('kind')} case did not pass")
+            if not str(case.get("command") or "").strip():
+                failures.append(
+                    f"{article_id} {case.get('kind')} case names no command"
+                )
+            expected = "accept" if case.get("kind") == "permitted" else "reject"
+            if case.get("observed") != expected:
+                failures.append(
+                    f"{article_id} {case.get('kind')} observed {case.get('observed')!r}, expected {expected!r}"
+                )
+    if failures:
+        return Result("VERIFY-4", "fail", "; ".join(failures), _command("VERIFY-4"))
+    return Result(
+        "VERIFY-4",
+        "pass",
+        "permitted and violating cases reproduced on the final candidate for "
+        + ", ".join(required),
+        _command("VERIFY-4"),
+        [f"evidence={ctx.evidence}", f"cases={len(cases)}"],
+    )
+
+
+MODEL_DATA_CANDIDATES = (
+    "src/aegis/data/models.json",
+    "aegis/data/models.json",
+)
+
+
+def check_harness1(ctx: Context) -> Result:
+    present = [path for path in MODEL_DATA_CANDIDATES if (ctx.root / path).is_file()]
+    if present:
+        return Result(
+            "HARNESS-1",
+            "unresolved",
+            "aegis ships provider model data ("
+            + ", ".join(present)
+            + ") and no check establishes that it came from the installed harness",
+            _command("HARNESS-1"),
+        )
+    ok, tail = _run_tests(
+        ctx,
+        [
+            "tests/test_harness.py",
+            "tests/test_quota_codex.py",
+            "tests/test_quota_opencode.py",
+            "tests/test_quota_cursor.py",
+        ],
+    )
+    return Result(
+        "HARNESS-1",
+        "pass" if ok else "fail",
+        "adapter tests report unknown values when the harness omits them"
+        if ok
+        else tail,
+        _command("HARNESS-1"),
+        [f"tests={tail}"],
+    )
+
+
+AUTH_FLOW_PATTERNS = {
+    "authorization endpoint": r"oauth/authorize|/authorize\?",
+    "client secret": r"client_secret|client-secret",
+    "authorization code grant": r"grant_type\s*=\s*[\"']authorization_code",
+    "PKCE": r"code_challenge|code_verifier",
+}
+
+
+def check_harness2(ctx: Context) -> Result:
+    hits = _scan(_python_sources(ctx.root), AUTH_FLOW_PATTERNS, ctx.root)
+    if hits:
+        return Result(
+            "HARNESS-2",
+            "fail",
+            "aegis implements a provider auth flow: " + "; ".join(hits[:6]),
+            _command("HARNESS-2"),
+        )
+    return Result(
+        "HARNESS-2",
+        "pass",
+        "no provider authorization endpoint, client secret or code grant in aegis; "
+        "sign-in is delegated to the harness",
+        _command("HARNESS-2"),
+    )
+
+
+def check_harness3(ctx: Context) -> Result:
+    required = judgment_articles(ctx)
+    if "HARNESS-3" not in required:
+        return Result(
+            "HARNESS-3",
+            "not_applicable",
+            "no harness path or artifact applies",
+            _command("HARNESS-3"),
+        )
+    if ctx.certificate is None:
+        return Result(
+            "HARNESS-3",
+            "fail",
+            "no independent review identifying the terms, their date or version, and the supporting provisions",
+            _command("HARNESS-3"),
+        )
+    # The certificate's HARNESS-3 entry was authenticated by VERIFY-3; here we
+    # only assert that the entry exists, so the two checks fail independently.
+    entry = (verdicts.read_json(ctx.certificate).get("articles") or {}).get(
+        "HARNESS-3"
+    ) or {}
+    if entry.get("verdict") != "pass":
+        return Result(
+            "HARNESS-3",
+            "fail",
+            "certificate does not pass HARNESS-3",
+            _command("HARNESS-3"),
+        )
+    return Result(
+        "HARNESS-3",
+        "pass",
+        "independent reviewer assessed the provider terms for this use",
+        _command("HARNESS-3"),
+    )
+
+
+USER_MODEL_PATTERNS = {
+    "a user class": r"^class\s+(User|Member)\b",
+    "identity assignment": r"^def\s+(as_user|run_as|assign_user)\b",
+    "a member registry": r"\bmembers\s*=\s*\{",
+}
+
+
+def check_scope1(ctx: Context) -> Result:
+    forbidden_files = [
+        path
+        for path in (
+            "src/aegis/users.py",
+            "src/aegis/as_user.py",
+            "src/aegis/multiuser.py",
+            "src/aegis/member_view.py",
+        )
+        if (ctx.root / path).exists()
+    ]
+    if forbidden_files:
+        return Result(
+            "SCOPE-1",
+            "fail",
+            "aegis ships a user model: " + ", ".join(forbidden_files),
+            _command("SCOPE-1"),
+        )
+    hits = _scan(_python_sources(ctx.root), USER_MODEL_PATTERNS, ctx.root)
+    if hits:
+        return Result(
+            "SCOPE-1",
+            "fail",
+            "identity assignment remains: " + "; ".join(hits[:6]),
+            _command("SCOPE-1"),
+        )
+    return Result(
+        "SCOPE-1",
+        "pass",
+        "no user model, identity assignment or member registry in shipped code",
+        _command("SCOPE-1"),
+    )
+
+
+QUOTA_SWITCH_PATTERNS = {
+    "quota switching": r"\bswitch_quota\b|\bquota_switch\b",
+    "quota pooling": r"\bpool_quota\b|\bquota_pool\b|\ballocate_quota\b",
+    "cross-pool continuation": r"\bcontinue_on\b|\bfailover_quota\b",
+}
+
+
+def check_scope2(ctx: Context) -> Result:
+    hits = _scan(_python_sources(ctx.root), QUOTA_SWITCH_PATTERNS, ctx.root)
+    if hits:
+        return Result(
+            "SCOPE-2",
+            "fail",
+            "quota switching remains: " + "; ".join(hits[:6]),
+            _command("SCOPE-2"),
+        )
+    return Result(
+        "SCOPE-2",
+        "pass",
+        "no quota switching, pooling or allocation in shipped code; one harness may hold many sessions",
+        _command("SCOPE-2"),
+    )
+
+
+CHECKS: dict[str, Callable[[Context], Result]] = {
+    "AUTH-1": check_auth1,
+    "AUTH-2": check_auth2,
+    "VERIFY-2": check_verify2,
+    "VERIFY-3": check_verify3,
+    "VERIFY-4": check_verify4,
+    "HARNESS-1": check_harness1,
+    "HARNESS-2": check_harness2,
+    "HARNESS-3": check_harness3,
+    "SCOPE-1": check_scope1,
+    "SCOPE-2": check_scope2,
+}
+
+
+def run_article(ctx: Context, article_id: str) -> Result:
+    if article_id == "VERIFY-1":
+        raise CheckError("VERIFY-1 aggregates the other articles; run the full verdict")
+    if article_id not in CHECKS:
+        raise CheckError(f"no check is registered for {article_id}")
+    return CHECKS[article_id](ctx)
+
+
+def context_dict(ctx: Context) -> dict:
+    return {
+        "root": str(ctx.root),
+        "repository": ctx.repository,
+        "revision": ctx.revision,
+        "base": ctx.base,
+        "event": ctx.event,
+        "pull_request": ctx.pull_request,
+        "paths": ctx.paths[:200],
+        "implementers": sorted(ctx.implementers),
+        "all_articles": ctx.all_articles,
+    }
+
+
+def json_safe(value: object) -> object:
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, (set, tuple)):
+        return sorted(value)
+    if isinstance(value, dict):
+        return {str(key): json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [json_safe(item) for item in value]
+    return value

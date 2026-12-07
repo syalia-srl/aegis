@@ -1,0 +1,446 @@
+"""The constitution is data: inventory it, sign it, admit it, publish it.
+
+These tests exercise the verifier against the real constitution and against
+disposable repositories the rehearsal builds. They never touch PyPI, Pages, a
+production credential or the network.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from aegis.constitution import (
+    articles,
+    checks,
+    publishing,
+    rehearsal,
+    signatures,
+    verdicts,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+needs_ssh_keygen = pytest.mark.skipif(
+    shutil.which("ssh-keygen") is None, reason="ssh-keygen is not installed"
+)
+
+
+def test_inventory_reads_the_eleven_articles() -> None:
+    inventory = articles.read_inventory(ROOT / "CONSTITUTION.md")
+    assert inventory.ok, inventory.errors
+    assert inventory.ids() == articles.ARTICLE_IDS
+    assert (
+        inventory.sha256
+        == "cd63d509af231f115ac630a3dfe61be7006e8f13acb6a9d83bcdbc1e8a9148db"
+    )
+
+
+def test_inventory_refuses_missing_duplicate_and_unknown_articles() -> None:
+    text = (ROOT / "CONSTITUTION.md").read_text()
+    missing = text[: text.index("**SCOPE-2.")]
+    assert not articles.parse(missing).ok
+
+    duplicate = text + "\n**AUTH-1. Maintainer signature.** repeated\n"
+    errors = articles.parse(duplicate).errors
+    assert any("more than once" in error for error in errors)
+
+    unknown = text.replace("**SCOPE-2.", "**SCOPE-9.", 1)
+    errors = articles.parse(unknown).errors
+    assert any("not an article" in error for error in errors)
+
+
+def test_a_renamed_article_needs_a_schema_change() -> None:
+    text = (
+        (ROOT / "CONSTITUTION.md")
+        .read_text()
+        .replace("**SCOPE-1. Users.**", "**SCOPE-1. People.**", 1)
+    )
+    errors = articles.parse(text).errors
+    assert any("rename needs a schema version" in error for error in errors)
+
+
+@needs_ssh_keygen
+def test_the_initial_signature_verifies_under_the_pinned_key() -> None:
+    data = (ROOT / "CONSTITUTION.md").read_bytes()
+    proof = signatures.verify_transition(
+        "syalia-srl/aegis",
+        None,
+        data,
+        ROOT / ".constitution" / "approval.sig",
+        ROOT / ".constitution" / "authority" / "allowed_signers",
+        expected_fingerprint=signatures.INITIAL_FINGERPRINT,
+    )
+    assert proof["new"] == signatures.sha256(data)
+    assert proof["old"] == "absent"
+
+
+@needs_ssh_keygen
+def test_one_added_space_breaks_the_signature() -> None:
+    data = (
+        (ROOT / "CONSTITUTION.md")
+        .read_bytes()
+        .replace(b"Aegis Constitution", b"Aegis  Constitution", 1)
+    )
+    with pytest.raises(signatures.SignatureError, match="incorrect signature"):
+        signatures.verify_transition(
+            "syalia-srl/aegis",
+            None,
+            data,
+            ROOT / ".constitution" / "approval.sig",
+            ROOT / ".constitution" / "authority" / "allowed_signers",
+        )
+
+
+def test_payload_distinguishes_absent_from_empty() -> None:
+    assert signatures.payload("syalia-srl/aegis", None, b"") != signatures.payload(
+        "syalia-srl/aegis", None, None
+    )
+    assert b"github.com/syalia-srl/aegis" in signatures.payload(
+        "syalia-srl/aegis", None, b"x"
+    )
+
+
+def test_every_article_has_an_applicability_decision() -> None:
+    assert set(articles.ADMISSION_APPLICABILITY) == set(articles.ARTICLE_IDS)
+    assert set(articles.PUBLICATION_APPLICABILITY) == set(articles.ARTICLE_IDS)
+    assert set(checks.CHECKS) | {"VERIFY-1"} == set(articles.ARTICLE_IDS)
+
+
+def test_the_rehearsal_covers_the_required_cases() -> None:
+    result = rehearsal.run()
+    names = {case["name"] for case in result["cases"]}
+    required = {
+        "baseline admission",
+        "signed amendment",
+        "unsigned deletion",
+        "altered checker",
+        "missing article",
+        "direct push to main",
+        "certificate from an implementer",
+        "stale certificate",
+        "substituted PyPI artifact",
+        "substituted Pages artifact",
+        "tag publication path",
+        "manual Pages path",
+    }
+    assert required <= names
+    assert result["passed"], [
+        case for case in result["cases"] if case["status"] != "pass"
+    ]
+    assert result["environment"]["candidate_code_executed"] is False
+    assert result["environment"]["credentials_read"] is False
+
+
+@needs_ssh_keygen
+def test_a_certificate_from_an_implementer_is_refused(tmp_path: Path) -> None:
+    key = tmp_path / "reviewer"
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True
+    )
+    trust_root = tmp_path / "trust"
+    for name, identity, public in (
+        ("maintainer", "maintainer", key),
+        ("reviewers", "reviewer", key),
+        ("issuers", "verifier", key),
+    ):
+        target = trust_root / name / "allowed_signers"
+        target.parent.mkdir(parents=True)
+        target.write_text(
+            f"{identity} {public.with_suffix('.pub').read_text().strip()}\n"
+        )
+    trust = verdicts.TrustRoot.load(trust_root, candidate=tmp_path / "candidate")
+    cert = verdicts.certificate(
+        reviewer="reviewer",
+        repository="example/rehearsal",
+        revision="a" * 40,
+        event="admission",
+        articles={"HARNESS-3": {"verdict": "pass", "evidence": "e", "reasoning": "r"}},
+    )
+    signature = tmp_path / "cert.sig"
+    verdicts.sign_certificate(cert, key, signature)
+    with pytest.raises(verdicts.VerdictError, match="also an implementer"):
+        verdicts.verify_certificate(
+            cert,
+            signature,
+            trust,
+            repository="example/rehearsal",
+            revision="a" * 40,
+            event="admission",
+            pull_request=None,
+            required_articles={"HARNESS-3"},
+            implementers={"reviewer"},
+        )
+
+
+@needs_ssh_keygen
+def test_a_verdict_signed_by_another_issuer_is_refused(tmp_path: Path) -> None:
+    key = tmp_path / "issuer"
+    other = tmp_path / "other"
+    for path in (key, other):
+        subprocess.run(
+            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(path)], check=True
+        )
+    trust_root = tmp_path / "trust"
+    target = trust_root / "issuers" / "allowed_signers"
+    target.parent.mkdir(parents=True)
+    target.write_text(f"verifier {key.with_suffix('.pub').read_text().strip()}\n")
+    trust = verdicts.TrustRoot.load(trust_root, candidate=tmp_path / "candidate")
+    verdict = {
+        "kind": verdicts.VERDICT_KIND,
+        "repository": "example/rehearsal",
+        "revision": "a" * 40,
+        "base": None,
+        "event": "admission",
+        "status": "pass",
+        "generated_at": verdicts.now(),
+    }
+    signature = tmp_path / "verdict.sig"
+    verdicts.sign_verdict(verdict, other, signature)
+    with pytest.raises(signatures.SignatureError):
+        verdicts.verify_verdict(
+            verdict,
+            signature,
+            trust,
+            "verifier",
+            repository="example/rehearsal",
+            revision="a" * 40,
+            event="admission",
+        )
+
+
+def test_a_substituted_artifact_is_refused(tmp_path: Path) -> None:
+    wheel = tmp_path / "aegis-0.0.0.whl"
+    wheel.write_bytes(b"built bytes")
+    bound = publishing.artifacts([wheel])
+    wheel.write_bytes(b"other bytes")
+    with pytest.raises(publishing.PublicationError, match="verdict binds"):
+        publishing.compare(bound, publishing.artifacts([wheel]))
+
+
+def test_a_publication_verdict_is_bound_to_its_event() -> None:
+    verdict = {
+        "kind": verdicts.VERDICT_KIND,
+        "repository": "example/rehearsal",
+        "revision": "a" * 40,
+        "event": "publication",
+        "release_event": "tag",
+        "publication_kind": "pypi",
+        "status": "pass",
+        "generated_at": verdicts.now(),
+    }
+    path = Path("/tmp/does-not-exist.sig")
+    with pytest.raises(verdicts.VerdictError, match="release event"):
+        publishing.check_publication(
+            verdict,
+            path,
+            verdicts.TrustRoot.load(
+                Path("/tmp/does-not-exist-trust"),
+                candidate=Path("/nonexistent/candidate"),
+            ),
+            "verifier",
+            repository="example/rehearsal",
+            revision="a" * 40,
+            release_event="workflow_dispatch",
+            kind="pypi",
+            artifact_paths=[],
+        )
+
+
+def test_evidence_must_bind_the_final_revision(tmp_path: Path) -> None:
+    evidence = tmp_path / "evidence.json"
+    verdicts.write_json(
+        evidence,
+        {
+            "kind": "aegis-constitution-evidence/v1",
+            "revision": "b" * 40,
+            "cases": [],
+        },
+    )
+    ctx = checks.Context(
+        root=tmp_path,
+        repository="example/rehearsal",
+        revision="a" * 40,
+        base=None,
+        event="admission",
+        evidence=evidence,
+        execute=False,
+    )
+    ctx.paths = ["src/aegis/constitution/checks.py"]
+    result = checks.check_verify4(ctx)
+    assert result.status == "fail"
+    assert "bound to" in result.reason
+
+
+def _workflow(name: str) -> dict:
+    import yaml
+
+    data = yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text())
+    if True in data:
+        data["on"] = data.pop(True)
+    return data
+
+
+def test_release_has_both_event_paths_and_a_credential_free_build() -> None:
+    release = _workflow("release.yml")
+    triggers = release["on"]
+    assert "push" in triggers and triggers["push"]["tags"] == ["v*"]
+    assert "workflow_dispatch" in triggers
+    build = release["jobs"]["build"]
+    assert "id-token" not in (build.get("permissions") or {})
+    assert release["jobs"]["publish"]["environment"]["name"] == "pypi"
+    assert "id-token" in release["jobs"]["publish"]["permissions"]
+
+
+def test_pages_has_both_event_paths_and_one_packed_artifact() -> None:
+    pages = _workflow("pages.yml")
+    triggers = pages["on"]
+    assert "push" in triggers and "workflow_dispatch" in triggers
+    assert pages["jobs"]["deploy"]["environment"]["name"] == "github-pages"
+
+
+def test_admission_is_dormant_until_the_variable_enables_it() -> None:
+    constitution = _workflow("constitution.yml")
+    triggers = constitution["on"]
+    assert "pull_request_target" in triggers
+    assert "merge_group" in triggers
+    for job in ("verify", "issue"):
+        assert (
+            constitution["jobs"][job]["if"]
+            == "vars.CONSTITUTION_ENFORCEMENT == 'enabled'"
+        )
+
+
+@needs_ssh_keygen
+def test_the_admit_command_accepts_only_the_designated_issuer(
+    tmp_path: Path, capsys
+) -> None:
+    from aegis.constitution import cli
+
+    key = tmp_path / "issuer"
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True
+    )
+    trust_root = tmp_path / "trust"
+    target = trust_root / "issuers" / "allowed_signers"
+    target.parent.mkdir(parents=True)
+    target.write_text(f"verifier {key.with_suffix('.pub').read_text().strip()}\n")
+    candidate = tmp_path / "candidate"
+    candidate.mkdir()
+    verdict = {
+        "kind": verdicts.VERDICT_KIND,
+        "repository": "example/rehearsal",
+        "revision": "a" * 40,
+        "base": None,
+        "event": "admission",
+        "status": "pass",
+        "articles": {},
+        "generated_at": verdicts.now(),
+    }
+    verdict_path = tmp_path / "verdict.json"
+    signature = tmp_path / "verdict.sig"
+    verdicts.write_json(verdict_path, verdict)
+    verdicts.sign_verdict(verdict, key, signature)
+    code = cli.main(
+        [
+            "admit",
+            "--verdict",
+            str(verdict_path),
+            "--signature",
+            str(signature),
+            "--trusted-root",
+            str(trust_root),
+            "--root",
+            str(candidate),
+            "--repository",
+            "example/rehearsal",
+            "--revision",
+            "a" * 40,
+        ]
+    )
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["issuer"] == "verifier"
+
+
+@needs_ssh_keygen
+def test_publication_requires_an_admission_from_the_same_revision(
+    tmp_path: Path,
+) -> None:
+    key = tmp_path / "issuer"
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True
+    )
+    trust_root = tmp_path / "trust"
+    target = trust_root / "issuers" / "allowed_signers"
+    target.parent.mkdir(parents=True)
+    target.write_text(f"verifier {key.with_suffix('.pub').read_text().strip()}\n")
+    trust = verdicts.TrustRoot.load(trust_root, candidate=tmp_path / "candidate")
+    revision = "a" * 40
+    admitted = {
+        "kind": verdicts.VERDICT_KIND,
+        "repository": "example/rehearsal",
+        "revision": revision,
+        "base": None,
+        "event": "admission",
+        "status": "pass",
+        "articles": {},
+        "generated_at": verdicts.now(),
+    }
+    admission_path = tmp_path / "admission.json"
+    admission_sig = tmp_path / "admission.sig"
+    verdicts.write_json(admission_path, admitted)
+    verdicts.sign_verdict(admitted, key, admission_sig)
+    artifact = tmp_path / "aegis-0.0.0.whl"
+    artifact.write_bytes(b"the admitted bytes")
+    publication = {
+        "kind": verdicts.VERDICT_KIND,
+        "repository": "example/rehearsal",
+        "revision": revision,
+        "base": None,
+        "event": "publication",
+        "release_event": "tag",
+        "publication_kind": "pypi",
+        "status": "pass",
+        "artifacts": publishing.artifacts([artifact]),
+        "admission_verdict_sha256": verdicts.digest(admitted),
+        "articles": {},
+        "generated_at": verdicts.now(),
+    }
+    publication_sig = tmp_path / "publication.sig"
+    verdicts.sign_verdict(publication, key, publication_sig)
+    receipt = publishing.check_publication(
+        publication,
+        publication_sig,
+        trust,
+        "verifier",
+        repository="example/rehearsal",
+        revision=revision,
+        release_event="tag",
+        kind="pypi",
+        artifact_paths=[artifact],
+        admission_verdict=admitted,
+        admission_signature=admission_sig,
+        admission_issuer="verifier",
+        require_admission=True,
+    )
+    assert receipt["admission"]["revision"] == revision
+    artifact.write_bytes(b"other bytes")
+    with pytest.raises(publishing.PublicationError):
+        publishing.check_publication(
+            publication,
+            publication_sig,
+            trust,
+            "verifier",
+            repository="example/rehearsal",
+            revision=revision,
+            release_event="tag",
+            kind="pypi",
+            artifact_paths=[artifact],
+            admission_verdict=admitted,
+            admission_signature=admission_sig,
+            admission_issuer="verifier",
+            require_admission=True,
+        )
