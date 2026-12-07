@@ -635,7 +635,7 @@ async def test_a_called_off_fall_fails_the_task_with_its_reason(world, monkeypat
 
 <h2 id="s4"><span class="n">S4</span>Seen, written, shipped</h2>
 
-<details class="task" id="task-12" data-state="pending"><summary><span class="n">12</span><span class="t">The card's <code>next</code>, the transcript row, doctor's warnings</span><span class="s">pending</span><span class="f">src/aegis/session.py, src/aegis/transcript/entries.py, src/aegis/doctor.py, tests/test_fold.py, tests/test_doctor.py, tests/test_cascade_cross_e2e.py</span></summary>
+<details class="task" id="task-12" data-state="done"><summary><span class="n">12</span><span class="t">The card's <code>next</code>, the transcript row, doctor's warnings</span><span class="s">done</span><span class="f">src/aegis/session.py, src/aegis/transcript/entries.py, src/aegis/doctor.py, tests/test_fold.py, tests/test_doctor.py, tests/test_cascade_cross_e2e.py</span></summary>
 <ol>
   <li><code>_cascade_meta</code> (<code>session.py:740</code>): <code>if self.spec.fallbacks: out["next"] = [{"agent": l.agent, "harness": l.harness, "pool": l.pool, "models": list(l.models)} for l in self.spec.fallbacks]</code>. Test: in task 11's first test, before the fall, <code>old.meta()["cascade"]["next"][0]["harness"] == "claude-code"</code>. Because the fake fails at once, spawn with <code>prompt=None</code> for that check, or read it from a second spawn whose model is not exhausted.</li>
   <li><code>entries.py:877</code>: add <code>"cascade_handoff"</code> to the kinds. Its line:

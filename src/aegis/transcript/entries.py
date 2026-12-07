@@ -874,7 +874,12 @@ class Fold:
             return self._upsert(
                 _entry(f"e{i}", "system", "ok", ts, d.SYSTEM_GLYPH, summary="resumed")
             )
-        if kind in ("cascade", "cascade_exhausted", "cascade_stopped"):
+        if kind in (
+            "cascade",
+            "cascade_handoff",
+            "cascade_exhausted",
+            "cascade_stopped",
+        ):
             # A cascade's turn failed and fell to the next model (session.py).
             if kind == "cascade":
                 until = time.strftime("%H:%M", time.localtime(rec.get("until") or ts))
@@ -886,6 +891,13 @@ class Fold:
                     line += f"; could not switch to {rec.get('to')}: {rec['refused']}."
                 else:
                     line += f". Continuing on {rec.get('to')}."
+            elif kind == "cascade_handoff":
+                until = time.strftime("%H:%M", time.localtime(rec.get("until") or ts))
+                line = (
+                    f"cascade: {rec.get('from')} failed ({rec.get('error')}); cools"
+                    f" until {until}. No model left on {rec.get('harness')}: handing off"
+                    f" to {rec.get('to_harness')} · {rec.get('to')} (agent {rec.get('to_agent')})."
+                )
             elif kind == "cascade_exhausted":
                 line = f"cascade exhausted: {rec.get('error')}"
             else:

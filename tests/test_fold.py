@@ -458,6 +458,31 @@ def test_fold_draws_cascade_records():
     assert {e["kind"] for e in f.entries()} == {"system"}
 
 
+def test_fold_draws_the_cascade_handoff_record():
+    r = Rec()
+    until = time.mktime((2026, 10, 18, 14, 32, 0, 0, 0, -1))
+    err = "APIError: 429 FreeUsageLimitError"
+    r.own(
+        "cascade_handoff",
+        **{
+            "from": "opencode/a",
+            "harness": "opencode",
+            "to_agent": "claude",
+            "to_harness": "claude-code",
+            "to": "sonnet",
+            "error": err,
+            "until": until,
+        },
+    )
+    f, _ = run(r)
+    (e,) = f.entries()
+    assert e["kind"] == "system"
+    assert e["summary"] == (
+        f"cascade: opencode/a failed ({err}); cools until 14:32. No model left on"
+        " opencode: handing off to claude-code · sonnet (agent claude)."
+    )
+
+
 def test_activity_prefers_a_running_call_then_the_latest_prose():
     r = Rec()
     r.echo("do it")

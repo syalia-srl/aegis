@@ -43,6 +43,13 @@ async def world(tmp_path, fake_claude, fake_opencode):
     await w.stop()
 
 
+async def test_the_card_lists_the_engines_left(world):
+    old = await world.spawn_free(None)
+    (nxt,) = old.meta()["cascade"]["next"]
+    assert (nxt["agent"], nxt["harness"]) == ("claude", "claude-code")
+    assert nxt["models"] == ["sonnet"]
+
+
 async def test_an_exhausted_leg_hands_off_to_the_next_engine(world, monkeypatch):
     exhaust(monkeypatch, "opencode/a")
     old = await world.spawn_free("fix the login bug")

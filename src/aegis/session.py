@@ -818,6 +818,16 @@ class Session:
         out: dict = {"models": list(c), "at": at}
         if self.cascade_exhausted:
             out["exhausted"] = True
+        if self.spec.fallbacks:
+            out["next"] = [
+                {
+                    "agent": l.agent,
+                    "harness": l.harness,
+                    "pool": l.pool,
+                    "models": list(l.models),
+                }
+                for l in self.spec.fallbacks
+            ]
         return out
 
     def group_key(self) -> str | None:

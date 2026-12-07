@@ -362,6 +362,22 @@ async def test_a_cascade_out_of_ranking_order_warns(
     assert at(found, "agents.ordered.models") == []
 
 
+async def test_a_borrowed_agent_with_its_own_agent_entries_warns(
+    tmp_path, fake_claude, fake_opencode
+):
+    text = """\
+default_agent: free
+agents:
+  free: {harness: opencode, models: [opencode-go/fake-pro, {agent: lender}], effort: high, permission: full}
+  lender: {harness: claude-code, models: [sonnet, {agent: other}], effort: high, permission: full}
+  other: {harness: claude-code, model: opus, effort: high, permission: full}
+"""
+    found = await run(tmp_path, text, fake_claude, fake_opencode)
+    (f,) = at(found, "agents.free.models")
+    assert f.level == "warn" and f.row == "agents.free"
+    assert f.message == "lender's own agent: entries are not followed"
+
+
 FULL_UNIT = {
     "AmbientCapabilities": "CAP_SETUID CAP_SETGID CAP_SETPCAP",
     "CapabilityBoundingSet": "CAP_SETUID CAP_SETGID CAP_SETPCAP",

@@ -309,9 +309,10 @@ def _agent(a: Agent, f: Found | None) -> list[Finding]:
                 row,
             )
         ]
+    legs = [Finding("warn", f"{row}.models", w, row) for w in a.warnings]
     if a.base_url:
-        return _connection(a, row)
-    out: list[Finding] = [
+        return legs + _connection(a, row)
+    out: list[Finding] = legs + [
         Finding("warn", f"{row}.models", f"{m} is listed twice; the second is ignored", row)
         for m in a.repeated
     ]  # fmt: skip
