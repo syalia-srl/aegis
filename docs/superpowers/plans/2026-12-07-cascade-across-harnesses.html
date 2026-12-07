@@ -652,7 +652,7 @@ async def test_a_called_off_fall_fails_the_task_with_its_reason(world, monkeypat
 <div class="verify"><b>verify</b> <code>uv run pytest tests/test_fold.py tests/test_doctor.py tests/test_cascade_cross_e2e.py -q</code></div>
 </details>
 
-<details class="task" id="task-13" data-state="pending"><summary><span class="n">13</span><span class="t">Settings: an <code>agent:</code> entry is one row</span><span class="s">pending</span><span class="f">src/aegis/client/js/settings.js, src/aegis/client/js/labels/en.js, src/aegis/client/js/labels/es.js</span></summary>
+<details class="task" id="task-13" data-state="done"><summary><span class="n">13</span><span class="t">Settings: an <code>agent:</code> entry is one row</span><span class="s">done</span><span class="f">src/aegis/client/js/settings.js, src/aegis/client/js/labels/en.js, src/aegis/client/js/labels/es.js</span></summary>
 <ol>
   <li>In <code>cascade(a)</code> (<code>settings.js:923</code>), an entry is a string or <code>{agent}</code>. Use <code>const key = (m) =&gt; (typeof m === "string" ? m : `agent:${m.agent}`)</code> wherever the code uses <code>m</code> as a name: <code>data-model</code>, aria labels, the focus selector and <code>list.includes</code> for <code>add.options</code>.</li>
   <li>An agent row: <code>h("span", { className: "m", textContent: `→ ${m.agent}` })</code>, plus a <code>title</code> with the lender's harness from <code>this.doc.agents.find((x) =&gt; x.name === m.agent)</code> (or "not in agents" when absent), and no score span text (<code>"agent"</code>, class <code>sc none</code>). The up, down and remove buttons work as for a model.</li>

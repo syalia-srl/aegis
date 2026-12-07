@@ -931,7 +931,9 @@ export class Settings {
       ev.stopPropagation();
       if (add.value) set([...list, add.value]);
     });
-    const info = (m) => this.modelInfo(a.harness, m);
+    // An entry is a model string or a borrowed engine, {agent}.
+    const name = (m) => (typeof m === "string" ? m : `agent:${m.agent}`);
+    const info = (m) => (typeof m === "string" ? this.modelInfo(a.harness, m) : undefined);
     // Ranked before unranked, then Intelligence Index down, Coding Index
     // breaking ties: negative when p goes first.
     const key = (m) => ((x) => (x?.intelligence == null ? [0, 0, 0] : [1, x.intelligence, x.coding ?? 0]))(info(m));
@@ -945,11 +947,11 @@ export class Settings {
     const set = (next, focus) => {
       list = next;
       a.models = list.length > 1 ? [...list] : [];
-      a.model = list[0] ?? "";
+      a.model = typeof list[0] === "string" ? list[0] : ""; // the server rejects a head that is no model
       this.touch();
       box.draw();
       // The button pressed is gone with its row: the focus follows the model.
-      if (focus) box.querySelector(`li[data-model="${CSS.escape(focus[0])}"] button[data-a=${focus[1]}]:not(:disabled)`)?.focus();
+      if (focus) box.querySelector(`li[data-model="${CSS.escape(name(focus[0]))}"] button[data-a=${focus[1]}]:not(:disabled)`)?.focus();
     };
     box.clear = () => {
       list = [];
@@ -967,7 +969,7 @@ export class Settings {
           const act = (kind, text, words, to) => {
             const b = button(text, null, () => set(to(), [m, kind]), "set-casc-btn");
             b.dataset.a = kind;
-            b.setAttribute("aria-label", `${words} ${m}`);
+            b.setAttribute("aria-label", `${words} ${name(m)}`);
             return b;
           };
           const swap = (j) => () => {
@@ -981,26 +983,27 @@ export class Settings {
           up.disabled = i === 0;
           down.disabled = i === list.length - 1;
           rm.disabled = list.length === 1; // an agent runs at least one model
+          const lender = typeof m === "string" ? null : this.doc.agents.find((y) => y.name === m.agent);
           const li = h(
             "li",
-            { className: until ? "cool" : "", title: x?.label || m },
+            { className: until ? "cool" : "", title: lender === null ? x?.label || m : lender ? lender.harness : "not in agents" },
             h("span", { className: "i", textContent: i + 1 }),
-            h("span", { className: "m", textContent: until ? `${m} · cooling until ${until}` : m }),
-            h("span", { className: x?.intelligence == null ? "sc none" : "sc", textContent: score(x) }),
+            h("span", { className: "m", textContent: lender === null ? (until ? `${m} · cooling until ${until}` : m) : `→ ${m.agent}` }),
+            h("span", { className: lender === null && x?.intelligence != null ? "sc" : "sc none", textContent: lender === null ? score(x) : "agent" }),
             h("span", { className: "mv" }, up, down, rm),
           );
-          li.dataset.model = m;
+          li.dataset.model = name(m);
           return li;
         }),
       );
       add.options = this.modelOptions(a.harness).filter((o) => !list.includes(o.value));
       add.value = "";
-      sort.hidden = list.length < 2;
+      sort.hidden = list.length < 2 || list.some((m) => typeof m !== "string");
       // The first pair out of ranking order, with both scores.
       let w = "";
       for (let i = 0; i < list.length && !w; i++)
         for (let j = i + 1; j < list.length && !w; j++)
-          if (order(list[j], list[i]) < 0) w = `${list[i]} (${score(info(list[i]))}) is above ${list[j]} (${score(info(list[j]))})`;
+          if (typeof list[i] === "string" && typeof list[j] === "string" && order(list[j], list[i]) < 0) w = `${list[i]} (${score(info(list[i]))}) is above ${list[j]} (${score(info(list[j]))})`;
       warn.textContent = w;
       warn.hidden = !w;
       const m = this.models;
