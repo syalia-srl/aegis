@@ -10,6 +10,7 @@ import pytest
 
 from aegis.cascade import Fall
 from aegis.ops import OpError
+from aegis.quota_gate import Gate
 from aegis.session import Connection, SpawnSpec
 
 from .conftest import until
@@ -154,3 +155,73 @@ async def test_a_model_fall_of_a_connection_cools_its_endpoint(world):
     now = time.time()
     assert app.cooling.until(GO_URL, "glm-5", now, "opencode-go") is not None
     assert app.cooling.until("claude-code", "glm-5", now) is None
+
+
+CROSS = """\
+default_agent: free
+agents:
+  free:
+    harness: opencode
+    models: [opencode/a, {agent: claude}]
+    effort: high
+    permission: full
+  claude:
+    harness: claude-code
+    model: sonnet
+    effort: high
+    permission: full
+queues:
+  general: {agent: free}
+"""
+
+
+@pytest.fixture
+async def cross(tmp_path, fake_claude, fake_opencode):
+    (tmp_path / ".aegis.yaml").write_text(CROSS)
+    w = await World(tmp_path, fake_claude, fake_opencode).start()
+    yield w
+    await w.stop()
+
+
+async def test_a_spawn_starts_on_the_next_leg_when_the_first_cools(cross):
+    cross.app.cool("opencode", "opencode/a", Fall("model", None))
+    s = await spawn(cross)
+    assert (s.spec.harness, s.spec.model) == ("claude-code", "sonnet")
+    assert s.spec.agent == "free" and s.spec.fallbacks == ()
+
+
+async def test_a_spawn_is_refused_when_every_leg_cools(cross):
+    cross.app.cool("opencode", "opencode/a", Fall("model", None))
+    cross.app.cool("claude-code", "sonnet", Fall("model", None))
+    with pytest.raises(OpError) as e:
+        await spawn(cross)
+    assert e.value.code == "quota_closed"
+    assert "every model in the cascade is cooling" in e.value.message
+
+
+async def test_a_spawn_on_the_first_leg_keeps_the_legs_after_it(cross):
+    s = await spawn(cross)
+    assert s.spec.model == "opencode/a"
+    assert [(leg.agent, leg.harness) for leg in s.spec.fallbacks] == [
+        ("claude", "claude-code")
+    ]
+
+
+async def test_guard_gate_stays_open_while_a_leg_can_start(cross):
+    """A guard that closes the first leg's only model leaves the queue open:
+    its worker can start on the next leg."""
+    app = cross.app
+    seen: list[str] = []
+
+    def guard(spec, name, model):
+        seen.append(model)
+        return Gate("closed", "no") if model == "opencode/a" else Gate("open")
+
+    app.sessions.guard = guard
+    try:
+        g = app.queues.guard_gate(
+            "general", app.queues.queues["general"], None, str(cross.root), None
+        )
+    finally:
+        app.sessions.guard = app.guard
+    assert g.may_start and seen == ["opencode/a", "sonnet"]

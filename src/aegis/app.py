@@ -85,7 +85,7 @@ from .agents import (
     model_suggestions,
     resolve,
 )
-from .cascade import Cooling, Fall, classify, cooling_owner, pick
+from .cascade import Cooling, Fall, classify, cooling_owner, pick, pick_legs
 from .cgroups import SessionCgroups
 from .channels import Channels, Throttle
 from .claude.process import PERMISSION_MODE, ControlError
@@ -1328,23 +1328,28 @@ class App:
                 q = self.quota_guard(spec, queue, spec.model)
                 return spec, q if q.state == "stopped" else b
 
-        def gate(m: str) -> Gate:
+        def gate(spec: SpawnSpec, m: str) -> Gate:
             return self.quota_guard(spec, queue, m) if guarded else Gate("open")
 
         if spec.model not in spec.cascade:
-            return spec, gate(spec.model)
-        model, why = pick(
-            spec.cascade,
-            -1,
-            _cooling_owner(spec),
-            gate,
+            return spec, gate(spec, spec.model)
+        specs = spec.leg_specs()
+        i, model, why = pick_legs(
+            [
+                (
+                    s.cascade,
+                    _cooling_owner(s),
+                    (lambda m, s=s: gate(s, m)),
+                    (lambda m, s=s: _cooling_pool(s, m)),
+                )
+                for s in specs
+            ],
             self.cooling,
             time.time(),
-            lambda m: _cooling_pool(spec, m),
         )
-        if model is None:
+        if i is None:
             return spec, Gate("closed", why)
-        return dataclasses.replace(spec, model=model), Gate("open")
+        return dataclasses.replace(specs[i], model=model), Gate("open")
 
     def cascade_next(self, s, text: str) -> tuple[str | None, float] | None:
         """A cascade's turn failed: cool its model and pick the next one below

@@ -472,13 +472,14 @@ class Queues:
         except OpError:
             return Gate("open")
         spec = dataclasses.replace(spec, started_by=enqueuer)
-        models = spec.cascade if spec.model in spec.cascade else (spec.model,)
         first: Gate | None = None
-        for m in models:
-            g = guard(spec, name, m)
-            if g.may_start:
-                return g
-            first = first or g
+        for s in spec.leg_specs():
+            models = s.cascade if s.model in s.cascade else (s.model,)
+            for m in models:
+                g = guard(s, name, m)
+                if g.may_start:
+                    return g
+                first = first or g
         return first or Gate("open")
 
     def admit(
