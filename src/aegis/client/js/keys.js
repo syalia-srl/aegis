@@ -152,7 +152,7 @@ export const ACTIONS = [
   // The browse scope covers the transcript, the Fleet and Files; in a text field the key is the browser's.
   {
     id: "menuKey",
-    title: "The menu of the selected row, card or file",
+    title: "The menu of the focused chip, row, card or file",
     palette: false,
     keys: [
       on("browse", "Menu  Shift+F10", (ev) =>

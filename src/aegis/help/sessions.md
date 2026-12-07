@@ -248,13 +248,13 @@ page).
 When `turn_end` offers replies, they show as chips under the composer:
 
 - Click or tap a chip to send that text in the current session, as before.
-- On a desktop, Alt-click inserts the chip into the composer at the caret (or
-  replaces a selection) so you can expand it before sending. The draft that
-  was already there stays.
 - Right-click the chip (or long-press on a phone) opens a menu with **Insert
-  into composer** and **Spawn with this prompt**. Spawn opens New session with
-  the chip text as the starting prompt, so you can amplify it, pick
-  model/agent, and start. The chips stay until the next send.
+  into composer** and **Spawn with this prompt**. Insert puts the chip text at
+  the caret (or replaces a selection) without sending; the draft that was
+  already there stays. Spawn opens New session with the chip text as the
+  starting prompt, so you can amplify it, pick model/agent, and start.
+- From the keyboard, Tab to the chip, then Menu or Shift+F10 opens that same
+  menu (arrows and Enter pick an item). The chips stay until the next send.
 
 ## When a background task ends
 

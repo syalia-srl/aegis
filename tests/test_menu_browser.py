@@ -758,7 +758,7 @@ def test_an_archive_rows_menu_reads_and_reopens(server, page):  # noqa: F811
 # -- reply chips (#1052) -----------------------------------------------------------
 
 
-def test_a_reply_chip_alt_click_inserts_and_its_menu_inserts_or_spawns(
+def test_a_reply_chip_menu_inserts_or_spawns_from_mouse_and_keyboard(
     server,  # noqa: F811
     page,
 ):
@@ -777,14 +777,6 @@ def test_a_reply_chip_alt_click_inserts_and_its_menu_inserts_or_spawns(
     turns_done(page, 2)
     page.wait_for_selector("#replies:not([hidden]) .rp >> text=rebase onto main")
 
-    page.fill("#input", "please ")
-    page.locator("#replies .rp >> text=rebase onto main").click(modifiers=["Alt"])
-    page.wait_for_function(
-        "document.querySelector('#input').value === 'please rebase onto main'"
-    )
-    assert page.evaluate("document.activeElement.id") == "input"
-    assert page.locator("#replies:not([hidden]) .rp").count() == 2
-
     page.fill("#input", "keep me")
     page.locator("#replies .rp >> text=merge main into it").click(button="right")
     page.wait_for_selector(".cmenu[role=menu]")
@@ -794,6 +786,19 @@ def test_a_reply_chip_alt_click_inserts_and_its_menu_inserts_or_spawns(
     page.wait_for_function(
         "document.querySelector('#input').value === 'keep me merge main into it'"
     )
+
+    page.fill("#input", "please ")
+    chip = page.locator("#replies .rp >> text=rebase onto main")
+    chip.focus()
+    page.keyboard.press("Shift+F10")
+    page.wait_for_selector(".cmenu[role=menu]")
+    assert item_ids(page) == ["insert", "spawn"]
+    page.click(".cmenu [data-id=insert]")
+    page.wait_for_selector(".cmenu", state="detached")
+    page.wait_for_function(
+        "document.querySelector('#input').value === 'please rebase onto main'"
+    )
+    assert page.locator("#replies:not([hidden]) .rp").count() == 2
 
     page.locator("#replies .rp >> text=rebase onto main").click(button="right")
     page.click(".cmenu [data-id=spawn]")

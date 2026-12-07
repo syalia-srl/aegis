@@ -534,14 +534,8 @@ export class TranscriptPart {
     const chips = replies.map((text) => {
       const b = el("button", "rp", text);
       b.addEventListener("mousedown", keepFocus);
-      // Click sends; Alt-click inserts at the caret (#1052).
-      b.addEventListener("click", (ev) => {
-        if (ev.altKey && this.mount.composer) {
-          this.mount.composer.insert(text, { caret: true });
-          return;
-        }
-        this.send(text);
-      });
+      // Click sends; insert lives on the chip menu (#1052), including Menu/Shift+F10.
+      b.addEventListener("click", () => this.send(text));
       return b;
     });
     if (brief) {

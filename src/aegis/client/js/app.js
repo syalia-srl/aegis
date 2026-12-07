@@ -2301,9 +2301,9 @@ const offKeys = installKeys(
     fleetPrev: () => fleet.move(-1),
     fleetOpen: () => fleet.openSel(),
     filter: () => fleet.filter(),
-    // The focused row's menu, else the selected transcript row's or Fleet card's.
+    // The focused chip/row's menu, else the selected transcript row's or Fleet card's.
     menuKey() {
-      const at = document.activeElement?.closest?.("[data-id], .trow");
+      const at = document.activeElement?.closest?.("[data-id], .trow, .rp");
       if (cmenu.openFor(at)) return;
       const v = route().view;
       if (v === "session" || v === "read") cmenu.openFor(transcript.selected && transcript.nodes.get(transcript.selected));
@@ -2669,14 +2669,8 @@ function drawReplies(s) {
     b.className = "rp";
     b.textContent = text;
     b.addEventListener("mousedown", keepFocus);
-    // Click sends; Alt-click inserts at the caret so the person can expand it (#1052).
-    b.addEventListener("click", (ev) => {
-      if (ev.altKey) {
-        insertIntoComposer(text, { caret: true });
-        return;
-      }
-      sendLine(text, false);
-    });
+    // Click sends; insert/spawn live on the chip menu (#1052), including Menu/Shift+F10.
+    b.addEventListener("click", () => sendLine(text, false));
     return b;
   });
   if (brief) {
