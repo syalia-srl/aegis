@@ -10,7 +10,7 @@ import pytest
 from aegis.meta import MetaStore
 from aegis.ops import OpError
 from aegis.claude.process import ControlError
-from aegis.session import Connection, Host, Session, SpawnSpec
+from aegis.session import Connection, Leg, Host, Session, SpawnSpec
 from aegis.transcript.entries import fold_records
 from aegis.transcript.store import Store, read_store
 
@@ -625,6 +625,73 @@ def test_an_old_record_loads_with_no_connection(tmp_path):
     spec = SpawnSpec.from_record({"agent": "a", "model": "opus"}, tmp_path)
     assert spec.connection is None
     assert "connection" not in spec.record()
+
+
+GO = Leg(
+    agent="go-sonnet",
+    harness="claude-code",
+    models=("ds-flash",),
+    connection=Connection(base_url="https://go.example/anthropic"),
+    pool="opencode-go",
+)
+OC = Leg(
+    agent="opencode",
+    harness="opencode",
+    models=("opencode-go/a", "opencode-go/b"),
+    connection=None,
+    pool=None,
+)
+
+
+def base_spec(tmp_path, **kw):
+    return SpawnSpec(
+        agent="surgeon",
+        model="sonnet",
+        effort="high",
+        permission="full",
+        cwd=tmp_path,
+        harness="claude-code",
+        cascade=("sonnet", "kimi"),
+        **kw,
+    )
+
+
+def test_a_spec_without_fallbacks_records_no_key(tmp_path):
+    assert "fallbacks" not in base_spec(tmp_path).record()
+
+
+def test_fallbacks_round_trip_through_the_record(tmp_path):
+    spec = base_spec(tmp_path, fallbacks=(GO, OC))
+    back = SpawnSpec.from_record(spec.record(), tmp_path)
+    assert back.fallbacks == (GO, OC)
+
+
+def test_on_leg_takes_the_engine_and_keeps_the_role(tmp_path):
+    spec = base_spec(tmp_path, priming="be careful", fallbacks=(GO, OC))
+    moved = spec.on_leg(0)
+    assert (moved.harness, moved.model, moved.cascade) == (
+        "claude-code",
+        "ds-flash",
+        ("ds-flash",),
+    )
+    assert moved.connection == GO.connection and moved.pool == "opencode-go"
+    assert moved.fallbacks == (OC,)
+    assert (moved.agent, moved.priming, moved.permission) == (
+        "surgeon",
+        "be careful",
+        "full",
+    )
+    assert spec.on_leg(1, model="opencode-go/b").model == "opencode-go/b"
+
+
+def test_leg_specs_lists_the_spec_then_each_leg(tmp_path):
+    spec = base_spec(tmp_path, fallbacks=(GO, OC))
+    assert [s.harness for s in spec.leg_specs()] == [
+        "claude-code",
+        "claude-code",
+        "opencode",
+    ]
+    assert base_spec(tmp_path).leg_specs() == (base_spec(tmp_path),)
 
 
 GO_AGENT = (

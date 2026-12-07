@@ -298,6 +298,42 @@ class Connection:
 
 
 @dataclass(frozen=True)
+class Leg:
+    """One engine of a cascade after the first: the agent that lends it, its
+    harness, models, connection and pool (spec 2026-12-07)."""
+
+    agent: str
+    harness: str
+    models: tuple[str, ...]
+    connection: Connection | None = None
+    pool: str | None = None
+    keep_harness_tools: tuple[str, ...] = ()
+
+    def record(self) -> dict:
+        d = {"agent": self.agent, "harness": self.harness, "models": list(self.models)}
+        if self.connection:
+            d["connection"] = self.connection.record()
+        if self.pool:
+            d["pool"] = self.pool
+        if self.keep_harness_tools:
+            d["keep_harness_tools"] = list(self.keep_harness_tools)
+        return d
+
+    @classmethod
+    def from_record(cls, d: Any) -> "Leg | None":
+        if not isinstance(d, dict) or not d.get("harness") or not d.get("models"):
+            return None
+        return cls(
+            agent=str(d.get("agent") or ""),
+            harness=str(d["harness"]),
+            models=tuple(str(m) for m in d["models"]),
+            connection=Connection.from_record(d.get("connection")),
+            pool=d.get("pool") or None,
+            keep_harness_tools=tuple(d.get("keep_harness_tools") or ()),
+        )
+
+
+@dataclass(frozen=True)
 class SpawnSpec:
     """What a session's process runs with, fixed at spawn and recorded in the
     spawn record and the meta. A resume reads it from there, never from
@@ -337,6 +373,10 @@ class SpawnSpec:
     # model; () otherwise. Fixed at spawn: the position in use is the index
     # of ``model`` in it.
     cascade: tuple[str, ...] = ()
+    # The legs after the current one (spec 2026-12-07): each borrows another
+    # agent's engine once the current leg's models are exhausted. Empty for a
+    # plain models: list, so its record is what it was before.
+    fallbacks: tuple[Leg, ...] = ()
     # The pool this session draws on when it names one (quota_gate.pool_of):
     # a quota provider's name, or "none" for an account aegis reads no gauge
     # for. None derives it from harness and model, as every record from
@@ -396,6 +436,8 @@ class SpawnSpec:
             d["keep_harness_tools"] = list(self.keep_harness_tools)
         if self.cascade:
             d["cascade"] = list(self.cascade)
+        if self.fallbacks:
+            d["fallbacks"] = [leg.record() for leg in self.fallbacks]
         if self.pool:
             d["pool"] = self.pool
         if self.connection:
@@ -433,6 +475,11 @@ class SpawnSpec:
             continues=d.get("continues"),
             keep_harness_tools=tuple(d.get("keep_harness_tools") or ()),
             cascade=_cascade_of(d.get("cascade")),
+            fallbacks=tuple(
+                leg
+                for x in d.get("fallbacks") or ()
+                if (leg := Leg.from_record(x))
+            ),
             pool=d.get("pool") or None,
             connection=Connection.from_record(d.get("connection")),
             knowledge_native=bool(d.get("knowledge_native")),
@@ -441,6 +488,25 @@ class SpawnSpec:
             scope=Scope.from_record(d.get("scope")),
             started_by=d.get("started_by"),
         )
+
+    def on_leg(self, i: int, model: str | None = None) -> "SpawnSpec":
+        """This spec moved onto its i-th fallback: that leg's engine and
+        models, the legs after it, and this spec's role."""
+        leg = self.fallbacks[i]
+        return dataclasses.replace(
+            self,
+            harness=leg.harness,
+            model=model or leg.models[0],
+            cascade=leg.models,
+            connection=leg.connection,
+            pool=leg.pool,
+            keep_harness_tools=leg.keep_harness_tools,
+            fallbacks=self.fallbacks[i + 1 :],
+        )
+
+    def leg_specs(self) -> tuple["SpawnSpec", ...]:
+        """This spec, then the spec on each of its fallbacks, in order."""
+        return (self, *(self.on_leg(i) for i in range(len(self.fallbacks))))
 
 
 class Session:
