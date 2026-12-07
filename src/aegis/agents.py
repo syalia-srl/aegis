@@ -496,6 +496,11 @@ def _with_legs(a: Agent, by: dict[str, Agent]) -> Agent:
             )
         if x.name == a.name:
             return replace(a, error="models names this agent itself")
+        if e := next((e for m in x.models if (e := _model_error(x.harness, m))), None):
+            return replace(
+                a,
+                error=f"models names agent {x.name!r}, whose model fails its harness: {e}",
+            )
         if x.error:
             return replace(
                 a, error=f"models names agent {x.name!r}, which cannot be spawned"

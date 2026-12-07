@@ -593,3 +593,19 @@ def test_a_one_model_head_leg_still_carries_a_cascade(tmp_path):
     spec = resolve(agents, None, "s", {}, tmp_path)
     assert spec.cascade == ("sonnet",)
     assert [leg.agent for leg in spec.fallbacks] == ["go"]
+
+
+def test_a_borrowed_model_that_fails_its_harness_stops_the_borrower():
+    """The borrowed models run on the lender's harness, so the borrower is
+    stopped by that harness's model check (_model_error)."""
+    bad = {
+        "harness": "opencode",
+        "model": "sonnet",
+        "effort": "high",
+        "permission": "full",
+    }
+    s = from_map({"bad": bad, "s": CC_LEG | {"models": ["x", {"agent": "bad"}]}})["s"]
+    assert s.error == (
+        "models names agent 'bad', whose model fails its harness: an OpenCode model"
+        " is provider/model, such as opencode-go/deepseek-v4-pro"
+    )
