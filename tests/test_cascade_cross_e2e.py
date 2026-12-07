@@ -7,6 +7,9 @@ import asyncio
 
 import pytest
 
+from aegis import app as app_mod
+from aegis import cascade
+from aegis.cascade import Fall
 from aegis.transcript.store import read_store
 
 from .conftest import until
@@ -107,3 +110,63 @@ async def test_a_called_off_fall_fails_the_task_with_its_reason(world, monkeypat
     )
     await until(lambda: t.status not in ("pending", "running"), timeout=15)
     assert t.status == "failed" and "could not hand off" in t.error
+
+
+THREE = """\
+default_agent: free
+agents:
+  free:
+    harness: opencode
+    models: [opencode/a, {agent: mid}, {agent: last}]
+    effort: high
+    permission: full
+  mid:
+    harness: claude-code
+    model: sonnet
+    effort: high
+    permission: full
+  last:
+    harness: opencode
+    model: opencode/c
+    effort: high
+    permission: full
+queues:
+  general: {agent: free}
+"""
+
+
+@pytest.fixture
+async def world3(tmp_path, fake_claude, fake_opencode):
+    (tmp_path / ".aegis.yaml").write_text(THREE)
+    w = await CascadeWorld(tmp_path, fake_claude, fake_opencode).start()
+    yield w
+    await w.stop()
+
+
+async def test_a_second_fall_keeps_the_task_and_ends_on_the_third_session(
+    world3, monkeypatch
+):
+    # Leg 0 (opencode/a) is exhausted; leg 1 is Claude Code, whose fake refuses
+    # its token and whose error the cascade reads as a limit; leg 2 answers.
+    exhaust(monkeypatch, "opencode/a")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-bad")
+    real = cascade.classify
+    monkeypatch.setattr(
+        app_mod,
+        "classify",
+        lambda h, t: Fall("model", None) if h == "claude-code" else real(h, t),
+    )
+    world = world3
+    t = await asyncio.wait_for(
+        world.app.queues.enqueue("general", "hello", False, None, str(world.root)), 3
+    )
+    old0 = await until_value(lambda: t.worker)
+    await until(lambda: t.status not in ("pending", "running"), timeout=20)
+    assert t.status == "completed", (t.status, t.error)
+    assert model_of(world, t.worker) == "opencode/c" and t.worker != old0
+    assert t.result.lower().startswith("you said:"), t.result
+    await until(
+        lambda: world.app.sessions.sessions.get(old0) is None,
+        timeout=10,
+        what="the first session to be archived, not revived",
+    )

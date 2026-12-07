@@ -308,7 +308,12 @@ class Registry(Host):
         # Only a turn that ended with the model's answer counts: a send that
         # failed reaches here with no Result, so no "ended" at all.
         ended = new.standing.get("ended") or {}
-        if ended.get("how") not in ("reported", "silent", "command") or old.in_turn:
+        # A new session whose own leg is exhausted falls on: its failed turn is
+        # the chain's next link, so the old session is archived as usual
+        # (spec 2026-12-07).
+        if not new.cascade_handoff and (
+            ended.get("how") not in ("reported", "silent", "command") or old.in_turn
+        ):
             self._call_off_handoff(old, new, "its first turn did not finish")
             return
         # The sessions the old one started report to the new one now (#641).
