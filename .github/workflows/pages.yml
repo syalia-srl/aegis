@@ -1,26 +1,199 @@
 name: pages
+
 # The landing page at aegis.syalia.com is site/ on main, published from
-# Actions. Nothing is built: the folder is the artifact.
+# Actions. The folder is packed once, its hash is bound to the revision, and
+# the deploy job rechecks that hash before uploading the same bytes.
 on:
   push:
     branches: [main]
     paths: ["site/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
+    inputs:
+      admission_run_id:
+        description: Run id of the constitution-admission artifact for this revision
+        required: false
+
 permissions:
   contents: read
-  pages: write
-  id-token: write
+
 concurrency:
   group: pages
   cancel-in-progress: true
+
 jobs:
-  deploy:
+  bundle:
+    name: Pack the site artifact
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Pack the deployed bytes
+        run: |
+          tar -C site -czf "$GITHUB_WORKSPACE/pages.tar.gz" .
+          (cd "$GITHUB_WORKSPACE" && sha256sum pages.tar.gz > pages.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pages-bundle
+          path: |
+            pages.tar.gz
+            pages.sha256
+          retention-days: 30
+
+  attest:
+    name: Bind an admission verdict to the Pages tar
+    needs: bundle
+    if: vars.CONSTITUTION_ENFORCEMENT == 'enabled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: constitution-issuer
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ vars.CONSTITUTION_VERIFIER_REF || github.sha }}
+          path: verifier
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+        working-directory: verifier
+      - uses: actions/download-artifact@v4
+        with:
+          name: pages-bundle
+          path: release
+      - name: Fetch the admission verdict for this revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN_ID="${{ inputs.admission_run_id }}"
+          if [ -z "$RUN_ID" ]; then
+            RUN_ID="$(gh api "repos/${{ github.repository }}/actions/workflows/constitution.yml/runs?head_sha=${{ github.sha }}&status=success&per_page=1" --jq '.workflow_runs[0].id')"
+          fi
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+            echo "::error::no successful constitution admission run for ${{ github.sha }}"
+            exit 1
+          fi
+          gh run download "$RUN_ID" -n constitution-admission -D admission
+      - name: Materialize the trust root
+        run: |
+          mkdir -p "$RUNNER_TEMP/trust"
+          printf '%s' "${{ vars.CONSTITUTION_TRUST_ROOT_B64 }}" | base64 -d | tar -xz -C "$RUNNER_TEMP/trust"
+      - name: Sign the artifact-bound Pages verdict
+        env:
+          ISSUER_KEY: ${{ secrets.CONSTITUTION_ISSUER_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$ISSUER_KEY" > "$RUNNER_TEMP/issuer"
+          uv run python -m aegis.constitution attest-publication \
+            --root "$GITHUB_WORKSPACE/verifier" \
+            --trusted-root "$RUNNER_TEMP/trust" \
+            --repository "${{ github.repository }}" \
+            --revision "${{ github.sha }}" \
+            --kind pages \
+            --release-event "${{ github.event_name == 'workflow_dispatch' && 'workflow_dispatch' || 'push' }}" \
+            --artifacts "$GITHUB_WORKSPACE/release/pages.tar.gz" \
+            --admission-verdict "$GITHUB_WORKSPACE/admission/verdict.json" \
+            --admission-signature "$GITHUB_WORKSPACE/admission/verdict.sig" \
+            --admission-issuer verifier \
+            --key "$RUNNER_TEMP/issuer" \
+            --out publication.json --signature publication.sig
+        working-directory: verifier
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pages-publication
+          path: |
+            ${{ github.workspace }}/verifier/publication.json
+            ${{ github.workspace }}/verifier/publication.sig
+          retention-days: 30
+
+  deploy:
+    name: Recheck and deploy Pages
+    needs: [bundle, attest]
+    if: |
+      always() && needs.bundle.result == 'success' &&
+      (needs.attest.result == 'success' || vars.CONSTITUTION_ENFORCEMENT != 'enabled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ vars.CONSTITUTION_VERIFIER_REF || github.sha }}
+          path: verifier
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+        working-directory: verifier
+      - uses: actions/download-artifact@v4
+        with:
+          name: pages-bundle
+          path: release
+      - uses: actions/download-artifact@v4
+        if: vars.CONSTITUTION_ENFORCEMENT == 'enabled'
+        with:
+          name: pages-publication
+          path: publication
+      - name: Recheck the downloaded tar
+        run: |
+          cd release
+          sha256sum -c pages.sha256
+      - name: Fetch the admission verdict for this revision
+        if: vars.CONSTITUTION_ENFORCEMENT == 'enabled'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/trust" admission
+          printf '%s' "${{ vars.CONSTITUTION_TRUST_ROOT_B64 }}" | base64 -d | tar -xz -C "$RUNNER_TEMP/trust"
+          RUN_ID="${{ inputs.admission_run_id }}"
+          if [ -z "$RUN_ID" ]; then
+            RUN_ID="$(gh api "repos/${{ github.repository }}/actions/workflows/constitution.yml/runs?head_sha=${{ github.sha }}&status=success&per_page=1" --jq '.workflow_runs[0].id')"
+          fi
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+            echo "::error::no successful constitution admission run for ${{ github.sha }}"
+            exit 1
+          fi
+          gh run download "$RUN_ID" -n constitution-admission -D admission
+      - name: Require an artifact-bound Pages verdict
+        if: vars.CONSTITUTION_ENFORCEMENT == 'enabled'
+        run: |
+          uv run python -m aegis.constitution publication-check \
+            --root "$GITHUB_WORKSPACE/verifier" \
+            --trusted-root "$RUNNER_TEMP/trust" \
+            --repository "${{ github.repository }}" \
+            --revision "${{ github.sha }}" \
+            --kind pages \
+            --release-event "${{ github.event_name == 'workflow_dispatch' && 'workflow_dispatch' || 'push' }}" \
+            --artifacts "$GITHUB_WORKSPACE/release/pages.tar.gz" \
+            --verdict "$GITHUB_WORKSPACE/publication/publication.json" \
+            --signature "$GITHUB_WORKSPACE/publication/publication.sig" \
+            --issuer verifier \
+            --require-admission
+        working-directory: verifier
+      - name: Unpack the rechecked tar
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/site"
+          tar -C "$GITHUB_WORKSPACE/site" -xzf "$GITHUB_WORKSPACE/release/pages.tar.gz"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

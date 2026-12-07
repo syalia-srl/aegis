@@ -1,36 +1,50 @@
 name: release
+
+# Build the wheel and sdist once, in a job with no publishing credential.
+# A separate job downloads those exact bytes, rechecks their hashes, and only
+# then obtains the PyPI credential and publishes them.
+#
+# Both a version tag and a manual dispatch are publication events; each must
+# carry an admission verdict once CONSTITUTION_ENFORCEMENT is enabled.
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to publish, such as v2.22.0
+        required: true
+      admission_run_id:
+        description: Run id of the constitution-admission artifact for this revision
+        required: false
 
-# Trusted publishing requires `id-token: write`; we don't store a token
-# in the repo. See https://docs.pypi.org/trusted-publishers/
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  build-and-publish:
-    name: Build and publish to PyPI
+  build:
+    name: Build wheel and sdist
     runs-on: ubuntu-latest
-    environment:
-      name: pypi
-      url: https://pypi.org/project/aegis-harness/
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      - run: pip install uv
+      - run: uv sync --locked
 
-      - name: Install uv
-        run: pip install uv
-
-      - name: Sanity check — tag matches pyproject version
+      - name: Tag matches the packaged version
         run: |
-          TAG="${GITHUB_REF_NAME#v}"
+          TAG="${{ inputs.tag || github.ref_name }}"
+          TAG="${TAG#v}"
           PYVER="$(grep -E '^version = ' pyproject.toml | sed -E 's/version = "(.*)"/\1/')"
           if [ "$TAG" != "$PYVER" ]; then
             echo "::error::tag $TAG does not match pyproject version $PYVER"
@@ -38,14 +52,173 @@ jobs:
           fi
 
       - name: Run hermetic tests
-        run: |
-          uv sync --locked
-          # Browser tests need Chromium, which this job does not install;
-          # the PR's CI ran them on the same commit.
-          uv run pytest -q -m "not live and not browser and not quarantine"
+        run: uv run pytest -q -m "not live and not browser and not quarantine"
 
-      - name: Build sdist + wheel
+      - name: Build sdist and wheel once
         run: uv build
 
-      - name: Publish to PyPI (trusted publishing via uv)
-        run: uv publish --trusted-publishing always
+      - name: Bind the exact bytes
+        run: |
+          (cd dist && sha256sum * > "$GITHUB_WORKSPACE/SHA256SUMS")
+          (cd dist && sha256sum -c "$GITHUB_WORKSPACE/SHA256SUMS")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: |
+            dist/*
+            SHA256SUMS
+          retention-days: 30
+
+  attest:
+    name: Bind an admission verdict to these artifacts
+    needs: build
+    if: vars.CONSTITUTION_ENFORCEMENT == 'enabled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: constitution-issuer
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ vars.CONSTITUTION_VERIFIER_REF || github.event.repository.default_branch }}
+          path: verifier
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve the published revision
+        run: echo "TARGET_SHA=$(git -C candidate rev-parse HEAD)" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+        working-directory: verifier
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: release
+      - name: Fetch the admission verdict for this revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN_ID="${{ inputs.admission_run_id }}"
+          if [ -z "$RUN_ID" ]; then
+            RUN_ID="$(gh api "repos/${{ github.repository }}/actions/workflows/constitution.yml/runs?head_sha=$TARGET_SHA&status=success&per_page=1" --jq '.workflow_runs[0].id')"
+          fi
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+            echo "::error::no successful constitution admission run for ${{ github.sha }}"
+            exit 1
+          fi
+          mkdir -p admission
+          gh run download "$RUN_ID" -n constitution-admission -D admission
+      - name: Materialize the trust root
+        run: |
+          mkdir -p "$RUNNER_TEMP/trust"
+          printf '%s' "${{ vars.CONSTITUTION_TRUST_ROOT_B64 }}" | base64 -d | tar -xz -C "$RUNNER_TEMP/trust"
+      - name: Sign the artifact-bound publication verdict
+        env:
+          ISSUER_KEY: ${{ secrets.CONSTITUTION_ISSUER_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$ISSUER_KEY" > "$RUNNER_TEMP/issuer"
+          uv run python -m aegis.constitution attest-publication \
+            --root "$GITHUB_WORKSPACE/verifier" \
+            --trusted-root "$RUNNER_TEMP/trust" \
+            --repository "${{ github.repository }}" \
+            --revision "$TARGET_SHA" \
+            --kind pypi \
+            --release-event "${{ github.event_name == 'workflow_dispatch' && 'workflow_dispatch' || 'tag' }}" \
+            --artifacts "$GITHUB_WORKSPACE/release/dist" \
+            --admission-verdict "$GITHUB_WORKSPACE/admission/verdict.json" \
+            --admission-signature "$GITHUB_WORKSPACE/admission/verdict.sig" \
+            --admission-issuer verifier \
+            --key "$RUNNER_TEMP/issuer" \
+            --out publication.json --signature publication.sig
+        working-directory: verifier
+      - uses: actions/upload-artifact@v4
+        with:
+          name: publication
+          path: |
+            ${{ github.workspace }}/verifier/publication.json
+            ${{ github.workspace }}/verifier/publication.sig
+          retention-days: 30
+
+  publish:
+    name: Publish the verified bytes to PyPI
+    needs: [build, attest]
+    if: |
+      always() && needs.build.result == 'success' &&
+      (needs.attest.result == 'success' || vars.CONSTITUTION_ENFORCEMENT != 'enabled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/aegis-harness/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ vars.CONSTITUTION_VERIFIER_REF || github.event.repository.default_branch }}
+          path: verifier
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve the published revision
+        run: echo "TARGET_SHA=$(git -C candidate rev-parse HEAD)" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+        working-directory: verifier
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: release
+      - uses: actions/download-artifact@v4
+        if: vars.CONSTITUTION_ENFORCEMENT == 'enabled'
+        with:
+          name: publication
+          path: publication
+      - name: Recheck the downloaded bytes
+        run: |
+          cd release/dist
+          sha256sum -c ../SHA256SUMS
+      - name: Require an artifact-bound publication verdict
+        if: vars.CONSTITUTION_ENFORCEMENT == 'enabled'
+        run: |
+          mkdir -p "$RUNNER_TEMP/trust"
+          printf '%s' "${{ vars.CONSTITUTION_TRUST_ROOT_B64 }}" | base64 -d | tar -xz -C "$RUNNER_TEMP/trust"
+          uv run python -m aegis.constitution publication-check \
+            --root "$GITHUB_WORKSPACE/verifier" \
+            --trusted-root "$RUNNER_TEMP/trust" \
+            --repository "${{ github.repository }}" \
+            --revision "$TARGET_SHA" \
+            --kind pypi \
+            --release-event "${{ github.event_name == 'workflow_dispatch' && 'workflow_dispatch' || 'tag' }}" \
+            --artifacts "$GITHUB_WORKSPACE/release/dist" \
+            --verdict "$GITHUB_WORKSPACE/publication/publication.json" \
+            --signature "$GITHUB_WORKSPACE/publication/publication.sig" \
+            --issuer verifier \
+            --require-admission
+        working-directory: verifier
+      - name: Publish exactly the downloaded files
+        run: uv publish "$GITHUB_WORKSPACE"/release/dist/*
+        working-directory: verifier
