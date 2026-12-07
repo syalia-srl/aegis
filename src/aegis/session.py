@@ -476,9 +476,7 @@ class SpawnSpec:
             keep_harness_tools=tuple(d.get("keep_harness_tools") or ()),
             cascade=_cascade_of(d.get("cascade")),
             fallbacks=tuple(
-                leg
-                for x in d.get("fallbacks") or ()
-                if (leg := Leg.from_record(x))
+                leg for x in d.get("fallbacks") or () if (leg := Leg.from_record(x))
             ),
             pool=d.get("pool") or None,
             connection=Connection.from_record(d.get("connection")),

@@ -2,7 +2,13 @@ from pathlib import Path
 
 import pytest
 
-from aegis.agents import ConfigError, agents_from, load_agents, model_suggestions, resolve
+from aegis.agents import (
+    ConfigError,
+    agents_from,
+    load_agents,
+    model_suggestions,
+    resolve,
+)
 from aegis.ops import OpError
 from aegis.queues import load_queues
 from aegis.quota_gate import pool_of
@@ -466,7 +472,8 @@ def test_agent_entries_become_legs_in_order():
         {
             "go": GO_LEG,
             "oc": OC_LEG,
-            "s": CC_LEG | {"models": ["sonnet", "kimi", {"agent": "go"}, {"agent": "oc"}]},
+            "s": CC_LEG
+            | {"models": ["sonnet", "kimi", {"agent": "go"}, {"agent": "oc"}]},
         }
     )["s"]
     assert s.error is None and s.models == ("sonnet", "kimi")
@@ -485,13 +492,21 @@ def test_agent_entries_become_legs_in_order():
     "models, error",
     [
         ([{"agent": "go"}, "x"], "the first entry of models must be a model"),
-        (["x", {"agent": "nobody"}], "models names agent 'nobody', which is not in agents"),
+        (
+            ["x", {"agent": "nobody"}],
+            "models names agent 'nobody', which is not in agents",
+        ),
         (["x", {"agent": "s"}], "models names this agent itself"),
-        (["x", {"agent": "go", "model": "y"}], "an entry of models is a model name or {agent: name}"),
+        (
+            ["x", {"agent": "go", "model": "y"}],
+            "an entry of models is a model name or {agent: name}",
+        ),
     ],
 )
 def test_bad_agent_entries_stop_the_agent(models, error):
-    assert from_map({"go": GO_LEG, "s": CC_LEG | {"models": models}})["s"].error == error
+    assert (
+        from_map({"go": GO_LEG, "s": CC_LEG | {"models": models}})["s"].error == error
+    )
 
 
 def test_a_broken_lender_stops_the_borrower():
@@ -502,7 +517,9 @@ def test_a_broken_lender_stops_the_borrower():
 
 def test_one_level_only_and_its_warning():
     go = GO_LEG | {"model": None, "models": ["ds-flash", {"agent": "oc"}]}
-    s = from_map({"oc": OC_LEG, "go": go, "s": CC_LEG | {"models": ["x", {"agent": "go"}]}})["s"]
+    s = from_map(
+        {"oc": OC_LEG, "go": go, "s": CC_LEG | {"models": ["x", {"agent": "go"}]}}
+    )["s"]
     assert [leg.agent for leg in s.legs] == ["s", "go"]
     assert "go's own agent: entries are not followed" in s.warnings[0]
 
@@ -513,7 +530,8 @@ def test_adjacent_equal_engines_merge_and_repeats_drop():
         {
             "go": GO_LEG,
             "twin": twin,
-            "s": CC_LEG | {"models": ["x", {"agent": "go"}, {"agent": "twin"}, {"agent": "go"}]},
+            "s": CC_LEG
+            | {"models": ["x", {"agent": "go"}, {"agent": "twin"}, {"agent": "go"}]},
         }
     )["s"]
     assert [(leg.agent, leg.models) for leg in s.legs] == [
@@ -565,7 +583,12 @@ def test_a_plain_agent_resolves_to_the_same_spec(tmp_path):
 
 def test_a_one_model_head_leg_still_carries_a_cascade(tmp_path):
     agents = agents_from(
-        {"agents": {"go": GO_LEG, "s": CC_LEG | {"models": ["sonnet", {"agent": "go"}]}}}
+        {
+            "agents": {
+                "go": GO_LEG,
+                "s": CC_LEG | {"models": ["sonnet", {"agent": "go"}]},
+            }
+        }
     )
     spec = resolve(agents, None, "s", {}, tmp_path)
     assert spec.cascade == ("sonnet",)

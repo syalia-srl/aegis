@@ -1476,9 +1476,7 @@ def _set_agent(node: CommentedMap, a: AgentDoc) -> None:
     holder = provider if held else node
     if len(a.models) > 1:
         holder.pop("model", None)
-        written = [
-            m if isinstance(m, str) else {"agent": m.agent} for m in a.models
-        ]
+        written = [m if isinstance(m, str) else {"agent": m.agent} for m in a.models]
         listed = holder.get("models")
         if isinstance(listed, list):
             if list(listed) != written:

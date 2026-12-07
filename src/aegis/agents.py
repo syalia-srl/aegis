@@ -516,7 +516,9 @@ def _with_legs(a: Agent, by: dict[str, Agent]) -> Agent:
         keep = tuple(m for m in leg.models if (_engine(leg), m) not in seen)
         seen |= {(_engine(leg), m) for m in keep}
         if not keep:
-            warnings.append(f"the leg from {leg.agent} repeats every model and is dropped")
+            warnings.append(
+                f"the leg from {leg.agent} repeats every model and is dropped"
+            )
         elif legs and _engine(legs[-1]) == _engine(leg):
             legs[-1] = replace(legs[-1], models=legs[-1].models + keep)
         else:
