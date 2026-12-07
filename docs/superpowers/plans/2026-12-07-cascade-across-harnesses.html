@@ -462,7 +462,7 @@ queues:
 <h2 id="s3"><span class="n">S3</span>Fall by handoff</h2>
 <p>The one slice that changes when a turn's end completes a queue task and when a pending handoff starts after a failed turn. Send a review agent over its diff, against the spec's sections 07 and 10.</p>
 
-<details class="task" id="task-8" data-state="pending"><summary><span class="n">8</span><span class="t"><code>App.cascade_leg</code> and the session's handoff branch</span><span class="s">pending</span><span class="f">src/aegis/app.py, src/aegis/registry.py, src/aegis/session.py, tests/test_cascade_app.py</span></summary>
+<details class="task" id="task-8" data-state="done"><summary><span class="n">8</span><span class="t"><code>App.cascade_leg</code> and the session's handoff branch</span><span class="s">done</span><span class="f">src/aegis/app.py, src/aegis/registry.py, src/aegis/session.py, tests/test_cascade_app.py</span></summary>
 <ol>
   <li>Tests in <code>tests/test_cascade_app.py</code> with the <code>CROSS</code> world from task 7. Build <code>spec</code> by resolving <code>free</code> (or via a spawn). Then <code>app.cascade_leg(SimpleNamespace(spec=spec, workflow=None))</code> is <code>(0, "sonnet")</code>. With <code>workflow={"run": "r1"}</code> it is <code>None</code>. With <code>sonnet</code> cooling under <code>"claude-code"</code> it is <code>None</code>. A spec with <code>fallbacks=()</code> gives <code>None</code>.</li>
   <li><code>App.cascade_leg</code>, beside <code>cascade_next</code>:

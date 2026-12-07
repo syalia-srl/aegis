@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from aegis.agents import resolve
 from aegis.cascade import Fall
 from aegis.ops import OpError
 from aegis.quota_gate import Gate
@@ -225,3 +226,33 @@ async def test_guard_gate_stays_open_while_a_leg_can_start(cross):
     finally:
         app.sessions.guard = app.guard
     assert g.may_start and seen == ["opencode/a", "sonnet"]
+
+
+def free_spec(world) -> SpawnSpec:
+    agents, default = world.app._agents()
+    return resolve(agents, default, "free", {}, world.root)
+
+
+async def test_cascade_leg_names_the_first_free_fallback(cross):
+    """The session's own leg is exhausted: cascade_leg answers the fallback
+    index and model, unless a workflow node or nothing is left."""
+    app = cross.app
+    spec = free_spec(cross)
+    assert [(leg.agent, leg.harness) for leg in spec.fallbacks] == [
+        ("claude", "claude-code")
+    ]
+    s = SimpleNamespace(spec=spec, workflow=None)
+    assert app.cascade_leg(s) == (0, "sonnet")
+    assert app.cascade_leg(SimpleNamespace(spec=spec, workflow={"run": "r1"})) is None
+
+
+async def test_cascade_leg_is_none_when_the_fallback_cools(cross):
+    app, spec = cross.app, free_spec(cross)
+    app.cool("claude-code", "sonnet", Fall("model", None))
+    assert app.cascade_leg(SimpleNamespace(spec=spec, workflow=None)) is None
+
+
+async def test_cascade_leg_is_none_without_fallbacks(cross):
+    app = cross.app
+    spec = dataclasses.replace(free_spec(cross), fallbacks=())
+    assert app.cascade_leg(SimpleNamespace(spec=spec, workflow=None)) is None

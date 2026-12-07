@@ -192,6 +192,9 @@ class Registry(Host):
         self.start_spec = None
         # The app's cascade_next, which cools and picks (Host.cascade_next).
         self.cascade = None
+        # The app's cascade_leg, which picks a later leg when this one is
+        # exhausted (Host.cascade_leg).
+        self.cascade_legs = None
         # Starts the handoff an agent asked for in the turn that just ended
         # (app.start_pending_handoff).
         self.start_pending_handoff = None
@@ -321,7 +324,10 @@ class Registry(Host):
         session back when the turn failed."""
         if s.continued_by != "pending":
             return
-        if s.standing.get("turn_error"):
+        # A cascade handoff starts after the failed turn that asked for it:
+        # that failure is what exhausted the leg (spec 2026-12-07).
+        cascade = isinstance(s.handoff_pending, dict) and "cascade" in s.handoff_pending
+        if s.standing.get("turn_error") and not cascade:
             self.call_off_pending(s, "the turn that asked for it failed")
         elif self.start_pending_handoff is not None:
             asyncio.get_running_loop().create_task(self.start_pending_handoff(s))
@@ -524,6 +530,11 @@ class Registry(Host):
         self, session: Session, text: str
     ) -> tuple[str | None, float] | None:
         return None if self.cascade is None else self.cascade(session, text)
+
+    def cascade_leg(self, session: Session) -> tuple[int, str] | None:
+        """The later leg a session falls to when its own is exhausted
+        (Host.cascade_leg), or None when there is none."""
+        return None if self.cascade_legs is None else self.cascade_legs(session)
 
     def notice_blocks(self, session: Session, at: str) -> str:
         if not session.spec.notices:

@@ -742,6 +742,7 @@ class App:
         reg.start_spec = self.start_spec
         reg.guard = self.guard
         reg.cascade = self.cascade_next
+        reg.cascade_legs = self.cascade_leg
         reg.start_pending_handoff = self.start_pending_handoff
         self.registry = Ops()
         self.registry.who = self.who
@@ -1370,6 +1371,31 @@ class App:
             lambda m: _cooling_pool(spec, m),
         )
         return model, until
+
+    def cascade_leg(self, s) -> tuple[int, str] | None:
+        """A cascade's current leg is exhausted: the first later leg with a
+        model free now, as (index into spec.fallbacks, model), or None. A
+        workflow node never leaves its leg (spec 2026-12-07, decisions)."""
+        spec = s.spec
+        if not spec.fallbacks or getattr(s, "workflow", None):
+            return None
+        specs = spec.leg_specs()[1:]
+        i, model, _ = pick_legs(
+            [
+                (
+                    x.cascade,
+                    _cooling_owner(x),
+                    (lambda m, x=x: self.gate(x.owner, pool_of(x, m), m)),
+                    (lambda m, x=x: _cooling_pool(x, m)),
+                )
+                for x in specs
+            ],
+            self.cooling,
+            time.time(),
+        )
+        if i is None or model is None:
+            return None
+        return i, model
 
     def cool(
         self, owner: str, model: str, fall: Fall, pool: str | None = None

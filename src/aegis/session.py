@@ -213,6 +213,11 @@ class Host:
         time the failed model cools until."""
         return None
 
+    def cascade_leg(self, session: "Session") -> tuple[int, str] | None:
+        """A cascade's current leg is exhausted: the first later leg with a
+        model free now, as (index into spec.fallbacks, model), or None."""
+        return None
+
     def notice_blocks(self, session: "Session", at: str) -> str:
         """The notices the session has not been told yet (notices.py), or "".
         ``at`` is "send" for a prompt, "tool" for a tool result."""
@@ -739,6 +744,10 @@ class Session:
         self._fall_stop = False
         self._fall_to: str | None = None
         self.cascade_exhausted = cascade_exhausted
+        # A cascade handoff is pending: the failed turn must not complete a
+        # queue task; the new session takes it over (spec 2026-12-07). Not
+        # persisted: after a restart it is an ordinary pending handoff.
+        self.cascade_handoff = False
 
     # -- what the outside sees -------------------------------------------
     def meta(self) -> dict:
@@ -1804,6 +1813,27 @@ class Session:
             return False  # an error that stays: the turn ends as before
         to, until = answer
         if to is None:
+            leg = self._host.cascade_leg(self)
+            if leg is not None:
+                i, to = leg
+                dest = self.spec.fallbacks[i]
+                self._record(
+                    {
+                        "kind": "cascade_handoff",
+                        "from": model,
+                        "harness": self.spec.harness,
+                        "to_agent": dest.agent,
+                        "to_harness": dest.harness,
+                        "to": to,
+                        "error": error,
+                        "until": until,
+                    }
+                )
+                self.cascade_handoff = True
+                self.mark_handoff_pending(
+                    {"cascade": {"leg": i, "model": to, "error": error}}
+                )
+                return False  # the turn ends failed; the handoff starts after it
             self.cascade_exhausted = True
             self._record({"kind": "cascade_exhausted", "error": error})
             return False
