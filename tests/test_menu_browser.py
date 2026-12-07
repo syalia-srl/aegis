@@ -838,21 +838,13 @@ def test_j_selects_the_reply_row_and_tab_walks_only_its_chips(
         "document.activeElement.textContent === 'ship it'"
     )
     page.keyboard.press("Tab")
-    page.wait_for_function(
-        "document.activeElement?.textContent === 'hold for review'"
-    )
+    page.wait_for_function("document.activeElement?.textContent === 'hold for review'")
     page.keyboard.press("Tab")
-    page.wait_for_function(
-        "document.activeElement?.textContent === 'open a follow-up'"
-    )
+    page.wait_for_function("document.activeElement?.textContent === 'open a follow-up'")
     page.keyboard.press("Tab")
-    page.wait_for_function(
-        "document.activeElement?.textContent === 'ship it'"
-    )
+    page.wait_for_function("document.activeElement?.textContent === 'ship it'")
     page.keyboard.press("Shift+Tab")
-    page.wait_for_function(
-        "document.activeElement?.textContent === 'open a follow-up'"
-    )
+    page.wait_for_function("document.activeElement?.textContent === 'open a follow-up'")
     page.keyboard.press("Shift+F10")
     page.wait_for_selector(".cmenu[role=menu]")
     assert item_ids(page) == ["insert", "spawn"]
