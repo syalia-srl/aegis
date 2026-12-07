@@ -93,7 +93,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Resolve the published revision
-        run: echo "TARGET_SHA=$(git -C candidate rev-parse HEAD)" >> "$GITHUB_ENV"
+        run: |
+          echo "TARGET_SHA=$(git -C candidate rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "TARGET_TREE=$(git -C candidate rev-parse 'HEAD^{tree}')" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -141,6 +143,7 @@ jobs:
             --admission-verdict "$GITHUB_WORKSPACE/admission/verdict.json" \
             --admission-signature "$GITHUB_WORKSPACE/admission/verdict.sig" \
             --admission-issuer verifier \
+            --tree "$TARGET_TREE" \
             --key "$RUNNER_TEMP/issuer" \
             --out publication.json --signature publication.sig
         working-directory: verifier
@@ -179,7 +182,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Resolve the published revision
-        run: echo "TARGET_SHA=$(git -C candidate rev-parse HEAD)" >> "$GITHUB_ENV"
+        run: |
+          echo "TARGET_SHA=$(git -C candidate rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "TARGET_TREE=$(git -C candidate rev-parse 'HEAD^{tree}')" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -217,6 +222,7 @@ jobs:
             --verdict "$GITHUB_WORKSPACE/publication/publication.json" \
             --signature "$GITHUB_WORKSPACE/publication/publication.sig" \
             --issuer verifier \
+            --tree "$TARGET_TREE" \
             --require-admission
         working-directory: verifier
       - name: Publish exactly the downloaded files

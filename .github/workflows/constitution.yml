@@ -56,19 +56,22 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "pull_request_target" ]; then
             echo "BASE_SHA=${{ github.event.pull_request.base.sha }}" >> "$GITHUB_ENV"
-            echo "CANDIDATE_SHA=${{ github.event.pull_request.head.sha }}" >> "$GITHUB_ENV"
-            echo "CANDIDATE_REPO=${{ github.event.pull_request.head.repo.full_name }}" >> "$GITHUB_ENV"
+            echo "HEAD_SHA=${{ github.event.pull_request.head.sha }}" >> "$GITHUB_ENV"
+            echo "CANDIDATE_REF=refs/pull/${{ github.event.pull_request.number }}/merge" >> "$GITHUB_ENV"
             echo "PR=${{ github.event.pull_request.number }}" >> "$GITHUB_ENV"
+            echo "MERGE_CANDIDATE=1" >> "$GITHUB_ENV"
           elif [ "${{ github.event_name }}" = "merge_group" ]; then
             echo "BASE_SHA=${{ github.event.merge_group.base_sha }}" >> "$GITHUB_ENV"
-            echo "CANDIDATE_SHA=${{ github.event.merge_group.head_sha }}" >> "$GITHUB_ENV"
-            echo "CANDIDATE_REPO=${{ github.repository }}" >> "$GITHUB_ENV"
+            echo "HEAD_SHA=${{ github.event.merge_group.head_sha }}" >> "$GITHUB_ENV"
+            echo "CANDIDATE_REF=${{ github.event.merge_group.head_sha }}" >> "$GITHUB_ENV"
             echo "PR=" >> "$GITHUB_ENV"
+            echo "MERGE_CANDIDATE=1" >> "$GITHUB_ENV"
           else
             echo "BASE_SHA=${{ inputs.base || github.event.before }}" >> "$GITHUB_ENV"
-            echo "CANDIDATE_SHA=${{ inputs.revision || github.sha }}" >> "$GITHUB_ENV"
-            echo "CANDIDATE_REPO=${{ github.repository }}" >> "$GITHUB_ENV"
+            echo "HEAD_SHA=" >> "$GITHUB_ENV"
+            echo "CANDIDATE_REF=${{ inputs.revision || github.sha }}" >> "$GITHUB_ENV"
             echo "PR=" >> "$GITHUB_ENV"
+            echo "MERGE_CANDIDATE=" >> "$GITHUB_ENV"
           fi
 
       # The verifier is the base revision's copy, never the candidate's. A
@@ -83,11 +86,14 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+          repository: ${{ github.repository }}
+          ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.event.merge_group.head_sha || inputs.revision || github.sha }}
           path: candidate
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Resolve the tested merge candidate
+        run: echo "CANDIDATE_SHA=$(git -C candidate rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v5
         with:
@@ -134,6 +140,12 @@ jobs:
           if [ -n "$PR" ]; then
             args+=(--pull-request "$PR")
             extra+=(--require-pull-request)
+          fi
+          if [ -n "$MERGE_CANDIDATE" ]; then
+            args+=(--merge-candidate)
+            if [ -n "$HEAD_SHA" ]; then
+              args+=(--head "$HEAD_SHA")
+            fi
           fi
           while read -r email; do
             [ -n "$email" ] && args+=(--implementer "$email")
@@ -205,8 +217,9 @@ jobs:
             --verdict ../input/verdict.json --signature ../input/verdict.sig \
             --root "$GITHUB_WORKSPACE/verifier" \
             --repository "${{ github.repository }}" \
-            --revision "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}" \
-            --base "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}" \
+            --revision "$(jq -r .revision ../input/verdict.json)" \
+            --base "$(jq -r '.base // ""' ../input/verdict.json)" \
+            --tree "$(jq -r '.tree // ""' ../input/verdict.json)" \
             --trusted-root "$RUNNER_TEMP/trust" \
             --issuer verifier --out ../input/admission.json
         working-directory: verifier

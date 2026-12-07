@@ -58,6 +58,7 @@ jobs:
         with:
           ref: ${{ vars.CONSTITUTION_VERIFIER_REF || github.sha }}
           path: verifier
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -72,9 +73,11 @@ jobs:
           name: pages-bundle
           path: release
       - name: Fetch the admission verdict for this revision
+        id: subject
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          echo "TARGET_TREE=$(git -C verifier rev-parse '${{ github.sha }}^{tree}')" >> "$GITHUB_ENV"
           RUN_ID="${{ inputs.admission_run_id }}"
           if [ -z "$RUN_ID" ]; then
             RUN_ID="$(gh api "repos/${{ github.repository }}/actions/workflows/constitution.yml/runs?head_sha=${{ github.sha }}&status=success&per_page=1" --jq '.workflow_runs[0].id')"
@@ -105,6 +108,7 @@ jobs:
             --admission-verdict "$GITHUB_WORKSPACE/admission/verdict.json" \
             --admission-signature "$GITHUB_WORKSPACE/admission/verdict.sig" \
             --admission-issuer verifier \
+            --tree "$TARGET_TREE" \
             --key "$RUNNER_TEMP/issuer" \
             --out publication.json --signature publication.sig
         working-directory: verifier
@@ -136,6 +140,7 @@ jobs:
         with:
           ref: ${{ vars.CONSTITUTION_VERIFIER_REF || github.sha }}
           path: verifier
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -188,6 +193,7 @@ jobs:
             --verdict "$GITHUB_WORKSPACE/publication/publication.json" \
             --signature "$GITHUB_WORKSPACE/publication/publication.sig" \
             --issuer verifier \
+            --tree "$TARGET_TREE" \
             --require-admission
         working-directory: verifier
       - name: Unpack the rechecked tar
