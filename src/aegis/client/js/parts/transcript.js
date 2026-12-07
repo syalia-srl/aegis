@@ -20,6 +20,7 @@ import { entryFiles } from "../entries.js";
 import { Find } from "../find.js";
 import { icon, glyph } from "../glyphs.js";
 import { applyLabels } from "../labels.js";
+import { attach as attachMenu } from "../menu.js";
 import { forKey, keyOf } from "../mount.js";
 import { toast } from "../toast.js";
 import { CallTitle } from "../toolverb.js";
@@ -234,6 +235,29 @@ export class TranscriptPart {
     byId(this.pane, "coldnote-go").addEventListener("click", () => this.handOff());
     byId(this.pane, "closing-btn").addEventListener("click", () => this.archive());
     this.queued.addEventListener("click", (ev) => this.queuedAct(ev));
+    // Reply chip menu (#1052): insert into the composer. Spawn lives on the
+    // full client's New session form, which a chat mount does not have.
+    attachMenu(
+      byId(this.pane, "replies-pills"),
+      (t) => {
+        if (!t?.matches?.(".rp") || t.classList.contains("hand") || !this.mount.composer) return null;
+        const text = t.textContent;
+        if (!text) return null;
+        return {
+          groups: [
+            [
+              {
+                id: "insert",
+                label: this.t("transcript.replies.insert"),
+                icon: "prompt",
+                run: () => this.mount.composer.insert(text, { caret: true }),
+              },
+            ],
+          ],
+        };
+      },
+      { selector: ".rp" },
+    );
     this.setFold(0);
     this.workingTimer = setInterval(() => this.tickWorking(), 60);
   }
@@ -510,7 +534,14 @@ export class TranscriptPart {
     const chips = replies.map((text) => {
       const b = el("button", "rp", text);
       b.addEventListener("mousedown", keepFocus);
-      b.addEventListener("click", () => this.send(text));
+      // Click sends; Alt-click inserts at the caret (#1052).
+      b.addEventListener("click", (ev) => {
+        if (ev.altKey && this.mount.composer) {
+          this.mount.composer.insert(text, { caret: true });
+          return;
+        }
+        this.send(text);
+      });
       return b;
     });
     if (brief) {
