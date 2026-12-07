@@ -165,6 +165,7 @@ SCRIPTS = (
     "busy",
     "deafsleep",
     "fail",
+    "apierror",
     "notice",
     "big",
     "exit",
@@ -930,6 +931,31 @@ def run(text: str) -> None:
         # A turn that costs ``arg`` dollars, by Claude's running total.
         assistant({"type": "text", "text": f"cost {arg}"})
         result(cost=float(arg))
+    elif word == "/apierror":
+        # As Claude Code does when it gives up on the API (#1099): a synthetic
+        # assistant line, then an error result carrying the same words.
+        text = "API Error: Couldn't connect through your proxy (ERR_PROXY_TUNNEL)"
+        emit(
+            {
+                "type": "assistant",
+                "message": {
+                    "model": "<synthetic>",
+                    "content": [{"type": "text", "text": text}],
+                },
+            }
+        )
+        emit(
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": True,
+                "terminal_reason": "api_error",
+                "result": text,
+                "duration_ms": 50,
+                "total_cost_usd": round(state["cost"], 4),
+                "num_turns": 1,
+            }
+        )
     elif word == "/exit":
         sys.stderr.write("fatal: something broke\nsecond line\n")
         sys.stderr.flush()
@@ -1016,6 +1042,54 @@ def oneshot() -> None:
         ]
         q = asked[-1] if asked else ""
         out = {"answer": f"btw of: {q}", "needs_more": "[[more]]" in q}
+    elif "text" in schema.get("properties", {}):
+        # A workflow's recap (#1190): a paragraph shaped by the run's own
+        # states and waits, so a test can tell which state a call answered.
+        steps = [ln for ln in prompt.splitlines() if re.match(r"^\s*- \[", ln)]
+        done = sum(1 for ln in steps if "[done]" in ln)
+        failed = [ln for ln in steps if "[failed]" in ln]
+        running = [ln for ln in steps if "[running]" in ln]
+        status = next(
+            (
+                ln.split(": ", 1)[1]
+                for ln in prompt.splitlines()
+                if ln.startswith("status: ")
+            ),
+            "",
+        )
+        waits = [
+            ln[2:] for ln in prompt.splitlines() if ln.startswith("- ") and ": " in ln
+        ]
+        if status in ("done", "failed", "stopped", "rejected"):
+            what = f"The run ended {status}"
+            if failed:
+                what += f" with a failed step: {failed[0].split('] ', 1)[-1]}"
+            out_text = f"{what}. {done} of {len(steps)} steps finished."
+        elif waits:
+            out_text = (
+                f"The run is waiting: {waits[0]}. "
+                f"{done} of {len(steps)} steps finished."
+            )
+        elif running:
+            out_text = (
+                f"The run is working on {running[0].split('] ', 1)[-1]}. "
+                f"{done} of {len(steps)} steps finished."
+            )
+        else:
+            out_text = f"The run has {len(steps)} steps and {done} finished."
+        out = {"text": out_text}
+    elif "steps" in schema.get("properties", {}):
+        pages = json.loads(prompt)["pages"]
+        refs = list(range(1, len(pages) + 1))
+        out = {
+            "steps": [{"text": "Combine the restoration checks.", "sources": refs}],
+            "contradictions": [
+                {"text": "The retention policies disagree.", "sources": refs}
+            ]
+            if all(word in prompt for word in ("seven days", "thirty days"))
+            else [],
+            "gaps": [],
+        }
     elif "title" in schema.get("properties", {}):
         # A group's name (group_names.py): one word per member, and a title
         # that lists the handles, so a test reads which members it saw.

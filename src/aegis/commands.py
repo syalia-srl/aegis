@@ -78,6 +78,11 @@ AEGIS: dict[str, Command] = {
             "carrying what it waits on; alone, the configured handoff_at",
         ),
         Command("restart", "", "A fresh process on the same conversation"),
+        Command(
+            "gc",
+            "[days]",
+            "Review rebuildable repository files and approve a cleanup selection",
+        ),
         Command("btw", "<question>", "Ask a side question; the agent never sees it"),
         Command(
             "feedback",
@@ -135,6 +140,8 @@ AEGIS: dict[str, Command] = {
         Command("close", "", "Alias of /archive"),
         # The browser answers it: alone by opening the menu, with words by
         # opening the Help tab searched for them. It never reaches claude.
+        Command("lock", "<path or glob>", "Pin current repository files", "file-locks"),
+        Command("unlock", "<selector>", "Release a repository pin", "file-locks"),
         Command("help", "[query]", "List every command, or search the help pages"),
         Command(
             "tutorial", "[page]", "Start a guided tour of a help page", "tutorials"

@@ -191,6 +191,11 @@ def run(
     )
 
 
+def foreground(argv: list[str]) -> subprocess.Popen:
+    """Start a synchronous wrapper's child with inherited stdio and group."""
+    return subprocess.Popen(argv)
+
+
 def signal_process(pid: int, sig: int, *, group: bool = False) -> None:
     """Signal a child or a process group. ``pid`` must be positive; a process
     already gone is stopped."""
@@ -232,6 +237,5 @@ def browser(url: str) -> None:
 
 
 def replace(argv: list[str]) -> None:
-    """The server's process becomes ``argv``: same pid, cgroup and unit, so a
-    supervisor sees nothing. Only after a clean stop: nothing runs after it."""
+    """Replace this process with ``argv``, keeping its PID and cgroup."""
     os.execv(argv[0], argv)

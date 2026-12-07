@@ -22,6 +22,7 @@ import secrets
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any
 
 
 from .archive import Position, count_workers, page as archive_page
@@ -142,6 +143,7 @@ class Registry(Host):
         self.schedules = None
         self.workflows = None
         self.browsers = None  # browsers.py, set by the app: docked browser panes
+        self.web_for: Callable[[Session], Any] = lambda session: None
         self.quota = None
         self.notices = None  # notices.Notices, set by App
         self.sign_in = None  # signin.core.SignIns, set by App
@@ -189,6 +191,7 @@ class Registry(Host):
         self.group_changed: Callable[[str], None] | None = None
         # The app's start_spec: a spec -> the spec to start (its cascade's
         # first model free now) and the gate it passes.
+        self.model_catalog = None
         self.start_spec = None
         # The app's cascade_next, which cools and picks (Host.cascade_next).
         self.cascade = None
@@ -235,6 +238,9 @@ class Registry(Host):
 
     def mcp_servers(self, session: Session) -> tuple[McpServer, ...]:
         return self.mcp_for(session)
+
+    def web_bridge(self, session: Session):
+        return self.web_for(session)
 
     def cgroup(self, session: Session) -> Path | None:
         return self.cgroups.create(session.log_id) if self.cgroups else None
@@ -561,6 +567,20 @@ class Registry(Host):
         The reason comes from the run (workflows.Workflows.lock)."""
         return None if self.workflows is None else self.workflows.lock(session)
 
+    async def prepare_turn(self, session: Session) -> None:
+        if self.model_catalog is not None:
+            await self.model_catalog.prepare_turn(session)
+
+    async def check_model(self, session: Session, model: str) -> None:
+        if self.model_catalog is not None:
+            await self.model_catalog.refresh()
+            await self.model_catalog.app.who_of_key(
+                session.spec.owner or self.model_catalog.app.user
+            )
+            why = self.model_catalog.restriction(session.spec, model)
+            if why:
+                raise OpError("model_ineligible", why)
+
     def cascade_next(
         self, session: Session, text: str
     ) -> tuple[str | None, float] | None:
@@ -578,7 +598,13 @@ class Registry(Host):
             # A turn starts: its guard's notice is as of now, not as of the
             # last reading's on_quota (a session spawned since has none).
             self.guard_items(session)
-        blocks = "" if self.notices is None else self.notices.pending(session, at)
+        blocks = (
+            ""
+            if self.notices is None
+            else self.notices.pending(
+                session, at, include_host=session.has_finished_turn
+            )
+        )
         menus = "" if self.know_how is None else self.know_how.pending(session)
         return "\n\n".join(b for b in (blocks, menus) if b)
 
@@ -1000,6 +1026,7 @@ class Registry(Host):
             recap_cost_usd=meta.get("recap_cost_usd") or 0.0,
             btw_cost_usd=meta.get("btw_cost_usd") or 0.0,
             last_exit=meta.get("last_exit"),
+            pin_calls=meta.get("pin_calls"),
             restart_continues=meta.get("restart_continues") or 0,
             quota_paused=meta.get("quota_paused"),
             notices_sent=meta.get("notices_sent"),

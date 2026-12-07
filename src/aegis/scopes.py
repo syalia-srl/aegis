@@ -27,12 +27,13 @@ TOOLS = frozenset(
     browser_goto browser_handover browser_list browser_open browser_press
     browser_request browser_resize browser_screenshot browser_snapshot
     browser_type config_doctor config_suggest feed_cancel feed_list feed_pause
-    feed_resume feed_start file_send help_read help_search journal_note
-    journal_search knowledge_import knowledge_stats layout_read layout_set
-    memory_delete memory_read memory_save memory_search mention_reply meta
-    models_list
+    feed_resume feed_start file_send gc_propose gc_read help_read help_search journal_note
+    journal_search knowledge_catalog knowledge_import knowledge_stats knowledge_synthesize knowledge_write
+    layout_read layout_set
+    memory_delete memory_read memory_remind memory_save memory_search mention_reply meta
+    models_list models_catalog models_preview
     monitor_cancel monitor_list monitor_sessions monitor_start notice_announce
-    peer_handoff peer_read plan_update queue_enqueue quota_read schedule_create
+    peer_handoff peer_read plan_update queue_enqueue queues_list quota_read schedule_create
     schedule_delete schedule_fire schedule_list schedule_pause schedule_resume
     schedule_runs schedule_test schedule_update secret_request secret_send
     session_close session_group session_handoff session_list session_quiet
@@ -54,7 +55,9 @@ GROUPS: dict[str, frozenset[str]] = {
     "spawn": frozenset(
         {"session_spawn", "session_handoff", "peer_handoff", "session_close"}
     ),
-    "queues": frozenset({"queue_enqueue", "task_status", "task_cancel", "task_resume"}),
+    "queues": frozenset(
+        {"queues_list", "queue_enqueue", "task_status", "task_cancel", "task_resume"}
+    ),
     "workflows": _prefixed("workflow_"),
     "schedules": _prefixed("schedule_"),
     "browser": _prefixed("browser_") | {"signin_open"},

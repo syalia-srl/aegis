@@ -73,6 +73,7 @@ from .agent_ops import (
     spawn_opening,
     spawn_tail,
 )
+from .gc_ops import register_gc_ops
 from .artifact_ops import register_artifact_ops
 from .config_suggest import register_config_suggest
 from .secret_ops import register_secret_ops
@@ -91,8 +92,16 @@ from .cascade import Cooling, Fall, classify, cooling_owner, pick, pick_legs
 from .cgroups import SessionCgroups
 from .channels import Channels, Throttle
 from .claude.process import PERMISSION_MODE, ControlError
-from .config import CONTEXT_DEFAULTS, Config, Snapshot, accept_version, write_host
+from .config import (
+    CONTEXT_DEFAULTS,
+    DEFAULT_KNOWLEDGE_SOURCES,
+    Config,
+    Snapshot,
+    accept_version,
+    write_host,
+)
 from .harness import harness_for
+from .model_catalog import ModelCatalog
 from .config_ops import register_config_ops
 from .doctor_watch import DoctorWatch
 from .confirm import Confirmations
@@ -115,9 +124,11 @@ from .park import Parker, Watchers
 from .push import register_push_ops
 from .queues import Queues
 from .journal.ops import register_journal_ops
+from .journal.paths import place
 from .journal.service import Journal
 from .knowledge.know_how import KnowHow
-from .knowledge.service import Knowledge
+from .knowledge.service import SCAN_EVERY_S, Knowledge
+from .knowledge.sources import Source
 from .knowledge.items import NAME_RE, Item
 from .skill_mcp import SkillServers
 from .knowledge_ops import (
@@ -130,7 +141,7 @@ from .knowledge_ops import (
 from .repos.service import Repos
 from .layout_ops import register_layout_ops
 from .fs_ops import register_fs_ops
-from . import fs_paths, fs_trash
+from . import file_locks, fs_paths, fs_trash
 from .schedule_ops import register_schedule_ops
 from .schedules import Schedules
 from .workflow_ops import register_workflow_ops
@@ -148,6 +159,7 @@ from .btws import SideNotes
 from .mentions import Mentions
 from .group_names import GroupNames
 from .recaps import Recaps
+from .workflow_recap import WorkflowRecaps
 from . import host_tokens
 from .policy_events import EventPump
 from .policy import (
@@ -260,6 +272,11 @@ class SpawnParams(_Strict):
     )
 
 
+class RealtimeInput(_Strict):
+    id: str = Field(min_length=1, max_length=64)
+    state: Literal["open", "closing", "ended"]
+
+
 class SendParams(_Strict):
     log_id: str
     text: str = ""
@@ -276,10 +293,25 @@ class SendParams(_Strict):
     # The box got dictated text since the last send: the agent reads the text
     # with dictation.NOTE after it (#579).
     dictated: bool = False
+    realtime: RealtimeInput | None = None
 
     @model_validator(mode="after")
     def _says_something(self) -> "SendParams":
-        if not self.text and not self.attachments:
+        if self.realtime:
+            if (
+                self.attachments
+                or self.dictated
+                or self.expect_rev is not None
+                or not self.nonce
+            ):
+                raise ValueError(
+                    "realtime input needs a nonce and takes no attachments or draft metadata"
+                )
+            if bool(self.text.strip()) != (self.realtime.state != "ended"):
+                raise ValueError(
+                    "realtime blocks need text, and capture-ended has none"
+                )
+        elif not self.text and not self.attachments:
             raise ValueError("a message needs text or attachments")
         return self
 
@@ -573,6 +605,7 @@ class App:
         self._config_task: asyncio.Task | None = None
         self._versions_task: asyncio.Task | None = None
         self._knowledge_task: asyncio.Task | None = None
+        self._knowledge_sources_task: asyncio.Task | None = None
         # Checks a save started in the background, held so none is collected.
         self._knowledge_soon: set[asyncio.Task] = set()
         self._background: set[asyncio.Task] = set()
@@ -631,7 +664,21 @@ class App:
         reg.knowledge = self.knowledge
         # knowledge.know_how too.
         if self.config.current().knowledge["know_how"]:
-            reg.know_how = KnowHow()
+            private = roots.state_root.resolve()
+
+            def notice_source(session, root: Path) -> bool:
+                view = self.view_of(session.log_id)
+                key = session.spec.owner or self.user
+                if root.is_relative_to(private):
+                    return False
+                if view is None or (key != self.user and key not in self.whos):
+                    return False
+                who = self.whos.get(key)
+                return self.policy.can(
+                    who, "read", view
+                ) and self.policy.knowledge_source(who, view, root)
+
+            reg.know_how = KnowHow(notice_source)
         self.skill_servers = SkillServers()
         reg.skill_servers = self.skill_servers
         reg.principal_of = lambda s: s.spec.owner or self.user
@@ -668,6 +715,7 @@ class App:
             self.versions.running["version"], self.publish
         )
         self.recaps = Recaps(self)
+        self.workflow_recaps = WorkflowRecaps(self)
         self.group_names = GroupNames(self)
         self.sessions.group_changed = self.group_names.changed
         self.side_notes = SideNotes(self)
@@ -739,6 +787,7 @@ class App:
         # Models that fell, and the one timer that releases held work when the
         # first of them is free again (cascade.py).
         self.cooling = Cooling()
+        self.model_catalog = reg.model_catalog = ModelCatalog(self)
         self._cool_timer: asyncio.TimerHandle | None = None
         self._cool_at: float | None = None
         reg.start_spec = self.start_spec
@@ -772,8 +821,10 @@ class App:
         register_config_suggest(self)
         self.setup_records = setup.register_setup(self)
         register_artifact_ops(self)
+        register_gc_ops(self)
         self.secrets = self.sessions.secrets = register_secret_ops(self)
         register_layout_ops(self)
+        self.file_writes = asyncio.Lock()
         self.fs_index, self.fs_tickets = register_fs_ops(self)
         register_term_ops(self)
         register_browser_ops(self)
@@ -1323,6 +1374,32 @@ class App:
         and its turns meet the agent's on_closed (guard_turn)."""
         if self.paused is not None:
             return spec, Gate("stopped", pause.WHY)
+        if spec.model_selector:
+            catalog = self.model_catalog
+            candidates = [
+                m
+                for m in catalog.candidates(spec.model_selector)
+                if catalog.permits(spec, m)
+            ]
+            if not candidates:
+                return spec, Gate(
+                    "closed",
+                    catalog.error
+                    or "No eligible free models match the selected providers",
+                )
+            if not spec.cascade:
+                if spec.model and spec.model not in candidates:
+                    return spec, Gate(
+                        "closed",
+                        catalog.reason(spec.model_selector, spec.model)
+                        or "Model is outside the free-only rule",
+                    )
+                spec = dataclasses.replace(
+                    spec,
+                    model=spec.model or candidates[0],
+                    cascade=tuple(candidates) if not spec.model else (spec.model,),
+                    models_observed_at=catalog.observed_at,
+                )
         if guarded:
             # A budget holds every model alike: read once, before the pick;
             # only a stop line on the spec's model outranks it (guard).
@@ -1332,6 +1409,8 @@ class App:
                 return spec, q if q.state == "stopped" else b
 
         def gate(spec: SpawnSpec, m: str) -> Gate:
+            if spec.model_selector and (why := self.model_catalog.restriction(spec, m)):
+                return Gate("closed", why)
             return self.quota_guard(spec, queue, m) if guarded else Gate("open")
 
         if spec.model not in spec.cascade:
@@ -1367,7 +1446,12 @@ class App:
             spec.cascade,
             spec.cascade.index(spec.model),
             owner,
-            lambda m: self.gate(spec.owner, pool_of(spec, m), m),
+            lambda m: (
+                Gate("closed", why)
+                if spec.model_selector
+                and (why := self.model_catalog.restriction(spec, m))
+                else self.gate(spec.owner, pool_of(spec, m), m)
+            ),
             self.cooling,
             time.time(),
             lambda m: _cooling_pool(spec, m),
@@ -1959,6 +2043,7 @@ class App:
         # Before any session starts its own: the OpenCode servers a server or
         # test that is gone left behind (#620).
         opencode_sweep.sweep()
+        self.model_catalog.start()
         self._config_task = asyncio.create_task(self.config.watch())
         # Before any session starts, so every harness child gets its cgroup.
         self.sessions.cgroups = SessionCgroups.setup(
@@ -2030,7 +2115,8 @@ class App:
         self._versions_task = asyncio.create_task(self._startup_versions())
         # The knowledge flags, at boot and then daily, off the loop.
         self._knowledge_task = asyncio.create_task(self._knowledge_checks())
-        # The nightly model ranking, at boot and then daily (ranking.py).
+        self._knowledge_sources_task = asyncio.create_task(self._knowledge_sources())
+        # The shared model catalogue, at boot and every 15 minutes (ranking.py).
         self._ranking_task = asyncio.create_task(self._ranking_downloads())
         # In the background too, for the new tab's doctor row (doctor_watch.py).
         self.doctor_watch.start()
@@ -2064,6 +2150,7 @@ class App:
                 )
 
     async def shutdown(self) -> None:
+        await self.model_catalog.stop()
         stopping_at = restarts.stopping(self.roots.state_root)
         await self.events.close()
         await self.push.sender.stop()
@@ -2077,6 +2164,10 @@ class App:
             self._versions_task.cancel()
         if self._knowledge_task is not None:
             self._knowledge_task.cancel()
+        if self._knowledge_sources_task is not None:
+            self._knowledge_sources_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._knowledge_sources_task
         for task in list(self._knowledge_soon):
             task.cancel()
         await self.doctor_watch.stop()
@@ -2098,6 +2189,7 @@ class App:
         await self.monitors.shutdown()
         await self.feeds.shutdown()
         await self.recaps.shutdown()
+        await self.workflow_recaps.shutdown()
         await self.group_names.shutdown()
         if self.sessions.sign_in is not None:
             await self.sessions.sign_in.shutdown()
@@ -2179,6 +2271,66 @@ class App:
         self._knowledge_soon.add(task)
         task.add_done_callback(self._knowledge_soon.discard)
 
+    async def knowledge_source_settings(self) -> tuple[Path, list[Source]]:
+        private = await asyncio.to_thread(self.roots.state_root.resolve)
+        configured = [
+            Source(
+                Path("/", *(self.roots.config_root / setting.root).parts[1:]),
+                setting.format,
+                setting.include,
+                setting.exclude,
+                private=private,
+                optional=setting in DEFAULT_KNOWLEDGE_SOURCES,
+                writable=setting.writable,
+            )
+            for setting in self.config.current().knowledge["sources"]
+        ]
+        configured = [
+            source for source in configured if not source.root.is_relative_to(private)
+        ]
+        self.knowledge.sources.configure(configured)
+        return private, configured
+
+    async def _refresh_knowledge_sources(self) -> int:
+        directories = {str(self.roots.config_root)}
+        directories.update(str(s.spec.cwd) for s in self.sessions.sessions.values())
+
+        def worktrees() -> set[Path]:
+            return {
+                Path(top) for directory in directories if (top := place(directory)[2])
+            }
+
+        tops = await asyncio.to_thread(worktrees)
+        private, configured = await self.knowledge_source_settings()
+        sources = set(configured) | self.knowledge.sources.worktrees()
+        sources.update(
+            Source(
+                top / "know-how",
+                "know-how",
+                worktree=top,
+                private=private,
+                writable=True,
+            )
+            for top in tops
+            if not (top / "know-how").is_relative_to(private)
+        )
+        await asyncio.gather(
+            *(self.knowledge.refresh_source(source) for source in sources)
+        )
+        return len(sources)
+
+    async def _knowledge_sources(self) -> None:
+        first = True
+        while True:
+            try:
+                count = await self._refresh_knowledge_sources()
+                if first:
+                    log.info("knowledge source startup scan finished (%d roots)", count)
+                    first = False
+            except Exception:
+                log.exception("could not refresh knowledge sources")
+            await asyncio.sleep(SCAN_EVERY_S)
+
     async def _knowledge_checks(self) -> None:
         """The daily pass: every principal's memories flagged once at boot,
         then every ``KNOWLEDGE_CHECK_S``. Never fails the server, and one
@@ -2194,8 +2346,8 @@ class App:
             await asyncio.sleep(KNOWLEDGE_CHECK_S)
 
     async def _ranking_downloads(self) -> None:
-        """Download the nightly model ranking at boot and then daily, an hour
-        later after a failure, while ``model_ranking`` is on. Never fails
+        """Download the shared model catalogue at boot and every 15 minutes,
+        retrying after a failure, while ``model_ranking`` is on. Never fails
         the server."""
         path = self.roots.state_root / "models.json"
         while True:
@@ -2486,8 +2638,30 @@ class App:
             return reg.rename(s.log_id, arg, None)
         if name == "title":
             return reg.rename(s.log_id, None, arg)
+        if name == "gc":
+            if arg and (not arg.isdigit() or int(arg) < 1):
+                raise OpError("bad_params", "usage: /gc [days], with days >= 1")
+            return await self.registry.call(
+                "gc.propose",
+                {"log_id": s.log_id, "days": int(arg) if arg else 30},
+                caller,
+            )
         if name == "btw":
             return self.side_notes.ask(s, arg)
+        if name in ("lock", "unlock"):
+            if caller.is_agent or caller.link:
+                raise OpError("forbidden", "file locks require a local person")
+            try:
+                async with self.file_writes:
+                    return await asyncio.to_thread(
+                        file_locks.change,
+                        s.spec.cwd.resolve(),
+                        arg,
+                        name,
+                        guard=self.roots.state_root.resolve(),
+                    )
+            except (OSError, ValueError) as e:
+                raise OpError("file_lock_error", str(e)) from e
         if name == "help":
             return None  # the client opens its menu or the Help tab; nothing goes to claude
         if name == "tutorial":
@@ -3128,7 +3302,8 @@ class App:
         @r.op("agents.list", agent=True, read=True, access="read")
         async def agents_list(_, caller):
             """The agents you can spawn, each a preset of harness, model, effort
-            and permission. session_spawn starts one and can override those."""
+            and permission, with descriptions explaining when to choose each.
+            session_spawn starts one and can override those."""
             agents, default = self._agents()
             agents = [
                 a
@@ -3137,7 +3312,7 @@ class App:
                     caller,
                     agent=a.name,
                     harness=a.harness,
-                    model=a.model,
+                    **({} if a.model_selector else {"model": a.model}),
                     effort=a.effort,
                     permission=a.permission,
                 )
@@ -3299,6 +3474,44 @@ class App:
             s = reg.open(p.log_id)
             s.check_lock()  # before a / command or an upload acts on it
             s.check_handed_off()
+            if p.realtime is not None:
+                if caller.is_agent:
+                    raise OpError(
+                        "forbidden", "realtime input comes from the person's microphone"
+                    )
+                assert p.nonce is not None
+                if p.nonce in s.fold().realtime_receipts or any(
+                    (message.get("realtime") or {}).get("nonce") == p.nonce
+                    for message in s.held
+                ):
+                    return
+                await self.resume_one(s)
+                state = p.realtime.state
+                text = p.text.strip()
+                if state == "ended":
+                    header = "> from person:microphone · realtime capture ended"
+                    body = "Realtime microphone capture ended. Continue as the person’s task calls for."
+                else:
+                    header = f"> from person:microphone · realtime transcript · capture {state}"
+                    body = (
+                        "The person's speech is arriving in blocks. Respond quickly when useful. "
+                        "You may wait silently for more context or queue small work as appropriate. "
+                        "Follow the person's task and allow for transcription errors.\n\n"
+                        + text
+                    )
+                await s.deliver(
+                    header,
+                    body,
+                    urgent=True,
+                    by_person=True,
+                    realtime={
+                        "id": p.realtime.id,
+                        "state": state,
+                        "text": text,
+                        "nonce": p.nonce,
+                    },
+                )
+                return
             # A message written offline carries the transcript's revision as the
             # writer saw it: if anything a person reads has happened since, it
             # goes back to ask instead of answering a question no longer asked.

@@ -38,6 +38,8 @@ class Ops:
     @property
     def fs(self) -> _fs: ...
     @property
+    def gc(self) -> _gc: ...
+    @property
     def group(self) -> _group: ...
     @property
     def harness(self) -> _harness: ...
@@ -77,6 +79,8 @@ class Ops:
     def push(self) -> _push: ...
     @property
     def queue(self) -> _queue: ...
+    @property
+    def queues(self) -> _queues: ...
     @property
     def quota(self) -> _quota: ...
     @property
@@ -118,7 +122,7 @@ class Ops:
 
 class _agents:
     async def list(self) -> Any:
-        """The agents you can spawn, each a preset of harness, model, effort and permission. session_spawn starts one and can override those."""
+        """The agents you can spawn, each a preset of harness, model, effort and permission, with descriptions explaining when to choose each. session_spawn starts one and can override those."""
 
 class _archive:
     async def list(
@@ -298,6 +302,8 @@ class _chrome:
         """Give or refuse an agent's request for a tab, from its card."""
     async def code(self) -> Any:
         """A one-time code the extension's popup trades for its device token, valid ten minutes."""
+    async def focus(self, *, tab: str, log_id: str) -> Any:
+        """Show a session's granted tab in the person's Chrome window."""
     async def release(self, *, tab: str) -> Any:
         """Give a tab the person holds back to its agents: Done after a handover, Resume after a pause."""
     async def revoke(self, *, tab: str, log_id: str | None = ...) -> Any:
@@ -395,6 +401,14 @@ class _fs:
         """Every listed file under the root with its mtime in ms, newest first."""
     async def list(self, *, dir: str = ..., ignored: bool = ...) -> Any:
         """One folder's entries, folders first, each alphabetical; ignored ones only when asked for, except a folder holding a repository."""
+    async def lock(
+        self,
+        *,
+        path: str,
+        action: Literal["status", "lock", "unlock"],
+        cwd: str | None = ...,
+    ) -> Any:
+        """Read or change the file's repository pin."""
     async def mkdir(self, *, path: str) -> Any:
         """Create a folder; refuses a name that exists."""
     async def move(self, *, path: str, to: str) -> Any:
@@ -411,6 +425,23 @@ class _fs:
         """A ticket URL for one file, such as an image a Markdown file links to."""
     async def write(self, *, path: str, content: str, base: str | None) -> Any:
         """Save a text file, only if it still has the hash ``base``; a null base creates it and refuses a file that exists."""
+
+class _gc:
+    async def decide(
+        self,
+        *,
+        log_id: str | None = ...,
+        id: str,
+        approve: bool,
+        paths: builtins.list[str] = ...,
+    ) -> Any:
+        """gc.decide"""
+    async def propose(
+        self, *, log_id: str | None = ..., path: str | None = ..., days: int = ...
+    ) -> Any:
+        """Inspect rebuildable files in inactive repositories and show a selection card in your transcript. This deletes nothing. Only the person's click can approve the displayed selection; you cannot approve it through MCP. Return includes the inventory and exclusions. End your turn; approval or cancellation wakes you with > from gc:<id>."""
+    async def read(self, *, log_id: str | None = ..., id: str) -> Any:
+        """Read your cleanup proposal, its inventory and the person's outcome. Does not change the selection or approve deletion."""
 
 class _group:
     async def rename(self, *, group: str, name: str) -> Any:
@@ -503,8 +534,20 @@ class _knowledge:
         """knowledge.card.undo"""
     async def card_unimport(self, *, log_id: str, id: str, name: str) -> Any:
         """Undo one item of an import card: its import commit is reverted, so it leaves aegis. Its original is wherever it then was."""
-    async def get(self, *, name: str) -> Any:
-        """One item for the view: its file's whole text, the stamp an edit sends back, and a skill's files."""
+    async def catalog(
+        self,
+        *,
+        log_id: str | None = ...,
+        entry_id: str | None = ...,
+        expected_revision: str | None = ...,
+        query: str | None = ...,
+        limit: int = ...,
+        source_id: str | None = ...,
+        kind: Literal["all", "skill", "memory", "flagged"] = ...,
+    ) -> Any:
+        """Search or list visible knowledge entries, or read one by qualified ID. For an agent's own worktree, omit log_id."""
+    async def get(self, *, name: str | None = ..., entry_id: str | None = ...) -> Any:
+        """Read a personal knowledge item by ID or name, with its edit stamp."""
     async def history(self, *, name: str) -> Any:
         """The commits that changed an item, newest first, a deleted one's included."""
     async def import_(
@@ -535,6 +578,20 @@ class _knowledge:
         duplicates: bool = ...,
     ) -> Any:
         """How your skills and memories are used: per item, how often it was hinted, read, invoked or run, when it was last used, and its flags (expired, or stale:<path> for a quoted path that is gone). unused_days keeps only the items not used in that many days, flag only the items with that flag. never_recalled marks an item hinted at least 10 times and never read or invoked. duplicates adds the pairs of likely duplicates (checks.duplicates), each pair once."""
+    async def synthesize(
+        self, *, log_id: str | None = ..., task: str, context: str = ...
+    ) -> Any:
+        """Start a read-only Knowledge worker for a task. The queue result has steps, citations, contradictions, gaps and limits. Open a citation with knowledge_catalog and its entry_id and expected_revision. Use task_cancel to stop the worker."""
+    async def worktree_read(
+        self,
+        *,
+        log_id: str,
+        entry_id: str | None = ...,
+        relative_path: str | None = ...,
+    ) -> Any:
+        """Read a know-how document in a session's Git worktree, by ID or path."""
+    async def write(self, *, entry_id: str, expected_revision: str, text: str) -> Any:
+        """Edit an existing workspace page chosen by its catalog ID. Follow the person's destination, or infer it from their conversation, audience, existing entries and repo conventions. Ask when the choice changes who can use the entry and both destinations remain plausible. Pass the revision you read and report the returned path. Use memory_save for personal reminders. Follow the repo's review flow for its files."""
 
 class _layout:
     async def dock(self, *, log_id: str, pane: str, where: str) -> Any:
@@ -576,19 +633,30 @@ class _memory:
         """Delete a memory that is no longer true. The deletion is kept in the store's history: deleting an approved memory puts a card in your transcript that lets the person undo it, and the Knowledge view restores it from its history."""
     async def read(self, *, names: builtins.list[str]) -> Any:
         """Read one or more memories in full, by name: the ones the hint on your message names, or memory_search's hits."""
+    async def remind(
+        self,
+        *,
+        name: str,
+        description: str,
+        body: str,
+        expires: str,
+        expected_revision: str | None = ...,
+    ) -> Any:
+        """Save a private expiring reminder when the person says "remind me" or asks you to keep something for them through a date. Use the date as expires. Report the saved path. A request in the person's turn saves with Undo. A new reminder from a worker or wake stays proposed."""
     async def save(
         self,
         *,
         name: str,
         description: str,
         body: str,
+        expected_revision: str | None = ...,
         type: Literal["user", "feedback", "project", "reference"] = ...,
         lifetime: Literal["permanent", "temporary"] = ...,
         expires: str | None = ...,
         paths: builtins.list[str] = ...,
         asked: bool = ...,
     ) -> Any:
-        """Save a memory: one fact that later sessions should know, such as who the person is, how they want you to work, or where something runs. Saving an existing name replaces that memory. Set asked: true when the person's message that began this turn asked you to remember it; it is then saved at once, with a card that lets them undo it. Otherwise a new memory is proposed: a card in your transcript asks the person to approve it, and it is not hinted until then; a change to an approved one applies at once, and its card lets the person undo it."""
+        """Save a personal memory. Use memory_remind for a reminder the person directly requests through a date. For a revision-checked memory save, use null for a new memory or the current catalog revision for an update. Report the returned path."""
     async def search(self, *, query: str, limit: int = ...) -> Any:
         """Search your memories (facts about the person, their projects and how they want you to work) with your own words. Returns the best names with their description, score, status and flags; read one with memory_read. Proposed and expired memories are included and marked."""
 
@@ -599,8 +667,37 @@ class _mention:
         """Skip a committee's merge before it goes out; its answers stay."""
 
 class _models:
+    async def browse(
+        self,
+        *,
+        harness: str = ...,
+        providers: builtins.list[str] = ...,
+        price: Literal["all", "free", "paid", "unknown"] = ...,
+        usable: bool = ...,
+        search: str = ...,
+        offset: int = ...,
+        limit: int = ...,
+    ) -> Any:
+        """Public provider offers joined with this harness's local usability, with server-side filters, stable paging and exclusion reasons."""
+    async def catalog(
+        self,
+        *,
+        provider: str | None = ...,
+        free: bool | None = ...,
+        offset: int = ...,
+        limit: int = ...,
+    ) -> Any:
+        """Public provider offers, scores and free status from the shared catalogue. These are advertised offers, not a claim that this machine has credentials or quota. Filter by provider or free status; paginate with offset and limit. Unknown free status is null."""
     async def list(self) -> Any:
         """Every model the installed harnesses can run, with its rank among its harness's models, Artificial Analysis's Coding and Intelligence Indexes, its price in and out per million tokens, the agents that name it (at: its index in the agent's models, 0 first) and the epoch it stops cooling, or null. Models in use come first, then by Intelligence Index, the Coding Index breaking ties; those with no Intelligence Index last."""
+    async def preview(
+        self, *, harness: str = ..., models: builtins.list[str] | dict[str, Any] = ...
+    ) -> Any:
+        """Resolve a fixed model list or a free-provider rule against local availability, prices and host policy, without saving or launching."""
+    async def save(
+        self, *, agent: dict[str, Any], stamp: str | None = ..., replace: bool = ...
+    ) -> Any:
+        """Create or edit one agent after validating its model selection; save through the existing configuration writer and stale-write check."""
 
 class _monitor:
     async def cancel(self, *, monitor_id: str) -> Any:
@@ -718,6 +815,10 @@ class _queue:
         """A task's result from a linked server, for the agent here that enqueued it. Only that link may call it; the header is composed here from values checked here."""
     async def enqueue(self, *, queue: str, payload: str, callback: bool = ...) -> Any:
         """Hand a self-contained task to a fresh worker on a queue. Returns at once with the task id; the worker's final message reaches your inbox when it finishes (with callback). Keep working meanwhile. `queue@server` enqueues on a linked server; the result still reaches your inbox, and the task id comes back as `task-id@server`. A queue past its max_pending refuses with queue_full; one whose quota guard is closed refuses with queue_closed, or takes the task with a warning that it waits."""
+
+class _queues:
+    async def list(self) -> Any:
+        """The configured queues, their descriptions, worker agents and priorities. Read this before queue_enqueue to choose where a task belongs. Only queues within your session's scope are listed."""
 
 class _quota:
     async def read(self) -> Any:
@@ -878,6 +979,7 @@ class _session:
         nonce: str | None = ...,
         untested: Literal["once", "always"] | None = ...,
         dictated: bool = ...,
+        realtime: dict[str, Any] | None = ...,
     ) -> Any:
         """session.send"""
     async def spawn(
@@ -1108,6 +1210,14 @@ class _workflow:
         """Give an early output while your node keeps working, as a workflow node: a step waiting on it starts now. Each name once. Your first message names the outputs other steps wait on."""
     async def read(self, *, id: str) -> Any:
         """A saved workflow for Settings → Workflows: its file's text, to export, and its steps as the card draws them. A person's: an agent reads the file itself."""
+    async def recap_close(self, *, run: str, view: str) -> Any:
+        """A card left the viewport or its tab: the last one drops what was queued for the run."""
+    async def recap_open(self, *, run: str) -> Any:
+        """An expanded workflow card is visible: its recap, or the one already saved, marked updating while a call runs."""
+    async def recap_refresh(self, *, run: str, view: str) -> Any:
+        """A visible card's run changed: share the call in flight, or answer the newest state once."""
+    async def recap_reload(self, *, run: str) -> Any:
+        """A person asked the card to regenerate its recap now: a fresh call even when the saved text answers the same state, and the old text stays visible until the new one lands."""
     async def reject(self, *, run: str) -> Any:
         """workflow.reject"""
     async def result(self, *, value: Any, summary: str, node: str | None = ...) -> Any:
