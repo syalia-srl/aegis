@@ -310,7 +310,11 @@ class Leg:
     keep_harness_tools: tuple[str, ...] = ()
 
     def record(self) -> dict:
-        d = {"agent": self.agent, "harness": self.harness, "models": list(self.models)}
+        d: dict = {
+            "agent": self.agent,
+            "harness": self.harness,
+            "models": list(self.models),
+        }
         if self.connection:
             d["connection"] = self.connection.record()
         if self.pool:

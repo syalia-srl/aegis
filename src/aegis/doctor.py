@@ -40,6 +40,7 @@ from .config import (
     QUEUE_KEYS,
     TOP_KEYS,
     AgentDoc,
+    AgentRef,
     ConfigDoc,
     Finding,
     QueueDoc,
@@ -204,12 +205,15 @@ def propose(found: list[Found]) -> ConfigDoc:
         name = "free" if free else pick[0].rsplit("/", 1)[-1]
         if any(a.name == name for a in agents):
             name += "-opencode"
+        cascade: list[str | AgentRef] = []
+        if len(free) > 1:
+            cascade.extend(free)
         agents.append(
             AgentDoc(
                 name=name,
                 harness="opencode",
                 model=pick[0],
-                models=free if len(free) > 1 else [],
+                models=cascade,
                 effort=effort,
                 permission="full",
             )
