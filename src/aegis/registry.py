@@ -334,8 +334,20 @@ class Registry(Host):
 
     def call_off_pending(self, s: Session, why: str) -> None:
         """A handoff an agent asked for will not start."""
+        cascade = s.cascade_handoff
         s.mark_continued(None)
-        s.report({"kind": "handoff_off", "handle": "the new session", "why": why})
+        if cascade:
+            # The leg is exhausted and the fall could not start: say why, and
+            # fail the task that moved with it so it is never lost silently
+            # (spec 2026-12-07).
+            s.cascade_handoff = False
+            s.report({"kind": "cascade_exhausted", "error": why})
+            if self.queues is not None:
+                self.queues.fail_worker(
+                    s.log_id, f"the cascade could not hand off: {why}"
+                )
+        else:
+            s.report({"kind": "handoff_off", "handle": "the new session", "why": why})
         self._maybe_unquiet(s)
 
     def _call_off_handoff(self, old: Session, new: Session, why: str) -> None:
@@ -345,6 +357,16 @@ class Registry(Host):
         if old.continued_by == new.log_id:
             old.mark_continued(None)
             self.carry(new.log_id, old.log_id)
+            # A cascade's task moved to the new session; it goes back and
+            # fails with the reason, because nothing else will end it. An
+            # ordinary handoff's new session runs no task, so this is a
+            # no-op (spec 2026-12-07).
+            if self.queues is not None and self.queues.move_worker(
+                new.log_id, old.log_id
+            ):
+                self.queues.fail_worker(
+                    old.log_id, f"the cascade's new session did not take over: {why}"
+                )
             old.report({"kind": "handoff_off", "handle": new.handle, "why": why})
             self._maybe_unquiet(old)
 

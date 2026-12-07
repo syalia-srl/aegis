@@ -331,6 +331,22 @@ class Queues:
         self._registry.refresh_card(old)
         self._registry.refresh_card(new)
 
+    def move_worker(self, old: str, new: str) -> bool:
+        """A cascade handoff (spec 2026-12-07): the task ``old`` runs is run
+        by ``new`` from now on. True when a task moved."""
+        t = self.task_of_worker(old)
+        if t is None:
+            return False
+        t.worker = new
+        self._log(t, "moved")
+        return True
+
+    def fail_worker(self, log_id: str, why: str) -> None:
+        """A task whose worker is ``log_id`` fails with ``why``: nothing else
+        will end it (a cascade that could not hand off, spec 2026-12-07)."""
+        if (t := self.task_of_worker(log_id)) is not None:
+            self._fail(t, why)
+
     # -- operations ------------------------------------------------------------------
     async def enqueue(
         self,
@@ -619,6 +635,11 @@ class Queues:
         return self._registry.finished(s)
 
     def turn_ended(self, s: Session) -> None:
+        # A cascade handoff is pending: the failed turn must not complete the
+        # task with its error; the new session's turns complete it
+        # (spec 2026-12-07).
+        if getattr(s, "cascade_handoff", False):
+            return
         t = self.task_of_worker(s.log_id)
         if t is None or not self.finished(s):
             return
