@@ -1,0 +1,102 @@
+"""A cascade that crosses harnesses, end to end: an agent whose first leg is
+OpenCode and whose fallback is a claude-code agent. An exhausted leg hands the
+session off to the next engine with its task; a queue task follows
+(spec 2026-12-07)."""
+
+import asyncio
+
+import pytest
+
+from aegis.transcript.store import read_store
+
+from .conftest import until
+from .test_cascade_e2e import CascadeWorld, exhaust, model_of
+
+CROSS = """\
+default_agent: free
+agents:
+  free:
+    harness: opencode
+    models: [opencode/a, {agent: claude}]
+    effort: high
+    permission: full
+  claude:
+    harness: claude-code
+    model: sonnet
+    effort: high
+    permission: full
+queues:
+  general: {agent: free}
+"""
+
+
+async def until_value(f, timeout: float = 10):
+    await until(lambda: f(), timeout=timeout)
+    return f()
+
+
+@pytest.fixture
+async def world(tmp_path, fake_claude, fake_opencode):
+    (tmp_path / ".aegis.yaml").write_text(CROSS)
+    w = await CascadeWorld(tmp_path, fake_claude, fake_opencode).start()
+    yield w
+    await w.stop()
+
+
+async def test_an_exhausted_leg_hands_off_to_the_next_engine(world, monkeypatch):
+    exhaust(monkeypatch, "opencode/a")
+    old = await world.spawn_free("fix the login bug")
+    await until(
+        lambda: old.continued_by not in (None, "pending", "starting"),
+        timeout=10,
+        what="the handoff to start",
+    )
+    recs = read_store(old.store.path)[0]
+    fell = [r for r in recs if r.get("kind") == "cascade_handoff"]
+    assert fell and fell[0]["to_harness"] == "claude-code" and fell[0]["to"] == "sonnet"
+    new = world.session(old.continued_by)
+    assert (new.spec.harness, new.spec.model, new.spec.agent) == (
+        "claude-code",
+        "sonnet",
+        "free",
+    )
+    assert new.spec.fallbacks == () and new.spec.continues == old.log_id
+    await until(lambda: world.sends(new), timeout=10, what="its first message")
+    first = world.sends(new)[0]
+    assert "fix the login bug" in first
+    assert f"peer_read target={old.handle} last=200 tools=true" in first
+    await world.turn_ended(new)
+    await until(
+        lambda: world.app.sessions.sessions.get(old.log_id) is None,
+        timeout=10,
+        what="the old session to be archived",
+    )
+
+
+async def test_a_queue_task_follows_the_fall_and_completes(world, monkeypatch):
+    exhaust(monkeypatch, "opencode/a")
+    q = world.app.queues
+    t = await asyncio.wait_for(
+        q.enqueue("general", "hello", False, None, str(world.root)), 3
+    )
+    first = await until_value(lambda: t.worker)
+    await until(lambda: t.status not in ("pending", "running"), timeout=15)
+    assert t.status == "completed", (t.status, t.error)
+    assert t.worker != first and model_of(world, t.worker) == "sonnet"
+
+
+async def test_a_called_off_fall_fails_the_task_with_its_reason(world, monkeypatch):
+    exhaust(monkeypatch, "opencode/a")
+    reg, spawn = world.app.sessions, world.app.sessions.spawn
+
+    async def refuse(spec, *a, **k):
+        if spec.harness == "claude-code":
+            raise OSError("no such binary")
+        return await spawn(spec, *a, **k)
+
+    monkeypatch.setattr(reg, "spawn", refuse)
+    t = await asyncio.wait_for(
+        world.app.queues.enqueue("general", "hello", False, None, str(world.root)), 3
+    )
+    await until(lambda: t.status not in ("pending", "running"), timeout=15)
+    assert t.status == "failed" and "could not hand off" in t.error

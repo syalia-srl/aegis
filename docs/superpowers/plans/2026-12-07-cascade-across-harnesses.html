@@ -587,7 +587,7 @@ def first_message(entries: list[dict]) -> str:
 <div class="verify"><b>verify</b> <code>uv run pytest tests/test_queues.py tests/test_handoff_tool.py tests/test_handoff_lock.py tests/test_autohandoff.py -q</code>. The behaviour is proven end to end in task 11.</div>
 </details>
 
-<details class="task" id="task-11" data-state="pending"><summary><span class="n">11</span><span class="t">End to end: a fall from OpenCode to Claude Code</span><span class="s">pending</span><span class="f">tests/test_cascade_cross_e2e.py</span></summary>
+<details class="task" id="task-11" data-state="done"><summary><span class="n">11</span><span class="t">End to end: a fall from OpenCode to Claude Code</span><span class="s">done</span><span class="f">tests/test_cascade_cross_e2e.py</span></summary>
 <ol>
   <li>New file, reusing <code>CascadeWorld</code>, <code>exhaust</code> and <code>model_of</code> from <code>tests/test_cascade_e2e.py</code>, with the <code>CROSS</code> config of task 7.
 <pre>async def test_an_exhausted_leg_hands_off_to_the_next_engine(world, monkeypatch):
