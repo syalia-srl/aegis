@@ -2863,7 +2863,13 @@ class App:
             spawned_from=None,
             group=old.spec.group,
         )
-        spec, g = self.start_spec(spec, guarded=False)
+        if fall:
+            # cascade_leg already picked the leg and model with the gates: run
+            # them as named, so the row says the model that runs. Only a
+            # paused server refuses.
+            g = Gate("stopped", pause.WHY) if self.paused is not None else Gate("open")
+        else:
+            spec, g = self.start_spec(spec, guarded=False)
         if not g.may_start:
             raise OpError("quota_closed", refusal(spec.owner or self.user, g))
         # Set before the spawn awaits, so a second click in that window is

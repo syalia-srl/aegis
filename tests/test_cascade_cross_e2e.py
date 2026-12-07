@@ -4,6 +4,7 @@ session off to the next engine with its task; a queue task follows
 (spec 2026-12-07)."""
 
 import asyncio
+import dataclasses
 from types import SimpleNamespace
 
 import pytest
@@ -295,3 +296,43 @@ async def test_a_first_message_that_times_out_moves_the_task_back_and_closes(
         timeout=10,
         what="the half-started session to be closed",
     )
+
+
+async def test_a_fall_runs_the_leg_and_model_it_named_without_a_re_pick(
+    world, monkeypatch
+):
+    exhaust(monkeypatch, "opencode/a")
+    app = world.app
+    real = app.start_spec
+
+    def repick(spec, queue=None, guarded=True):
+        spec, g = real(spec, queue, guarded)
+        if spec.harness == "claude-code":
+            spec = dataclasses.replace(spec, model="opus")  # a re-pick elsewhere
+        return spec, g
+
+    monkeypatch.setattr(app, "start_spec", repick)
+    old = await world.spawn_free("fix it")
+    await until(
+        lambda: old.continued_by not in (None, "pending", "starting"), timeout=10
+    )
+    new = world.session(old.continued_by)
+    fell = [r for r in read_store(old.store.path)[0] if r.get("kind") == "cascade_handoff"]
+    assert new.spec.model == fell[0]["to"] == "sonnet"
+
+
+async def test_a_fall_waits_for_a_paused_server(world, monkeypatch):
+    exhaust(monkeypatch, "opencode/a")
+    reg = world.app.sessions
+    leg = reg.cascade_legs
+
+    def pause_then_pick(s):
+        world.app.paused = object()  # the server pauses as the leg runs out
+        return leg(s)
+
+    monkeypatch.setattr(reg, "cascade_legs", pause_then_pick)
+    t = await asyncio.wait_for(
+        world.app.queues.enqueue("general", "hello", False, None, str(world.root)), 3
+    )
+    await until(lambda: t.status not in ("pending", "running"), timeout=15)
+    assert t.status == "failed" and "could not hand off" in t.error
