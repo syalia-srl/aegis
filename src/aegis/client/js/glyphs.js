@@ -11,6 +11,7 @@ const NS = "http://www.w3.org/2000/svg";
 const K = 'style="stroke:var(--knock)" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"';
 
 const SPRITE = `<defs>
+<symbol id="g-models" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="8" height="8" rx="1.5"/><path d="M6 1.5V4M10 1.5V4M6 12v2.5M10 12v2.5M1.5 6H4M1.5 10H4M12 6h2.5M12 10h2.5"/></symbol>
 <symbol id="g-need" viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="4" fill="currentColor"/><path d="M6.2 5.9a1.8 1.8 0 1 1 2.5 1.65c-.5.2-.7.55-.7 1.05" ${K}/><circle cx="8" cy="11.1" r="1" style="fill:var(--knock)"/></symbol>
 <symbol id="g-err" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" ${K}/></symbol>
 <symbol id="g-rev" viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="4" fill="currentColor"/><path d="M3.4 8s1.8-3 4.6-3 4.6 3 4.6 3-1.8 3-4.6 3S3.4 8 3.4 8z" style="fill:var(--knock)"/><circle cx="8" cy="8" r="1.3" fill="currentColor"/></symbol>
@@ -35,6 +36,7 @@ const SPRITE = `<defs>
 <symbol id="g-send" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 3v4.6a2 2 0 0 1-2 2H3.8M6.6 6.8L3.8 9.6l2.8 2.8"/></symbol>
 <symbol id="g-prompt" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 3.5L10 8l-4.5 4.5"/></symbol>
 <symbol id="g-think" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v11M3.24 5.25l9.52 5.5M3.24 10.75l9.52-5.5"/></symbol>
+<symbol id="g-pin" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="m10 2 4 4-2 .5-2 2v2l-1 1-4.5-4.5 1-1h2l2-2L10 2ZM7 9.5 3 13.5"/></symbol>
 <symbol id="g-caret-r" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"><path d="M6 4.5l4.5 3.5L6 11.5z"/></symbol>
 <symbol id="g-caret-d" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"><path d="M4.5 6h7L8 10.5z"/></symbol>
 <symbol id="g-left" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5L5.5 8l4.5 4.5"/></symbol>
@@ -107,6 +109,10 @@ const SPRITE = `<defs>
 <symbol id="g-h-codex" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8l5.4 3.1v6.2L8 14.2l-5.4-3.1V4.9z"/><circle cx="8" cy="8" r="2"/></symbol>
 <symbol id="g-h-cursor" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3.5 2.5l9 5.2-4 1-1.8 3.8z"/></symbol>
 <symbol id="g-h-pi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4.5h11M6 4.5v8M10.5 4.5v6.5c0 1 .5 1.5 1.5 1.5"/></symbol>
+<symbol id="g-h-web-gemini" viewBox="0 0 16 16"><use href="#g-globe"/></symbol>
+<symbol id="g-h-web-deepseek" viewBox="0 0 16 16"><use href="#g-globe"/></symbol>
+<symbol id="g-h-web-qwen" viewBox="0 0 16 16"><use href="#g-globe"/></symbol>
+<symbol id="g-h-web-chatgpt" viewBox="0 0 16 16"><use href="#g-globe"/></symbol>
 <symbol id="g-e-low" viewBox="0 0 16 16" fill="currentColor"><rect x="1.6" y="10.5" width="1.6" height="3" rx=".5"/><rect x="4.4" y="8.5" width="1.6" height="5" rx=".5" opacity=".3"/><rect x="7.2" y="6.5" width="1.6" height="7" rx=".5" opacity=".3"/><rect x="10.0" y="4.5" width="1.6" height="9" rx=".5" opacity=".3"/><rect x="12.8" y="2.5" width="1.6" height="11" rx=".5" opacity=".3"/></symbol>
 <symbol id="g-e-medium" viewBox="0 0 16 16" fill="currentColor"><rect x="1.6" y="10.5" width="1.6" height="3" rx=".5"/><rect x="4.4" y="8.5" width="1.6" height="5" rx=".5"/><rect x="7.2" y="6.5" width="1.6" height="7" rx=".5" opacity=".3"/><rect x="10.0" y="4.5" width="1.6" height="9" rx=".5" opacity=".3"/><rect x="12.8" y="2.5" width="1.6" height="11" rx=".5" opacity=".3"/></symbol>
 <symbol id="g-e-high" viewBox="0 0 16 16" fill="currentColor"><rect x="1.6" y="10.5" width="1.6" height="3" rx=".5"/><rect x="4.4" y="8.5" width="1.6" height="5" rx=".5"/><rect x="7.2" y="6.5" width="1.6" height="7" rx=".5"/><rect x="10.0" y="4.5" width="1.6" height="9" rx=".5" opacity=".3"/><rect x="12.8" y="2.5" width="1.6" height="11" rx=".5" opacity=".3"/></symbol>

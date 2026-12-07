@@ -30,10 +30,10 @@ FULL = """\
 default_agent: opus
 exit_via: far
 agents:
-  opus: {exit: "off", harness: claude-code, model: opus, effort: high, permission: full, priming: Be brief., keep_harness_tools: [Agent], mcp: [notes, phone], harness_tools: false, isolated: true, primer: false, notices: false, tools: {deny: [workflows], queues: [general], agents: [quick]}, quota: {claude: {weekly_all: {used: 80, projected: 90, stop: 97}}, on_closed: refuse, advice: File it.}, budget: [{usd: 2, per: session}, {tokens: 2000000, per: 24h}]}
+  opus: {exit: "off", harness: claude-code, model: opus, effort: high, permission: full, priming: Be brief., description: Complex implementation., keep_harness_tools: [Agent], mcp: [notes, phone], harness_tools: false, isolated: true, primer: false, notices: false, tools: {deny: [workflows], queues: [general], agents: [quick]}, quota: {claude: {weekly_all: {used: 80, projected: 90, stop: 97}}, on_closed: refuse, advice: File it.}, budget: [{usd: 2, per: session}, {tokens: 2000000, per: 24h}]}
   quick: {harness: claude-code, models: [haiku, sonnet], effort: low, permission: read}
 queues:
-  general: {agent: opus, priority: 3, quiet: false, quota: {opencode-go: {weekly: pace}, on_closed: reject}, max_pending: 50}
+  general: {agent: opus, description: General work., priority: 3, quiet: false, quota: {opencode-go: {weekly: pace}, on_closed: reject}, max_pending: 50}
 max_workers: 7
 model_ranking: false
 recap: {agent: quick}
@@ -65,7 +65,10 @@ usage:
   subscriptions: {a1b2: {name: claude-max, fee: 200, renews: 14}}
 harness_versions: {person: warn, agent: "off", startup: "off", accepted: {opencode: ["2.0.33"]}}
 nudges: {silent_s: false, plan_min: 20}
-knowledge: {embeddings: minishlab/potion-multilingual-128M, know_how: false}
+knowledge:
+  embeddings: minishlab/potion-multilingual-128M
+  know_how: false
+  sources: [{root: docs, format: markdown, include: ['**/*.md'], exclude: [drafts]}]
 quota: {projection: {half_life: {5h: 45m, week: 12h, month: 2d}}}
 notices:
   disk: {on: 80, critical: 95, clear: 70}
@@ -76,6 +79,7 @@ notices:
   monitors: {stall_min: 20, broken_checks: 5, overdue_min: 15, wake: false}
   feeds: {wake: false}
   plan: {stale_min: 5}
+  silence: {min: 10}
   queues: false
   held: false
   guard: false
@@ -179,3 +183,18 @@ def test_every_key_has_a_control_in_settings(tmp_path):
     }
     missing = [k for k in reader_keys() if ALIASES.get(k, k) not in schema | named]
     assert missing == []
+
+
+def test_source_defaults_match_settings_and_explicit_empty_list_disables_them(tmp_path):
+    snapshot = config.Config(tmp_path).current()
+    field = next(
+        f for f in snapshot.wire()["schema"] if f["key"] == "knowledge.sources"
+    )
+    roots = [source.root for source in snapshot.knowledge["sources"]]
+    assert roots == [".claude/skills", ".codex/skills"]
+    assert field["default"] == [{"root": root, "format": "skill"} for root in roots]
+
+    (tmp_path / ".aegis.yaml").write_text("knowledge: {sources: []}\n")
+    snapshot = config.Config(tmp_path).current()
+    assert snapshot.knowledge["sources"] == ()
+    assert snapshot.wire()["doc"]["settings"]["knowledge.sources"] == []
