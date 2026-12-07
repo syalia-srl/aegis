@@ -65,7 +65,9 @@ from . import layout as canvas
 from . import ranking
 from . import workflow_store
 from .agent_ops import (
+    CASCADE_HANDOFF,
     far_error,
+    first_message,
     handoff_opening,
     register_agent_ops,
     spawn_opening,
@@ -2825,10 +2827,17 @@ class App:
         return r
 
     async def _start_handoff(
-        self, old, p: HandoffParams, capped: bool, caller: Caller
+        self,
+        old,
+        p: HandoffParams,
+        capped: bool,
+        caller: Caller,
+        fall: dict | None = None,
     ) -> dict:
         """Start the session that continues ``old``, and send its first message.
-        The old one is archived when it finishes its first turn."""
+        The old one is archived when it finishes its first turn. ``fall`` is a
+        cascade handoff's leg and model: the new spec runs that leg, and the
+        first message carries what the failed model could not write."""
         if (far := self._far_of(p)) is not None:
             return await self._start_far_handoff(old, p, far, caller)
         reg = self.sessions
@@ -2838,8 +2847,13 @@ class App:
         kids = tuple(
             k.handle for k in reg.sessions.values() if k.spec.spawned_by == old.log_id
         )
+        base = (
+            old.spec.on_leg(fall["leg"], model=fall["model"])
+            if fall
+            else self._handoff_spec(old, p, capped)
+        )
         spec = dataclasses.replace(
-            self._handoff_spec(old, p, capped),
+            base,
             continues=old.log_id,
             spawned_from=None,
             group=old.spec.group,
@@ -2864,6 +2878,10 @@ class App:
         # What would wake the old session wakes the new one (#1019); moved
         # back if it does not take over (Registry._call_off_handoff).
         carried = reg.carry(old.log_id, s.log_id)
+        # A cascade's queue task moves with the session (spec 2026-12-07),
+        # before the first message, so a fast first turn completes it.
+        if fall and reg.queues is not None:
+            reg.queues.move_worker(old.log_id, s.log_id)
         # The person's settings on the session follow it too (#1022).
         settings = []
         if old.autohandoff:
@@ -2881,31 +2899,54 @@ class App:
         what = carried + settings
         old.report({"kind": "handoff_to", "handle": s.handle, "carried": what})
         s.report({"kind": "handoff_from", "handle": old.handle, "carried": what})
+        instruction = (
+            CASCADE_HANDOFF.format(
+                from_model=old.spec.model,
+                from_harness=old.spec.harness,
+                error=fall["error"],
+                harness=spec.harness,
+                model=spec.model,
+                handle=old.handle,
+            )
+            if fall
+            else p.msg
+        )
         prompt = handoff_opening(
             old.handle,
             report.get("handoff"),
             spawn_tail(old.entries()),
             kids=kids,
-            instruction=p.msg,
+            instruction=instruction,
             carried=carried,
+            first=first_message(old.entries()) if fall else None,
         )
         try:
             await s.send(prompt)
         except (BrokenPipeError, ConnectionResetError, FileNotFoundError) as e:
+            # A cascade's task moved back, so its session owns it when the
+            # start is called off below and it fails with the reason.
+            if fall and reg.queues is not None:
+                reg.queues.move_worker(s.log_id, old.log_id)
             old.mark_continued(None)
             reg.carry(s.log_id, old.log_id)
             raise OpError(
                 "harness_failed", f"{s.handle} did not take its first message: {e}"
             ) from e
+        if fall:
+            old.cascade_handoff = False
         return {"log_id": s.log_id, "handle": s.handle}
 
     async def start_pending_handoff(self, old) -> None:
         """The agent's turn ended: start the handoff it asked for. Nobody waits
         on an answer here, so a refusal gives the session back and says why."""
-        params = HandoffParams(**(old.handoff_pending or {}))
+        params = dict(old.handoff_pending or {})
+        fall = params.pop("cascade", None)
+        params = HandoffParams(**params)
         try:
             caller = Caller("agent", old.log_id)
-            await self._start_handoff(old, params, capped=True, caller=caller)
+            await self._start_handoff(
+                old, params, capped=True, caller=caller, fall=fall
+            )
         except OpError as e:
             self.sessions.call_off_pending(old, f"did not start: {e.message}")
 
