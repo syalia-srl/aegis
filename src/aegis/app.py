@@ -2816,7 +2816,12 @@ class App:
             permission=p.permission,
             cwd=p.cwd,
         )
-        old.mark_continued("starting")
+        if fall:
+            # The pending fall stays until the new session has the task: the
+            # flag is read from it.
+            old._set(continued_by="starting")
+        else:
+            old.mark_continued("starting")
         try:
             r = await self._spawn_far(params, name, far, old, caller)
         except BaseException:
@@ -2932,8 +2937,6 @@ class App:
             raise OpError(
                 "harness_failed", f"{s.handle} did not take its first message: {e}"
             ) from e
-        if fall:
-            old.cascade_handoff = False
         return {"log_id": s.log_id, "handle": s.handle}
 
     async def start_pending_handoff(self, old) -> None:
@@ -2948,7 +2951,9 @@ class App:
                 old, params, capped=True, caller=caller, fall=fall
             )
         except OpError as e:
-            self.sessions.call_off_pending(old, f"did not start: {e.message}")
+            self.sessions.call_off_pending(
+                old, f"did not start: {e.message}", cascade=bool(fall)
+            )
 
     async def _spawn_far(
         self, p: SpawnParams, name: str, far: str, parent, caller: Caller

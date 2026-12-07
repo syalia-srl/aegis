@@ -4,12 +4,14 @@ session off to the next engine with its task; a queue task follows
 (spec 2026-12-07)."""
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
 from aegis import app as app_mod
 from aegis import cascade
 from aegis.cascade import Fall
+from aegis.queues import Queues, Task
 from aegis.transcript.store import read_store
 
 from .conftest import until
@@ -170,3 +172,78 @@ async def test_a_second_fall_keeps_the_task_and_ends_on_the_third_session(
         timeout=10,
         what="the first session to be archived, not revived",
     )
+
+
+FALL = {"cascade": {"leg": 0, "model": "sonnet", "error": "limit"}}
+
+
+async def test_the_fall_flag_is_the_pending_handoff_and_survives_a_restart(world):
+    s = await world.spawn_free("hello")
+    await world.turn_ended(s)
+    assert s.cascade_handoff is False
+    s.mark_handoff_pending({"msg": "go on"})
+    assert s.cascade_handoff is False
+    s.mark_handoff_pending(FALL)
+    assert s.cascade_handoff is True
+    # What a restart restores is the meta, and the flag comes from it.
+    meta = s.meta()
+    assert meta["handoff_pending"] == FALL
+    s.mark_continued(None)
+    assert s.cascade_handoff is False
+
+
+async def test_a_cut_turn_that_then_succeeds_neither_falls_nor_completes_twice(world):
+    """A restart cut the turn that asked for the fall; the turn continues and
+    succeeds: the pending fall is dropped, and the task completes once, with
+    this session's answer."""
+    s = await world.spawn_free("hello")
+    await world.turn_ended(s)
+    q = world.app.queues
+    t = Task("t-b", "general", "hi", False, None, str(world.root))
+    t.status, t.worker = "running", s.log_id
+    q.tasks[t.id] = t
+    started = []
+    world.app.sessions.start_pending_handoff = lambda old: started.append(old)
+    s.mark_handoff_pending(FALL)
+    world.app.sessions.turn_ended(s)
+    await until(lambda: t.status == "completed", timeout=5)
+    assert not started and s.continued_by is None and t.worker == s.log_id
+
+
+async def test_a_restarted_worker_that_already_has_its_opening_gets_no_restart(
+    tmp_path,
+):
+    class Sessions:
+        declined: set = set()
+        continuing: set = set()
+
+        def __init__(self, s):
+            self.sessions = {"new": s}
+
+    class New:
+        log_id = "new"
+        in_turn = False
+        spec = SimpleNamespace(continues="old")
+        delivered: list = []
+
+        async def deliver(self, *a):
+            self.delivered.append(a)
+
+    class Registry:
+        notices = None
+
+    new = New()
+    reg = Registry()
+    reg.sessions, reg.declined, reg.continuing = {"new": new}, set(), set()
+    q = Queues(reg, None, tmp_path / "queue.jsonl", None)
+
+    async def noop():
+        pass
+
+    q.dispatch = noop
+    t = Task("t-r", "general", "x", False, None, str(tmp_path))
+    t.status, t.worker = "running", "old"
+    q.tasks[t.id] = t
+    assert q.move_worker("old", "new")
+    await q.resume_after_boot([t])
+    assert new.delivered == []

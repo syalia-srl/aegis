@@ -258,6 +258,11 @@ class Registry(Host):
 
     def turn_ended(self, session: Session) -> None:
         self.event("turn_end", session.log_id, {})
+        if session.cascade_handoff and not session.standing.get("turn_error"):
+            # A restart cut the turn that asked for the fall and it went on to
+            # succeed: nothing was exhausted, so no fall, and the task
+            # completes once with this answer (spec 2026-12-07).
+            session.mark_continued(None)
         if self.feeds is not None:
             self.feeds.turn_ended(session)
         if self.queues is not None:
@@ -331,21 +336,24 @@ class Registry(Host):
             return
         # A cascade handoff starts after the failed turn that asked for it:
         # that failure is what exhausted the leg (spec 2026-12-07).
-        cascade = isinstance(s.handoff_pending, dict) and "cascade" in s.handoff_pending
+        cascade = s.cascade_handoff
         if s.standing.get("turn_error") and not cascade:
             self.call_off_pending(s, "the turn that asked for it failed")
         elif self.start_pending_handoff is not None:
             asyncio.get_running_loop().create_task(self.start_pending_handoff(s))
 
-    def call_off_pending(self, s: Session, why: str) -> None:
-        """A handoff an agent asked for will not start."""
-        cascade = s.cascade_handoff
+    def call_off_pending(
+        self, s: Session, why: str, cascade: bool | None = None
+    ) -> None:
+        """A handoff an agent asked for will not start. ``cascade`` says it was
+        a fall when starting it already cleared the pending handoff."""
+        if cascade is None:
+            cascade = s.cascade_handoff
         s.mark_continued(None)
         if cascade:
             # The leg is exhausted and the fall could not start: say why, and
             # fail the task that moved with it so it is never lost silently
             # (spec 2026-12-07).
-            s.cascade_handoff = False
             s.report({"kind": "cascade_exhausted", "error": why})
             if self.queues is not None:
                 self.queues.fail_worker(
@@ -1006,7 +1014,9 @@ class Registry(Host):
             continued_by=None
             if meta.get("continued_by") == "starting"
             else meta.get("continued_by"),
-            handoff_pending=meta.get("handoff_pending"),
+            handoff_pending=None
+            if meta.get("continued_by") == "starting"
+            else meta.get("handoff_pending"),
             quiet=bool(meta.get("quiet")),
             stay_quiet=bool(meta.get("stay_quiet")),
             autoclose=bool(meta.get("autoclose")),

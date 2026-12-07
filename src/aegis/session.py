@@ -744,10 +744,6 @@ class Session:
         self._fall_stop = False
         self._fall_to: str | None = None
         self.cascade_exhausted = cascade_exhausted
-        # A cascade handoff is pending: the failed turn must not complete a
-        # queue task; the new session takes it over (spec 2026-12-07). Not
-        # persisted: after a restart it is an ordinary pending handoff.
-        self.cascade_handoff = False
 
     # -- what the outside sees -------------------------------------------
     def meta(self) -> dict:
@@ -893,6 +889,17 @@ class Session:
         """An agent asked for a handoff in this turn: the lock starts now, the
         new session when the turn ends (registry.turn_ended, #874)."""
         self._set(continued_by="pending", handoff_pending=params)
+
+    @property
+    def cascade_handoff(self) -> bool:
+        """A cascade's fall is pending: the failed turn must not complete a
+        queue task, the new session takes it over (spec 2026-12-07). Read from
+        the pending handoff, which the meta keeps, so it survives a restart."""
+        return (
+            self.continued_by in ("pending", "starting")
+            and isinstance(self.handoff_pending, dict)
+            and "cascade" in self.handoff_pending
+        )
 
     @property
     def in_turn(self) -> bool:
@@ -1839,7 +1846,6 @@ class Session:
                         "until": until,
                     }
                 )
-                self.cascade_handoff = True
                 self.mark_handoff_pending(
                     {"cascade": {"leg": i, "model": to, "error": error}}
                 )

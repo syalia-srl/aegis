@@ -213,6 +213,9 @@ class Queues:
         self._path = path
         self._config = config
         self.tasks: dict[str, Task] = {}
+        # Tasks a cascade's fall moved in this run: a boot that started the
+        # fall has sent its worker the opening, so resume sends nothing more.
+        self._moved: set[str] = set()
         self._dispatching = False
         self._again = False
         # The grace checks after a worker's SIGTERM, cancelled by a stop.
@@ -338,6 +341,7 @@ class Queues:
         if t is None:
             return False
         t.worker = new
+        self._moved.add(t.id)
         self._log(t, "moved")
         return True
 
@@ -621,6 +625,8 @@ class Queues:
                 continue
             if s.log_id in self._registry.continuing:
                 continue  # the registry already told it the server restarted
+            if t.id in self._moved:
+                continue  # a cascade's fall at boot just sent it its opening
             try:
                 await s.deliver(
                     f"> from queue:{t.queue} · task#{t.id} · restart · {iso_now()}",
