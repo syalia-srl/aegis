@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from aegis.constitution import (
+from scripts.constitution import (
     articles,
     checks,
     publishing,
@@ -269,7 +269,7 @@ def test_evidence_must_bind_the_final_revision(tmp_path: Path) -> None:
         evidence=evidence,
         execute=False,
     )
-    ctx.paths = ["src/aegis/constitution/checks.py"]
+    ctx.paths = ["scripts/constitution/checks.py"]
     result = checks.check_verify4(ctx)
     assert result.status == "fail"
     assert "bound to" in result.reason
@@ -318,7 +318,7 @@ def test_admission_is_dormant_until_the_variable_enables_it() -> None:
 def test_the_admit_command_accepts_only_the_designated_issuer(
     tmp_path: Path, capsys
 ) -> None:
-    from aegis.constitution import cli
+    from scripts.constitution import cli
 
     key = tmp_path / "issuer"
     subprocess.run(

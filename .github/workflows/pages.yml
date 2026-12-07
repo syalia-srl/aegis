@@ -94,7 +94,7 @@ jobs:
         run: |
           umask 077
           printf '%s\n' "$ISSUER_KEY" > "$RUNNER_TEMP/issuer"
-          uv run python -m aegis.constitution attest-publication \
+          uv run python -m scripts.constitution attest-publication \
             --root "$GITHUB_WORKSPACE/verifier" \
             --trusted-root "$RUNNER_TEMP/trust" \
             --repository "${{ github.repository }}" \
@@ -177,7 +177,7 @@ jobs:
       - name: Require an artifact-bound Pages verdict
         if: vars.CONSTITUTION_ENFORCEMENT == 'enabled'
         run: |
-          uv run python -m aegis.constitution publication-check \
+          uv run python -m scripts.constitution publication-check \
             --root "$GITHUB_WORKSPACE/verifier" \
             --trusted-root "$RUNNER_TEMP/trust" \
             --repository "${{ github.repository }}" \

@@ -138,7 +138,7 @@ jobs:
           while read -r email; do
             [ -n "$email" ] && args+=(--implementer "$email")
           done < <(git -C candidate log --format='%ae' "$BASE_SHA..$CANDIDATE_SHA" | sort -u)
-          uv run python -m aegis.constitution verify \
+          uv run python -m scripts.constitution verify \
             --root "$GITHUB_WORKSPACE/candidate" \
             --repository "$GITHUB_REPOSITORY" \
             --revision "$CANDIDATE_SHA" \
@@ -199,9 +199,9 @@ jobs:
           fi
           umask 077
           printf '%s\n' "$ISSUER_KEY" > "$RUNNER_TEMP/issuer"
-          uv run python -m aegis.constitution sign-verdict \
+          uv run python -m scripts.constitution sign-verdict \
             --key "$RUNNER_TEMP/issuer" --input ../input/verdict.json --out ../input/verdict.sig
-          uv run python -m aegis.constitution admit \
+          uv run python -m scripts.constitution admit \
             --verdict ../input/verdict.json --signature ../input/verdict.sig \
             --root "$GITHUB_WORKSPACE/verifier" \
             --repository "${{ github.repository }}" \

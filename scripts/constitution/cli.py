@@ -1,0 +1,476 @@
+"""Command line for constitutional admission and publication.
+
+Every subcommand prints one JSON document. A non-zero exit is the verdict, so a
+workflow reads it directly instead of grepping prose. The commands a reviewer
+reruns are named in each article result.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from . import admission, articles, checks, publishing, rehearsal, signatures, verdicts
+
+
+def _print(value: Any) -> None:
+    print(json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False))
+
+
+def _context(args: argparse.Namespace) -> checks.Context:
+    root = Path(args.root).resolve()
+    trust = None
+    if args.trusted_root:
+        trust = verdicts.TrustRoot.load(
+            Path(args.trusted_root),
+            candidate=root,
+            fingerprint=getattr(args, "fingerprint", None),
+        )
+    certificate = Path(args.certificate) if getattr(args, "certificate", None) else None
+    certificate_signature = (
+        Path(args.certificate_signature)
+        if getattr(args, "certificate_signature", None)
+        else None
+    )
+    if certificate and not certificate_signature:
+        certificate_signature = certificate.with_suffix(certificate.suffix + ".sig")
+    evidence = Path(args.evidence) if getattr(args, "evidence", None) else None
+    return checks.Context(
+        root=root,
+        repository=args.repository,
+        revision=args.revision,
+        base=args.base or None,
+        event=args.event,
+        trust=trust,
+        certificate=certificate,
+        certificate_signature=certificate_signature,
+        evidence=evidence,
+        pull_request=getattr(args, "pull_request", None),
+        implementers=set(getattr(args, "implementer", []) or []),
+        execute=not getattr(args, "no_execute", False),
+        all_articles=getattr(args, "all_articles", False),
+    )
+
+
+def _add_context(
+    parser: argparse.ArgumentParser, *, event_choices: tuple[str, ...]
+) -> None:
+    parser.add_argument("--root", default=".")
+    parser.add_argument("--repository", required=True)
+    parser.add_argument("--revision", default="HEAD")
+    parser.add_argument("--base", default="")
+    parser.add_argument("--event", choices=event_choices, default="admission")
+    parser.add_argument("--trusted-root")
+    parser.add_argument("--fingerprint")
+    parser.add_argument("--certificate")
+    parser.add_argument("--certificate-signature")
+    parser.add_argument("--evidence")
+    parser.add_argument("--pull-request", type=int)
+    parser.add_argument("--implementer", action="append", default=[])
+    parser.add_argument("--all-articles", action="store_true")
+    parser.add_argument("--no-execute", action="store_true")
+
+
+def cmd_inventory(args: argparse.Namespace) -> int:
+    path = Path(args.constitution)
+    inventory = articles.read_inventory(path)
+    payload = {
+        "ok": inventory.ok,
+        "sha256": inventory.sha256,
+        "articles": {
+            key: {"title": value.title, "sha256": value.sha256}
+            for key, value in inventory.articles.items()
+        },
+        "errors": inventory.errors,
+    }
+    _print(payload)
+    return 0 if inventory.ok else 1
+
+
+def cmd_verify(args: argparse.Namespace) -> int:
+    ctx = _context(args)
+    verdict = admission.evaluate(ctx)
+    if ctx.event == "publication" and getattr(args, "artifacts", None):
+        paths = (
+            publishing.files_in(Path(args.artifacts))
+            if Path(args.artifacts).is_dir()
+            else [Path(args.artifacts)]
+        )
+        verdict["artifacts"] = publishing.artifacts(paths)
+        verdict["publication_kind"] = getattr(args, "kind", None)
+        verdict["release_event"] = getattr(args, "release_event", None)
+    if args.output:
+        verdicts.write_json(Path(args.output), verdict)
+    _print(verdict)
+    if getattr(args, "require_pull_request", False) and args.pull_request is None:
+        print("admission refused: no pull request on the candidate", file=sys.stderr)
+        return 1
+    return 0 if verdict["status"] == "pass" else 1
+
+
+def cmd_verify_article(args: argparse.Namespace) -> int:
+    ctx = _context(args)
+    ctx.paths = ctx.paths_for()
+    if ctx.revision not in ("worktree", "HEAD"):
+        head = checks.head_revision(ctx.root)
+        if head != ctx.revision:
+            print(f"checkout is at {head}, not {ctx.revision}", file=sys.stderr)
+            return 1
+    else:
+        ctx.revision = checks.head_revision(ctx.root)
+    result = checks.run_article(ctx, args.article)
+    _print(result.to_json())
+    return 0 if result.status in ("pass", "not_applicable") else 1
+
+
+def cmd_admit(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    trust = verdicts.TrustRoot.load(
+        Path(args.trusted_root), candidate=root, fingerprint=args.fingerprint
+    )
+    verdict = verdicts.read_json(Path(args.verdict))
+    signature = Path(args.signature)
+    receipt = admission.check_admission(
+        verdict,
+        signature,
+        trust,
+        args.issuer,
+        repository=args.repository,
+        revision=args.revision,
+        base=args.base or None,
+    )
+    if args.out:
+        verdicts.write_json(Path(args.out), receipt)
+    _print(receipt)
+    return 0
+
+
+def cmd_gate(args: argparse.Namespace) -> int:
+    if args.event == "push" and args.ref == "refs/heads/main" and not args.admitted:
+        print(
+            json.dumps(
+                {
+                    "status": "reject",
+                    "reason": "a direct push to main carries no protected admission verdict",
+                    "event": args.event,
+                    "ref": args.ref,
+                }
+            )
+        )
+        return 1
+    _print({"status": "accept", "event": args.event, "ref": args.ref})
+    return 0
+
+
+def cmd_sign_transition(args: argparse.Namespace) -> int:
+    old = None if args.old == "absent" else Path(args.old).read_bytes()
+    new = None if args.new == "absent" else Path(args.new).read_bytes()
+    data = signatures.payload(args.repository, old, new)
+    signatures.sign(data, Path(args.key), Path(args.out))
+    _print({"payload_sha256": signatures.sha256(data), "signature": args.out})
+    return 0
+
+
+def cmd_sign_verdict(args: argparse.Namespace) -> int:
+    value = verdicts.read_json(Path(args.input))
+    signatures.sign(
+        verdicts.canonical(value),
+        Path(args.key),
+        Path(args.out),
+        namespace=signatures.VERDICT_NAMESPACE,
+    )
+    _print({"verdict": args.input, "signature": args.out})
+    return 0
+
+
+def cmd_certify(args: argparse.Namespace) -> int:
+    covered: dict[str, dict[str, str]] = {}
+    for item in args.article:
+        try:
+            article_id, verdict, evidence, reasoning = item.split("=", 3)
+        except ValueError as exc:
+            raise SystemExit("each --article is ID=verdict=evidence=reasoning") from exc
+        covered[article_id] = {
+            "verdict": verdict,
+            "evidence": evidence,
+            "reasoning": reasoning,
+        }
+    cert = verdicts.certificate(
+        reviewer=args.reviewer,
+        repository=args.repository,
+        revision=args.revision,
+        event=args.event,
+        articles=covered,
+        pull_request=args.pull_request,
+    )
+    verdicts.write_json(Path(args.out), cert)
+    verdicts.sign_certificate(cert, Path(args.key), Path(args.signature))
+    _print({"certificate": args.out, "signature": args.signature})
+    return 0
+
+
+def cmd_publication_verdict(args: argparse.Namespace) -> int:
+    ctx = _context(args)
+    paths = (
+        publishing.files_in(Path(args.artifacts))
+        if Path(args.artifacts).is_dir()
+        else [Path(args.artifacts)]
+    )
+    ctx.event = "publication"
+    ctx.artifacts = Path(args.artifacts)
+    verdict = admission.evaluate(ctx)
+    verdict["artifacts"] = publishing.artifacts(paths)
+    verdict["publication_kind"] = args.kind
+    verdict["release_event"] = args.release_event
+    if args.admission_verdict:
+        admitted = verdicts.read_json(Path(args.admission_verdict))
+        verdict["admission_verdict_sha256"] = verdicts.digest(admitted)
+    verdicts.write_json(Path(args.output), verdict)
+    _print(verdict)
+    return 0 if verdict["status"] == "pass" else 1
+
+
+def cmd_attest_publication(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    trust = verdicts.TrustRoot.load(
+        Path(args.trusted_root), candidate=root, fingerprint=args.fingerprint
+    )
+    admitted = verdicts.read_json(Path(args.admission_verdict))
+    receipt = admission.check_admission(
+        admitted,
+        Path(args.admission_signature),
+        trust,
+        args.admission_issuer,
+        repository=args.repository,
+        revision=args.revision,
+        base=admitted.get("base"),
+    )
+    paths = (
+        publishing.files_in(Path(args.artifacts))
+        if Path(args.artifacts).is_dir()
+        else [Path(args.artifacts)]
+    )
+    publication = {
+        "kind": verdicts.VERDICT_KIND,
+        "repository": args.repository,
+        "revision": args.revision,
+        "base": admitted.get("base"),
+        "event": "publication",
+        "release_event": args.release_event,
+        "publication_kind": args.kind,
+        "pull_request": admitted.get("pull_request"),
+        "status": "pass",
+        "artifacts": publishing.artifacts(paths),
+        "admission_verdict_sha256": receipt["verdict_sha256"],
+        "articles": admitted.get("articles") or {},
+        "generated_at": verdicts.now(),
+    }
+    verdicts.write_json(Path(args.out), publication)
+    signatures.sign(
+        verdicts.canonical(publication),
+        Path(args.key),
+        Path(args.signature),
+        namespace=signatures.VERDICT_NAMESPACE,
+    )
+    _print({"verdict": args.out, "signature": args.signature, "admission": receipt})
+    return 0
+
+
+def cmd_publication_check(args: argparse.Namespace) -> int:
+    root = Path(args.root).resolve()
+    trust = verdicts.TrustRoot.load(
+        Path(args.trusted_root), candidate=root, fingerprint=args.fingerprint
+    )
+    artifact_paths = (
+        publishing.files_in(Path(args.artifacts))
+        if Path(args.artifacts).is_dir()
+        else [Path(args.artifacts)]
+    )
+    verdict = verdicts.read_json(Path(args.verdict))
+    admission_verdict = (
+        verdicts.read_json(Path(args.admission_verdict))
+        if args.admission_verdict
+        else None
+    )
+    receipt = publishing.check_publication(
+        verdict,
+        Path(args.signature),
+        trust,
+        args.issuer,
+        repository=args.repository,
+        revision=args.revision,
+        release_event=args.release_event,
+        kind=args.kind,
+        artifact_paths=artifact_paths,
+        admission_verdict=admission_verdict,
+        admission_signature=Path(args.admission_signature)
+        if args.admission_signature
+        else None,
+        admission_issuer=args.admission_issuer,
+        require_admission=args.require_admission,
+    )
+    if args.out:
+        verdicts.write_json(Path(args.out), receipt)
+    _print(receipt)
+    return 0
+
+
+def cmd_rehearse(args: argparse.Namespace) -> int:
+    result = rehearsal.run(Path(args.out_dir) if args.out_dir else None)
+    _print(result)
+    return 0 if result["passed"] else 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m scripts.constitution")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    inventory = sub.add_parser("inventory", help="read and validate every article")
+    inventory.add_argument("--constitution", default="CONSTITUTION.md")
+    inventory.set_defaults(func=cmd_inventory)
+
+    verify = sub.add_parser("verify", help="evaluate every applicable article")
+    _add_context(verify, event_choices=("admission", "publication"))
+    verify.add_argument("--artifacts")
+    verify.add_argument("--kind", choices=("pypi", "pages"))
+    verify.add_argument("--release-event")
+    verify.add_argument("--require-pull-request", action="store_true")
+    verify.add_argument("--output")
+    verify.set_defaults(func=cmd_verify)
+
+    one = sub.add_parser("verify-article", help="run one article's command")
+    one.add_argument("article", choices=articles.ARTICLE_IDS)
+    _add_context(one, event_choices=("admission", "publication"))
+    one.set_defaults(func=cmd_verify_article)
+
+    admit = sub.add_parser("admit", help="authenticate a signed admission verdict")
+    admit.add_argument("--verdict", required=True)
+    admit.add_argument("--signature", required=True)
+    admit.add_argument("--issuer", default="verifier")
+    admit.add_argument("--trusted-root", required=True)
+    admit.add_argument("--fingerprint")
+    admit.add_argument("--root", default=".")
+    admit.add_argument("--repository", required=True)
+    admit.add_argument("--revision", required=True)
+    admit.add_argument("--base", default="")
+    admit.add_argument("--out")
+    admit.set_defaults(func=cmd_admit)
+
+    gate = sub.add_parser("gate", help="refuse a push that carries no verdict")
+    gate.add_argument("--event", required=True)
+    gate.add_argument("--ref", required=True)
+    gate.add_argument("--admitted", action="store_true")
+    gate.set_defaults(func=cmd_gate)
+
+    transition = sub.add_parser("sign-transition", help="sign an amendment payload")
+    transition.add_argument("--key", required=True)
+    transition.add_argument("--repository", required=True)
+    transition.add_argument("--old", required=True, help="path, or the word absent")
+    transition.add_argument("--new", required=True, help="path, or the word absent")
+    transition.add_argument("--out", required=True)
+    transition.set_defaults(func=cmd_sign_transition)
+
+    sign_verdict = sub.add_parser("sign-verdict", help="sign a verdict JSON")
+    sign_verdict.add_argument("--key", required=True)
+    sign_verdict.add_argument("--input", required=True)
+    sign_verdict.add_argument("--out", required=True)
+    sign_verdict.set_defaults(func=cmd_sign_verdict)
+
+    certify = sub.add_parser("certify", help="build and sign a review certificate")
+    certify.add_argument("--key", required=True)
+    certify.add_argument("--reviewer", required=True)
+    certify.add_argument("--repository", required=True)
+    certify.add_argument("--revision", required=True)
+    certify.add_argument(
+        "--event", choices=("admission", "publication"), default="admission"
+    )
+    certify.add_argument("--pull-request", type=int)
+    certify.add_argument("--article", action="append", default=[])
+    certify.add_argument("--out", required=True)
+    certify.add_argument("--signature", required=True)
+    certify.set_defaults(func=cmd_certify)
+
+    publication = sub.add_parser(
+        "publication-verdict", help="bind artifacts to a verdict"
+    )
+    _add_context(publication, event_choices=("publication",))
+    publication.add_argument("--artifacts", required=True)
+    publication.add_argument("--kind", choices=("pypi", "pages"), required=True)
+    publication.add_argument(
+        "--release-event",
+        choices=publishing.RELEASE_EVENTS + publishing.PAGES_EVENTS,
+        required=True,
+    )
+    publication.add_argument("--admission-verdict")
+    publication.add_argument("--output", required=True)
+    publication.set_defaults(func=cmd_publication_verdict)
+
+    attest = sub.add_parser(
+        "attest-publication", help="sign artifacts against an admission"
+    )
+    attest.add_argument("--root", default=".")
+    attest.add_argument("--trusted-root", required=True)
+    attest.add_argument("--fingerprint")
+    attest.add_argument("--repository", required=True)
+    attest.add_argument("--revision", required=True)
+    attest.add_argument("--kind", choices=("pypi", "pages"), required=True)
+    attest.add_argument("--release-event", required=True)
+    attest.add_argument("--artifacts", required=True)
+    attest.add_argument("--admission-verdict", required=True)
+    attest.add_argument("--admission-signature", required=True)
+    attest.add_argument("--admission-issuer", default="verifier")
+    attest.add_argument("--key", required=True)
+    attest.add_argument("--out", required=True)
+    attest.add_argument("--signature", required=True)
+    attest.set_defaults(func=cmd_attest_publication)
+
+    check = sub.add_parser("publication-check", help="recheck bytes before publishing")
+    check.add_argument("--root", default=".")
+    check.add_argument("--trusted-root", required=True)
+    check.add_argument("--fingerprint")
+    check.add_argument("--repository", required=True)
+    check.add_argument("--revision", required=True)
+    check.add_argument("--kind", choices=("pypi", "pages"), required=True)
+    check.add_argument("--release-event", required=True)
+    check.add_argument("--artifacts", required=True)
+    check.add_argument("--verdict", required=True)
+    check.add_argument("--signature", required=True)
+    check.add_argument("--issuer", default="verifier")
+    check.add_argument("--admission-verdict")
+    check.add_argument("--admission-signature")
+    check.add_argument("--admission-issuer", default="verifier")
+    check.add_argument("--require-admission", action="store_true")
+    check.add_argument("--out")
+    check.set_defaults(func=cmd_publication_check)
+
+    rehearse = sub.add_parser(
+        "rehearse", help="run disposable positive and negative cases"
+    )
+    rehearse.add_argument("--out-dir")
+    rehearse.set_defaults(func=cmd_rehearse)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return int(args.func(args))
+    except (
+        admission.AdmissionError,
+        articles.ConstitutionError,
+        checks.CheckError,
+        publishing.PublicationError,
+        rehearsal.RehearsalError,
+        signatures.SignatureError,
+        verdicts.VerdictError,
+        OSError,
+    ) as exc:
+        print(json.dumps({"status": "error", "error": str(exc)}), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

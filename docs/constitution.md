@@ -5,7 +5,7 @@ revision or an artifact to it: the commands, the evidence inventory, the
 certificate shape, the amendment path, and the host controls the repository
 does not yet provide.
 
-The verifier lives in `src/aegis/constitution/`. It reads the constitution as
+The verifier lives in `scripts/constitution/`. It reads the constitution as
 data and never executes candidate code with a publication credential. The
 workflows are the rehearsal harness shipped with the repository; production
 independence requires a verifier administered outside the candidate.
@@ -34,41 +34,41 @@ Run from the repository root with `uv`:
 
 ```bash
 # Inventory every article; a missing, duplicate, renamed or unknown article is an error.
-uv run python -m aegis.constitution inventory --constitution CONSTITUTION.md
+uv run python -m scripts.constitution inventory --constitution CONSTITUTION.md
 
 # Evaluate every applicable article for a candidate revision.
-uv run python -m aegis.constitution verify \
+uv run python -m scripts.constitution verify \
   --repository syalia-srl/aegis --revision "$SHA" --base "$BASE" \
   --event admission --trusted-root /path/outside/the/candidate \
   --certificate /path/reviewer-cert.json --evidence /path/evidence.json \
   --pull-request 1223 --output verdict.json
 
 # One article, for a reviewer reproducing a single failure.
-uv run python -m aegis.constitution verify-article VERIFY-3 \
+uv run python -m scripts.constitution verify-article VERIFY-3 \
   --repository syalia-srl/aegis --revision "$SHA" --base "$BASE" \
   --event admission --trusted-root /path/outside/the/candidate
 
 # Authenticate a verdict from its designated issuer.
-uv run python -m aegis.constitution admit --verdict verdict.json \
+uv run python -m scripts.constitution admit --verdict verdict.json \
   --signature verdict.sig --trusted-root /path/outside/the/candidate \
   --repository syalia-srl/aegis --revision "$SHA" --base "$BASE" --out admission.json
 
 # Bind the built bytes to a signed publication verdict.
-uv run python -m aegis.constitution attest-publication \
+uv run python -m scripts.constitution attest-publication \
   --trusted-root /path/outside/the/candidate --repository syalia-srl/aegis \
   --revision "$SHA" --kind pypi --release-event tag --artifacts dist \
   --admission-verdict admission/verdict.json --admission-signature admission/verdict.sig \
   --key "$ISSUER_KEY" --out publication.json --signature publication.sig
 
 # Recheck the downloaded bytes before the credential-bearing publish step.
-uv run python -m aegis.constitution publication-check \
+uv run python -m scripts.constitution publication-check \
   --trusted-root /path/outside/the/candidate --repository syalia-srl/aegis \
   --revision "$SHA" --kind pypi --release-event tag --artifacts release/dist \
   --verdict publication.json --signature publication.sig --issuer verifier \
   --require-admission
 
 # The whole positive and negative rehearsal, including PyPI and Pages event paths.
-uv run python -m aegis.constitution rehearse --out-dir /tmp/constitution-rehearsal
+uv run python -m scripts.constitution rehearse --out-dir /tmp/constitution-rehearsal
 ```
 
 Every command prints one JSON document and exits non-zero on a refusal. A
@@ -147,7 +147,7 @@ variable or an independent checkout), never from the candidate.
 2. The maintainer signs the three-line payload:
 
    ```bash
-   uv run python -m aegis.constitution sign-transition \
+   uv run python -m scripts.constitution sign-transition \
      --key "$MAINTAINER_KEY" --repository syalia-srl/aegis \
      --old path/to/previous/CONSTITUTION.md --new CONSTITUTION.md \
      --out .constitution/approval.sig
