@@ -480,10 +480,11 @@ class ArchiveParams(_Strict):
 
 
 def _cooling_owner(spec: SpawnSpec) -> str:
-    """The owner a session's model falls are written and read under. A spec
-    carries no connection yet, so it is the harness; the connection's
-    endpoint takes its place when SpawnSpec gains one."""
-    return cooling_owner(spec.harness, None)
+    """The owner a session's model falls are written and read under: its
+    connection's endpoint, else its harness (cascade.cooling_owner)."""
+    return cooling_owner(
+        spec.harness, spec.connection.base_url if spec.connection else None
+    )
 
 
 def _cooling_pool(spec: SpawnSpec, model: str | None = None) -> str | None:

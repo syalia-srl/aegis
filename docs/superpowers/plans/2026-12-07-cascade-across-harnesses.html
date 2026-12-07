@@ -404,7 +404,7 @@ def pick_legs(
 <div class="verify"><b>verify</b> <code>uv run pytest tests/test_cascade.py -q</code></div>
 </details>
 
-<details class="task" id="task-6" data-state="pending"><summary><span class="n">6</span><span class="t">Cooling owner is the connection's endpoint</span><span class="s">pending</span><span class="f">src/aegis/app.py, tests/test_cascade_app.py</span></summary>
+<details class="task" id="task-6" data-state="done"><summary><span class="n">6</span><span class="t">Cooling owner is the connection's endpoint</span><span class="s">done</span><span class="f">src/aegis/app.py, tests/test_cascade_app.py</span></summary>
 <ol>
   <li>Test in <code>tests/test_cascade_app.py</code>: <code>go_spec(world)</code> with <code>connection=Connection(base_url="https://go.example/anthropic")</code>. <code>app.cascade_next</code> with "API Error: 529 Overloaded" cools <code>glm-5</code> under <code>"https://go.example/anthropic"</code> and not under <code>"claude-code"</code> (<code>app.cooling.until(owner, "glm-5", now)</code>).</li>
   <li><code>_cooling_owner</code> (<code>app.py:482</code>):

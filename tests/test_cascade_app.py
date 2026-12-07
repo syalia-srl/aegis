@@ -10,7 +10,7 @@ import pytest
 
 from aegis.cascade import Fall
 from aegis.ops import OpError
-from aegis.session import SpawnSpec
+from aegis.session import Connection, SpawnSpec
 
 from .conftest import until
 from .test_agents import World
@@ -99,9 +99,13 @@ async def test_shutdown_cancels_the_cooling_timer(tmp_path, fake_claude, fake_op
     assert released == []
 
 
+GO_URL = "https://go.example/anthropic"
+
+
 def go_spec(world) -> SpawnSpec:
-    """A claude-code cascade whose record names opencode-go: nothing sets a
-    pool before the agent's connection does (B1), so the test sets it."""
+    """A claude-code cascade on a connection's endpoint, drawing opencode-go:
+    nothing sets a pool before the agent's connection does (B1), so the test
+    sets it."""
     return SpawnSpec(
         agent="go-claude",
         model="glm-5",
@@ -110,6 +114,7 @@ def go_spec(world) -> SpawnSpec:
         cwd=world.root,
         harness="claude-code",
         cascade=("glm-5", "kimi-k3"),
+        connection=Connection(base_url=GO_URL),
         pool="opencode-go",
     )
 
@@ -138,4 +143,14 @@ async def test_a_model_fall_moves_a_pooled_cascade_to_its_next_model(world):
     assert model == "kimi-k3"
     started, g = app.start_spec(spec, guarded=False)
     assert g.may_start and started.model == "kimi-k3"
-    assert app.cooling.until("claude-code", "glm-5", time.time()) is not None
+    assert app.cooling.until(GO_URL, "glm-5", time.time(), "opencode-go") is not None
+
+
+async def test_a_model_fall_of_a_connection_cools_its_endpoint(world):
+    """The key cool writes is the connection's endpoint, not the harness: a
+    rate limit on the gateway leaves the person's own Claude sign-in free."""
+    app, spec = world.app, go_spec(world)
+    app.cascade_next(SimpleNamespace(spec=spec), "API Error: 529 Overloaded")
+    now = time.time()
+    assert app.cooling.until(GO_URL, "glm-5", now, "opencode-go") is not None
+    assert app.cooling.until("claude-code", "glm-5", now) is None

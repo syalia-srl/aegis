@@ -33,10 +33,12 @@ DETECT_TTL_S = 60.0
 
 def _draws_on(agent, model: str) -> tuple[str, str | None]:
     """The cooling keys an agent's sessions on ``model`` draw on: its
-    cooling owner and its pool. An agent names no connection yet, so both
-    are its harness's; a connection's endpoint and pool take their place
-    when the agent gains one."""
-    return cooling_owner(agent.harness, None), pool_for(agent.harness, model)
+    connection's endpoint, else its harness, and its pool. A catalogue row
+    and a session read the same keys."""
+    return (
+        cooling_owner(agent.harness, agent.base_url or None),
+        pool_for(agent.harness, model),
+    )
 
 
 class McpTest(BaseModel):
