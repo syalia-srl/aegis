@@ -135,7 +135,7 @@ details.task ol,details.task p{padding-right:4px}
 <h2 id="s1"><span class="n">S1</span>Legs in the file and the spec</h2>
 <p>No start changes here. An agent with only plain models has <code>legs == ()</code>, a spec with <code>fallbacks == ()</code>, and the same record as today.</p>
 
-<details class="task" id="task-1" data-state="doing"><summary><span class="n">1</span><span class="t"><code>Leg</code>, <code>SpawnSpec.fallbacks</code>, <code>on_leg</code>, <code>leg_specs</code></span><span class="s">doing</span><span class="f">src/aegis/session.py, tests/test_session.py</span></summary>
+<details class="task" id="task-1" data-state="done"><summary><span class="n">1</span><span class="t"><code>Leg</code>, <code>SpawnSpec.fallbacks</code>, <code>on_leg</code>, <code>leg_specs</code></span><span class="s">done</span><span class="f">src/aegis/session.py, tests/test_session.py</span></summary>
 <ol>
   <li>Tests first, in <code>tests/test_session.py</code>:
 <pre>from aegis.session import Connection, Leg, SpawnSpec
@@ -228,7 +228,7 @@ class Leg:
 <div class="verify"><b>verify</b> <code>uv run pytest tests/test_session.py -q -k "fallbacks or on_leg or leg_specs"</code>. Then <code>uv run pytest tests/test_session.py -q</code> stays green: no record changed.</div>
 </details>
 
-<details class="task" id="task-2" data-state="pending"><summary><span class="n">2</span><span class="t"><code>agent:</code> entries, <code>Agent.entries</code>, <code>Agent.legs</code>, <code>Agent.warnings</code></span><span class="s">pending</span><span class="f">src/aegis/agents.py, tests/test_agent_config.py</span></summary>
+<details class="task" id="task-2" data-state="done"><summary><span class="n">2</span><span class="t"><code>agent:</code> entries, <code>Agent.entries</code>, <code>Agent.legs</code>, <code>Agent.warnings</code></span><span class="s">done</span><span class="f">src/aegis/agents.py, tests/test_agent_config.py</span></summary>
 <ol>
   <li>Tests first, in <code>tests/test_agent_config.py</code>, over <code>agents_from({"agents": …})</code>:
 <pre>from aegis.agents import agents_from

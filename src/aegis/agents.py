@@ -13,7 +13,10 @@ a setting nobody chose, with nothing to show it was filled.
 
 ``models:`` names an ordered list instead of one ``model:``, a cascade
 (cascade.py); ``model`` is then its head, and ``model: x`` is a cascade of one.
-Every model of a cascade runs on the agent's harness.
+A plain model runs on the agent's harness. An entry ``- agent: X`` borrows X's
+engine (harness, models, connection and pool) as the cascade's next leg, and
+the legs that follow; one level only, so X's own ``agent:`` entries are not
+followed (spec 2026-12-07).
 
 Three forms name the harness: flat ``harness:``, ``provider: <harness>`` as a
 string (the Workspace's own form), and a nested ``provider:`` mapping whose
@@ -32,7 +35,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -48,7 +51,7 @@ from .quota_gate import NONE
 from . import scopes
 from .roots import CONFIG_FILE
 from .scopes import Scope
-from .session import SWITCHES, Connection, SpawnSpec
+from .session import SWITCHES, Connection, Leg, SpawnSpec
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 HARNESSES = ("claude-code", "opencode", "codex", "cursor", "pi")
@@ -109,6 +112,16 @@ class Agent:
     models: tuple[str, ...] = ()
     # Models ``models:`` listed more than once; the repeats are dropped.
     repeated: tuple[str, ...] = ()
+    # The list as written when it holds an ``agent:`` entry: the plain names
+    # and ``{agent: name}`` mappings, repeated plain names dropped. Empty for
+    # a list of plain models, which reads only ``models``.
+    entries: tuple = ()
+    # The engines ``models:`` resolves to, in order (``_with_legs``): a run of
+    # plain entries on the agent's own engine, then one leg per borrowed
+    # agent. Empty without an ``agent:`` entry.
+    legs: tuple[Leg, ...] = ()
+    # What the file or a lending agent warns about, for aegis doctor.
+    warnings: tuple[str, ...] = ()
     # A product agent's switches (session.SWITCHES, #983).
     harness_tools: bool = True
     isolated: bool = False
@@ -172,7 +185,7 @@ def _agent(name: str, raw: Any) -> Agent:
         d |= {k: v for k, v in provider.items() if k != "name"}
         if provider.get("name"):
             d["harness"] = provider["name"]
-    models, repeated, models_error = _models(d)
+    models, repeated, models_error, entries = _models(d)
     if models:
         d["model"] = models[0]
     values = {f: "" if d.get(f) in (None, "") else str(d[f]) for f in FIELDS}
@@ -228,6 +241,7 @@ def _agent(name: str, raw: Any) -> Agent:
         or conn_error,
         models=models or ((values["model"],) if values["model"] else ()),
         repeated=repeated,
+        entries=entries if any(not isinstance(e, str) for e in entries) else (),
         harness_tools=_flag(switches, "harness_tools"),
         isolated=_flag(switches, "isolated"),
         primer=_flag(switches, "primer"),
@@ -327,22 +341,49 @@ def _flag(switches: dict, key: str) -> bool:
     return v if isinstance(v, bool) else SWITCHES[key]
 
 
-def _models(d: dict) -> tuple[tuple[str, ...], tuple[str, ...], str | None]:
-    """``models:`` without repeats, the repeats, and the error that stops the
-    agent; ``((), (), None)`` when the agent gives ``model:`` alone."""
+def _models(
+    d: dict,
+) -> tuple[tuple[str, ...], tuple[str, ...], str | None, tuple]:
+    """``models:`` as the plain models without repeats, the repeats, the error
+    that stops the agent, and the list as written (``agent:`` entries kept,
+    repeated plain names dropped); ``((), (), None, ())`` when the agent gives
+    ``model:`` alone."""
     raw = d.get("models")
     if raw is None:
-        return (), (), None
+        return (), (), None, ()
     if d.get("model") not in (None, ""):
-        return (), (), "give model or models, not both"
-    if not isinstance(raw, list) or not all(isinstance(m, str) and m for m in raw):
-        return (), (), "models must be a list of model names"
+        return (), (), "give model or models, not both", ()
+    if not isinstance(raw, list):
+        return (), (), "models must be a list of model names", ()
     if not raw:
-        return (), (), "models is empty"
-    names = [str(m) for m in raw]
+        return (), (), "models is empty", ()
+    # The head stays the cascade's head for the card, the catalogue and every
+    # reader of Agent.model, so it must be a plain model (spec 2026-12-07).
+    if not isinstance(raw[0], str) or not raw[0]:
+        return (), (), "the first entry of models must be a model", ()
+    for m in raw:
+        if isinstance(m, str) and m:
+            continue
+        if (
+            isinstance(m, dict)
+            and set(m) == {"agent"}
+            and isinstance(m["agent"], str)
+            and m["agent"]
+        ):
+            continue
+        return (), (), "an entry of models is a model name or {agent: name}", ()
+    names = [str(m) for m in raw if isinstance(m, str)]
     models = tuple(dict.fromkeys(names))
     repeated = tuple(dict.fromkeys(m for i, m in enumerate(names) if m in names[:i]))
-    return models, repeated, None
+    entries: list = []
+    seen: set[str] = set()
+    for m in raw:
+        if isinstance(m, str):
+            if m in seen:
+                continue
+            seen.add(m)
+        entries.append(m)
+    return models, repeated, None, tuple(entries)
 
 
 def _keep(raw: Any) -> tuple[tuple[str, ...], str | None]:
@@ -374,11 +415,14 @@ def read_config(config_root: Path) -> dict:
 
 
 def agents_from(data: dict) -> list[Agent]:
-    """Every agent in a parsed config's ``agents:`` map."""
+    """Every agent in a parsed config's ``agents:`` map, its legs filled in
+    from the agents the file holds."""
     agents = data.get("agents")
     if not isinstance(agents, dict):
         return []
-    return [_agent(name, raw) for name, raw in agents.items()]
+    parsed = [_agent(name, raw) for name, raw in agents.items()]
+    by = {a.name: a for a in parsed}
+    return [_with_legs(a, by) for a in parsed]
 
 
 def load_agents(config_root: Path) -> list[Agent]:
@@ -409,6 +453,75 @@ def connection_of(agent: Agent) -> Connection | None:
         api_key_file=agent.api_key_file or None,
         env=tuple(agent.env.items()),
     )
+
+
+def _engine(leg: Leg) -> tuple:
+    """What makes two legs one engine: the same harness, connection and pool."""
+    return (leg.harness, leg.connection, leg.pool)
+
+
+def _own_leg(a: Agent, models: tuple[str, ...]) -> Leg:
+    """A leg on the agent's own engine, carrying ``models``."""
+    conn = connection_of(a)
+    return Leg(
+        a.name,
+        a.harness,
+        models,
+        conn,
+        (a.pool or None) if conn else None,
+        a.keep_harness_tools,
+    )
+
+
+def _with_legs(a: Agent, by: dict[str, Agent]) -> Agent:
+    """``a`` with the legs ``models:`` resolves to: a run of plain entries on
+    its own engine, then one leg per borrowed agent, adjacent equal engines
+    merged and a repeated (engine, model) pair dropped (spec 2026-12-07)."""
+    if not a.entries or a.error:
+        return a
+    raw: list[Leg] = []
+    warnings: list[str] = []
+    run: list[str] = []
+    for e in a.entries:
+        if isinstance(e, str):
+            run.append(e)
+            continue
+        if run:
+            raw.append(_own_leg(a, tuple(run)))
+            run = []
+        x = by.get(e["agent"])
+        if x is None:
+            return replace(
+                a, error=f"models names agent {e['agent']!r}, which is not in agents"
+            )
+        if x.name == a.name:
+            return replace(a, error="models names this agent itself")
+        if x.error:
+            return replace(
+                a, error=f"models names agent {x.name!r}, which cannot be spawned"
+            )
+        if x.entries and any(not isinstance(y, str) for y in x.entries):
+            warnings.append(f"{x.name}'s own agent: entries are not followed")
+        leg = _own_leg(x, x.models)
+        if _engine(leg) == _engine(_own_leg(a, ())):
+            warnings.append(
+                f"{x.name} runs on this agent's own engine; name its models directly"
+            )
+        raw.append(leg)
+    if run:
+        raw.append(_own_leg(a, tuple(run)))
+    legs: list[Leg] = []
+    seen: set[tuple] = set()
+    for leg in raw:
+        keep = tuple(m for m in leg.models if (_engine(leg), m) not in seen)
+        seen |= {(_engine(leg), m) for m in keep}
+        if not keep:
+            warnings.append(f"the leg from {leg.agent} repeats every model and is dropped")
+        elif legs and _engine(legs[-1]) == _engine(leg):
+            legs[-1] = replace(legs[-1], models=legs[-1].models + keep)
+        else:
+            legs.append(replace(leg, models=keep))
+    return replace(a, legs=tuple(legs), warnings=tuple(warnings))
 
 
 def resolve(

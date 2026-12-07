@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from aegis.agents import ConfigError, load_agents, model_suggestions, resolve
+from aegis.agents import ConfigError, agents_from, load_agents, model_suggestions, resolve
 from aegis.ops import OpError
 from aegis.queues import load_queues
 from aegis.quota_gate import pool_of
@@ -427,3 +427,96 @@ def test_a_harness_override_drops_the_connection_and_derives_the_pool(tmp_path):
 def test_an_agent_without_a_connection_resolves_none(agents, tmp_path):
     spec = resolve(agents, None, "opus", {}, tmp_path)
     assert (spec.connection, spec.pool) == (None, None)
+
+
+GO_LEG = {
+    "harness": "claude-code",
+    "model": "ds-flash",
+    "effort": "high",
+    "permission": "full",
+    "base_url": "https://go.example/anthropic",
+    "pool": "opencode-go",
+}
+OC_LEG = {
+    "harness": "opencode",
+    "models": ["opencode-go/a", "opencode-go/b"],
+    "effort": "high",
+    "permission": "full",
+}
+CC_LEG = {
+    "harness": "claude-code",
+    "effort": "high",
+    "permission": "full",
+    "base_url": "https://cc.example/provider",
+    "pool": "none",
+}
+
+
+def from_map(agents: dict) -> dict:
+    return {a.name: a for a in agents_from({"agents": agents})}
+
+
+def test_plain_models_have_no_legs():
+    a = from_map({"oc": OC_LEG})["oc"]
+    assert a.legs == () and a.models == ("opencode-go/a", "opencode-go/b")
+
+
+def test_agent_entries_become_legs_in_order():
+    s = from_map(
+        {
+            "go": GO_LEG,
+            "oc": OC_LEG,
+            "s": CC_LEG | {"models": ["sonnet", "kimi", {"agent": "go"}, {"agent": "oc"}]},
+        }
+    )["s"]
+    assert s.error is None and s.models == ("sonnet", "kimi")
+    assert [(leg.agent, leg.harness, leg.models) for leg in s.legs] == [
+        ("s", "claude-code", ("sonnet", "kimi")),
+        ("go", "claude-code", ("ds-flash",)),
+        ("oc", "opencode", ("opencode-go/a", "opencode-go/b")),
+    ]
+    assert s.legs[1].pool == "opencode-go" and s.legs[1].connection.base_url.startswith(
+        "https://go."
+    )
+    assert s.legs[0].pool == "none"
+
+
+@pytest.mark.parametrize(
+    "models, error",
+    [
+        ([{"agent": "go"}, "x"], "the first entry of models must be a model"),
+        (["x", {"agent": "nobody"}], "models names agent 'nobody', which is not in agents"),
+        (["x", {"agent": "s"}], "models names this agent itself"),
+        (["x", {"agent": "go", "model": "y"}], "an entry of models is a model name or {agent: name}"),
+    ],
+)
+def test_bad_agent_entries_stop_the_agent(models, error):
+    assert from_map({"go": GO_LEG, "s": CC_LEG | {"models": models}})["s"].error == error
+
+
+def test_a_broken_lender_stops_the_borrower():
+    bad = GO_LEG | {"effort": "huge"}
+    s = from_map({"go": bad, "s": CC_LEG | {"models": ["x", {"agent": "go"}]}})["s"]
+    assert s.error == "models names agent 'go', which cannot be spawned"
+
+
+def test_one_level_only_and_its_warning():
+    go = GO_LEG | {"model": None, "models": ["ds-flash", {"agent": "oc"}]}
+    s = from_map({"oc": OC_LEG, "go": go, "s": CC_LEG | {"models": ["x", {"agent": "go"}]}})["s"]
+    assert [leg.agent for leg in s.legs] == ["s", "go"]
+    assert "go's own agent: entries are not followed" in s.warnings[0]
+
+
+def test_adjacent_equal_engines_merge_and_repeats_drop():
+    twin = GO_LEG | {"model": "glm"}
+    s = from_map(
+        {
+            "go": GO_LEG,
+            "twin": twin,
+            "s": CC_LEG | {"models": ["x", {"agent": "go"}, {"agent": "twin"}, {"agent": "go"}]},
+        }
+    )["s"]
+    assert [(leg.agent, leg.models) for leg in s.legs] == [
+        ("s", ("x",)),
+        ("go", ("ds-flash", "glm")),
+    ]
