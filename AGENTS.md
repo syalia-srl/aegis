@@ -32,6 +32,9 @@ and evidence required by VERIFY-4. The admitting reviewer independently
 checks relevance and reproduces the cases against the final candidate.
 Refresh evidence when its bound revision, event, or artifact changes.
 
+The commands, the evidence each article records, the certificate shape and the
+host controls still missing are in `docs/constitution.md`.
+
 For judgment-based verdicts, obtain the signed independent review specified
 in VERIFY-3. For constitutional edits, show the exact old and new text and
 what the change would permit. Validate the maintainer signature under the
