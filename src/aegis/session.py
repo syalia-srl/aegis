@@ -1831,7 +1831,9 @@ class Session:
         to, until = answer
         if to is None:
             leg = self._host.cascade_leg(self)
-            if leg is not None:
+            # A handoff the agent asked for in this turn is not ours to
+            # replace: the leg is exhausted as it was before falling.
+            if leg is not None and self.continued_by != "pending":
                 i, to = leg
                 dest = self.spec.fallbacks[i]
                 self._record(

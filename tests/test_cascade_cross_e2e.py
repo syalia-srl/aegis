@@ -336,3 +336,28 @@ async def test_a_fall_waits_for_a_paused_server(world, monkeypatch):
     )
     await until(lambda: t.status not in ("pending", "running"), timeout=15)
     assert t.status == "failed" and "could not hand off" in t.error
+
+
+async def test_a_fall_does_not_overwrite_a_handoff_the_agent_asked_for(
+    world, monkeypatch
+):
+    exhaust(monkeypatch, "opencode/a")
+    reg = world.app.sessions
+    leg = reg.cascade_legs
+    asked = {"msg": "mine"}
+
+    def agent_asked_first(s):
+        s.mark_handoff_pending(asked)  # session_handoff, earlier in this turn
+        return leg(s)
+
+    monkeypatch.setattr(reg, "cascade_legs", agent_asked_first)
+    s = await world.spawn_free("hello")
+    await until(
+        lambda: any(r.startswith("cascade exhausted:") for r in world.rows(s)),
+        timeout=10,
+        what="the cascade to be exhausted",
+    )
+    assert not s.cascade_handoff
+    assert not any(
+        r.get("kind") == "cascade_handoff" for r in read_store(s.store.path)[0]
+    )
