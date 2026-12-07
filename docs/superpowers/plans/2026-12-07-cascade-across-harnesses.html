@@ -1,0 +1,710 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>aegis · plan · A cascade that crosses harnesses</title>
+<style>
+/* The house theme of docs/superpowers/specs/2026-11-21-claude-code-on-another-account-design.html */
+:root{
+  --bg:#11100e;--chrome:#0b0a09;--side:#0d0c0b;--surface:#191814;--raised:#1d1b17;--rule:#2a2721;
+  --ink:#dcd9cf;--strong:#f1ede2;--muted:#8a867b;--faint:#6f6b62;
+  --accent:#e0a872;--accent-soft:rgba(224,168,114,.16);--on-accent:#1a140d;
+  --ok:#9db07e;--err:#d9806f;--err-bg:#221512;--warn:#e0a872;--comms:#9fb4d0;
+  --font-ui:system-ui,-apple-system,'Segoe UI',sans-serif;
+  --font-prose:Georgia,serif;
+  --font-mono:ui-monospace,Menlo,monospace;
+  --r:6px;--r-lg:10px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:56px}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-ui);font-size:14px;line-height:1.5}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+code{font-family:var(--font-mono);font-size:.86em;background:var(--raised);border:1px solid var(--rule);border-radius:4px;padding:0 4px;color:var(--strong);overflow-wrap:anywhere}
+.chrome{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:14px;height:40px;padding:0 18px;background:var(--chrome);border-bottom:1px solid var(--rule);font-family:var(--font-mono);font-size:12px;color:var(--muted)}
+.chrome .tab{height:100%;display:flex;align-items:center;padding:0 14px;background:var(--bg);color:var(--strong);box-shadow:inset 0 2px 0 var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.chrome .st{margin-left:auto;display:flex;gap:10px}
+.pill{font-family:var(--font-mono);font-size:11px;border:1px solid var(--rule);border-radius:999px;padding:1px 9px;color:var(--muted);white-space:nowrap}
+.pill.acc{color:var(--accent);border-color:#5a4430}
+.wrap{display:grid;grid-template-columns:230px minmax(0,1fr);max-width:1220px;margin:0 auto}
+nav.toc{position:sticky;top:40px;align-self:start;height:calc(100vh - 40px);overflow:auto;padding:28px 10px 28px 18px;font-family:var(--font-mono);font-size:11.5px;border-right:1px solid var(--rule)}
+nav.toc a{display:block;padding:4px 8px;margin:1px 0;border-radius:var(--r);color:var(--muted)}
+nav.toc a:hover{background:var(--raised);color:var(--strong);text-decoration:none}
+nav.toc a.on{color:var(--strong);background:var(--raised);box-shadow:inset 2px 0 0 var(--accent)}
+nav.toc .sub{padding-left:20px;font-size:11px}
+main{padding:34px 46px 120px;min-width:0}
+@media (max-width:900px){.wrap{grid-template-columns:1fr}nav.toc{display:none}main{padding:24px 18px 80px}}
+h1{font-family:var(--font-mono);font-weight:500;font-size:22px;color:var(--strong);margin:0 0 6px;letter-spacing:-.01em}
+.lede{font-family:var(--font-prose);font-size:18px;color:var(--ink);max-width:72ch;margin:14px 0 0;line-height:1.55}
+h2{font-family:var(--font-mono);font-weight:500;font-size:15px;color:var(--strong);margin:52px 0 10px;padding-top:14px;border-top:1px solid var(--rule)}
+h2 .n{color:var(--accent);margin-right:10px}
+h3{font-family:var(--font-mono);font-weight:500;font-size:13px;color:var(--accent);margin:28px 0 8px}
+p,li{font-family:var(--font-prose);font-size:16px;line-height:1.6;max-width:74ch}
+li{margin:4px 0}
+.meta{font-family:var(--font-mono);font-size:11.5px;color:var(--faint);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.note{font-family:var(--font-mono);font-size:11.5px;color:var(--muted);background:var(--surface);border:1px solid var(--rule);border-radius:var(--r);padding:8px 12px;max-width:none}
+.progress{height:6px;background:var(--raised);border-radius:3px;margin:22px 0 4px;overflow:hidden}
+.progress i{display:block;height:100%;background:var(--ok);width:0}
+#count{font-family:var(--font-mono);font-size:11.5px;color:var(--muted)}
+details.task{background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-lg);margin:10px 0;padding:0 16px}
+details.task>summary{cursor:pointer;list-style:none;padding:12px 0;display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:baseline}
+details.task>summary::-webkit-details-marker{display:none}
+summary .n{font-family:var(--font-mono);color:var(--accent)}
+summary .t{color:var(--strong);font-weight:500}
+summary .f{grid-column:2;font-family:var(--font-mono);font-size:11px;color:var(--faint);overflow-wrap:anywhere}
+summary .s{font-family:var(--font-mono);font-size:11px;color:var(--muted)}
+details[data-state=doing]{border-color:var(--accent)}
+details[data-state=done] summary .s{color:var(--ok)}
+details[data-state=doing] summary .s{color:var(--accent)}
+details.task ol,details.task p{padding-right:4px}
+.verify{border-left:2px solid var(--ok);padding:6px 12px;margin:10px 0 16px;background:rgba(157,176,126,.08);font-family:var(--font-mono);font-size:12px;overflow-wrap:anywhere;max-width:none}
+.verify b{color:var(--ok);font-weight:500}
+.who{font-family:var(--font-mono);font-size:10.5px;color:var(--accent)}
+.who.q{color:var(--comms)}
+.who.u{color:var(--err)}
+.tbl{width:100%;border-collapse:collapse;margin:14px 0;font-size:13px}
+.tbl th{text-align:left;font-family:var(--font-mono);font-weight:500;font-size:11px;color:var(--faint);padding:7px 10px;border-bottom:1px solid var(--rule)}
+.tbl td{padding:9px 10px;border-bottom:1px solid var(--rule);vertical-align:top;color:var(--ink)}
+.tbl td:first-child{color:var(--strong);font-family:var(--font-mono);font-size:12px;white-space:nowrap}
+.tbl .why{color:var(--muted)}
+@media (max-width:640px){
+  .chrome .st .pill:not(.acc){display:none}
+  .chrome{gap:8px;padding:0 10px}
+  .chrome .tab{padding:0 8px}
+  .tbl thead{display:none}
+  .tbl,.tbl tbody,.tbl tr,.tbl td{display:block;width:auto}
+  .tbl tr{padding:10px 0;border-bottom:1px solid var(--rule)}
+  .tbl td{border:0;padding:2px 0}
+  .tbl td:first-child{white-space:normal;margin-bottom:2px}
+  code{overflow-wrap:anywhere}
+  details.task{padding:0 12px}
+}
+</style>
+<body>
+
+<div class="chrome">
+  <span>aegis</span>
+  <span class="tab">plan · A cascade that crosses harnesses</span>
+  <span class="st"><span class="pill acc">approved spec · not started</span><span class="pill">2026-12-07</span><span class="pill">1 PR · 14 tasks</span></span>
+</div>
+
+<div class="wrap">
+<nav class="toc" id="toc">
+  <a href="#runs">How this runs</a>
+  <a href="#s1">Slice S1 · Legs in the file and the spec</a>
+  <a class="sub" href="#task-1">1 · Leg and SpawnSpec.fallbacks</a>
+  <a class="sub" href="#task-2">2 · agent: entries and legs</a>
+  <a class="sub" href="#task-3">3 · resolve()</a>
+  <a class="sub" href="#task-4">4 · Settings doc, validate, write</a>
+  <a href="#s2">Slice S2 · Start on the first free leg</a>
+  <a class="sub" href="#task-5">5 · pick_legs</a>
+  <a class="sub" href="#task-6">6 · cooling by endpoint</a>
+  <a class="sub" href="#task-7">7 · start_spec and guard_gate</a>
+  <a href="#s3">Slice S3 · Fall by handoff</a>
+  <a class="sub" href="#task-8">8 · cascade_leg and the session</a>
+  <a class="sub" href="#task-9">9 · the handoff and its message</a>
+  <a class="sub" href="#task-10">10 · the queue task follows</a>
+  <a class="sub" href="#task-11">11 · end to end</a>
+  <a href="#s4">Slice S4 · Seen, written, shipped</a>
+  <a class="sub" href="#task-12">12 · meta, transcript, doctor</a>
+  <a class="sub" href="#task-13">13 · Settings editor</a>
+  <a class="sub" href="#task-14">14 · help, changelog, DESIGN, PR</a>
+  <a href="#departs">Where this plan departs</a>
+</nav>
+
+<main>
+<h1>A cascade that crosses harnesses: the plan</h1>
+<div class="meta"><span>docs/superpowers/plans/2026-12-07-cascade-across-harnesses.html</span><span>·</span><span>spec: docs/superpowers/specs/2026-12-07-cascade-across-harnesses-design.html</span><span>·</span><span>against pool-connection 69a882f</span></div>
+<p class="lede">One PR, four slices. <b>S1</b> parses <code>- agent: X</code> into legs and carries them on the spec. Nothing starts differently yet, and every plain <code>models:</code> list resolves byte for byte as before. <b>S2</b> makes every start pick across legs, and keys cooling by endpoint. <b>S3</b> turns an exhausted leg into a handoff to the next free one, with the queue task following it. <b>S4</b> makes it visible (card, transcript, doctor, Settings) and documented.</p>
+
+<div class="progress"><i id="bar"></i></div>
+<div id="count">0 of 14 tasks done</div>
+
+<h2 id="runs">How this runs</h2>
+<ul>
+  <li><b>Branch:</b> <code>cascade-cross-harness</code>, already created on <code>fork/pool-connection</code> (69a882f), in <code>/home/udl/proyectos/aegis-src</code>. The spec is commit <code>cf89f85</code>. Run <code>uv sync</code> once before the first test.</li>
+  <li><b>Issue before PR:</b> one issue on <code>syalia-srl/aegis</code>, filed only when the person says so. The PR's base is <code>pool-connection</code> while #1115 is open.</li>
+  <li><b>The slice is the unit of work:</b> S1 → S2 → S3 → S4, one after another (they touch the same files). Native in this session, or one <code>general</code> queue worker per slice, as the person picks (<code>know-how/running-a-plan.md</code>).</li>
+  <li><b>Code here is a hypothesis.</b> A task's tests judge it. Where the real code disagrees, follow the real code and write the departure in <a href="#departs">the last section</a>.</li>
+  <li><b>Tests:</b> each task runs only the tests in its verify block. The full suite is CI's job.</li>
+  <li><b>Review agent:</b> only S3, which changes when a turn's end completes a queue task and when a pending handoff starts after a failed turn. S1, S2 and S4 are pinned by their tests.</li>
+  <li><b>Commits:</b> one per task, conventional, <code>git commit -- &lt;paths&gt;</code>, ending with the attribution line.</li>
+</ul>
+
+<h2 id="s1"><span class="n">S1</span>Legs in the file and the spec</h2>
+<p>No start changes here. An agent with only plain models has <code>legs == ()</code>, a spec with <code>fallbacks == ()</code>, and the same record as today.</p>
+
+<details class="task" id="task-1" data-state="pending"><summary><span class="n">1</span><span class="t"><code>Leg</code>, <code>SpawnSpec.fallbacks</code>, <code>on_leg</code>, <code>leg_specs</code></span><span class="s">pending</span><span class="f">src/aegis/session.py, tests/test_session.py</span></summary>
+<ol>
+  <li>Tests first, in <code>tests/test_session.py</code>:
+<pre>from aegis.session import Connection, Leg, SpawnSpec
+
+GO = Leg(agent="go-sonnet", harness="claude-code", models=("ds-flash",),
+         connection=Connection(base_url="https://go.example/anthropic"),
+         pool="opencode-go")
+OC = Leg(agent="opencode", harness="opencode", models=("opencode-go/a", "opencode-go/b"),
+         connection=None, pool=None)
+
+def base_spec(tmp_path, **kw):
+    return SpawnSpec(agent="surgeon", model="sonnet", effort="high", permission="full",
+                     cwd=tmp_path, harness="claude-code", cascade=("sonnet", "kimi"), **kw)
+
+def test_a_spec_without_fallbacks_records_no_key(tmp_path):
+    assert "fallbacks" not in base_spec(tmp_path).record()
+
+def test_fallbacks_round_trip_through_the_record(tmp_path):
+    spec = base_spec(tmp_path, fallbacks=(GO, OC))
+    back = SpawnSpec.from_record(spec.record(), tmp_path)
+    assert back.fallbacks == (GO, OC)
+
+def test_on_leg_takes_the_engine_and_keeps_the_role(tmp_path):
+    spec = base_spec(tmp_path, priming="be careful", fallbacks=(GO, OC))
+    moved = spec.on_leg(0)
+    assert (moved.harness, moved.model, moved.cascade) == ("claude-code", "ds-flash", ("ds-flash",))
+    assert moved.connection == GO.connection and moved.pool == "opencode-go"
+    assert moved.fallbacks == (OC,)
+    assert (moved.agent, moved.priming, moved.permission) == ("surgeon", "be careful", "full")
+    assert spec.on_leg(1, model="opencode-go/b").model == "opencode-go/b"
+
+def test_leg_specs_lists_the_spec_then_each_leg(tmp_path):
+    spec = base_spec(tmp_path, fallbacks=(GO, OC))
+    assert [s.harness for s in spec.leg_specs()] == ["claude-code", "claude-code", "opencode"]
+    assert base_spec(tmp_path).leg_specs() == (base_spec(tmp_path),)</pre></li>
+  <li>Implement beside <code>Connection</code> (<code>session.py:~285</code>):
+<pre>@dataclass(frozen=True)
+class Leg:
+    """One engine of a cascade after the first: the agent that lends it, its
+    harness, models, connection and pool (spec 2026-12-07)."""
+    agent: str
+    harness: str
+    models: tuple[str, ...]
+    connection: Connection | None = None
+    pool: str | None = None
+    keep_harness_tools: tuple[str, ...] = ()
+
+    def record(self) -> dict:
+        d = {"agent": self.agent, "harness": self.harness, "models": list(self.models)}
+        if self.connection:
+            d["connection"] = self.connection.record()
+        if self.pool:
+            d["pool"] = self.pool
+        if self.keep_harness_tools:
+            d["keep_harness_tools"] = list(self.keep_harness_tools)
+        return d
+
+    @classmethod
+    def from_record(cls, d: Any) -> "Leg | None":
+        if not isinstance(d, dict) or not d.get("harness") or not d.get("models"):
+            return None
+        return cls(
+            agent=str(d.get("agent") or ""),
+            harness=str(d["harness"]),
+            models=tuple(str(m) for m in d["models"]),
+            connection=Connection.from_record(d.get("connection")),
+            pool=d.get("pool") or None,
+            keep_harness_tools=tuple(d.get("keep_harness_tools") or ()),
+        )</pre>
+  On <code>SpawnSpec</code>: <code>fallbacks: tuple[Leg, ...] = ()</code> next to <code>cascade</code>. <code>record()</code> adds <code>if self.fallbacks: d["fallbacks"] = [l.record() for l in self.fallbacks]</code>, and <code>from_record</code> reads <code>fallbacks=tuple(l for x in d.get("fallbacks") or () if (l := Leg.from_record(x)))</code>. Then:
+<pre>    def on_leg(self, i: int, model: str | None = None) -> "SpawnSpec":
+        """This spec moved onto its i-th fallback: that leg's engine and
+        models, the legs after it, and this spec's role."""
+        leg = self.fallbacks[i]
+        return dataclasses.replace(
+            self,
+            harness=leg.harness,
+            model=model or leg.models[0],
+            cascade=leg.models,
+            connection=leg.connection,
+            pool=leg.pool,
+            keep_harness_tools=leg.keep_harness_tools,
+            fallbacks=self.fallbacks[i + 1 :],
+        )
+
+    def leg_specs(self) -> tuple["SpawnSpec", ...]:
+        """This spec, then the spec on each of its fallbacks, in order."""
+        return (self, *(self.on_leg(i) for i in range(len(self.fallbacks))))</pre></li>
+</ol>
+<div class="verify"><b>verify</b> <code>uv run pytest tests/test_session.py -q -k "fallbacks or on_leg or leg_specs"</code>. Then <code>uv run pytest tests/test_session.py -q</code> stays green: no record changed.</div>
+</details>
+
+<details class="task" id="task-2" data-state="pending"><summary><span class="n">2</span><span class="t"><code>agent:</code> entries, <code>Agent.entries</code>, <code>Agent.legs</code>, <code>Agent.warnings</code></span><span class="s">pending</span><span class="f">src/aegis/agents.py, tests/test_agent_config.py</span></summary>
+<ol>
+  <li>Tests first, in <code>tests/test_agent_config.py</code>, over <code>agents_from({"agents": …})</code>:
+<pre>from aegis.agents import agents_from
+
+GO = {"harness": "claude-code", "model": "ds-flash", "effort": "high", "permission": "full",
+      "base_url": "https://go.example/anthropic", "pool": "opencode-go"}
+OC = {"harness": "opencode", "models": ["opencode-go/a", "opencode-go/b"],
+      "effort": "high", "permission": "full"}
+CC = {"harness": "claude-code", "effort": "high", "permission": "full",
+      "base_url": "https://cc.example/provider", "pool": "none"}
+
+def by_name(agents):
+    return {a.name: a for a in agents_from({"agents": agents})}
+
+def test_plain_models_have_no_legs():
+    a = by_name({"oc": OC})["oc"]
+    assert a.legs == () and a.models == ("opencode-go/a", "opencode-go/b")
+
+def test_agent_entries_become_legs_in_order():
+    s = by_name({"go": GO, "oc": OC,
+                 "s": CC | {"models": ["sonnet", "kimi", {"agent": "go"}, {"agent": "oc"}]}})["s"]
+    assert s.error is None and s.models == ("sonnet", "kimi")
+    assert [(l.agent, l.harness, l.models) for l in s.legs] == [
+        ("s", "claude-code", ("sonnet", "kimi")),
+        ("go", "claude-code", ("ds-flash",)),
+        ("oc", "opencode", ("opencode-go/a", "opencode-go/b")),
+    ]
+    assert s.legs[1].pool == "opencode-go" and s.legs[1].connection.base_url.startswith("https://go.")
+    assert s.legs[0].pool == "none"
+
+@pytest.mark.parametrize("models, error", [
+    ([{"agent": "go"}, "x"], "the first entry of models must be a model"),
+    (["x", {"agent": "nobody"}], "models names agent 'nobody', which is not in agents"),
+    (["x", {"agent": "s"}], "models names this agent itself"),
+    (["x", {"agent": "go", "model": "y"}], "an entry of models is a model name or {agent: name}"),
+])
+def test_bad_agent_entries_stop_the_agent(models, error):
+    assert by_name({"go": GO, "s": CC | {"models": models}})["s"].error == error
+
+def test_a_broken_lender_stops_the_borrower():
+    bad = GO | {"effort": "huge"}
+    s = by_name({"go": bad, "s": CC | {"models": ["x", {"agent": "go"}]}})["s"]
+    assert s.error == "models names agent 'go', which cannot be spawned"
+
+def test_one_level_only_and_its_warning():
+    go = GO | {"model": None, "models": ["ds-flash", {"agent": "oc"}]}
+    s = by_name({"oc": OC, "go": go, "s": CC | {"models": ["x", {"agent": "go"}]}})["s"]
+    assert [l.agent for l in s.legs] == ["s", "go"]
+    assert "go's own agent: entries are not followed" in s.warnings[0]
+
+def test_adjacent_equal_engines_merge_and_repeats_drop():
+    twin = GO | {"model": "glm"}
+    s = by_name({"go": GO, "twin": twin,
+                 "s": CC | {"models": ["x", {"agent": "go"}, {"agent": "twin"}, {"agent": "go"}]}})["s"]
+    assert [(l.agent, l.models) for l in s.legs] == [("s", ("x",)), ("go", ("ds-flash", "glm"))]</pre></li>
+  <li><code>_models(d)</code> accepts <code>str</code> or a dict whose only key is <code>agent</code> with a non-empty string. It returns a fourth value, <code>entries</code>: the list as written, without repeated plain names. <code>models</code> stays the plain names only. The error strings are the ones the tests name. "the first entry of models must be a model" is checked before the others.</li>
+  <li><code>Agent</code> gains <code>entries: tuple = ()</code> (the written list, set only when <code>models:</code> holds an <code>agent:</code> entry), <code>legs: tuple[Leg, ...] = ()</code> and <code>warnings: tuple[str, ...] = ()</code>. <code>_agent</code> fills <code>entries</code>. The head check (<code>d["model"] = models[0]</code>) is unchanged, because the head is plain.</li>
+  <li><code>agents_from</code> runs a second pass, <code>_with_legs(a, by)</code>, over every agent with <code>entries</code>:
+<pre>def _engine(l: Leg) -> tuple:
+    return (l.harness, l.connection, l.pool)
+
+def _own_leg(a: Agent, models: tuple[str, ...]) -> Leg:
+    conn = connection_of(a)
+    return Leg(a.name, a.harness, models, conn, (a.pool or None) if conn else None,
+               a.keep_harness_tools)
+
+def _with_legs(a: Agent, by: dict[str, Agent]) -> Agent:
+    if not a.entries or a.error:
+        return a
+    raw: list[Leg] = []
+    warnings: list[str] = []
+    run: list[str] = []
+    for e in a.entries:
+        if isinstance(e, str):
+            run.append(e)
+            continue
+        if run:
+            raw.append(_own_leg(a, tuple(run)))
+            run = []
+        x = by.get(e["agent"])
+        if x is None:
+            return replace(a, error=f"models names agent {e['agent']!r}, which is not in agents")
+        if x.name == a.name:
+            return replace(a, error="models names this agent itself")
+        if x.error:
+            return replace(a, error=f"models names agent {x.name!r}, which cannot be spawned")
+        if x.entries and any(not isinstance(y, str) for y in x.entries):
+            warnings.append(f"{x.name}'s own agent: entries are not followed")
+        leg = _own_leg(x, x.models)
+        if _engine(leg) == _engine(_own_leg(a, ())):
+            warnings.append(f"{x.name} runs on this agent's own engine; name its models directly")
+        raw.append(leg)
+    if run:
+        raw.append(_own_leg(a, tuple(run)))
+    legs: list[Leg] = []
+    seen: set[tuple] = set()
+    for leg in raw:
+        keep = tuple(m for m in leg.models if (_engine(leg), m) not in seen)
+        seen |= {(_engine(leg), m) for m in keep}
+        if not keep:
+            warnings.append(f"the leg from {leg.agent} repeats every model and is dropped")
+        elif legs and _engine(legs[-1]) == _engine(leg):
+            legs[-1] = replace(legs[-1], models=legs[-1].models + keep)
+        else:
+            legs.append(replace(leg, models=keep))
+    return replace(a, legs=tuple(legs), warnings=tuple(warnings))</pre>
+  <code>replace</code> is <code>dataclasses.replace</code>. <code>Leg</code> is imported from <code>.session</code> beside <code>Connection</code>. <code>connection_of</code> is the existing function (<code>agents.py:401</code>), so it moves above <code>_with_legs</code> or is called late.</li>
+</ol>
+<div class="verify"><b>verify</b> <code>uv run pytest tests/test_agent_config.py -q</code>. Every existing case stays green, and the new ones pass.</div>
+</details>
+
+<details class="task" id="task-3" data-state="pending"><summary><span class="n">3</span><span class="t"><code>resolve()</code> carries the legs</span><span class="s">pending</span><span class="f">src/aegis/agents.py, tests/test_agent_config.py</span></summary>
+<ol>
+  <li>Tests: an agent with legs resolves to <code>cascade == legs[0].models</code> and <code>fallbacks == legs[1:]</code>, with the agent's connection and pool. An override of <code>model</code> or <code>harness</code> gives <code>cascade == ()</code> and <code>fallbacks == ()</code>. A plain agent's <code>SpawnSpec</code> equals what it was (compare to a spec built by hand as in the existing resolve tests). A head leg of one model still gets <code>cascade == (model,)</code> when there are fallbacks, so <code>start_spec</code> picks.</li>
+  <li>In <code>resolve()</code> (<code>agents.py:452-468</code>):
+<pre>    own = not {"model", "harness"} & set(overridden)
+    if own and agent.legs:
+        cascade, fallbacks = agent.legs[0].models, agent.legs[1:]
+    else:
+        cascade = agent.models if own and len(agent.models) > 1 else ()
+        fallbacks = ()
+    ...
+        cascade=cascade,
+        fallbacks=fallbacks,</pre></li>
+</ol>
+<div class="verify"><b>verify</b> <code>uv run pytest tests/test_agent_config.py tests/test_policy_spawn.py -q</code></div>
+</details>
+
+<details class="task" id="task-4" data-state="pending"><summary><span class="n">4</span><span class="t">Settings doc, <code>validate</code> and the writer keep <code>agent:</code> entries</span><span class="s">pending</span><span class="f">src/aegis/config.py, tests/test_config_write.py, tests/test_config_coverage.py</span></summary>
+<ol>
+  <li>Tests first, in <code>tests/test_config_write.py</code>: a file whose agent has <code>models: [sonnet, {agent: go}]</code>. Load it with <code>doc_from</code>, save it unchanged with the writer, and the file is byte-identical. Move <code>{agent: go}</code> above <code>kimi</code> in the doc, save, and the YAML reads <code>models: [sonnet, {agent: go}, kimi]</code> (block or flow style as the file had it). Second test: <code>validate</code> on a doc whose agent names <code>{agent: go}</code> with <code>go</code> also in the doc gives no finding, and with <code>go</code> absent gives the error of task 2 on <code>agents.s</code>.</li>
+  <li><code>AgentRef(BaseModel)</code>: <code>model_config = {"extra": "forbid"}</code>, <code>agent: str</code>. <code>AgentDoc.models: list[str | AgentRef]</code>.</li>
+  <li><code>doc_from</code> (<code>config.py:895</code>): <code>models=list(a.entries) if a.entries else (list(a.models) if len(a.models) &gt; 1 else [])</code>.</li>
+  <li><code>validate</code> (<code>config.py:1297</code>): parse the agent <b>among all of the doc's agents</b>, so that a leg can find its lender:
+<pre>    raws = {d.name: d.model_dump(exclude={"name", "models" if not d.models else "model"})
+            for d in doc.agents if d.name.strip()}
+    parsed = {x.name: x for x in agents_from({"agents": raws})}
+    ...
+        agent = parsed.get(a.name)          # instead of (agent,) = agents_from(...)
+        if agent is not None and agent.error:</pre>
+  The dump turns an <code>AgentRef</code> into <code>{"agent": name}</code>, which is what <code>_models</code> reads.</li>
+  <li><code>_set_agent</code> (<code>config.py:1459</code>): <code>_put(holder, "models", [m if isinstance(m, str) else {"agent": m.agent} for m in a.models])</code>. A list equal to the file's is not rewritten (check what <code>_put</code> compares; if it compares by value, a <code>CommentedMap</code> equals a dict).</li>
+</ol>
+<div class="verify"><b>verify</b> <code>uv run pytest tests/test_config_write.py tests/test_config_coverage.py tests/test_config*.py -q</code></div>
+</details>
+
+<h2 id="s2"><span class="n">S2</span>Start on the first free leg</h2>
+<p>After this slice, a spawn or a queue worker of <code>surgeon</code> starts on OpenCode Go when Command Code is cooling, without failing a turn. Nothing falls mid-turn across engines yet.</p>
+
+<details class="task" id="task-5" data-state="pending"><summary><span class="n">5</span><span class="t"><code>cascade.pick_legs</code></span><span class="s">pending</span><span class="f">src/aegis/cascade.py, tests/test_cascade.py</span></summary>
+<ol>
+  <li>Tests in <code>tests/test_cascade.py</code>: two candidates <code>(models, owner, gate, pool_of)</code>. The first is all cooling and the second free, which answers <code>(1, its first model, "")</code>. All cooling answers <code>(None, None, why)</code>, with <code>why</code> naming the earliest end across both. The first free answers index 0. <code>pick</code>'s existing tests stay unchanged.</li>
+  <li>Split <code>pick</code>'s loop into <code>_scan(models, after, owner, gate, cooling, now, pool_of) -&gt; tuple[str | None, list[float]]</code>. <code>pick</code> keeps its signature and message and calls <code>_scan</code>. Add:
+<pre>Candidate = tuple[Sequence[str], str, Callable[[str], Gate], Callable[[str], str | None]]
+
+def pick_legs(
+    legs: Sequence[Candidate], cooling: Cooling, now: float
+) -> tuple[int | None, str | None, str]:
+    """The first leg, in order, with a model that is neither cooling nor
+    gated, and that model; or None and why, naming when the first of any
+    leg is free again (spec 2026-12-07)."""
+    frees: list[float] = []
+    for i, (models, owner, gate, pool_of) in enumerate(legs):
+        model, f = _scan(models, -1, owner, gate, cooling, now, pool_of)
+        if model is not None:
+            return i, model, ""
+        frees += f
+    why = "every model in the cascade is cooling or gated"
+    if frees:
+        why += f"; the first is free again at {_clock(min(frees))}"
+    return None, None, why</pre></li>
+</ol>
+<div class="verify"><b>verify</b> <code>uv run pytest tests/test_cascade.py -q</code></div>
+</details>
+
+<details class="task" id="task-6" data-state="pending"><summary><span class="n">6</span><span class="t">Cooling owner is the connection's endpoint</span><span class="s">pending</span><span class="f">src/aegis/app.py, tests/test_cascade_app.py</span></summary>
+<ol>
+  <li>Test in <code>tests/test_cascade_app.py</code>: <code>go_spec(world)</code> with <code>connection=Connection(base_url="https://go.example/anthropic")</code>. <code>app.cascade_next</code> with "API Error: 529 Overloaded" cools <code>glm-5</code> under <code>"https://go.example/anthropic"</code> and not under <code>"claude-code"</code> (<code>app.cooling.until(owner, "glm-5", now)</code>).</li>
+  <li><code>_cooling_owner</code> (<code>app.py:482</code>):
+<pre>def _cooling_owner(spec: SpawnSpec) -> str:
+    """The owner a session's model falls are written and read under: its
+    connection's endpoint, else its harness (cascade.cooling_owner)."""
+    return cooling_owner(spec.harness, spec.connection.base_url if spec.connection else None)</pre>
+  Check <code>config_ops.py</code>'s use of <code>cooling_owner</code> (catalogue <code>latest</code>). It should already pass the agent's <code>base_url</code>, so a catalogue row and a session now read the same key. If it does not, align it in this task.</li>
+</ol>
+<div class="verify"><b>verify</b> <code>uv run pytest tests/test_cascade_app.py tests/test_cascade.py -q</code></div>
+</details>
+
+<details class="task" id="task-7" data-state="pending"><summary><span class="n">7</span><span class="t"><code>start_spec</code> and <code>queues.guard_gate</code> walk the legs</span><span class="s">pending</span><span class="f">src/aegis/app.py, src/aegis/queues.py, tests/test_cascade_app.py</span></summary>
+<ol>
+  <li>Tests in <code>tests/test_cascade_app.py</code>, with a second config in that file:
+<pre>CROSS = """\
+default_agent: free
+agents:
+  free:
+    harness: opencode
+    models: [opencode/a, {agent: claude}]
+    effort: high
+    permission: full
+  claude:
+    harness: claude-code
+    model: sonnet
+    effort: high
+    permission: full
+queues:
+  general: {agent: free}
+"""</pre>
+  (a) A spawn of <code>free</code> with <code>opencode/a</code> cooling starts on <code>claude-code</code> / <code>sonnet</code>, keeps <code>agent == "free"</code>, and has <code>fallbacks == ()</code>. (b) With <code>opencode/a</code> and <code>sonnet</code> (under <code>"claude-code"</code>) both cooling, the spawn is refused with <code>quota_closed</code>. (c) With nothing cooling it starts on <code>opencode/a</code> with <code>fallbacks</code> holding the <code>claude</code> leg.</li>
+  <li><code>App.start_spec</code> (<code>app.py:1341-1353</code>):
+<pre>        if spec.model not in spec.cascade:
+            return spec, gate(spec.model)
+        specs = spec.leg_specs()
+        i, model, why = pick_legs(
+            [
+                (s.cascade, _cooling_owner(s), (lambda m, s=s: self.quota_guard(s, queue, m)
+                 if guarded else Gate("open")), (lambda m, s=s: _cooling_pool(s, m)))
+                for s in specs
+            ],
+            self.cooling,
+            time.time(),
+        )
+        if i is None:
+            return spec, Gate("closed", why)
+        return dataclasses.replace(specs[i], model=model), Gate("open")</pre>
+  As today, every start re-checks from the top of each leg (<code>pick(…, -1, …)</code>). The nested <code>gate</code> is removed. Its body is the lambda.</li>
+  <li><code>queues.guard_gate</code> (<code>queues.py:475</code>): loop <code>for s in spec.leg_specs(): for m in (s.cascade if s.model in s.cascade else (s.model,)): g = guard(s, name, m)</code>, with the same open-on-first and first-closed answer.</li>
+</ol>
+<div class="verify"><b>verify</b> <code>uv run pytest tests/test_cascade_app.py tests/test_cascade_e2e.py tests/test_queues.py -q</code>. The e2e file stays green unchanged.</div>
+</details>
+
+<h2 id="s3"><span class="n">S3</span>Fall by handoff</h2>
+<p>The one slice that changes when a turn's end completes a queue task and when a pending handoff starts after a failed turn. Send a review agent over its diff, against the spec's sections 07 and 10.</p>
+
+<details class="task" id="task-8" data-state="pending"><summary><span class="n">8</span><span class="t"><code>App.cascade_leg</code> and the session's handoff branch</span><span class="s">pending</span><span class="f">src/aegis/app.py, src/aegis/registry.py, src/aegis/session.py, tests/test_cascade_app.py</span></summary>
+<ol>
+  <li>Tests in <code>tests/test_cascade_app.py</code> with the <code>CROSS</code> world from task 7. Build <code>spec</code> by resolving <code>free</code> (or via a spawn). Then <code>app.cascade_leg(SimpleNamespace(spec=spec, workflow=None))</code> is <code>(0, "sonnet")</code>. With <code>workflow={"run": "r1"}</code> it is <code>None</code>. With <code>sonnet</code> cooling under <code>"claude-code"</code> it is <code>None</code>. A spec with <code>fallbacks=()</code> gives <code>None</code>.</li>
+  <li><code>App.cascade_leg</code>, beside <code>cascade_next</code>:
+<pre>    def cascade_leg(self, s) -> tuple[int, str] | None:
+        """A cascade's current leg is exhausted: the first later leg with a
+        model free now, as (index into spec.fallbacks, model), or None. A
+        workflow node never leaves its leg (spec 2026-12-07, decisions)."""
+        spec = s.spec
+        if not spec.fallbacks or getattr(s, "workflow", None):
+            return None
+        specs = spec.leg_specs()[1:]
+        i, model, _ = pick_legs(
+            [
+                (x.cascade, _cooling_owner(x),
+                 (lambda m, x=x: self.gate(x.owner, pool_of(x, m), m)),
+                 (lambda m, x=x: _cooling_pool(x, m)))
+                for x in specs
+            ],
+            self.cooling,
+            time.time(),
+        )
+        return None if i is None else (i, model)</pre>
+  Registry: <code>self.cascade_legs = None</code> beside <code>self.cascade</code> (<code>registry.py:194</code>), a method <code>cascade_leg(session)</code> that calls it or answers <code>None</code>, and <code>reg.cascade_legs = self.cascade_leg</code> beside <code>reg.cascade = …</code> (<code>app.py:743</code>).</li>
+  <li><code>Session</code>: a plain attribute <code>self.cascade_handoff = False</code> in <code>__init__</code>. It is not persisted: after a restart a pending cascade handoff behaves as an ordinary pending one. In <code>_cascade</code> (<code>session.py:1791</code>), replace the <code>to is None</code> branch:
+<pre>        to, until = answer
+        if to is None:
+            leg = self._host.cascade_leg(self)
+            if leg is not None:
+                i, to = leg
+                dest = self.spec.fallbacks[i]
+                self._record({
+                    "kind": "cascade_handoff", "from": model,
+                    "harness": self.spec.harness, "to_agent": dest.agent,
+                    "to_harness": dest.harness, "to": to, "error": error,
+                    "until": until,
+                })
+                self.cascade_handoff = True
+                self.mark_handoff_pending(
+                    {"cascade": {"leg": i, "model": to, "error": error}}
+                )
+                return False  # the turn ends failed; the handoff starts after it
+            self.cascade_exhausted = True
+            self._record({"kind": "cascade_exhausted", "error": error})
+            return False</pre></li>
+  <li><code>registry._pending_handoff</code> (<code>registry.py:319</code>): a cascade handoff starts after the failed turn that asked for it.
+<pre>        cascade = isinstance(s.handoff_pending, dict) and "cascade" in s.handoff_pending
+        if s.standing.get("turn_error") and not cascade:
+            self.call_off_pending(s, "the turn that asked for it failed")</pre></li>
+</ol>
+<div class="verify"><b>verify</b> <code>uv run pytest tests/test_cascade_app.py tests/test_cascade_e2e.py -q</code>. The existing e2e cases have no fallbacks and stay green.</div>
+</details>
+
+<details class="task" id="task-9" data-state="pending"><summary><span class="n">9</span><span class="t">The handoff on the leg, and its first message</span><span class="s">pending</span><span class="f">src/aegis/app.py, src/aegis/agent_ops.py, tests/test_handoff_opening.py</span></summary>
+<ol>
+  <li>Unit tests in a new <code>tests/test_handoff_opening.py</code> (no test file calls <code>handoff_opening</code> directly today):
+    <ul>
+      <li><code>handoff_opening("old-1", None, "tail text", first="do the thing", instruction="go")</code> holds <code>"Its first message:\n\ndo the thing"</code> before <code>"Its last turns:"</code>, and ends with <code>"What to do now:\n\ngo"</code>.</li>
+      <li><code>first_message(entries)</code> returns the first <code>user</code> entry as <code>spawn_tail</code> renders it, cut to <code>SPAWN_TAIL_CHARS</code>, or <code>""</code>.</li>
+      <li><code>CASCADE_HANDOFF.format(...)</code> names the handle twice and holds <code>"peer_read target=old-1 last=200 tools=true"</code>.</li>
+    </ul></li>
+  <li><code>agent_ops.py</code>:
+<pre>CASCADE_HANDOFF = (
+    "The previous model, {from_model} on {from_harness}, failed with: {error}. "
+    "No model on that engine is free, so this session continues the task on "
+    "{harness}/{model}. {handle} could not write you a brief: what follows is "
+    "its first message and its last turns. If anything you need is missing "
+    "(what was decided, which files changed, what was already tried or "
+    "failed), read it with peer_read target={handle} last=200 tools=true "
+    "before you act, and do not redo work it already did. Then continue the "
+    "task from where it stopped."
+)
+
+def first_message(entries: list[dict]) -> str:
+    """The session's first user message as peer_read renders it, cut to
+    SPAWN_TAIL_CHARS: a cascade handoff's task (spec 2026-12-07)."""
+    e = next((e for e in entries if e["kind"] == "user"), None)
+    text = _render(e, False) if e else ""
+    return (text or "")[:SPAWN_TAIL_CHARS]</pre>
+  <code>handoff_opening</code> gains <code>first: str | None = None</code>, appended after <code>carried</code> and before the brief as <code>"Its first message:\n\n" + first</code>, only when <code>first</code> is not already inside <code>tail</code>.</li>
+  <li><code>App.start_pending_handoff</code> (<code>app.py:2878</code>):
+<pre>        params = dict(old.handoff_pending or {})
+        fall = params.pop("cascade", None)
+        params = HandoffParams(**params)
+        try:
+            caller = Caller("agent", old.log_id)
+            await self._start_handoff(old, params, capped=True, caller=caller, fall=fall)
+        except OpError as e:
+            self.sessions.call_off_pending(old, f"did not start: {e.message}")</pre></li>
+  <li><code>_start_handoff(old, p, capped, caller, fall: dict | None = None)</code>:
+    <ul>
+      <li>the spec: <code>old.spec.on_leg(fall["leg"], model=fall["model"])</code> when <code>fall</code>, else <code>self._handoff_spec(old, p, capped)</code>, then the same <code>dataclasses.replace(…, continues=…, spawned_from=None, group=…)</code>. The far branch is skipped when <code>fall</code> is set, because a leg is local.</li>
+      <li>after <code>reg.spawn</code> and <code>carry</code>: <code>if fall and reg.queues is not None: reg.queues.move_worker(old.log_id, s.log_id)</code> (task 10), then <code>old.cascade_handoff = False</code>.</li>
+      <li>the prompt: <code>first=first_message(old.entries()) if fall else None</code>, and <code>instruction=CASCADE_HANDOFF.format(from_model=old.spec.model, from_harness=old.spec.harness, error=fall["error"], harness=spec.harness, model=spec.model, handle=old.handle) if fall else p.msg</code>.</li>
+    </ul></li>
+</ol>
+<div class="verify"><b>verify</b> <code>uv run pytest tests/test_handoff_opening.py -q</code>, plus <code>uv run pytest tests/test_handoff_tool.py tests/test_handoff_lock.py tests/test_autohandoff.py -q</code>, which must stay green.</div>
+</details>
+
+<details class="task" id="task-10" data-state="pending"><summary><span class="n">10</span><span class="t">The queue task follows, or fails with the reason</span><span class="s">pending</span><span class="f">src/aegis/queues.py, src/aegis/registry.py</span></summary>
+<ol>
+  <li><code>Queues</code>:
+<pre>    def move_worker(self, old: str, new: str) -> bool:
+        """A cascade handoff (spec 2026-12-07): the task ``old`` runs is run
+        by ``new`` from now on. True when a task moved."""
+        t = self.task_of_worker(old)
+        if t is None:
+            return False
+        t.worker = new
+        self._log(t, "moved")
+        return True
+
+    def fail_worker(self, log_id: str, why: str) -> None:
+        if (t := self.task_of_worker(log_id)) is not None:
+            self._fail(t, why)</pre>
+  <code>turn_ended</code> (<code>queues.py:620</code>) returns at once when <code>getattr(s, "cascade_handoff", False)</code>.</li>
+  <li>Registry, so a called-off fall never leaves a task running:
+    <ul>
+      <li><code>call_off_pending(s, why)</code>: when <code>s.cascade_handoff</code>, clear it, <code>s.report({"kind": "cascade_exhausted", "error": why})</code>, and <code>self.queues.fail_worker(s.log_id, f"the cascade could not hand off: {why}")</code>.</li>
+      <li><code>_call_off_handoff(old, new, why)</code>: after <code>carry(new, old)</code>, <code>if self.queues is not None and self.queues.move_worker(new.log_id, old.log_id): self.queues.fail_worker(old.log_id, f"the cascade's new session did not take over: {why}")</code>. For an ordinary handoff, <code>new</code> runs no task and this is a no-op.</li>
+    </ul></li>
+</ol>
+<div class="verify"><b>verify</b> <code>uv run pytest tests/test_queues.py tests/test_handoff_tool.py tests/test_handoff_lock.py tests/test_autohandoff.py -q</code>. The behaviour is proven end to end in task 11.</div>
+</details>
+
+<details class="task" id="task-11" data-state="pending"><summary><span class="n">11</span><span class="t">End to end: a fall from OpenCode to Claude Code</span><span class="s">pending</span><span class="f">tests/test_cascade_cross_e2e.py</span></summary>
+<ol>
+  <li>New file, reusing <code>CascadeWorld</code>, <code>exhaust</code> and <code>model_of</code> from <code>tests/test_cascade_e2e.py</code>, with the <code>CROSS</code> config of task 7.
+<pre>async def test_an_exhausted_leg_hands_off_to_the_next_engine(world, monkeypatch):
+    exhaust(monkeypatch, "opencode/a")
+    old = await world.spawn_free("fix the login bug")
+    await until(lambda: old.continued_by not in (None, "pending", "starting"),
+                timeout=10, what="the handoff to start")
+    recs = read_store(old.store.path)[0]
+    fell = [r for r in recs if r.get("kind") == "cascade_handoff"]
+    assert fell and fell[0]["to_harness"] == "claude-code" and fell[0]["to"] == "sonnet"
+    new = world.session(old.continued_by)
+    assert (new.spec.harness, new.spec.model, new.spec.agent) == ("claude-code", "sonnet", "free")
+    assert new.spec.fallbacks == () and new.spec.continues == old.log_id
+    first = world.sends(new)[0]
+    assert "fix the login bug" in first
+    assert f"peer_read target={old.handle} last=200 tools=true" in first
+    await world.turn_ended(new)
+    await until(lambda: world.app.sessions.sessions.get(old.log_id) is None,
+                timeout=10, what="the old session to be archived")
+
+async def test_a_queue_task_follows_the_fall_and_completes(world, monkeypatch):
+    exhaust(monkeypatch, "opencode/a")
+    q = world.app.queues
+    t = await asyncio.wait_for(q.enqueue("general", "hello", False, None, str(world.root)), 3)
+    first = await until_value(lambda: t.worker)
+    await until(lambda: t.status not in ("pending", "running"), timeout=15)
+    assert t.status == "completed", (t.status, t.error)
+    assert t.worker != first and model_of(world, t.worker) == "sonnet"
+
+async def test_a_called_off_fall_fails_the_task_with_its_reason(world, monkeypatch):
+    exhaust(monkeypatch, "opencode/a")
+    reg, spawn = world.app.sessions, world.app.sessions.spawn
+    async def refuse(spec, *a, **k):
+        if spec.harness == "claude-code":
+            raise OSError("no such binary")
+        return await spawn(spec, *a, **k)
+    monkeypatch.setattr(reg, "spawn", refuse)
+    t = await asyncio.wait_for(world.app.queues.enqueue("general", "hello", False, None, str(world.root)), 3)
+    await until(lambda: t.status not in ("pending", "running"), timeout=15)
+    assert t.status == "failed" and "could not hand off" in t.error</pre>
+  <code>conftest.until</code> returns nothing, so the file defines <code>async def until_value(f, timeout=10): await until(lambda: f(), timeout); return f()</code>. It also imports <code>read_store</code> from <code>aegis.transcript.store</code>.</li>
+</ol>
+<div class="verify"><b>verify</b> <code>uv run pytest tests/test_cascade_cross_e2e.py tests/test_cascade_e2e.py -q</code>. Run it three times (<code>--count</code> if pytest-repeat is installed, else three runs): a handoff after a failed turn is a timing path.</div>
+</details>
+
+<h2 id="s4"><span class="n">S4</span>Seen, written, shipped</h2>
+
+<details class="task" id="task-12" data-state="pending"><summary><span class="n">12</span><span class="t">The card's <code>next</code>, the transcript row, doctor's warnings</span><span class="s">pending</span><span class="f">src/aegis/session.py, src/aegis/transcript/entries.py, src/aegis/doctor.py, tests/test_fold.py, tests/test_doctor.py, tests/test_cascade_cross_e2e.py</span></summary>
+<ol>
+  <li><code>_cascade_meta</code> (<code>session.py:740</code>): <code>if self.spec.fallbacks: out["next"] = [{"agent": l.agent, "harness": l.harness, "pool": l.pool, "models": list(l.models)} for l in self.spec.fallbacks]</code>. Test: in task 11's first test, before the fall, <code>old.meta()["cascade"]["next"][0]["harness"] == "claude-code"</code>. Because the fake fails at once, spawn with <code>prompt=None</code> for that check, or read it from a second spawn whose model is not exhausted.</li>
+  <li><code>entries.py:877</code>: add <code>"cascade_handoff"</code> to the kinds. Its line:
+<pre>            elif kind == "cascade_handoff":
+                until = time.strftime("%H:%M", time.localtime(rec.get("until") or ts))
+                line = (
+                    f"cascade: {rec.get('from')} failed ({rec.get('error')}); cools"
+                    f" until {until}. No model left on {rec.get('harness')}: handing off"
+                    f" to {rec.get('to_harness')} · {rec.get('to')} (agent {rec.get('to_agent')})."
+                )</pre>
+  Test in <code>tests/test_fold.py</code>, next to the existing cascade fold cases: one record gives one system entry whose summary is that line.</li>
+  <li><code>doctor.py</code> (agent findings, <code>:308</code>): before <code>if a.base_url: return _connection(a, row)</code>, compute <code>legs = [Finding("warn", f"{row}.models", w, row) for w in a.warnings]</code>, and prepend it to both return paths. Test in <code>tests/test_doctor.py</code>: an agent whose lender has its own <code>agent:</code> entry gets the "not followed" warning.</li>
+</ol>
+<div class="verify"><b>verify</b> <code>uv run pytest tests/test_fold.py tests/test_doctor.py tests/test_cascade_cross_e2e.py -q</code></div>
+</details>
+
+<details class="task" id="task-13" data-state="pending"><summary><span class="n">13</span><span class="t">Settings: an <code>agent:</code> entry is one row</span><span class="s">pending</span><span class="f">src/aegis/client/js/settings.js, src/aegis/client/js/labels/en.js, src/aegis/client/js/labels/es.js</span></summary>
+<ol>
+  <li>In <code>cascade(a)</code> (<code>settings.js:923</code>), an entry is a string or <code>{agent}</code>. Use <code>const key = (m) =&gt; (typeof m === "string" ? m : `agent:${m.agent}`)</code> wherever the code uses <code>m</code> as a name: <code>data-model</code>, aria labels, the focus selector and <code>list.includes</code> for <code>add.options</code>.</li>
+  <li>An agent row: <code>h("span", { className: "m", textContent: `→ ${m.agent}` })</code>, plus a <code>title</code> with the lender's harness from <code>this.doc.agents.find((x) =&gt; x.name === m.agent)</code> (or "not in agents" when absent), and no score span text (<code>"agent"</code>, class <code>sc none</code>). The up, down and remove buttons work as for a model.</li>
+  <li><code>set(next)</code>: <code>a.model = typeof list[0] === "string" ? list[0] : ""</code>. The server's validation reports a head that is not a model with task 2's error, on the row. "Sort by ranking" and the out-of-order warning ignore non-string entries (<code>sort.hidden = list.length &lt; 2 || list.some((m) =&gt; typeof m !== "string")</code>, and the warning loop skips objects).</li>
+  <li>Labels: none needed if the row text is the agent name. Add one only if a new visible string appears, in both <code>en.js</code> and <code>es.js</code>.</li>
+  <li>Check by hand. Start <code>uv run aegis serve</code> from this tree, against a scratch config with <code>models: [opencode/a, {agent: claude}]</code>. Open Settings, see the row, move it, save, and read the file: the entry is still there. Take a screenshot for the PR. If <code>tests/test_settings_coverage_browser.py</code> enumerates the cascade editor's keys, it stays green (<code>uv run pytest tests/test_settings_coverage_browser.py -q</code>).</li>
+</ol>
+<div class="verify"><b>verify</b> the hand check above, plus <code>uv run pytest tests/test_config_coverage.py -q</code></div>
+</details>
+
+<details class="task" id="task-14" data-state="pending"><summary><span class="n">14</span><span class="t">Help, changelog, DESIGN, spec status, PR</span><span class="s">pending</span><span class="f">src/aegis/help/config.md, changelog.d/, DESIGN.md, docs/superpowers/specs/2026-12-07-cascade-across-harnesses-design.html</span></summary>
+<ol>
+  <li><code>help/config.md</code>, in <code>## Cascades</code>: replace "all on the agent's harness" with the rule, and add a subsection <code>### Falling to another agent's engine</code>. It shows the <code>surgeon</code> YAML from the spec, what is borrowed and what stays, the handoff with the <code>peer_read</code> instruction, the queue task that follows, the workflow-node exception, and the errors. Run <code>make lint-docs</code>.</li>
+  <li><code>changelog.d/&lt;issue&gt;-cascade-across-harnesses.added.md</code>:
+<pre>- **A cascade can fall to another harness or account.** An entry `- agent: X`
+  in an agent's `models:` borrows X's harness, models, connection and pool
+  while the session keeps its own role. Every start skips to the first free
+  engine; a turn that exhausts one engine hands off to a session on the next,
+  with the task, the last turns and an instruction to read the old session,
+  and a queue task follows it.
+  help: config#falling-to-another-agents-engine</pre>
+  Then <code>make changelog-check</code>.</li>
+  <li><code>DESIGN.md</code>, in the cascade section: legs, <code>SpawnSpec.fallbacks</code>, <code>cascade_leg</code>, and the queue's <code>move_worker</code>. Set the spec's status pill and meta to "landed in PR #…" when the PR exists.</li>
+  <li>Copy every worker's departures into <a href="#departs">the section below</a>.</li>
+  <li>With the person's yes only: file the issue on <code>syalia-srl/aegis</code>, rename the fragment to its number, push the branch to <code>fork</code>, and open the PR against <code>pool-connection</code>, with the screenshot and <code>Closes #…</code>. CI runs the suite. In the fork, add a series row to <code>FORK.md</code> on <code>udl/deploy</code> only when it is regenerated.</li>
+</ol>
+<div class="verify"><b>verify</b> <code>make lint-docs &amp;&amp; make changelog-check</code>; CI green on the PR.</div>
+</details>
+
+<h2 id="departs">Where this plan departs from the spec</h2>
+<ul>
+  <li><b>Doctor lists warnings, not every agent's legs.</b> The spec's "surgeon: 3 legs · …" line is left out: the card's <code>next</code> already shows the legs, and doctor's findings are warnings and errors only. The Settings row shows the server's error, but not the warnings.</li>
+  <li><b>The transcript row names the engine and the lender, not the new handle.</b> The handle does not exist when the record is written. The <code>handoff_to</code> row that follows it names the handle.</li>
+  <li><b><code>cascade_handoff</code> is not persisted.</b> A server restart between the failed turn and the new session's start leaves an ordinary pending handoff, which <code>_pending_handoff</code> may call off as a failed turn. The cost is one task that ends with the error, as it would today.</li>
+  <li>Workers add their departures here.</li>
+</ul>
+</main>
+</div>
+
+<script>
+// progress, as in the 2026-11-15 plan
+const tasks=[...document.querySelectorAll('details.task')];
+const done=tasks.filter(t=>t.dataset.state==='done').length;
+document.getElementById('bar').style.width=(100*done/tasks.length)+'%';
+document.getElementById('count').textContent=done+' of '+tasks.length+' tasks done';
+tasks.forEach(t=>{const s=t.querySelector('summary .s');if(s)s.textContent=t.dataset.state;if(t.dataset.state==='done')t.open=false;});
+// contents rail highlight, as in the 2026-11-21 spec
+const links=[...document.querySelectorAll('nav.toc a')];
+const io=new IntersectionObserver(es=>es.forEach(en=>{
+  if(en.isIntersecting)links.forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+en.target.id));
+}),{rootMargin:'-45% 0px -50% 0px'});
+document.querySelectorAll('h2[id],details.task[id]').forEach(h=>io.observe(h));
+</script>
+</body>
+</html>
