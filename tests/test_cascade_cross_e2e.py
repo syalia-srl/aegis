@@ -12,6 +12,7 @@ from aegis import app as app_mod
 from aegis import cascade
 from aegis.cascade import Fall
 from aegis.queues import Queues, Task
+from aegis.session import Session
 from aegis.transcript.store import read_store
 
 from .conftest import until
@@ -247,3 +248,50 @@ async def test_a_restarted_worker_that_already_has_its_opening_gets_no_restart(
     assert q.move_worker("old", "new")
     await q.resume_after_boot([t])
     assert new.delivered == []
+
+
+async def test_a_spawn_that_raises_anything_fails_the_task(world, monkeypatch):
+    exhaust(monkeypatch, "opencode/a")
+    reg, spawn = world.app.sessions, world.app.sessions.spawn
+
+    async def boom(spec, *a, **k):
+        if spec.harness == "claude-code":
+            raise RuntimeError("something odd")
+        return await spawn(spec, *a, **k)
+
+    monkeypatch.setattr(reg, "spawn", boom)
+    t = await asyncio.wait_for(
+        world.app.queues.enqueue("general", "hello", False, None, str(world.root)), 3
+    )
+    await until(lambda: t.status not in ("pending", "running"), timeout=15)
+    assert t.status == "failed" and "could not hand off" in t.error
+    old = world.session(t.worker)
+    assert old.continued_by is None and old.cascade_handoff is False
+
+
+async def test_a_first_message_that_times_out_moves_the_task_back_and_closes(
+    world, monkeypatch
+):
+    exhaust(monkeypatch, "opencode/a")
+    sent = []
+    real_send = Session.send
+
+    async def send(self, *a, **k):
+        if self.spec.harness == "claude-code":
+            sent.append(self.log_id)
+            raise TimeoutError("no answer")
+        return await real_send(self, *a, **k)
+
+    monkeypatch.setattr(Session, "send", send)
+    t = await asyncio.wait_for(
+        world.app.queues.enqueue("general", "hello", False, None, str(world.root)), 3
+    )
+    first = await until_value(lambda: t.worker)
+    await until(lambda: t.status not in ("pending", "running"), timeout=15)
+    assert t.status == "failed" and "could not hand off" in t.error
+    assert t.worker == first and sent
+    await until(
+        lambda: world.app.sessions.sessions.get(sent[0]) is None,
+        timeout=10,
+        what="the half-started session to be closed",
+    )

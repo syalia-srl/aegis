@@ -2927,13 +2927,18 @@ class App:
         )
         try:
             await s.send(prompt)
-        except (BrokenPipeError, ConnectionResetError, FileNotFoundError) as e:
+        except Exception as e:
             # A cascade's task moved back, so its session owns it when the
             # start is called off below and it fails with the reason.
             if fall and reg.queues is not None:
                 reg.queues.move_worker(s.log_id, old.log_id)
             old.mark_continued(None)
             reg.carry(s.log_id, old.log_id)
+            # Nothing owns the half-started session now: close it.
+            try:
+                await reg.close(s.log_id)
+            except Exception:
+                log.exception("aegis: could not close %s after its handoff", s.handle)
             raise OpError(
                 "harness_failed", f"{s.handle} did not take its first message: {e}"
             ) from e
@@ -2950,9 +2955,12 @@ class App:
             await self._start_handoff(
                 old, params, capped=True, caller=caller, fall=fall
             )
-        except OpError as e:
+        except Exception as e:
+            # Anything that stopped the start calls it off: a fall's task
+            # would otherwise stay running with nobody to end it.
+            why = e.message if isinstance(e, OpError) else f"{type(e).__name__}: {e}"
             self.sessions.call_off_pending(
-                old, f"did not start: {e.message}", cascade=bool(fall)
+                old, f"did not start: {why}", cascade=bool(fall)
             )
 
     async def _spawn_far(
