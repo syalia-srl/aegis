@@ -340,7 +340,7 @@ def _with_legs(a: Agent, by: dict[str, Agent]) -> Agent:
 <div class="verify"><b>verify</b> <code>uv run pytest tests/test_agent_config.py -q</code>. Every existing case stays green, and the new ones pass.</div>
 </details>
 
-<details class="task" id="task-3" data-state="pending"><summary><span class="n">3</span><span class="t"><code>resolve()</code> carries the legs</span><span class="s">pending</span><span class="f">src/aegis/agents.py, tests/test_agent_config.py</span></summary>
+<details class="task" id="task-3" data-state="done"><summary><span class="n">3</span><span class="t"><code>resolve()</code> carries the legs</span><span class="s">done</span><span class="f">src/aegis/agents.py, tests/test_agent_config.py</span></summary>
 <ol>
   <li>Tests: an agent with legs resolves to <code>cascade == legs[0].models</code> and <code>fallbacks == legs[1:]</code>, with the agent's connection and pool. An override of <code>model</code> or <code>harness</code> gives <code>cascade == ()</code> and <code>fallbacks == ()</code>. A plain agent's <code>SpawnSpec</code> equals what it was (compare to a spec built by hand as in the existing resolve tests). A head leg of one model still gets <code>cascade == (model,)</code> when there are fallbacks, so <code>start_spec</code> picks.</li>
   <li>In <code>resolve()</code> (<code>agents.py:452-468</code>):

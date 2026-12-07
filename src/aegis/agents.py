@@ -563,7 +563,11 @@ def resolve(
         raise OpError("bad_model", err)
     # An explicit model is the person's choice: it runs alone, with no cascade.
     own = not {"model", "harness"} & set(overridden)
-    cascade = agent.models if own and len(agent.models) > 1 else ()
+    if own and agent.legs:
+        cascade, fallbacks = agent.legs[0].models, agent.legs[1:]
+    else:
+        cascade = agent.models if own and len(agent.models) > 1 else ()
+        fallbacks = ()
     # The connection and its pool belong to the agent's harness: another
     # harness drops both and derives its pool; another model keeps both, so
     # every model of a cascade runs on the one account.
@@ -579,6 +583,7 @@ def resolve(
         keep_harness_tools=agent.keep_harness_tools,
         **{k: getattr(agent, k) for k in SWITCHES},
         cascade=cascade,
+        fallbacks=fallbacks,
         pool=(agent.pool or None) if connection else None,
         connection=connection,
         overridden=overridden,

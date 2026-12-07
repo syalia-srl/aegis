@@ -6,7 +6,7 @@ from aegis.agents import ConfigError, agents_from, load_agents, model_suggestion
 from aegis.ops import OpError
 from aegis.queues import load_queues
 from aegis.quota_gate import pool_of
-from aegis.session import Connection
+from aegis.session import Connection, SpawnSpec
 
 
 def write(tmp_path: Path, text: str) -> Path:
@@ -520,3 +520,53 @@ def test_adjacent_equal_engines_merge_and_repeats_drop():
         ("s", ("x",)),
         ("go", ("ds-flash", "glm")),
     ]
+
+
+CROSS_AGENTS = {
+    "go": GO_LEG,
+    "oc": OC_LEG,
+    "s": CC_LEG | {"models": ["sonnet", "kimi", {"agent": "go"}, {"agent": "oc"}]},
+}
+
+
+def test_resolve_carries_the_legs(tmp_path):
+    spec = resolve(agents_from({"agents": CROSS_AGENTS}), None, "s", {}, tmp_path)
+    assert spec.cascade == ("sonnet", "kimi")
+    assert spec.connection is not None and spec.pool == "none"
+    assert [(leg.agent, leg.harness, leg.models) for leg in spec.fallbacks] == [
+        ("go", "claude-code", ("ds-flash",)),
+        ("oc", "opencode", ("opencode-go/a", "opencode-go/b")),
+    ]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [{"model": "opus"}, {"harness": "opencode", "model": "opencode-go/x"}],
+)
+def test_an_override_drops_the_legs(tmp_path, overrides):
+    spec = resolve(
+        agents_from({"agents": CROSS_AGENTS}), None, "s", overrides, tmp_path
+    )
+    assert (spec.cascade, spec.fallbacks) == ((), ())
+
+
+def test_a_plain_agent_resolves_to_the_same_spec(tmp_path):
+    spec = resolve(agents_from({"agents": {"oc": OC_LEG}}), None, "oc", {}, tmp_path)
+    assert spec == SpawnSpec(
+        agent="oc",
+        model="opencode-go/a",
+        effort="high",
+        permission="full",
+        cwd=tmp_path,
+        harness="opencode",
+        cascade=("opencode-go/a", "opencode-go/b"),
+    )
+
+
+def test_a_one_model_head_leg_still_carries_a_cascade(tmp_path):
+    agents = agents_from(
+        {"agents": {"go": GO_LEG, "s": CC_LEG | {"models": ["sonnet", {"agent": "go"}]}}}
+    )
+    spec = resolve(agents, None, "s", {}, tmp_path)
+    assert spec.cascade == ("sonnet",)
+    assert [leg.agent for leg in spec.fallbacks] == ["go"]
