@@ -663,7 +663,7 @@ async def test_a_called_off_fall_fails_the_task_with_its_reason(world, monkeypat
 <div class="verify"><b>verify</b> the hand check above, plus <code>uv run pytest tests/test_config_coverage.py -q</code></div>
 </details>
 
-<details class="task" id="task-14" data-state="pending"><summary><span class="n">14</span><span class="t">Help, changelog, DESIGN, spec status, PR</span><span class="s">pending</span><span class="f">src/aegis/help/config.md, changelog.d/, DESIGN.md, docs/superpowers/specs/2026-12-07-cascade-across-harnesses-design.html</span></summary>
+<details class="task" id="task-14" data-state="done"><summary><span class="n">14</span><span class="t">Help, changelog, DESIGN, spec status, PR</span><<span class="s">done</span>span class="f">src/aegis/help/config.md, changelog.d/, DESIGN.md, docs/superpowers/specs/2026-12-07-cascade-across-harnesses-design.html</span></summary>
 <ol>
   <li><code>help/config.md</code>, in <code>## Cascades</code>: replace "all on the agent's harness" with the rule, and add a subsection <code>### Falling to another agent's engine</code>. It shows the <code>surgeon</code> YAML from the spec, what is borrowed and what stays, the handoff with the <code>peer_read</code> instruction, the queue task that follows, the workflow-node exception, and the errors. Run <code>make lint-docs</code>.</li>
   <li><code>changelog.d/&lt;issue&gt;-cascade-across-harnesses.added.md</code>:
@@ -687,6 +687,7 @@ async def test_a_called_off_fall_fails_the_task_with_its_reason(world, monkeypat
   <li><b>Doctor lists warnings, not every agent's legs.</b> The spec's "surgeon: 3 legs · …" line is left out: the card's <code>next</code> already shows the legs, and doctor's findings are warnings and errors only. The Settings row shows the server's error, but not the warnings.</li>
   <li><b>The transcript row names the engine and the lender, not the new handle.</b> The handle does not exist when the record is written. The <code>handoff_to</code> row that follows it names the handle.</li>
   <li><b><code>cascade_handoff</code> is not persisted.</b> A server restart between the failed turn and the new session's start leaves an ordinary pending handoff, which <code>_pending_handoff</code> may call off as a failed turn. The cost is one task that ends with the error, as it would today.</li>
+  <li><b>S4: the Settings row shows no lender detail beyond the harness.</b> The tooltip names the lender's harness (or "not in agents"); the spec's "· opencode-go · 1 model" tail is left out. The changelog help line is <code>config#cascades</code>, not the plan's <code>config#falling-to-another-agents-engine</code>: the fragment check slugs <code>##</code> sections only, and the new text is a <code>###</code> under Cascades. The hand check ran through <code>config.read</code> and <code>config.write</code> in-process against a scratch root, not a browser: Chromium is absent here.</li>
   <li>Workers add their departures here.</li>
 </ul>
 </main>

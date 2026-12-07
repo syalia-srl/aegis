@@ -821,12 +821,12 @@ class Session:
         if self.spec.fallbacks:
             out["next"] = [
                 {
-                    "agent": l.agent,
-                    "harness": l.harness,
-                    "pool": l.pool,
-                    "models": list(l.models),
+                    "agent": leg.agent,
+                    "harness": leg.harness,
+                    "pool": leg.pool,
+                    "models": list(leg.models),
                 }
-                for l in self.spec.fallbacks
+                for leg in self.spec.fallbacks
             ]
         return out
 

@@ -953,6 +953,26 @@ top. The cooling table is in memory per server; one timer at its earliest
 end calls `App._release_held`, the same release `on_quota` ends with, so held
 queue tasks, schedule ticks and workflow nodes start when a model is free again.
 
+**A cascade can cross engines through legs** (#1222). `Agent.legs` splits
+`models:` into runs on one engine (harness, connection, pool): plain entries
+are the agent's own, each `agent: X` entry borrows X's engine and plain models,
+while the session keeps its own role. `resolve` copies them onto the spec as
+`SpawnSpec.fallbacks` (the legs after the current one), so a restart or a
+changed file does not move a running session. `start_spec` and
+`queues.guard_gate` walk the spec's own cascade and then each leg, and a model
+cools by its endpoint (`cooling_owner`), not by harness alone. When a turn
+exhausts the current leg, `Host.cascade_leg` picks the next leg with a free
+model; the session records `cascade_handoff`, marks a pending handoff with the
+`cascade` params and sets `cascade_handoff`, which makes `queues.turn_ended`
+leave its task alone. `registry.turn_ended` then starts that handoff on a spec
+built by `with_leg`; its first message is the task and last turns plus an
+instruction to `peer_read` the old session, and `Queues.move_worker` points the
+task at the new session, or back at the old one when the start is called off,
+which fails the task with the reason. A workflow node never falls across
+engines. `cascade_handoff` is not persisted: a restart between the failed turn
+and the new session's start leaves an ordinary pending handoff. The card's
+`cascade.next` lists the legs left.
+
 **A link federates two servers** (#985). One socket, opened by the near server,
 carries both directions: the near server sends calls and subscriptions and reads
 `welcome`, `reply`, `snapshot`, `patch` and `error`, and it also answers the far
