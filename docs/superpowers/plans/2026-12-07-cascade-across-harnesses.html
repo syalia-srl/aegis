@@ -357,7 +357,7 @@ def _with_legs(a: Agent, by: dict[str, Agent]) -> Agent:
 <div class="verify"><b>verify</b> <code>uv run pytest tests/test_agent_config.py tests/test_policy_spawn.py -q</code></div>
 </details>
 
-<details class="task" id="task-4" data-state="pending"><summary><span class="n">4</span><span class="t">Settings doc, <code>validate</code> and the writer keep <code>agent:</code> entries</span><span class="s">pending</span><span class="f">src/aegis/config.py, tests/test_config_write.py, tests/test_config_coverage.py</span></summary>
+<details class="task" id="task-4" data-state="done"><summary><span class="n">4</span><span class="t">Settings doc, <code>validate</code> and the writer keep <code>agent:</code> entries</span><span class="s">done</span><span class="f">src/aegis/config.py, tests/test_config_write.py, tests/test_config_coverage.py</span></summary>
 <ol>
   <li>Tests first, in <code>tests/test_config_write.py</code>: a file whose agent has <code>models: [sonnet, {agent: go}]</code>. Load it with <code>doc_from</code>, save it unchanged with the writer, and the file is byte-identical. Move <code>{agent: go}</code> above <code>kimi</code> in the doc, save, and the YAML reads <code>models: [sonnet, {agent: go}, kimi]</code> (block or flow style as the file had it). Second test: <code>validate</code> on a doc whose agent names <code>{agent: go}</code> with <code>go</code> also in the doc gives no finding, and with <code>go</code> absent gives the error of task 2 on <code>agents.s</code>.</li>
   <li><code>AgentRef(BaseModel)</code>: <code>model_config = {"extra": "forbid"}</code>, <code>agent: str</code>. <code>AgentDoc.models: list[str | AgentRef]</code>.</li>

@@ -5,6 +5,7 @@ from ruamel.yaml import YAML
 
 from aegis.config import (
     AgentDoc,
+    AgentRef,
     ConfigDoc,
     QueueDoc,
     doc_from,
@@ -485,3 +486,67 @@ def test_an_agent_without_a_connection_writes_none(tmp_path):
     assert write(p, doc, stamp_of(p)) == []
     opus = safe(p)["agents"]["opus"]
     assert not {"base_url", "pool", "api_key_file", "env"} & set(opus)
+
+
+AGENT_ENTRY = """\
+agents:
+  go:
+    harness: claude-code
+    model: ds-flash
+    effort: high
+    permission: full
+  s:
+    harness: claude-code
+    models:
+      - sonnet
+      - kimi
+      - agent: go
+    effort: high
+    permission: full
+"""
+
+
+def test_an_agent_entry_is_written_back_unchanged(tmp_path):
+    p = tmp_path / ".aegis.yaml"
+    p.write_text(AGENT_ENTRY)
+    assert write(p, doc_from(load(p)[0]), stamp_of(p)) == []
+    assert p.read_text() == AGENT_ENTRY
+
+
+def test_an_agent_entry_moved_is_written_in_its_new_place(tmp_path):
+    p = tmp_path / ".aegis.yaml"
+    p.write_text(AGENT_ENTRY)
+    doc = doc_from(load(p)[0])
+    s = {a.name: a for a in doc.agents}["s"]
+    s.models = ["sonnet", AgentRef(agent="go"), "kimi"]
+    assert write(p, doc, stamp_of(p)) == []
+    assert safe(p)["agents"]["s"]["models"] == ["sonnet", {"agent": "go"}, "kimi"]
+    assert "      - agent: go\n      - kimi\n" in p.read_text()
+
+
+def test_a_flow_style_agent_entry_survives_a_save(tmp_path):
+    # ruamel writes one mapping of a flow sequence without its braces, so the
+    # bytes change while the meaning does not.
+    p = tmp_path / ".aegis.yaml"
+    p.write_text(
+        "agents:\n  go: {harness: claude-code, model: ds-flash, effort: high,"
+        " permission: full}\n"
+        "  s: {harness: claude-code, models: [sonnet, kimi, {agent: go}],"
+        " effort: high, permission: full}\n"
+    )
+    assert write(p, doc_from(load(p)[0]), stamp_of(p)) == []
+    assert safe(p)["agents"]["s"]["models"] == ["sonnet", "kimi", {"agent": "go"}]
+
+
+def test_validate_finds_a_borrowed_agent_in_the_file(tmp_path):
+    p = tmp_path / ".aegis.yaml"
+    p.write_text(AGENT_ENTRY)
+    assert validate(doc_from(load(p)[0])) == []
+    p.write_text(
+        "agents:\n  s: {harness: claude-code, models: [sonnet, kimi, {agent: go}],"
+        " effort: high, permission: full}\n"
+    )
+    found = validate(doc_from(load(p)[0]))
+    assert [(f.level, f.row, f.message) for f in found] == [
+        ("error", "agents.s", "models names agent 'go', which is not in agents")
+    ]

@@ -767,14 +767,23 @@ class Finding:
         return asdict(self)
 
 
+class AgentRef(BaseModel):
+    """An ``- agent: name`` entry of ``models:``: it borrows that agent's
+    engine as a cascade leg (agents.py, spec 2026-12-07)."""
+
+    model_config = {"extra": "forbid"}
+    agent: str
+
+
 class AgentDoc(BaseModel):
     model_config = {"extra": "forbid"}
     name: str
     harness: str = ""
     model: str = ""
     # The cascade, when the agent names two or more models; empty for a
-    # one-model agent, which uses ``model``.
-    models: list[str] = Field(default_factory=list)
+    # one-model agent, which uses ``model``. An entry is a model name or an
+    # ``agent:`` entry borrowing another agent's engine.
+    models: list[str | AgentRef] = Field(default_factory=list)
     effort: str = ""
     permission: str = ""
     priming: str | None = None
@@ -892,7 +901,9 @@ def doc_from(data: dict) -> ConfigDoc:
             name=a.name,
             harness=a.harness,
             model=a.model,
-            models=list(a.models) if len(a.models) > 1 else [],
+            models=list(a.entries)
+            if a.entries
+            else (list(a.models) if len(a.models) > 1 else []),
             effort=a.effort,
             permission=a.permission,
             priming=a.priming,
@@ -1281,6 +1292,14 @@ def validate(doc: ConfigDoc, extra_mcp: Iterable[str] = ()) -> list[Finding]:
 
     names = [a.name for a in doc.agents]
     servers = {m.name for m in doc.mcp} | set(extra_mcp)
+    # Parse every agent together, so that a leg may find the agent that lends
+    # its engine (spec 2026-12-07).
+    raws = {
+        d.name: d.model_dump(exclude={"name", "models" if not d.models else "model"})
+        for d in doc.agents
+        if d.name.strip()
+    }
+    parsed = {x.name: x for x in agents_from({"agents": raws})}
     for a in doc.agents:
         row = f"agents.{a.name}"
         if not a.name.strip():
@@ -1294,9 +1313,8 @@ def validate(doc: ConfigDoc, extra_mcp: Iterable[str] = ()) -> list[Finding]:
                 f"harness {a.harness!r} is not one of {', '.join(HARNESSES)}",
             )
             continue
-        raw = a.model_dump(exclude={"name", "models" if not a.models else "model"})
-        (agent,) = agents_from({"agents": {a.name: raw}})
-        if agent.error:
+        agent = parsed.get(a.name)
+        if agent is not None and agent.error:
             err(row, row, agent.error)
         elif unknown := [n for n in a.mcp if n not in servers]:
             err(
@@ -1458,7 +1476,15 @@ def _set_agent(node: CommentedMap, a: AgentDoc) -> None:
     holder = provider if held else node
     if len(a.models) > 1:
         holder.pop("model", None)
-        _put(holder, "models", list(a.models))
+        written = [
+            m if isinstance(m, str) else {"agent": m.agent} for m in a.models
+        ]
+        listed = holder.get("models")
+        if isinstance(listed, list):
+            if list(listed) != written:
+                listed[:] = written  # in place, so the list keeps its style
+        else:
+            holder["models"] = written
     elif isinstance(listed := holder.get("models"), list):
         holder.pop("model", None)
         if list(listed) != [a.model]:
