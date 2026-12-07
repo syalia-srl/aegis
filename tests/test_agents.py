@@ -47,8 +47,11 @@ def _free_port() -> int:
 
 
 class World:
-    def __init__(self, root: Path, fake: str, opencode: str = "opencode"):
+    def __init__(
+        self, root: Path, fake: str, opencode: str = "opencode", codex: str = "codex"
+    ):
         self.root, self.fake, self.opencode = root, fake, opencode
+        self.codex = codex
         self.port = _free_port()
         self.base = f"http://127.0.0.1:{self.port}"
         self.app: App | None = None
@@ -61,6 +64,7 @@ class World:
             make_roots(self.root, None),
             claude_bin=self.fake,
             opencode_bin=self.opencode,
+            codex_bin=self.codex,
             base_url=self.base,
             interrupt_timeout=1,
             policy=self.policy,
@@ -864,6 +868,21 @@ async def test_a_dead_worker_fails_its_task_and_keeps_its_tab(world):
     assert t.status == "failed" and t.worker in world.app.sessions.sessions
 
 
+async def test_a_worker_stopped_by_an_api_error_fails_and_resumes(world):
+    a = await world.spawn()
+    said = await turn(a, mcp("queue_enqueue", queue="general", payload="/apierror"))
+    t = world.app.queues.tasks[json.loads(said.removeprefix("mcp ok: "))["task_id"]]
+    await until(lambda: inbox(a), timeout=10, what="the error callback")
+    (cb,) = inbox(a)
+    assert " · error · " in cb["title"] and "ERR_PROXY_TUNNEL" in cb["md"]
+    assert t.status == "failed" and "ERR_PROXY_TUNNEL" in (t.error or "")
+    assert t.worker in world.app.sessions.sessions  # not archived
+    said = await turn(a, mcp("task_resume", task_id=t.id))
+    assert json.loads(said.removeprefix("mcp ok: "))["status"] == "running"
+    await until(lambda: t.status == "completed", timeout=10, what="the resumed task")
+    assert t.result and "ERR_PROXY_TUNNEL" not in t.result
+
+
 async def test_the_worker_limit_holds_tasks_back(world):
     (world.root / ".aegis.yaml").write_text(ONE_WORKER)
     a = await world.spawn()
@@ -1545,3 +1564,37 @@ def test_a_one_model_agent_has_no_cascade(tmp_path):
         }
     )
     assert resolve(agents, None, "o", {}, tmp_path).cascade == ()
+
+
+async def test_descriptions_are_discovered_through_real_mcp_calls(world):
+    from aegis.scopes import Scope
+    from dataclasses import replace
+
+    path = world.root / ".aegis.yaml"
+    path.write_text(
+        CONFIG.replace(
+            "priming: You review.", "priming: You review., description: Review changes."
+        ).replace(
+            "general: {agent: opus}",
+            "general: {agent: opus, description: General implementation.}",
+        )
+    )
+    a = await world.spawn()
+    said = await turn(a, mcp("agents_list"))
+    agents = json.loads(said.removeprefix("mcp ok: "))["agents"]
+    assert (
+        next(x for x in agents if x["name"] == "reviewer")["description"]
+        == "Review changes."
+    )
+    said = await turn(a, mcp("queues_list"))
+    queues = json.loads(said.removeprefix("mcp ok: "))
+    assert next(x for x in queues if x["name"] == "general") == {
+        "name": "general",
+        "agent": "opus",
+        "priority": 1,
+        "description": "General implementation.",
+    }
+    assert "mention" not in {x["name"] for x in queues}
+    a.spec = replace(a.spec, scope=Scope(queues=frozenset({"general"})))
+    said = await turn(a, mcp("queues_list"))
+    assert [x["name"] for x in json.loads(said.removeprefix("mcp ok: "))] == ["general"]

@@ -307,6 +307,20 @@ relative, which is what made taking over the `aegis` name one directory move, an
 module imports `legacy/`, which is not packaged. `tests/test_imports.py` enforces
 both by AST.
 
+**Repository cleanup is a proposal until the person selects and approves.**
+`repo_gc.py` inventories recognized, Git-ignored rebuildable artifacts and records
+source and artifact metadata, exclusions, allocated bytes and a conservative
+hard-link estimate. `gc_ops.py` exposes proposal and read operations to agents;
+only the person's operation executes a fixed subset of the inventory. The `/gc`
+command calls the same proposal operation. Cards are full snapshots in transcript
+records, so their selection controls survive a restart; the running state is
+recorded before execution, preventing a second click or restart from replaying
+approval. Execution rescans current references and source and artifact metadata,
+skips changed candidates, refuses symlinked parent components, and reports disk
+space and tracked-file state. The explicit repository CLI scope uses the same
+scanner and executor with terminal selection and confirmation. Existing archived
+session collection keeps its scope (`gc.py`).
+
 ## Rules that span modules
 
 **The tabs are the server's; their order is the browser's.** The tab bar is the
@@ -454,7 +468,13 @@ the primer alone moved Sonnet to a loop in none of nine live runs, and in the
 description in four of four. The cost is that every
 child of the agent inherits the token and can act as the agent. That is accepted:
 those children already run as the same user with the agent's files, and the
-token still dies with the harness process.
+token still dies with the harness process. Codex filters tokens from its
+shell environment, so `call_auth.CallAuth` creates a private temporary directory
+(mode 0700) and a credentials file (0600); only its path, `AEGIS_CALL_AUTH`,
+reaches the shell. `call._post` reads it when no token is in the environment.
+`CodexProcess` deletes it after a failed spawn, an exit or a stop, and a
+restart creates a new file. It grants the same session authority to processes
+of the same OS user; it is not a boundary between those processes.
 
 **A session's other MCP servers are composed at each start (#960).**
 `App.mcp_for` reads the config in force, so an edit applies at the next start:
@@ -504,6 +524,62 @@ Cursor is the exception on purpose: no update of its own ever repeats a block,
 so its chunk lines each carry the block's text so far as a keyed part and are
 stored — they are the only copy, and a fresh fold rebuilds exactly what
 streamed (`cursor/stream.py`).
+
+**Web agents share one driver and four page adapters.** `web_agent/process.py`
+implements the same Process contract as a lightweight asyncio task with no idle
+PID. Real Bash children use the normal launcher, cgroup and process group.
+`web_agent/providers.py` supplies provider selectors and a common DOM observer
+for Gemini, DeepSeek, Qwen and ChatGPT. Qwen reads the matching rendered message's original Markdown rather than
+Monaco's visual headers, line numbers and nonbreaking spaces; an editor without
+its original source is not executable. Send readiness includes stable
+coordinates after instant scrolling. No provider branch enters Session's turn
+state machine; `web_agent/stream.py` emits its existing typed events and the
+native transcript records connection status as one updating row.
+
+`web_agent/transport.py` binds each session to one exclusive, explicitly granted
+tab in the person's Chrome extension. Selecting the harness authorizes opening
+and assigning its own new provider tab with Scripts enabled through the
+existing extension protocol. Generic agent requests still need consent. Native submissions share an input
+lock, use trusted Chrome clicks after composer readiness, and separate Gemini
+Enter from settled insertion. Extension 0.5.3 activates the page through CDP
+focus emulation without switching the visible tab; pause and Scripts disabling
+remove that emulation. It
+retains subsequent grant revocation, Scripts disabling and manual
+ownership checks before observations and actions, pins the conversation URL and
+never accepts model-supplied JavaScript. New sessions require empty chats;
+resume requires the same conversation. A consent answer belongs to the bridge,
+not the model's inbox. Manual source messages have independent identities and
+fold as ExternalUser events without consuming pending composer input. Before
+a new task is submitted, the driver reconciles completed manual responses and
+their marked commands. Changed visible answers or a missing executable source stop execution. DeepSeek uses stable virtual-item keys; DeepSeek and ChatGPT
+declare partial rendered history, so eviction
+of older messages does not imply a changed conversation. The composer chooses the provider; actual models and
+modes stay in Chrome. The driver reports no guessed model identity, usage or cost.
+
+Web priming contains only the dedicated bridge brief, working directory and
+permission. It omits the normal coding-agent system prompt and automatic
+ancestor instruction loading; the task arrives separately and context is
+discovered on demand.
+
+Web sessions always disable automatic notices and knowledge hints, including
+when restoring older sessions. They receive no CPU, memory, disk, plan or idle
+reminders. A final response completes the turn without a `turn_end` call;
+explicit Bash, Aegis tools and queue/monitor replies remain available.
+
+Only one completed top-level Bash fence with the exact first nonblank line
+`# aegis: execute` requests local execution. The primer acknowledgement never
+executes. Read/write and disabled harness tools refuse Bash; auto/full allow it.
+The child gets a private CallAuth reference for that session's MCP, never the
+controller's credentials. Results carry stdout/stderr/exit code, with 64 KiB
+previews per stream and full private local output files; timeout is 120 seconds.
+`web_agent/ledger.py` atomically persists command and outbound-message phases.
+An uncertain command or submission stops for reconciliation, never blind replay.
+Interrupt kills the Bash process group and asks the provider to stop. Remaining
+group members are also stopped at normal command completion; the group identity
+outlives its Bash leader and output draining. Session updates follow pending
+manual results and precede the next composer task. Extra MCP
+transports, automatic web artifact import and provider-specific research events
+remain outside this first implementation.
 
 **Claude Code signs in with a token nobody refreshes.** Claude Code processes
 sharing one stored sign-in race to refresh its single-use token, and the losers
@@ -656,16 +732,21 @@ call`, whose output is parsed. A notice never goes into the system prompt: a
 changed `--append-system-prompt` would invalidate a resumed session's prompt
 cache.
 What each session was told is `notices_sent` in its meta, so a restart
-neither repeats a notice nor forgets its clear; the episodes and the one
-asker per kind and owner live in memory. A 30 s loop turns the episodes so a
-notice at critical toasts while nobody is talking to anyone.
+neither repeats a notice nor forgets its clear. Disk, memory and CPU notices
+give every session, including workers, readings for the assigned task.
+The session's first turn defers disk, memory, CPU and quota at both delivery
+points. The transcript's last completed result restores startup state on
+resume. Announcements and notices about the session itself can still ride.
+Episodes and the quota asker per account and owner live in memory.
+A 30 s loop turns the episodes so a critical notice toasts even when no
+session is active.
 
 **A repository's know-how stays in its tree and is told once per session.**
 `knowledge/know_how.py` lists `know-how/*.md` at the git root a session first
 touches, read from the session's working directory and the paths its tool
 calls name, and owes it one block of each doc's `when:` line. The block rides
 with the notices (`Registry.notice_blocks`), and `Session.know_how_sent` keeps
-the main checkouts told. It is not the store below: a repository's docs are
+the main checkouts told, with catalog IDs for the touched worktree in the menu. A repository's docs are
 reviewed, shared and differ by branch. It ranks nothing, because the message a
 turn starts with predicts the doc read no better than chance.
 
@@ -707,12 +788,86 @@ a committed save) and in a daily pass the App runs from boot, each bounded
 at 30 s per principal, through the
 thread, so the paths a memory quotes are looked for off the event loop; they live in memory in `Knowledge`
 and in the usage db's `flags` table, so a restart logs no flag twice.
-The Knowledge view's ops (`knowledge.list`, `.get`, `.put`, `.history`,
+The personal knowledge ops (`knowledge.list`, `.get`, `.put`, `.history`,
 `.restore`, `.remove`) are a person's, never an agent's, and act on the
-caller's own store, an admin's included. A person's edit is saved approved,
-guarded by a stamp: the SHA-256 of the item's file when the view read it,
-checked under the store's lock, so an edit never overwrites a change it did
-not see.
+caller's own store, an admin's included. File-backed items carry a source ID
+derived from their canonical root and a path relative to that root. Each Git
+worktree is a distinct root. The pair identifies the entry across edits.
+`knowledge.get` accepts the entry ID or the historical personal name and reads
+directly from disk. The body, full file text and SHA-256 revision come from
+the same bytes. A person's edit is saved approved, guarded by that revision
+as its edit stamp and checked under the store's lock.
+`knowledge.worktree.read` applies the same identity and revision to a
+know-how document. The caller names a session they may read. Its working
+directory determines the Git worktree, and the file is read under that
+worktree's `know-how/` directory without following symlinks. The operation
+reads one file on demand and does not build an index.
+The catalog combines the caller's personal entries, the selected
+session's Git know-how, and the configured roots. The default roots are
+`.claude/skills` and `.codex/skills` under the configuration directory. An
+explicit source list replaces these defaults. The catalog checks session
+visibility and the host's root policy before requesting an external snapshot.
+`src/aegis/knowledge/sources.py` walks directory descriptors without following
+symlinks, records unreadable paths, and reuses parsed files with the same stat
+signature. A background task starts at server boot and scans the configured
+roots, the configuration checkout, and live session worktrees. It refreshes
+those roots and recently read worktrees on the service's five-second cadence,
+publishing a complete snapshot per root. A catalog read uses the last
+published snapshot or joins the initial scan for a new root. Source
+configuration is reread through Config; a removed root immediately stops
+contributing entries. Catalog reads leave skill execution to the explicit
+skill tools. Usage records and hint ranks use qualified IDs. Historic
+personal usage rows are resolved by principal, kind and name when queried.
+
+`knowledge.write` edits an existing catalog page in the calling agent's
+session context. Configured sources opt in, while the active worktree's
+know-how supports writes subject to host policy. A directory lock serializes Aegis
+writers. The write uses Linux atomic file exchange and inspects the
+displaced inode under an exclusive lease before retiring it. If the
+revision changed or an outside editor has the inode open, Aegis
+restores the displaced file and reports the other contents' recovery
+path. The source snapshot is invalidated so later reads and searches see
+the resulting bytes. Git review and attachments belong to the
+workspace. The dated `memory.remind` operation uses the same personal
+revision check, person-turn approval, history and Undo as `memory.save`,
+and returns the saved path.
+
+`knowledge.synthesize` uses the configured `knowledge-synthesis` queue.
+The queue counts the tool-free Claude Code subprocess as a worker. It hands
+the generator only the requester-visible text collected by BM25 and bounded
+link traversal. The structured result maps numbered claims to catalog IDs and
+revisions. A revision-qualified catalog read verifies the current source bytes.
+The task log keeps the result until the recipient inbox accepts it. Synthesis
+callbacks carry a stable queue task identity, so recovery can retry an
+unconfirmed delivery without creating a second inbox response. Saving a guide
+is an explicit Knowledge write.
+
+A catalog query scores one BM25 corpus containing only entries visible to the
+requester, with title and description weighted above the full body. The index
+and ranking run in a thread. The service keeps one combined index keyed by
+its visible items and their revisions, and checks permission before using it.
+The selected Git checkout and matching path rules boost scores. Result rows
+include the matching normalized terms and the context boost flag. Counts are
+computed before limiting the response. Agents and browsers read hits through
+the catalog's existing qualified ID operation. The personal tools and hint
+keep their separate indexes and optional vector ranking.
+
+A qualified catalog read also resolves Markdown wikilinks and looks up
+backlinks by entry ID. The graph is built off the event loop over the visible
+catalog, then cached against the same ordered items and revisions. New and
+changed snapshots rebuild the graph, including references that previously had
+no match. Resolution checks the referring page's source before looking in the
+rest of the visible catalog. Full entry IDs select a specific destination.
+Policy is checked again after graph construction, before returning a page.
+
+The browser's Knowledge view uses the catalog for search and qualified page
+reads. Its source and kind filters apply before ranking and limits. Link
+resolution and the local graph use the whole visible corpus, so filtering
+search results leaves navigation intact. The view keeps the query and
+filters when opening pages and carries the session context between them.
+Personal pages still use the store's edit, history, restore and removal
+operations. Links by personal name continue to work.
+
 `/setup`'s import (`knowledge.import`, `knowledge/importer.py`) reads each
 ticked source in a thread, never on the event loop, and saves it with `fresh`,
 which refuses a name any item holds. The ticks are the approval only in a
@@ -742,9 +897,14 @@ per level, with its own clear text; `info` items from every source make one
 `status` block that rides on prompts only, when its lines changed. An item with
 `wake` (the monitor warnings: stalled, broken, overdue) is delivered at once
 through the inbox to an idle owner, or at its turn's end, so a waiting agent is
-not left asleep until a monitor's timeout. What a session was told of these is
-`items_sent` in its meta, apart from `notices_sent`, whose keys the host kinds'
-restore reads; a compaction empties it so the fresh context is told again.
+not left asleep until a monitor's timeout. The `silence` source (`nudges.py`)
+counts the minutes since `read_at` in the standing, which the fold moves on the
+person's own message and on the agent's prose, and warns a running turn once
+per window; it is set only for a turn that has someone to write to, never for a
+queue worker, a workflow node or a product agent. What a session was told of
+these is `items_sent` in its meta, apart from `notices_sent`, whose keys the
+host kinds' restore reads; a compaction empties it so the fresh context is told
+again.
 While the server boots, `Notices` holds every per-session notice until each
 source has set its items (`boot_begin`, `boot_end` in `App.boot`), so a
 restart's continue neither forgets what a session was told nor says it tracks
@@ -842,7 +1002,28 @@ step is done, the refusal names the later steps that may still continue in it),
 and the card and the Fleet open it read-only. A step's `see` is a fixed path,
 resolved on the server from the run and the step by `workflow.see`, an
 operation not marked for agents, so the browser never names a path and no
-value filled in after approval chooses it. A step with `session: <id>`
+value filled in after approval chooses it. **A workflow card recaps its run
+above the steps (#1190).** The agent `recap:` names writes it (`workflow_recap.py`),
+from the run's logical tree only: every row with its description, state,
+outcome, error and wait, folded map items and earlier loop rounds included;
+never a prompt, command, arg, raw tool output or another run. For a worker
+that is running, paused or failed it also reads that session's last few
+visible rows (what the worker said, a tool's title and summary, a message it
+heard) and falls back to the recorded state when none are readable. The text
+is drawn as plain text. A browser reports an expanded card that
+intersects a visible tab as open, through `workflow.recap.open`,
+`workflow.recap.refresh`, `workflow.recap.reload` and `workflow.recap.close`,
+operations no agent reaches and which check that the caller may see the run's
+owner. The input is hashed, so a re-render, a fold or a second tab on the same
+state costs no call. One call per run is shared by every open view; a newer
+state that arrives during it is requested once after, an older answer never
+replaces a newer one, and the last successful text is kept per run in
+`<state>/workflow-recaps.json` across restarts. The reload operation forces
+one fresh call for the state already on screen, keeping the old text marked
+updating until it lands; a second click while it runs queues one more. The
+last view closing drops
+a queued refresh, a dispatched call may finish and be cached, and a failure
+is retried only after the view closes and reopens. A step with `session: <id>`
 is prompted again in an earlier step's session, through the lock and with no
 new slot, and is tagged with that session while it runs. The session stays
 open while a user may still run in it (a loop its owner is not in counts
@@ -1126,6 +1307,17 @@ that changed. Mounting a long transcript whole and rebuilding every tab per patc
 made typing cost grow with the transcript's length and the number of sessions
 (#157, #158).
 
+**The request nearest above the reading area stays over it.** The candidate is
+the user entry whose whole original row is nearest above the reading area's
+top, whether or not that row is mounted (`js/transcript.js`). Its text is drawn
+over the top of the pane; a row any part of which is in view is not a
+candidate, so reading under B shows A until B has wholly passed the top
+(#1198). The candidates are kept in transcript order and the last one above is
+found by binary search, never by walking the mounted rows on a scroll. An
+unmounted entry is above when it precedes the first mounted one: mounted rows
+are a suffix, so reopening a long transcript pins the newest request before its
+row mounts (#1196).
+
 **A sampler runs only while someone watches.** The host meters (`host.py`)
 and the network readings (`net/service.py`) read nothing while no browser
 subscribes to `host`. The one exception is each session's load (`load.py`,
@@ -1287,6 +1479,16 @@ whole window, such as Phosphor's scanlines, is positioned against the root and
 never the viewport, because the landing page applies the same rules to a window
 that sits inside a page.
 
+**Codex asks its own account service about ChatGPT quota.** `quota.codex`
+registers beside the other providers and uses the file-backed ChatGPT login's
+account metadata to identify the subscription. A short `CodexProcess` probe
+asks `account/rateLimits/read` without a thread or inference, letting Codex
+handle OAuth and refresh. The existing quota service runs the blocking wrapper
+off the event loop, caches readings and reports failures. The payload's actual
+window duration maps the five-hour and weekly kinds, independent of whether
+they are primary or secondary. The `codex` bucket wins over the legacy view;
+other model buckets are not combined. Keyring-only detection is deferred.
+
 **A quota projection runs at the current rate.** `quota.projection.Projector`
 keeps, per billing and window kind, an exponentially weighted rate of the
 percent's rise, with a half-life per window length (`config.quota_from`). It
@@ -1389,6 +1591,11 @@ view.** Two markdown-it renderers, configured alike, draw every Markdown body:
 one for agents' text, and one for the person's messages that keeps a typed line
 break. A table never breaks a word: it scrolls inside its row with its first
 column pinned, and under 600 px of width it draws as one card per table row.
+Live reply patches fade their new graphemes through `js/streaming.js`: absolute
+start times follow a replaced row, with at most 120 animated graphemes and
+300 ms of added delay. Snapshots, resumed history, hidden pages and reduced
+motion skip the fade. The entry data and Markdown remain whole for copying
+and searching; closing Markdown that changes earlier text is drawn immediately.
 The container query that decides this sits on the transcript's scroller `#tr`,
 the viewer's `.vbody` and the Help tab's page `.hpage`, never on a row: a size
 container inside the
@@ -1657,13 +1864,30 @@ bar that says it is on is the host's, out of the page's reach. A send from a box
 agent; the fold strips that exact line off the person's row and marks it
 `detail.dictated`, so the transcript and the harness keep the same text.
 
-The one exception is a take the person chooses to send: holding a composer's
-mic records audio with `MediaRecorder` instead of dictating (`js/record.js`,
-#932), and the take goes up as an ordinary attachment whose
-`attachment.begin` carries `recorded_ms`. The send rewrites it with `ffmpeg`
-as mono 16 kHz Opus (`recordings.py`), because browsers do not honor a
-requested sample rate, and the agent's line names it a recording with its
-duration. Without `ffmpeg` the browser's file and clock stand.
+In the standalone session composer, a mic press starts capture before the
+gesture resolves. A tap feeds the draft via the dictation engine. The slide
+targets route the same stream to an audio attachment or realtime speech.
+Only the selected audio take leaves the browser. Its attachment upload carries
+`recorded_ms`, and the server rewrites it as mono 16 kHz Opus when `ffmpeg`
+is available (`recordings.py`).
+
+The page owns realtime capture independently of the composer it started in.
+`js/realtime.js` counts 16 kHz samples from first speech, closes a block at
+10 seconds of silence or 60 seconds of elapsed audio, and keeps collecting
+while the shared Whistle workers run. The page waits for each complete
+transcript in capture order and sends it with the original session key and a
+nonce. A failed recognition is retried once with the retained block. If the
+retry fails, the page keeps its samples and pauses delivery at that queue
+position until the person chooses Retry speech and recognition succeeds.
+A refused delivery likewise keeps the finalized payload and receipt at the
+head of the queue. The page lets the person retry delivery or select and copy
+unsent text. The controls remain available after the microphone stops.
+The page drains the mic before enqueueing the final block and capture-ended
+notification. `session.send` uses urgent human inbox delivery, so harnesses
+that steer can read the speech mid-turn and other harnesses keep it in the
+held queue. The transcript fold retains the message origin and capture state
+independently, keeps receipts with the send history and preserves each block
+in a held batch. The browser groups consecutive blocks of the same capture.
 
 Reading replies aloud follows the same rule the other way: the reply is already
 in the page, and it is spoken there (`js/speak.js`). The browser's own
@@ -1727,3 +1951,80 @@ split is by who is there to answer: a refusal nobody can answer would stop a
 nightly job over a warning. Nothing in it can stop a session for good, and the
 startup check only logs, because a server that will not start is worse than any
 version mismatch.
+
+
+Agent and queue descriptions are optional routing guidance in configuration,
+not session instructions. Settings preserves and edits them. `agents.list`
+and `queues.list` expose them before delegation; queue discovery respects the
+caller's queue scope and omits the internal mention queue. Agent pickers show
+the descriptions, and the primer points to discovery only when the session
+has both the discovery and delegation tools.
+
+## Shared model catalogue
+
+The `model-ranking` workflow publishes one public snapshot: daily Artificial
+Analysis scores and hourly models.dev provider offers. Each instance downloads
+it every 15 minutes, validates before atomic replacement and retains its last
+good file offline. Benchmark and provider refresh timestamps are independent.
+`models.catalog` reads advertised provider offers without logins; `models.list`
+continues to probe installed harnesses for locally usable models and prices.
+Catalogue data never grants credentials, quota or launch permission.
+
+The dedicated Models page joins the shared snapshot with local harness models
+through paginated `models.browse`, previews selections through `models.preview`,
+and writes one agent through the person-only `models.save` and the existing
+configuration writer. An agent's models can be a fixed list or a free-provider
+selector. `ModelCatalog` shares bounded-age local discovery between the page,
+launch gates and session turns. Selectors resolve before launch into a frozen
+cascade; the selector and observation time persist with the session. Every
+turn and model change revalidates free eligibility, without adding new models
+to an existing cascade. Failed refreshes do not renew metadata age.
+
+### Repository file pins
+
+A file pin is scoped by Git's common directory and named by its normalized
+repository-relative selector. The manifest stores the selected file bytes and
+explicit directory membership. A directory lock in Git metadata serializes
+manifest changes. Aegis publishes a replacement manifest only after writing
+and syncing the new data. The local Files operations and slash commands
+serialize pin changes and Files writes through one application lock.
+
+Files checks pins before saving, moving, deleting, creating or restoring
+entries. The Files editor shows the applicable pin and current checkout
+conflict, and local browser authorization covers both the editor and composer.
+The loopback CLI uses the browser protocol with an explicit admin credential
+file. Session MCP credentials carry a different identity and cannot mutate pins.
+
+Pin creation records the initial state of each linked worktree. Admission
+checks that state again before dispatch and records divergent members in
+the Git-common manifest, keyed by worktree identity and pin generation.
+Unlock invalidates admissions for that generation. Reconciliation visits
+clean, admitted members in the launch repository and linked worktrees.
+Workflow main shells, checks, branch probes and progress readers reconcile
+at their invocation boundaries, including after nonzero exit. Native
+sessions and workers also reconcile on normalized output, with turn
+completion waiting for the final scan. These scans describe filesystem
+changes independently of attribution.
+
+Replacement stages the complete member on the same filesystem and uses
+descriptor-relative Linux rename operations to publish it. A missing entry
+uses no-replace semantics. An existing entry is exchanged and its previous
+contents are inspected before cleanup. Unsafe entries and newly detected
+divergences are preserved. Reconciliation operates at dispatch boundaries,
+so direct writers and concurrent readers can still observe transient bytes.
+
+Each controlled shell can run under strace when a local probe confirms
+support. Positive fd writes to paths from the active pin generation count
+once per invocation, including self-restoring commands. A workflow run
+persists strikes in its event log and ends at three.
+
+Claude Code's Bash pre-tool hook, OpenCode's tool plugin and Codex's trusted
+Bash hook can launch the native wrapper in full-permission sessions. The
+session supervisor verifies the Unix socket peer's process ancestry. Each
+successful connection traces a separate child tree, and the invocation ID
+deduplicates evidence within that session. The wrapper waits for
+reconciliation and returns the first two notices in tool output. On the
+third, the supervisor ends the harness and active traced invocations and
+uses the worker exit path to report failure. Session metadata preserves the
+strike IDs. Direct writes, unsupported native tool paths and ambiguous
+trace rows remain reconciliation observations.

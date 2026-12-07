@@ -16,6 +16,7 @@ import { serverNow } from "./clock.js";
 import { SETTLE } from "./toolverb.js";
 import { labelsFor } from "./labels.js";
 import { pdfViewerSrc } from "./pdfview.js";
+import { watchRecap } from "./wfrecap.js";
 
 // The table a row reads when its caller passes none: the standalone page, until
 // b1/b9 give it a mount of its own. A mount passes its own through render().
@@ -757,6 +758,80 @@ function fileSize(n) {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
+// A gc inventory is immutable; only a person's selected paths go to gc.decide.
+function fillGc(card, e, t) {
+  const d = e.detail, inv = d.inventory, pending = e.status === "pending";
+  card.append(el("div", "fbar", t("entries.gc.title")), el("div", "sbody", t(`entries.gc.${e.status}`)));
+  const size = (n) => n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(2)} GiB` : fileSize(n);
+  card.append(el("div", "sbody dim", t("entries.gc.about", { days: inv.days, free: size(inv.free_bytes) })));
+  const eligible = inv.rows.filter((r) => !r.reason), excluded = inv.rows.filter((r) => r.reason);
+  const choices = [];
+  const total = el("div", "sbody");
+  const hint = el("div", "sbody hint");
+  const approve = el("button", "btn primary", t("entries.gc.approve"));
+  const cancel = el("button", "btn", t("entries.gc.cancel"));
+  const updateTotal = () => {
+    const chosen = choices.filter(([box]) => box.checked).map(([, r]) => r);
+    total.textContent = t("entries.gc.selection", { n: chosen.length, size: size(chosen.reduce((n, r) => n + r.reclaimable_bytes, 0)) });
+    approve.disabled = !chosen.length;
+  };
+  for (const r of eligible) {
+    const label = el("label", "sbody");
+    label.style.display = "block";
+    label.style.overflowWrap = "anywhere";
+    if (pending) {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = true;
+      box.onchange = updateTotal;
+      label.append(box, document.createTextNode(" "));
+      choices.push([box, r]);
+    }
+    label.append(Object.assign(el("code", null, r.path.slice(inv.root.length + 1) || r.path), { title: r.path }), el("div", "dim", t("entries.gc.candidate", { kind: r.kind, size: size(r.bytes), reclaim: size(r.reclaimable_bytes) })), el("div", "dim", t("entries.gc.ages", { source: new Date(r.source_at * 1000).toLocaleString(), artifact: new Date(r.artifact_at * 1000).toLocaleString() })), el("div", "dim", r.rebuild.replaceAll(inv.root + "/", "")));
+    card.append(label);
+  }
+  if (excluded.length) {
+    const details = el("details", "sbody");
+    details.append(el("summary", null, t("entries.gc.excluded", { n: excluded.length })));
+    for (const r of excluded) {
+      const line = el("div", null, `${r.path.slice(inv.root.length + 1) || r.path}: ${r.reason}`);
+      line.style.overflowWrap = "anywhere";
+      details.append(line);
+    }
+    card.append(details);
+  }
+  if (pending) {
+    const press = async (yes) => {
+      approve.disabled = cancel.disabled = true;
+      for (const [box] of choices) box.disabled = true;
+      try {
+        await secretCall("gc.decide", { id: e.id, approve: yes, paths: yes ? choices.filter(([box]) => box.checked).map(([, r]) => r.path) : [] });
+      } catch (err) {
+        hint.textContent = String(err?.message || err);
+        cancel.disabled = false;
+        for (const [box] of choices) box.disabled = false;
+        updateTotal();
+      }
+    };
+    approve.onclick = () => press(true);
+    cancel.onclick = () => press(false);
+    const acts = el("div", "sbody");
+    acts.style.display = "flex";
+    acts.style.flexWrap = "wrap";
+    acts.style.gap = "10px";
+    acts.append(approve, cancel);
+    card.append(total, acts, hint);
+    updateTotal();
+  }
+  if (d.result) {
+    const r = d.result;
+    card.append(el("div", "sbody", t("entries.gc.result", { removed: r.removed.length, skipped: (r.skipped || []).length, errors: r.errors.length, free: size(r.free_after || 0), recovered: size(r.recovered_bytes || 0) })));
+    const details = el("details", "sbody");
+    details.append(el("summary", null, t("entries.gc.report")), el("pre", "cdiff", JSON.stringify(r, null, 2)));
+    card.append(details);
+  }
+}
+
 // What /setup moved into aegis (knowledge.import): a row per item, each with
 // its own Undo, which reverts that item's import commit.
 const IMPORT_DONE = { undone: "entries.knowledge.importUndone", conflict: "entries.knowledge.importConflict" };
@@ -1174,6 +1249,33 @@ function storyLines(w, fs, t = en) {
   return out;
 }
 
+// The run's recap (#1190): a plain paragraph above its steps. The server's
+// text is drawn as text, never markup; a stale or updating label says what
+// the paragraph is, and the live status line above it stays current.
+function recapLine(w, t = en) {
+  const r = w.recap;
+  if (!r?.text) return null;
+  const line = el("p", "wfrecap", r.text);
+  if (r.updating) line.append(el("span", "mark", t("entries.workflow.recapUpdating")));
+  else if (r.stale) line.append(el("span", "mark", t("entries.workflow.recapStale")));
+  if (r.failed) line.title = r.failed;
+  // A person may ask for a fresh reading with the current worker activity. The
+  // old paragraph stays on screen while the server writes the new one.
+  const again = iconButton(
+    el("button", "btn reload"),
+    "again",
+    t("entries.workflow.recapReload"),
+  );
+  again.addEventListener("click", () => {
+    again.disabled = true;
+    workflows.call("workflow.recap.reload", { run: w.run }).catch(() => {}).finally(() => {
+      again.disabled = false;
+    });
+  });
+  line.append(again);
+  return line;
+}
+
 function storyLine(t, mark, mk, text) {
   const line = el("div", "line");
   line.dataset.mark = mark;
@@ -1276,17 +1378,20 @@ export function fillWorkflow(card, t = card._t || en) {
   const id = `wf-${card.dataset.run}`;
   const host = hostOf(card, id);
   if (!w) {
+    card.dataset.expanded = "false";
     card.replaceChildren(el("div", "fbar", t("entries.workflow.notFound")));
     return;
   }
   card.dataset.status = w.status;
   card.dataset.held = docked(id);
+  card.dataset.recap = w.recap?.text ? (w.recap.updating ? "updating" : w.recap.stale ? "stale" : "current") : "";
   const title = [entryIcon("pip"), el("span", "fn", w.title), el("span", "fs", workflowStatus(w, t))];
   if (w.status === "replaced" && !host) {
     // Armed again before approval: the newer card under a later call is the one.
     const v = workflows.summary(w.replaced_by)?.version || w.version + 1;
     const head = el("div", "fbar");
     head.append(...title);
+    card.dataset.expanded = "false";
     card.replaceChildren(head, el("div", "wflede", t("entries.workflow.replacedBy", { version: v })));
     return;
   }
@@ -1305,6 +1410,9 @@ export function fillWorkflow(card, t = card._t || en) {
     head.append(...title, view, dockButton(id));
     const at = docker.docked(id);
     if (at) {
+      // Docked: the transcript row is one line, not an expanded card. The
+      // pane's copy is the one that reads and refreshes the recap.
+      card.dataset.expanded = "false";
       card.replaceChildren(head, heldLine(id, at === true ? DOCKED : inWindow(at), t));
       return;
     }
@@ -1324,6 +1432,8 @@ export function fillWorkflow(card, t = card._t || en) {
     kids.push(box);
   }
   kids.push(headLine(w, t), el("div", "wflede", w.say));
+  const recap = recapLine(w, t);
+  if (recap) kids.push(recap);
   const waits = w.status === "running" ? openLine(w, t) : null;
   if (waits) kids.push(waits);
   const now = nowSection(w, t);
@@ -1422,6 +1532,10 @@ export function fillWorkflow(card, t = card._t || en) {
   const refocus = keepDraft(card);
   card.replaceChildren(...kids);
   refocus();
+  // This is a full card: report it to the server while it intersects a
+  // visible tab, and on every draw ask once whether its run's state moved.
+  card.dataset.expanded = "true";
+  watchRecap(card, (op, params) => workflows.call(op, params));
 }
 
 // What a person typed at a gate, by run and node: a card is redrawn on every
@@ -1901,9 +2015,27 @@ function argsView(text, lang, t = en) {
 }
 
 const RENDERERS = {
+  web_connection(e, opts = {}) {
+    const t = opts.t || en;
+    const body = el("div", "body");
+    body.append(el("span", null, e.summary));
+    if (e.detail?.tab) {
+      const button = withIcon(el("button", "btn"), "open", t("entries.web.open"));
+      button.dataset.webFocus = e.detail.tab;
+      body.append(button);
+    }
+    return row(e, `sys web-connection ${e.status}`, body);
+  },
   user(e, opts = {}) {
     const t = opts.t || en;
     const body = el("div", "body");
+    if (e.detail?.realtime) {
+      const ended = e.detail.capture_state === "ended";
+      if (!ended) body.append(el("div", "voice-text", e.md));
+      body.append(el("div", "dictated", t(ended ? "dictation.realtimeEnded" : "dictation.realtime")));
+      if (!ended) body.append(copyButton("message", t));
+      return row(e, `user ${e.status} ${ended ? "voice-ended" : "voice-block"}`, body);
+    }
     if (e.md) body.append(markdown(e.md, { breaks: true, t }));
     if (e.detail?.files?.length) {
       // What the person attached: one card that pages, as a file_send's.
@@ -2134,6 +2266,13 @@ const RENDERERS = {
     fillConfig(card, e, t);
     body.append(card);
     return row(e, "config", body);
+  },
+
+  gc(e, opts = {}) {
+    const body = el("div", "body"), card = el("div", "fcard scard gccard");
+    fillGc(card, e, opts.t || en);
+    body.append(card);
+    return row(e, "gc", body);
   },
 
   sign_in(e, opts = {}) {

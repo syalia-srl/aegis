@@ -791,7 +791,9 @@ def test_standing_starts_empty_and_is_the_same_object_until_it_changes():
     rec.own("send", text="hi")
     rec.echo("hi")
     f, _ = run(rec)
-    assert f.standing == EMPTY_STANDING
+    # The person's own message is the one thing this leaves behind: when they
+    # last read something (nudges.silence).
+    assert f.standing == {**EMPTY_STANDING, "read_at": rec.records[0]["ts"]}
 
 
 def test_last_message_is_the_latest_agent_message_and_survives_a_refold():
@@ -1787,3 +1789,24 @@ def test_several_notices_in_one_prompt_are_one_row_each():
         ("ls", "ok"),
         ("false", "err"),
     ]
+
+
+def test_read_at_is_the_person_s_message_or_the_agent_s_prose():
+    r = Rec()
+    sent = r.own("send", text="hello")["ts"]
+    f, _ = run(r)
+    assert f.standing["read_at"] == sent
+
+    r.wait(120)
+    said = r.text("working on it")["ts"]
+    f, _ = run(r)
+    assert f.standing["read_at"] == said
+
+
+def test_aegis_writing_into_the_turn_does_not_count_as_the_person_reading():
+    r = Rec()
+    sent = r.own("send", text="hello")["ts"]
+    r.wait(120)
+    r.own("send", text="> from aegis:notice · silence:silent:1 · warn", steered=True)
+    f, _ = run(r)
+    assert f.standing["read_at"] == sent

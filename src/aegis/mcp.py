@@ -212,6 +212,15 @@ def primer(
     parts = {name: text if has(tool) else "" for name, (tool, text) in PARTS.items()}
     if parts["help"]:
         parts["help"] = HELP.format(features=", ".join(named(FEATURES)))
+    discovery = []
+    if has("agents_list") and has("session_spawn"):
+        discovery.append(
+            "Read agents_list for agent descriptions before choosing a peer."
+        )
+    if has("queues_list") and has("queue_enqueue"):
+        discovery.append(
+            "Read queues_list for queue descriptions before choosing a queue."
+        )
     return TEMPLATE.format(
         handle=session.handle,
         server=server_name,
@@ -220,7 +229,7 @@ def primer(
         browsers=BROWSERS if browsers and has("browser_open") else "",
         waits=waits,
         **parts,
-    )
+    ) + ("\n\nDelegation discovery:\n" + "\n".join(discovery) if discovery else "")
 
 
 # Only where browsers run (browsers.py): elsewhere the tools answer
@@ -244,7 +253,9 @@ aegis's help pages say how to use its tools, commands and features, for the \
 version you are running. Before you answer a question about how to do \
 something in aegis, or start work with an aegis feature you have not used in \
 this session ({features}), call help_search \
-with what you want to do, then help_read the section it points to.
+with what you want to do, then help_read the section it points to. If a \
+repository file is pinned, ask the person before changing it. Search help \
+for file locks when you encounter a pin conflict.
 
 """
 
@@ -464,9 +475,9 @@ a draft render). Do not send other files, such as source code you edited: they \
 see those as diffs.
 
 When the person says they will record something for you (a narration, a voice \
-take), tell them to press and hold the microphone in their message box: it \
-records audio, sliding up locks a long take, and you get the file's path and \
-duration, untranscribed, rather than them recording in another app.
+take), tell them to press and hold the microphone in their message box, slide \
+to Send audio and release when they finish speaking. You get the file's path \
+and duration, untranscribed.
 
 {browsers}{secrets}To get the person's attention while you keep working, call toast with one line: \
 it shows in every open browser (as a desktop notification where the page is \

@@ -44,6 +44,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from . import file_lock_trace, file_locks
 from . import layout as canvas
 from . import launch, refs, restarts
 from .agents import PERMISSION_ORDER, resolve
@@ -141,6 +142,8 @@ async def run_sh(
     on_pid,
     env: dict[str, str] | None = None,
     seen: dict | None = None,
+    *,
+    trace: file_lock_trace.Trace | None = None,
 ) -> tuple[int, str, str]:
     """An sh node's command under bash, with ``env`` (its values, see
     shell_command) added to the server's, in its own process group, so a
@@ -149,7 +152,7 @@ async def run_sh(
     soon as the group is empty. The SIGKILL goes even when bash has
     exited, since a member may ignore SIGTERM and outlive it."""
     proc = await launch.child(
-        ["bash", "-c", cmd],
+        trace.command if trace else ["bash", "-c", cmd],
         cwd=cwd,
         env={**os.environ, **(env or {})},
         stdout=launch.PIPE,
@@ -588,7 +591,15 @@ class Workflows:
         if detail:
             out["tree"] = self._rows(st, wf) if wf else []
             out["story"] = st.story
+            recaps = getattr(self._app, "workflow_recaps", None)
+            if recaps is not None:
+                out["recap"] = recaps.state(run, out)
         return out
+
+    def republish(self, run: str) -> None:
+        """Send one run's wire again at the next flush: its recap changed."""
+        if run in self.runs:
+            self._publish(run)
 
     def taken(self, run: str, to: str | None) -> dict:
         """The short reply to an answer or a stop: the run's status, the
@@ -1559,11 +1570,25 @@ class Workflows:
         if wf_ref.get("probe") == "judge":
             j = n.judges.get(wf_ref.get("round", ""), {}) if n is not None else {}
             if j.get("log_id") == s.log_id and "pass" not in j:
-                why = f"its judge's session exited with code {code}"
-                self._fail(st, wf_ref["node"], why)
+                why = (
+                    s.turn_failed
+                    if s.pin_limit
+                    else f"its judge's session exited with code {code}"
+                )
+                self._fail(
+                    st,
+                    wf_ref["node"],
+                    why or "its judge stopped",
+                    retry=not s.pin_limit,
+                )
             return
         if n is not None and n.status == "running" and n.log_id == s.log_id:
-            self._fail(st, wf_ref["node"], f"its session exited with code {code}")
+            why = (
+                s.turn_failed if s.pin_limit else f"its session exited with code {code}"
+            )
+            self._fail(
+                st, wf_ref["node"], why or "its session stopped", retry=not s.pin_limit
+            )
 
     # -- the pass ---------------------------------------------------------------
     async def step(self) -> None:
@@ -2240,6 +2265,101 @@ class Workflows:
             return "failed"
         return "running"
 
+    async def _owned_shell(
+        self, st: RunState, inst: str, cmd: str, cwd: str, pid, env, seen=None
+    ) -> tuple[int, str, str]:
+        root = Path(cwd).resolve()
+        if st.pin_strikes >= 3:
+            raise OpError(
+                "lock_strike_limit", "Workflow reached three file lock strikes."
+            )
+        if not file_locks.has_pins(root):
+            code, out, err = await run_sh(cmd, cwd, pid, env, seen)
+        else:
+            admission = asyncio.create_task(
+                asyncio.to_thread(file_locks.admit, root, controlled=True)
+            )
+            try:
+                admitted = await asyncio.shield(admission)
+            except asyncio.CancelledError:
+                # The worker thread cannot be cancelled while acquiring its claim.
+                if not admission.done():
+                    with contextlib.suppress(OSError, OpError):
+                        await asyncio.to_thread(file_locks.release, await admission)
+                elif not admission.cancelled() and admission.exception() is None:
+                    await asyncio.to_thread(file_locks.release, admission.result())
+                raise
+            interrupted = False
+            code, out, err = 0, "", ""
+            try:
+                if admitted.conflicts:
+                    raise OpError(
+                        "lock_conflict",
+                        f"Existing file lock conflict: {', '.join(admitted.conflicts)}",
+                    )
+                try:
+                    tracer = (
+                        await asyncio.to_thread(file_lock_trace.executable)
+                        if admitted.members
+                        else None
+                    )
+                    with file_lock_trace.command(
+                        ["bash", "-c", cmd], admitted.members, tracer
+                    ) as trace:
+                        try:
+                            code, out, err = await run_sh(
+                                cmd, cwd, pid, env, seen, trace=trace
+                            )
+                        except asyncio.CancelledError:
+                            interrupted = True
+                        writes = await asyncio.to_thread(trace.writes) if trace else []
+                        if writes:
+                            writes = await asyncio.to_thread(
+                                file_locks.active_writes, admitted, writes
+                            )
+                finally:
+                    after = await asyncio.to_thread(file_locks.reconcile, admitted)
+            finally:
+                await asyncio.to_thread(file_locks.release, admitted)
+            if after or writes:
+                status = f"Shell exited {code}. " if code else ""
+                detail = []
+                if after:
+                    observed = ", ".join(after) + ". Writer unknown"
+                    detail.append(observed)
+                    if st.status == "running":
+                        self.note(st.run, observed)
+                if writes:
+                    detail.append(f"Workflow command wrote {', '.join(writes)}")
+                    if st.pin_strikes < 3 and st.status == "running":
+                        self._log(
+                            st.run, {"ev": "pin_strike", "node": inst, "paths": writes}
+                        )
+                        if st.pin_strikes == 3:
+                            await asyncio.shield(
+                                self._end(
+                                    st,
+                                    "failed",
+                                    f"Third file lock strike at {inst}. {detail[-1]}.",
+                                )
+                            )
+                        else:
+                            await self._tell_owner(
+                                st,
+                                "file lock notice",
+                                f"File lock strike {st.pin_strikes}/3 at {inst}. {detail[-1]}.",
+                            )
+                    detail.append(f"Strike {st.pin_strikes}/3")
+                if interrupted:
+                    raise asyncio.CancelledError
+                raise OpError(
+                    "lock_write" if writes else "lock_conflict",
+                    f"{status}File lock conflict: {'. '.join(detail)}",
+                )
+            if interrupted:
+                raise asyncio.CancelledError
+        return code, out, err
+
     async def _run_sh(
         self,
         st: RunState,
@@ -2262,7 +2382,14 @@ class Workflows:
             if progress:
                 watch = asyncio.create_task(self._watch_progress(st, inst, *progress))
             seen = self._seen_out[(st.run, inst)] = {}
-            code, out, err = await run_sh(cmd, self._cwd(st), pid, env, seen)
+            code, out, err = await self._owned_shell(
+                st, inst, cmd, self._cwd(st), pid, env, seen
+            )
+        except OpError as e:
+            if st.status == "running":
+                self._fail(st, inst, str(e), retry=e.code == "lock_write")
+                self.changed()
+            return
         except ValueError:  # a NUL byte, from a value: every attempt would
             # fail the same way, so it fails once, never retried (below)
             code, out, err = None, "", NUL
@@ -2413,16 +2540,18 @@ class Workflows:
         return await self._check_judge(st, wf, node, prefix)  # task 7
 
     async def _probe_sh(
-        self, cmd: str, cwd: str, env: dict[str, str], st: RunState
+        self, cmd: str, cwd: str, env: dict[str, str], st: RunState, inst: str
     ) -> tuple[int | None, str, str]:
         """An sh probe's exit code, stdout and stderr, run as an sh node is
         (its own process group, ended when its task is cancelled); the code
         is None when bash did not start or the probe ran too long."""
         try:
             return await asyncio.wait_for(
-                run_sh(cmd, cwd, lambda _: None, env),
+                self._owned_shell(st, inst, cmd, cwd, lambda _: None, env),
                 CONDITION_LIMIT_S,
             )
+        except OpError as e:
+            return None, "", str(e)
         except TimeoutError:
             return None, "", f"took over {CONDITION_LIMIT_S:g}s"
         except OSError as e:
@@ -2439,7 +2568,7 @@ class Workflows:
     ) -> None:
         try:
             while True:
-                rc, out, err = await self._probe_sh(cmd, self._cwd(st), env, st)
+                rc, out, err = await self._probe_sh(cmd, self._cwd(st), env, st, inst)
                 self._readings[(st.run, inst)] = (
                     f"exit {rc if rc is not None else '?'} at {time.strftime('%H:%M')}"
                 )
@@ -2475,7 +2604,7 @@ class Workflows:
         """Run a progress command once and keep its number for the card. A
         reading that is no number keeps the last one: progress is for the
         person, and never fails the step (spec 2026-10-23, #682)."""
-        rc, out, _ = await self._probe_sh(cmd, self._cwd(st), env, st)
+        rc, out, _ = await self._probe_sh(cmd, self._cwd(st), env, st, inst)
         value = _percent(out) if rc == 0 else None
         if value is not None and value != self._percent.get((st.run, inst)):
             self._percent[(st.run, inst)] = value
@@ -2626,7 +2755,7 @@ class Workflows:
         self, st: RunState, inst: str, rnd: str, cmd: str, env: dict[str, str]
     ) -> None:
         try:
-            rc, out, err = await self._probe_sh(cmd, self._cwd(st), env, st)
+            rc, out, err = await self._probe_sh(cmd, self._cwd(st), env, st, inst)
             self._readings[(st.run, inst)] = (
                 f"exit {rc if rc is not None else '?'} at {time.strftime('%H:%M')}"
             )

@@ -13,6 +13,16 @@ task with a self-contained prompt and keep working; a worker session starts
 from the queue's agent, does the task, and its final message comes back to
 your inbox. Queues are defined in `.aegis.yaml` (see the config page).
 
+## Choose a queue
+
+Call `queues_list` before enqueueing. It returns the configured queue names,
+worker agents, priorities and optional descriptions, restricted to queues in
+your scope. Descriptions explain which tasks belong where; they do not change
+permissions, scheduling or quotas. Add `description:` under a queue in
+`.aegis.yaml`, or edit its description in Settings.
+
+Use `agents_list` to read agent descriptions before choosing a peer instead.
+
 ## Enqueue a task
 
 Call `queue_enqueue` with:
@@ -89,6 +99,9 @@ result, the worker is archived, and, with a callback, you are woken with:
 
 A worker whose process exits on its own fails its task and gets its tab, and
 the wake says `error` with the exit code and the last ten lines of its stderr.
+So does a worker whose harness ends its turn on an error, such as `API Error:`
+when the model's API cannot be reached: the wake says `error` with that line,
+and `task_resume` puts the worker back to work with its conversation.
 
 ## While you wait
 
