@@ -43,6 +43,7 @@ class Context:
     signed_keys: set[str] = field(default_factory=set)
     execute: bool = True
     all_articles: bool = False
+    external_authority: bool = False
     candidate_kind: str = "head"
     tree: str = ""
 
@@ -243,6 +244,15 @@ def check_auth2(ctx: Context) -> Result:
             _command("AUTH-2"),
         )
     base_has = _base_constitution(ctx) is not None
+    if not base_has and not ctx.external_authority:
+        return Result(
+            "AUTH-2",
+            "unresolved",
+            "initial adoption only bootstraps the pinned key; no independently "
+            "administered authority or enforcement snapshot was supplied",
+            _command("AUTH-2"),
+            [f"fingerprint={enrolled_fingerprint}", f"trust_root={ctx.trust.path}"],
+        )
     if base_has:
         edits = articles.matches(ctx.paths, articles.ENFORCEMENT_PATHS)
         if edits:
@@ -619,6 +629,7 @@ def context_dict(ctx: Context) -> dict:
         "signed_keys": sorted(ctx.signed_keys),
         "all_articles": ctx.all_articles,
         "head": ctx.head,
+        "external_authority": ctx.external_authority,
         "candidate_kind": ctx.candidate_kind,
         "tree": ctx.tree,
     }

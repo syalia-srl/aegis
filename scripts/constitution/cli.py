@@ -63,6 +63,7 @@ def _context(args: argparse.Namespace) -> checks.Context:
         implementers=set(getattr(args, "implementer", []) or []),
         execute=not getattr(args, "no_execute", False),
         all_articles=getattr(args, "all_articles", False),
+        external_authority=getattr(args, "external_authority", False),
     )
 
 
@@ -84,6 +85,7 @@ def _add_context(
     parser.add_argument("--merge-candidate", action="store_true")
     parser.add_argument("--implementer", action="append", default=[])
     parser.add_argument("--all-articles", action="store_true")
+    parser.add_argument("--external-authority", action="store_true")
     parser.add_argument("--no-execute", action="store_true")
 
 
@@ -342,6 +344,45 @@ def cmd_readiness(args: argparse.Namespace) -> int:
     return 0 if result["ready"] else 1
 
 
+def cmd_activation(args: argparse.Namespace) -> int:
+    readiness = host.readiness(host.load(Path(args.snapshot)))
+    if not readiness["ready"]:
+        _print({"status": "refuse", "stage": "host_controls", **readiness})
+        return 1
+    if not args.verdict or not args.signature:
+        _print(
+            {
+                "status": "refuse",
+                "stage": "admission",
+                "missing": ["no signed admission verdict"],
+            }
+        )
+        return 1
+    trust = verdicts.TrustRoot.load(
+        Path(args.trusted_root), candidate=Path(args.root).resolve()
+    )
+    try:
+        receipt = admission.check_admission(
+            verdicts.read_json(Path(args.verdict)),
+            Path(args.signature),
+            trust,
+            args.issuer,
+            repository=args.repository,
+            revision=args.revision,
+            base=args.base or None,
+            tree=args.tree or None,
+        )
+    except (
+        admission.AdmissionError,
+        verdicts.VerdictError,
+        signatures.SignatureError,
+    ) as exc:
+        _print({"status": "refuse", "stage": "admission", "reason": str(exc)})
+        return 1
+    _print({"status": "ready", "readiness": readiness, "admission": receipt})
+    return 0
+
+
 def cmd_rehearse(args: argparse.Namespace) -> int:
     result = rehearsal.run(Path(args.out_dir) if args.out_dir else None)
     _print(result)
@@ -477,6 +518,22 @@ def build_parser() -> argparse.ArgumentParser:
     readiness = sub.add_parser("readiness", help="refuse to claim absent host controls")
     readiness.add_argument("--snapshot", required=True)
     readiness.set_defaults(func=cmd_readiness)
+
+    activation = sub.add_parser(
+        "activation",
+        help="refuse activation without host controls and an admitted verdict",
+    )
+    activation.add_argument("--snapshot", required=True)
+    activation.add_argument("--root", default=".")
+    activation.add_argument("--trusted-root", default="")
+    activation.add_argument("--repository", default="")
+    activation.add_argument("--revision", default="")
+    activation.add_argument("--base", default="")
+    activation.add_argument("--tree")
+    activation.add_argument("--verdict")
+    activation.add_argument("--signature")
+    activation.add_argument("--issuer", default="verifier")
+    activation.set_defaults(func=cmd_activation)
 
     rehearse = sub.add_parser(
         "rehearse", help="run disposable positive and negative cases"

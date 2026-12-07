@@ -642,3 +642,52 @@ def test_readiness_accepts_a_fully_controlled_snapshot() -> None:
         }
     )
     assert result["ready"] is True, result["missing"]
+
+
+def test_auth2_bootstrap_is_unresolved_without_external_authority(
+    tmp_path: Path,
+) -> None:
+    trust_root = tmp_path / "trust"
+    target = trust_root / "maintainer" / "allowed_signers"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        (ROOT / ".constitution" / "authority" / "allowed_signers").read_text()
+    )
+    (trust_root / "fingerprint").write_text(signatures.INITIAL_FINGERPRINT + "\n")
+    trust = verdicts.TrustRoot.load(trust_root, candidate=ROOT)
+    ctx = checks.Context(
+        root=ROOT,
+        repository="syalia-srl/aegis",
+        revision="HEAD",
+        base=None,
+        event="admission",
+        trust=trust,
+        execute=False,
+    )
+    assert checks.check_auth2(ctx).status == "unresolved"
+    ctx.external_authority = True
+    assert checks.check_auth2(ctx).status == "pass"
+
+
+def test_activation_refuses_while_host_controls_are_absent(
+    tmp_path: Path, capsys
+) -> None:
+    from scripts.constitution import cli
+
+    snapshot = tmp_path / "host.json"
+    snapshot.write_text(
+        json.dumps(
+            {
+                "protection": {"message": "Branch not protected"},
+                "environments": {},
+                "rulesets": [],
+                "actions": {"sha_pinning_required": False},
+                "trust_root_external": False,
+                "verifier_external": False,
+            }
+        )
+    )
+    assert cli.main(["activation", "--snapshot", str(snapshot)]) == 1
+    output = json.loads(capsys.readouterr().out)
+    assert output["status"] == "refuse"
+    assert output["stage"] == "host_controls"

@@ -185,7 +185,15 @@ def baseline(
     root: Path, trust: verdicts.TrustRoot
 ) -> tuple[checks.Context, dict[str, Any]]:
     revision = _commit(root, "initial constitution")
-    ctx = _context(root, "example/rehearsal", revision, None, "admission", trust)
+    ctx = _context(
+        root,
+        "example/rehearsal",
+        revision,
+        None,
+        "admission",
+        trust,
+        external_authority=True,
+    )
     ctx.paths = ctx.paths_for()
     _with_evidence(ctx, revision, list(checks.CHALLENGE_ARTICLES))
     return ctx, admission.evaluate(ctx)

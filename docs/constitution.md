@@ -73,6 +73,12 @@ uv run python -m scripts.constitution rehearse --out-dir /tmp/constitution-rehea
 
 # Refuse to call the host ready while a control is absent or candidate-owned.
 uv run python -m scripts.constitution readiness --snapshot host-snapshot.json
+
+# Activation needs both ready host controls and a signed admission verdict.
+uv run python -m scripts.constitution activation --snapshot host-snapshot.json \
+  --verdict admission/verdict.json --signature admission/verdict.sig \
+  --trusted-root /path/outside/the/candidate --repository syalia-srl/aegis \
+  --revision "$SHA" --tree "$TREE"
 ```
 
 Every command prints one JSON document and exits non-zero on a refusal. A
@@ -86,7 +92,7 @@ Each mechanically verifiable article has one command, identified by its ID.
 | Article | What the check reads | Applies at admission when | Command |
 |---|---|---|---|
 | AUTH-1 | `CONSTITUTION.md`, `.constitution/approval.sig`, the trusted signer | the document moved or the initial one is adopted | `verify-article AUTH-1` |
-| AUTH-2 | enrolled key, trust root outside the tree, enforcement files | always | `verify-article AUTH-2` |
+| AUTH-2 | enrolled key, trust root outside the tree, external authority | always | `verify-article AUTH-2` |
 | VERIFY-1 | every other article's verdict | always | `verify` |
 | VERIFY-2 | the check registry and CLI dispatch | always | `verify-article VERIFY-2` |
 | VERIFY-3 | reviewer certificate and implementer identities | HARNESS-3 or a scope article applies | `verify-article VERIFY-3` |
@@ -257,16 +263,21 @@ evidence is real bytes (`4374785d…` and `6dd7f80f…`) bound to a revision and
 tree, but its publication verdict was signed by a disposable issuer with
 `require_admission=False`; it proves the hash boundary, not admission.
 
-`AUTH-2` passing on the initial adoption is a bootstrap consistency check: the
-candidate enrolls the pinned key and the trust root is outside the tree. It is
-not evidence that an external authority exists. Treating the rehearsal or the
-bootstrap as production enforcement would be wrong.
+`AUTH-2` on the initial adoption is `unresolved`, not a pass. The candidate only
+enrolls the pinned key and keeps the trust root outside the tree; it cannot
+establish that an external authority or enforcement exists. Passing
+`--external-authority` is a fixture-only assertion used by the rehearsal, and
+the real adoption audit does not pass it. Treating the rehearsal or the bootstrap
+as production enforcement would be wrong.
 
 ## Open verdicts on this adoption candidate
 
 These are recorded, not hidden. They block production activation until a
 reviewer resolves them or the article's applicability is formally decided.
 
+* **AUTH-2 is unresolved.** Initial adoption only bootstraps a pinned key; the
+  host is unprotected and the workflow is candidate-owned. Supplying a trust
+  root and a protected-host snapshot is a separate, external change.
 * **HARNESS-1 is unresolved.** The candidate ships provider model data in
   `src/aegis/data/models.json` and no check establishes that it came from the
   installed harness. The check reports `unresolved` instead of passing.
