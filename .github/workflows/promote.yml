@@ -93,6 +93,13 @@ jobs:
           live_head="$(awk '$2=="refs/pull/'"$PR"'/head" {print $1}' <<<"$refs")"
           [ "$live_merge" = "$merge" ] || { echo "::error::merge ref moved: API $merge, git $live_merge"; exit 1; }
           [ "$live_head" = "$head" ] || { echo "::error::head moved: API $head, git $live_head"; exit 1; }
+          # The merge ref is rebased on the current base tip; the API base SHA
+          # can lag. Use the merge commit's first parent as the base.
+          parents="$(gh api "repos/$REPO/git/commits/$merge" --jq '.parents[].sha')"
+          base="$(sed -n '1p' <<<"$parents")"
+          merge_head="$(sed -n '2p' <<<"$parents")"
+          [ -n "$base" ] || { echo "::error::merge commit has no first parent"; exit 1; }
+          [ "$merge_head" = "$head" ] || { echo "::error::merge commit joins $merge_head, not head $head"; exit 1; }
           {
             echo "base=$base"
             echo "head=$head"
