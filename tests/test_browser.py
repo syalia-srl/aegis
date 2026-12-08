@@ -335,7 +335,7 @@ def picked(pg, sel: str) -> str:
     return pg.evaluate(f"document.querySelector('{sel}').value")
 
 
-def test_spawn_web_provider_uses_chrome_model_and_native_connection(server, page):
+def test_spawn_web_provider_shows_the_terms_refusal(server, page):
     page.goto(server.url)
     online(page)
     page.click("#tab-add")
@@ -353,12 +353,8 @@ def test_spawn_web_provider_uses_chrome_model_and_native_connection(server, page
     pick(page, "#sp-harness", "Qwen")
     page.fill("#sp-text", "Find a source for this research task")
     page.click("#sp-go")
-    page.wait_for_selector("#a2[data-view=session]")
-    page.wait_for_selector(".row.web-connection")
-    assert "Qwen" in page.inner_text("#chip-model")
-    assert page.get_attribute("#chip-model use", "href") == "#g-h-web-qwen"
-    assert page.eval_on_selector("#chip-model svg", "el => el.getBBox().width > 0")
-    assert page.is_hidden("#chip-effort")
+    page.wait_for_selector('.toast.error .msg:has-text("Qwen web is unavailable")')
+    assert page.eval_on_selector("#a2", "el => el.dataset.view") == "spawn"
     assert not page.errors
 
 

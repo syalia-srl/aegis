@@ -61,7 +61,14 @@ from .claude.stream import (
     ToolCall,
     ToolOutput,
 )
-from .harness import CONTAINS, Launch, Process, harness_for, isolated_dirs
+from .harness import (
+    CONTAINS,
+    Launch,
+    Process,
+    harness_for,
+    isolated_dirs,
+    terms_refusal,
+)
 from .meta import MetaStore
 from .names import default_title
 from .ops import OpError
@@ -903,6 +910,14 @@ class Session:
         return len(self._pin_calls) >= 3
 
     async def _start_process(self) -> None:
+        if refusal := terms_refusal(self.spec.harness):
+            self._record(
+                {
+                    "kind": "harness_error",
+                    "text": f"This session cannot start: {refusal}",
+                }
+            )
+            raise OpError("terms_blocked", refusal)
         if self.pin_limit:
             raise OpError("lock_strike_limit", file_lock_native.LIMIT_MESSAGE)
         self._generation += 1

@@ -43,9 +43,11 @@ To add an agent to `.aegis.yaml`, map its name under `agents:` to a preset.
 Each one has:
 
 - `harness:` one of claude-code, opencode, codex, cursor, pi, web-gemini,
-  web-deepseek, web-qwen or web-chatgpt. Web agents use your signed-in Chrome
-  through the extension (web-harnesses), with `model: web` and effort chosen
-  in Chrome. Each aegis release
+  web-deepseek, web-qwen or web-chatgpt. The four web adapters are recognized
+  for old sessions but disabled: their providers' terms prohibit automated
+  extraction, so starting or resuming one is refused (web-harnesses). Use
+  `codex`, `opencode`, `claude-code`, `cursor` or `pi`, or a provider's official
+  API. Each aegis release
   is tested with a range of versions of each harness; for OpenCode that is
   OpenCode 2 (`npm install -g @opencode/cli`), and for pi
   `npm install -g @earendil-works/pi-coding-agent` (the older
