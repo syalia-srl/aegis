@@ -300,10 +300,16 @@ reviewer resolves them or the article's applicability is formally decided.
   `src/aegis/data/models.json` attributes every model value to Artificial
   Analysis (`source`, `url` and an `aa` slug per entry) and ships no offers, and
   the adapter tests still report unknown values when the harness omits them.
-  The article asks for an identifiable source, not a network fetch, so this
-  check does not establish that Artificial Analysis's published numbers are
-  accurate. Account information remains harness-only; the catalogue check
-  refuses an account, quota, token or usage field.
+  The article asks for an identifiable source, not a network fetch or a
+  particular index: a catalogue-level source covers every model it lists
+  unambiguously, a record may name its own source as text or URL, and a
+  catalogue that declares several sources for records that name none is
+  refused. A source need not be Artificial Analysis, carry a URL or have an
+  `aa` slug. Account information remains harness-only; the catalogue check
+  refuses an account, quota, token or usage field. Schema and data-quality
+  faults belong to `aegis.ranking.valid`, which reports them when the catalogue
+  is loaded; they are not constitutional violations, and block this check as
+  `unresolved` only when they make attribution unreadable.
 * **HARNESS-3, SCOPE-1 and SCOPE-2 need independent review.** The mechanical
   scans find no user model and no quota switching, and no provider auth flow,
   but a project-wide absence and the provider terms need a signed certificate

@@ -503,6 +503,19 @@ def _http_url(value: object) -> bool:
     return isinstance(value, str) and bool(HTTP_URL_RE.match(value.strip()))
 
 
+def _one_source(value: object) -> str | None:
+    """The single source a declaration names, or None when it names none or several."""
+    if isinstance(value, str):
+        return value.strip() or None
+    if isinstance(value, list) and len(value) == 1:
+        return _one_source(value[0])
+    return None
+
+
+def _several_sources(value: object) -> bool:
+    return isinstance(value, list) and len(value) > 1
+
+
 def _account_information(value: object, path: str = "") -> list[str]:
     hits: list[str] = []
     if isinstance(value, dict):
@@ -517,52 +530,136 @@ def _account_information(value: object, path: str = "") -> list[str]:
     return hits
 
 
-def _catalog_problem(data: object) -> str | None:
-    """Why a shipped catalogue does not identify the source of each value."""
+def _catalog_group_source(data: dict[str, Any]) -> tuple[str | None, bool]:
+    """The source a catalogue declares for all its model values, if one is clear.
+
+    The second item is true when the declaration names several sources, which
+    only makes a value ambiguous if that value does not name its own source.
+    """
+    if "source" in data:
+        named = _one_source(data["source"])
+        return named, named is None and _several_sources(data["source"])
+    for key in ("source_url", "url"):
+        if _http_url(data.get(key)):
+            return cast(str, data[key]).strip(), False
+    return None, False
+
+
+def _attribution(
+    record: dict[str, Any],
+    group: str | None,
+    group_ambiguous: bool,
+    *,
+    label: str,
+    url_keys: tuple[str, ...],
+) -> tuple[str | None, str | None]:
+    """The source a record names, or why it names none.
+
+    A record may name its own source as text, which is enough: the article asks
+    for an identifiable source, not a URL or a record in one particular index.
+    A record that names nothing inherits the group declaration, and inherits
+    ambiguity with it.
+    """
+    if "source" in record:
+        named = _one_source(record["source"])
+        if named:
+            return named, None
+        if _several_sources(record["source"]):
+            return None, f"{label} names several sources"
+        return None, f"{label} names an empty source"
+    for key in url_keys:
+        if key in record:
+            if _http_url(record[key]):
+                return cast(str, record[key]).strip(), None
+            if key == "source_url":
+                return None, f"{label} names no usable source URL"
+    if group is not None:
+        return group, None
+    if group_ambiguous:
+        return None, (
+            f"{label} inherits a catalogue that names several sources "
+            "without saying which one applies"
+        )
+    return None, f"{label} names no source and the catalogue declares none"
+
+
+def _catalog_fault(data: object) -> tuple[str, str] | None:
+    """Why a shipped catalogue cannot be certified, as a blocking status and reason.
+
+    HARNESS-1 asks only that the source of each public value be identifiable and
+    that provider account information stay in the installed harness. Schema and
+    data-quality defects belong to the loader (``aegis.ranking.valid``); they
+    stop this check from reading attribution and are reported as ``unresolved``,
+    never as a constitutional violation.
+    """
     if not isinstance(data, dict):
-        return "the provider catalogue is not a JSON object"
+        return (
+            "unresolved",
+            "the provider catalogue is not a JSON object, so attribution "
+            "cannot be inspected",
+        )
     catalog = cast(dict[str, Any], data)
-    models = catalog.get("models")
-    if not isinstance(models, dict) or not models:
-        return "the provider catalogue has no models"
-    source = catalog.get("source")
-    if not isinstance(source, str) or not source.strip():
-        return "the provider catalogue names no source for its values"
-    if not _http_url(catalog.get("url")):
-        return "the provider catalogue names no source URL"
-    for name, entry in models.items():
-        if not isinstance(entry, dict):
-            return f"model {name!r} is not an object"
-        if not str(entry.get("aa") or "").strip():
-            return f"model {name!r} names no record in {source}"
-        for key in ("coding", "intelligence", "price_in", "price_out"):
-            value = entry.get(key)
-            if value is not None and (
-                isinstance(value, bool) or not isinstance(value, int | float)
-            ):
-                return f"model {name!r} has a non-numeric {key}"
-    offers = catalog.get("offers")
-    if offers is not None:
-        if not isinstance(offers, dict):
-            return "offers is not an object"
-        catalog_url = catalog.get("catalog_source_url")
-        for name, offer in offers.items():
-            if not isinstance(offer, dict):
-                return f"offer {name!r} is not an object"
-            if not str(offer.get("provider") or "").strip():
-                return f"offer {name!r} names no provider"
-            if not (
-                _http_url(offer.get("source_url"))
-                or (isinstance(offer.get("source"), str) and offer["source"].strip())
-                or _http_url(catalog_url)
-            ):
-                return f"offer {name!r} names no source"
     account = _account_information(data)
     if account:
         return (
+            "fail",
             "the provider catalogue carries account information that must come "
-            "from the installed harness: " + ", ".join(account[:6])
+            "from the installed harness: " + ", ".join(account[:6]),
         )
+    models = catalog.get("models")
+    if models is None:
+        models = {}
+    if not isinstance(models, dict):
+        return (
+            "unresolved",
+            "the model records are not a JSON object, so attribution cannot be "
+            "inspected",
+        )
+    group, group_ambiguous = _catalog_group_source(catalog)
+    for name, entry in models.items():
+        if not isinstance(entry, dict):
+            return (
+                "unresolved",
+                f"model {name!r} is not a record, so its attribution cannot be "
+                "inspected",
+            )
+        _, problem = _attribution(
+            entry,
+            group,
+            group_ambiguous,
+            label=f"model {name!r}",
+            url_keys=("source_url", "url"),
+        )
+        if problem:
+            return "fail", problem
+    offers = catalog.get("offers")
+    if offers is not None:
+        if not isinstance(offers, dict):
+            return (
+                "unresolved",
+                "offers is not a JSON object, so attribution cannot be inspected",
+            )
+        offer_group = _one_source(catalog.get("catalog_source"))
+        if offer_group is None and _http_url(catalog.get("catalog_source_url")):
+            offer_group = cast(str, catalog["catalog_source_url"]).strip()
+        for name, offer in offers.items():
+            if not isinstance(offer, dict):
+                return (
+                    "unresolved",
+                    f"offer {name!r} is not a record, so its attribution cannot "
+                    "be inspected",
+                )
+            if not str(offer.get("provider") or "").strip():
+                return "fail", f"offer {name!r} names no provider"
+            _, problem = _attribution(
+                offer,
+                offer_group,
+                False,
+                label=f"offer {name!r}",
+                url_keys=("source_url",),
+            )
+            if problem:
+                return "fail", problem
     return None
 
 
@@ -610,16 +707,57 @@ def _artifact_catalogs(ctx: Context) -> list[tuple[str, object]]:
     return found
 
 
+def _source_counts(
+    records: dict[str, Any],
+    group: str | None,
+    group_ambiguous: bool,
+    *,
+    url_keys: tuple[str, ...],
+) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for name, record in records.items():
+        if not isinstance(record, dict):
+            continue
+        origin, _ = _attribution(
+            record,
+            group,
+            group_ambiguous,
+            label=f"record {name!r}",
+            url_keys=url_keys,
+        )
+        key = origin or "unattributed"
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def _source_summary(counts: dict[str, int]) -> str:
+    if not counts:
+        return "none"
+    return ", ".join(f"{source} ({count})" for source, count in sorted(counts.items()))
+
+
 def _catalog_evidence(label: str, data: dict[str, Any]) -> str:
+    models = data.get("models")
+    models = models if isinstance(models, dict) else {}
+    offers = data.get("offers")
+    offers = offers if isinstance(offers, dict) else {}
+    group, group_ambiguous = _catalog_group_source(data)
+    offer_group = _one_source(data.get("catalog_source"))
+    if offer_group is None and _http_url(data.get("catalog_source_url")):
+        offer_group = cast(str, data["catalog_source_url"]).strip()
     return (
-        f"{label}: source={data.get('source')}; models={len(data.get('models') or {})}; "
-        f"offers={len(data.get('offers') or {})}; attribution={data.get('url')}"
+        f"{label}: catalog_source={group or 'none'}; "
+        f"models={len(models)}; "
+        f"model_sources={_source_summary(_source_counts(models, group, group_ambiguous, url_keys=('source_url', 'url')))}; "
+        f"offers={len(offers)}; "
+        f"offer_sources={_source_summary(_source_counts(offers, offer_group, False, url_keys=('source_url',)))}"
     )
 
 
 def check_harness1(ctx: Context) -> Result:
     evidence: list[str] = []
-    problem: str | None = None
+    problem: tuple[str, str] | None = None
+    status = "fail"
     for relative in MODEL_DATA_CANDIDATES:
         path = ctx.root / relative
         if not path.is_file():
@@ -627,22 +765,29 @@ def check_harness1(ctx: Context) -> Result:
         try:
             data = json.loads(path.read_text())
         except (OSError, ValueError) as exc:
-            problem = f"{relative}: cannot read the provider catalogue: {exc}"
+            problem = (
+                "unresolved",
+                f"{relative}: cannot read the provider catalogue: {exc}",
+            )
             break
-        problem = _catalog_problem(data)
-        if problem:
-            problem = f"{relative}: {problem}"
+        fault = _catalog_fault(data)
+        if fault:
+            status, reason = fault
+            problem = (status, f"{relative}: {reason}")
             break
-        evidence.append(_catalog_evidence(relative, data))
+        evidence.append(_catalog_evidence(relative, cast(dict[str, Any], data)))
     if problem is None:
         for label, data in _artifact_catalogs(ctx):
-            problem = _catalog_problem(data)
-            if problem:
-                problem = f"{label}: {problem}"
+            fault = _catalog_fault(data)
+            if fault:
+                status, reason = fault
+                problem = (status, f"{label}: {reason}")
                 break
             evidence.append(_catalog_evidence(label, cast(dict[str, Any], data)))
     if problem:
-        return Result("HARNESS-1", "fail", problem, _command("HARNESS-1"), evidence)
+        return Result(
+            "HARNESS-1", problem[0], problem[1], _command("HARNESS-1"), evidence
+        )
     ok, tail = _run_tests(
         ctx,
         [

@@ -944,7 +944,45 @@ def test_harness1_accepts_the_shipped_catalogue() -> None:
     result = checks.check_harness1(_harness_context(ROOT))
     assert result.status == "pass", result.reason
     assert any(
-        "source=Artificial Analysis; models=40; offers=0" in item
+        "catalog_source=Artificial Analysis; models=40; "
+        "model_sources=Artificial Analysis (40); offers=0" in item
+        for item in result.evidence
+    )
+
+
+def test_harness1_accepts_a_named_public_source_without_url_or_index(
+    tmp_path: Path,
+) -> None:
+    """The ratified text asks for an identifiable source, not a URL or an AA slug."""
+    data = _catalog_data(source="Provider X public price list", models={})
+    data["models"]["provider-x/fast"] = {
+        "intelligence": 41.0,
+        "price_in": 0.5,
+        "price_out": 1.5,
+    }
+    data.pop("url")
+    result = checks.check_harness1(_harness_context(_catalog_root(tmp_path, data)))
+    assert result.status == "pass", result.reason
+    assert any(
+        "catalog_source=Provider X public price list" in item
+        and "model_sources=Provider X public price list (1)" in item
+        for item in result.evidence
+    )
+
+
+def test_harness1_accepts_unambiguous_per_record_sources(tmp_path: Path) -> None:
+    data = _catalog_data(
+        models={
+            "one": {"source": "Provider X public price list", "price_in": 1},
+            "two": {"source": "Provider Y public price list", "price_in": 2},
+        }
+    )
+    data["source"] = "Provider X public price list"
+    result = checks.check_harness1(_harness_context(_catalog_root(tmp_path, data)))
+    assert result.status == "pass", result.reason
+    assert any(
+        "model_sources=Provider X public price list (1), "
+        "Provider Y public price list (1)" in item
         for item in result.evidence
     )
 
@@ -954,10 +992,46 @@ def test_harness1_refuses_catalogue_without_attribution(tmp_path: Path) -> None:
     result = checks.check_harness1(_harness_context(root))
     assert result.status == "fail"
     assert "names no source" in result.reason
-    root = _catalog_root(tmp_path / "url", _catalog_data(url=""))
+    unattributed = _catalog_data()
+    unattributed.pop("source")
+    unattributed.pop("url")
+    root = _catalog_root(tmp_path / "absent", unattributed)
     result = checks.check_harness1(_harness_context(root))
     assert result.status == "fail"
-    assert "source URL" in result.reason
+    assert "names no source" in result.reason
+
+
+def test_harness1_refuses_an_ambiguous_mixed_catalogue(tmp_path: Path) -> None:
+    data = _catalog_data(source=["Provider X public price list", "Provider Y"])
+    result = checks.check_harness1(_harness_context(_catalog_root(tmp_path, data)))
+    assert result.status == "fail"
+    assert "several sources" in result.reason
+
+
+def test_harness1_refuses_a_record_that_blanks_its_source(tmp_path: Path) -> None:
+    data = _catalog_data(
+        models={
+            "one": {"source": "Provider X public price list"},
+            "two": {"source": ""},
+        }
+    )
+    result = checks.check_harness1(_harness_context(_catalog_root(tmp_path, data)))
+    assert result.status == "fail"
+    assert "model 'two' names an empty source" in result.reason
+
+
+def test_harness1_keeps_schema_faults_out_of_the_constitutional_verdict(
+    tmp_path: Path,
+) -> None:
+    """A price typed wrong is a loader defect; the article is about attribution."""
+    data = _catalog_data()
+    data["models"]["default"]["price_in"] = "four dollars"
+    result = checks.check_harness1(_harness_context(_catalog_root(tmp_path, data)))
+    assert result.status == "pass", result.reason
+    unreadable = _catalog_root(tmp_path / "shape", _catalog_data(models=[]))
+    result = checks.check_harness1(_harness_context(unreadable))
+    assert result.status == "unresolved"
+    assert "attribution cannot be inspected" in result.reason
 
 
 def test_harness1_refuses_account_information_in_public_data(
@@ -987,12 +1061,40 @@ def test_harness1_accepts_models_dev_offers_with_their_source(
             catalog_source_url="https://models.dev",
         ),
     )
-    assert checks.check_harness1(_harness_context(root)).status == "pass"
+    result = checks.check_harness1(_harness_context(root))
+    assert result.status == "pass", result.reason
+    assert any(
+        "offer_sources=https://models.dev (1)" in item for item in result.evidence
+    )
     offers["go/model"].pop("source_url")
     root = _catalog_root(tmp_path / "missing", _catalog_data(offers=offers))
     result = checks.check_harness1(_harness_context(root))
     assert result.status == "fail"
     assert "names no source" in result.reason
+
+
+def test_harness1_accepts_group_and_record_source_names_for_offers(
+    tmp_path: Path,
+) -> None:
+    offers = {
+        "go/model": {"provider": "go", "model": "model", "free": True},
+        "run/model": {
+            "provider": "run",
+            "model": "model",
+            "source": "Run provider price page",
+            "free": True,
+        },
+    }
+    root = _catalog_root(
+        tmp_path,
+        _catalog_data(offers=offers, catalog_source="Provider price pages"),
+    )
+    result = checks.check_harness1(_harness_context(root))
+    assert result.status == "pass", result.reason
+    assert any(
+        "offer_sources=Provider price pages (1), Run provider price page (1)" in item
+        for item in result.evidence
+    )
 
 
 def test_harness1_reads_the_catalogue_in_a_wheel(tmp_path: Path) -> None:
