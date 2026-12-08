@@ -120,6 +120,32 @@ async def cmdline(pid: int) -> list[bytes]:
     return path.read_bytes().split(b"\0")
 
 
+@pytest.fixture
+def installed_harnesses(monkeypatch):
+    """Name the harness executables the quota seam finds, never the host's.
+
+    The providers ask ``shutil.which`` at call time, both for
+    ``QuotaProvider.available`` and for Codex's probe, so a dev machine's
+    installed Codex/Claude/OpenCode would otherwise decide the wire. Every test
+    starts with none, and a test calls this with the basenames that exist
+    before the App's first quota tick. It lives here, not in one test module,
+    because every module that imports that module's ``world`` fixture resolves
+    this name too (#1223)."""
+    from types import SimpleNamespace
+
+    from aegis.quota import codex as quota_codex
+    from aegis.quota import core as quota_core
+
+    stub = SimpleNamespace(which=lambda name: None)
+    monkeypatch.setattr(quota_core, "shutil", stub)
+    monkeypatch.setattr(quota_codex, "shutil", stub)
+
+    def install(*names: str) -> None:
+        stub.which = lambda name: f"/usr/bin/{name}" if name in names else None
+
+    return install
+
+
 @pytest.fixture(autouse=True)
 def _no_real_quota(tmp_path_factory, monkeypatch):
     """No test reads the real OAuth token or the machine's quota cache. Reading

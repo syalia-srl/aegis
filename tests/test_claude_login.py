@@ -21,7 +21,7 @@ from aegis.quota.claude import parse_stream
 from aegis.quota.core import QuotaError, QuotaService
 
 from .conftest import until
-from .test_agents import inbox, installed_harnesses, turn, world  # noqa: F401  (fixtures)
+from .test_agents import inbox, turn, world  # noqa: F401  (fixtures)
 
 GOOD = "sk-ant-oat01-" + "A1b2_C3d4-" * 9
 OLD_PATH = "claude-oauth-token"

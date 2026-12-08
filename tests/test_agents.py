@@ -11,7 +11,6 @@ import json
 import os
 import socket
 from pathlib import Path
-from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -21,8 +20,6 @@ from aegis import files
 from aegis.agents import agents_from, resolve
 from aegis.app import App
 from aegis.ops import OpError
-from aegis.quota import codex as quota_codex
-from aegis.quota import core as quota_core
 from aegis.roots import make_roots
 from aegis.web import build_web
 
@@ -94,25 +91,6 @@ class World:
 
     def session(self, log_id):
         return self.app.sessions.sessions.get(log_id)
-
-
-@pytest.fixture
-def installed_harnesses(monkeypatch):
-    """Name the harness executables the quota seam finds, never the host's.
-
-    The providers ask ``shutil.which`` at call time, both for
-    ``QuotaProvider.available`` and for Codex's probe, so a dev machine's
-    installed Codex/Claude/OpenCode would otherwise decide the wire. Every test
-    here starts with none, and a test calls this with the basenames that exist
-    before the App's first quota tick."""
-    stub = SimpleNamespace(which=lambda name: None)
-    monkeypatch.setattr(quota_core, "shutil", stub)
-    monkeypatch.setattr(quota_codex, "shutil", stub)
-
-    def install(*names: str) -> None:
-        stub.which = lambda name: f"/usr/bin/{name}" if name in names else None
-
-    return install
 
 
 @pytest.fixture
