@@ -114,7 +114,10 @@ class LauncherUnitTests(unittest.TestCase):
             self.assertIn(flag, joined)
 
 
-@unittest.skipUnless(_root_available(), "needs root or passwordless sudo")
+@unittest.skipUnless(
+    os.environ.get("AEGIS_SANDBOX_REHEARSAL") == "1",
+    "opt-in: the protected execute job exercises the sandbox on a hosted runner",
+)
 class SandboxProbeTests(unittest.TestCase):
     def test_negative_rehearsal_passes(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
