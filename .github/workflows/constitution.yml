@@ -124,9 +124,9 @@ jobs:
           PROVENANCE_SIGNATURE: ${{ inputs.provenance_signature }}
         run: |
           set -euo pipefail
-          cd authority
+          cd authority/authority
           python -m scripts.constitution validate-inputs \
-            --authority-root "$GITHUB_WORKSPACE/authority" \
+            --authority-root "$GITHUB_WORKSPACE/authority/authority" \
             --repository "$GITHUB_REPOSITORY" \
             --candidate-ref "$CANDIDATE_REF" \
             --base "$BASE_SHA" \
@@ -193,10 +193,10 @@ jobs:
           set -euo pipefail
           pr_args=()
           if [ -n "$PULL_REQUEST" ]; then pr_args+=(--pull-request "$PULL_REQUEST"); fi
-          PYTHONPATH="$GITHUB_WORKSPACE/authority" uv run --project candidate \
+          PYTHONPATH="$GITHUB_WORKSPACE/authority/authority" uv run --project candidate \
             python -m scripts.evidence \
             --candidate "$GITHUB_WORKSPACE/candidate" \
-            --trusted-root "$GITHUB_WORKSPACE/authority/trust" \
+            --trusted-root "$GITHUB_WORKSPACE/authority/authority/trust" \
             --repository "$GITHUB_REPOSITORY" \
             --revision "$CANDIDATE_SHA" \
             --base "$BASE_SHA" \
@@ -228,28 +228,28 @@ jobs:
             if [ -n "$MERGE_REF_SHA" ]; then args+=(--merge-ref "$MERGE_REF_SHA"); fi
           fi
           if [ -n "$CERTIFICATE" ]; then
-            args+=(--certificate "$GITHUB_WORKSPACE/authority/$CERTIFICATE")
+            args+=(--certificate "$GITHUB_WORKSPACE/authority/authority/$CERTIFICATE")
           fi
           if [ -n "$CERTIFICATE_SIGNATURE" ]; then
-            args+=(--certificate-signature "$GITHUB_WORKSPACE/authority/$CERTIFICATE_SIGNATURE")
+            args+=(--certificate-signature "$GITHUB_WORKSPACE/authority/authority/$CERTIFICATE_SIGNATURE")
           fi
           if [ -n "$PROVENANCE" ]; then
-            args+=(--provenance "$GITHUB_WORKSPACE/authority/$PROVENANCE")
+            args+=(--provenance "$GITHUB_WORKSPACE/authority/authority/$PROVENANCE")
           fi
           if [ -n "$PROVENANCE_SIGNATURE" ]; then
-            args+=(--provenance-signature "$GITHUB_WORKSPACE/authority/$PROVENANCE_SIGNATURE")
+            args+=(--provenance-signature "$GITHUB_WORKSPACE/authority/authority/$PROVENANCE_SIGNATURE")
           fi
           while read -r email; do
             [ -n "$email" ] && args+=(--implementer "$email")
           done < <(git -C candidate log --format='%ae' "$BASE_SHA..$CANDIDATE_SHA" | sort -u)
-          PYTHONPATH="$GITHUB_WORKSPACE/authority" uv run --project candidate \
+          PYTHONPATH="$GITHUB_WORKSPACE/authority/authority" uv run --project candidate \
             python -m scripts.constitution verify \
             --root "$GITHUB_WORKSPACE/candidate" \
             --repository "$GITHUB_REPOSITORY" \
             --revision "$CANDIDATE_SHA" \
             --base "$BASE_SHA" \
             --event admission \
-            --trusted-root "$GITHUB_WORKSPACE/authority/trust" \
+            --trusted-root "$GITHUB_WORKSPACE/authority/authority/trust" \
             --external-authority \
             --evidence "$GITHUB_WORKSPACE/evidence.json" \
             "${args[@]}" \
@@ -382,7 +382,7 @@ jobs:
             > "$GITHUB_WORKSPACE/jobs.json"
           gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
             > "$GITHUB_WORKSPACE/artifacts.json"
-          cd authority
+          cd authority/authority
           python -m scripts.constitution execution-origin \
             --run "$GITHUB_WORKSPACE/run.json" \
             --jobs "$GITHUB_WORKSPACE/jobs.json" \
@@ -423,7 +423,7 @@ jobs:
           if [ -n "$PULL_REQUEST" ]; then pr_args+=(--pull-request "$PULL_REQUEST"); fi
           python -m scripts.evidence \
             --candidate "$GITHUB_WORKSPACE/candidate" \
-            --trusted-root "$GITHUB_WORKSPACE/authority/trust" \
+            --trusted-root "$GITHUB_WORKSPACE/authority/authority/trust" \
             --repository "$GITHUB_REPOSITORY" \
             --revision "$SHA" \
             --base "$BASE_SHA" \
@@ -448,16 +448,16 @@ jobs:
             if [ -n "$MERGE_REF_SHA" ]; then args+=(--merge-ref "$MERGE_REF_SHA"); fi
           fi
           if [ -n "$CERTIFICATE" ]; then
-            args+=(--certificate "$GITHUB_WORKSPACE/authority/$CERTIFICATE")
+            args+=(--certificate "$GITHUB_WORKSPACE/authority/authority/$CERTIFICATE")
           fi
           if [ -n "$CERTIFICATE_SIGNATURE" ]; then
-            args+=(--certificate-signature "$GITHUB_WORKSPACE/authority/$CERTIFICATE_SIGNATURE")
+            args+=(--certificate-signature "$GITHUB_WORKSPACE/authority/authority/$CERTIFICATE_SIGNATURE")
           fi
           if [ -n "$PROVENANCE" ]; then
-            args+=(--provenance "$GITHUB_WORKSPACE/authority/$PROVENANCE")
+            args+=(--provenance "$GITHUB_WORKSPACE/authority/authority/$PROVENANCE")
           fi
           if [ -n "$PROVENANCE_SIGNATURE" ]; then
-            args+=(--provenance-signature "$GITHUB_WORKSPACE/authority/$PROVENANCE_SIGNATURE")
+            args+=(--provenance-signature "$GITHUB_WORKSPACE/authority/authority/$PROVENANCE_SIGNATURE")
           fi
           while read -r email; do
             [ -n "$email" ] && args+=(--implementer "$email")
@@ -468,7 +468,7 @@ jobs:
             --revision "$SHA" \
             --base "$BASE_SHA" \
             --event admission \
-            --trusted-root "$GITHUB_WORKSPACE/authority/trust" \
+            --trusted-root "$GITHUB_WORKSPACE/authority/authority/trust" \
             --external-authority \
             --evidence "$GITHUB_WORKSPACE/fresh/evidence.json" \
             --no-execute \
@@ -493,7 +493,7 @@ jobs:
           umask 077
           printf '%s\n' "$ISSUER_KEY" > "$RUNNER_TEMP/issuer"
           mkdir -p "$RUNNER_TEMP/candidate-root"
-          cd authority
+          cd authority/authority
           python -m scripts.constitution sign-verdict \
             --key "$RUNNER_TEMP/issuer" \
             --input "$GITHUB_WORKSPACE/fresh/verdict.json" \
@@ -502,7 +502,7 @@ jobs:
             --verdict "$GITHUB_WORKSPACE/fresh/verdict.json" \
             --signature "$GITHUB_WORKSPACE/fresh/verdict.sig" \
             --root "$RUNNER_TEMP/candidate-root" \
-            --trusted-root "$GITHUB_WORKSPACE/authority/trust" \
+            --trusted-root "$GITHUB_WORKSPACE/authority/authority/trust" \
             --repository "$GITHUB_REPOSITORY" \
             --revision "$(jq -r .revision "$GITHUB_WORKSPACE/fresh/verdict.json")" \
             --base "$(jq -r '.base // ""' "$GITHUB_WORKSPACE/fresh/verdict.json")" \

@@ -160,7 +160,7 @@ jobs:
           set -euo pipefail
           args=()
           if [ "$MODE" = "staging" ]; then args+=(--staging); fi
-          cd authority
+          cd authority/authority
           python -m scripts.constitution promote \
             --work "$RUNNER_TEMP/candidate" \
             --repository "$REPO" \
@@ -215,7 +215,7 @@ jobs:
           fi
           umask 077
           printf '%s\n' "$ISSUER_KEY" > "$RUNNER_TEMP/issuer"
-          cd authority
+          cd authority/authority
           python -m scripts.constitution sign-promotion \
             --key "$RUNNER_TEMP/issuer" \
             --input "$GITHUB_WORKSPACE/receipt/promotion-receipt.json" \
