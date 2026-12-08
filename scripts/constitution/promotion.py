@@ -101,13 +101,26 @@ def pull_request(
         raise PromotionError(
             f"{repository}#{number} targets {base_ref!r}, not {target_branch!r}"
         )
-    base = str((data.get("base") or {}).get("sha") or "")
     head = str((data.get("head") or {}).get("sha") or "")
     merge = str(data.get("merge_commit_sha") or "")
-    if not (base and head and merge):
+    if not (head and merge):
         raise PromotionError(
-            f"{repository}#{number} has no base/head/merge revision; GitHub has not "
+            f"{repository}#{number} has no head/merge revision; GitHub has not "
             "computed a merge candidate"
+        )
+    # GitHub's pull request object can keep the base SHA from when the PR was
+    # opened. The merge ref is rebased on the current base tip, so the merge
+    # commit's first parent is the base the candidate will actually advance.
+    commit = _api(f"/repos/{repository}/git/commits/{merge}", token)
+    parents = [str(item.get("sha") or "") for item in commit.get("parents") or []]
+    if len(parents) != 2 or not all(parents):
+        raise PromotionError(
+            f"merge candidate {merge} does not have exactly two parents: {parents}"
+        )
+    base = parents[0]
+    if parents[1] != head:
+        raise PromotionError(
+            f"merge candidate {merge} joins {parents[1]}, not the PR head {head}"
         )
     return PullRequest(
         repository=repository,
