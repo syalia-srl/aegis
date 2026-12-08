@@ -1,0 +1,523 @@
+name: constitution
+
+# Same-repository admission. This workflow lives on the protected default
+# branch; the verifier lives on the protected `authority` ref, pinned by the
+# repository variable CONSTITUTION_VERIFIER_REF. A candidate cannot change
+# either ref, cannot choose its verifier, and cannot reach the issuer key.
+#
+# The verify and execute jobs run candidate code with no credential. The issue
+# job holds the issuer key and re-evaluates the same revision with
+# --no-execute; it never executes candidate code.
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_ref:
+        description: Full ref or commit SHA to judge
+        required: true
+        default: refs/heads/constitution-staging
+      base:
+        description: Base commit SHA
+        required: true
+      head:
+        description: PR head SHA (only for a merge candidate)
+        required: false
+        default: ""
+      pull_request:
+        description: Pull request number, or empty
+        required: false
+        default: ""
+      merge_candidate:
+        description: "true when candidate_ref is a two-parent merge commit"
+        required: false
+        default: "false"
+      merge_ref:
+        description: GitHub refs/pull/<n>/merge commit acquired by the caller
+        required: false
+        default: ""
+      certificate:
+        description: Path in the authority ref to the reviewer certificate
+        required: false
+        default: ""
+      certificate_signature:
+        description: Path in the authority ref to the certificate signature
+        required: false
+        default: ""
+      provenance:
+        description: Path in the authority ref to the implementer provenance
+        required: false
+        default: ""
+      provenance_signature:
+        description: Path in the authority ref to the provenance signature
+        required: false
+        default: ""
+  workflow_call:
+    inputs:
+      candidate_ref:
+        type: string
+        required: true
+      base:
+        type: string
+        required: true
+      head:
+        type: string
+        required: false
+        default: ""
+      pull_request:
+        type: string
+        required: false
+        default: ""
+      merge_candidate:
+        type: string
+        required: false
+        default: "false"
+      merge_ref:
+        type: string
+        required: false
+        default: ""
+      certificate:
+        type: string
+        required: false
+        default: ""
+      certificate_signature:
+        type: string
+        required: false
+        default: ""
+      provenance:
+        type: string
+        required: false
+        default: ""
+      provenance_signature:
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Validate inputs before any candidate code
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ vars.CONSTITUTION_VERIFIER_REF }}
+          path: authority
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - name: Reject unsafe workflow inputs
+        env:
+          CANDIDATE_REF: ${{ inputs.candidate_ref }}
+          BASE_SHA: ${{ inputs.base }}
+          HEAD_SHA: ${{ inputs.head }}
+          MERGE_REF_SHA: ${{ inputs.merge_ref }}
+          PULL_REQUEST: ${{ inputs.pull_request }}
+          MERGE_CANDIDATE: ${{ inputs.merge_candidate }}
+          CERTIFICATE: ${{ inputs.certificate }}
+          CERTIFICATE_SIGNATURE: ${{ inputs.certificate_signature }}
+          PROVENANCE: ${{ inputs.provenance }}
+          PROVENANCE_SIGNATURE: ${{ inputs.provenance_signature }}
+        run: |
+          set -euo pipefail
+          cd authority
+          python -m scripts.constitution validate-inputs \
+            --authority-root "$GITHUB_WORKSPACE/authority" \
+            --repository "$GITHUB_REPOSITORY" \
+            --candidate-ref "$CANDIDATE_REF" \
+            --base "$BASE_SHA" \
+            --head "$HEAD_SHA" \
+            --merge-ref "$MERGE_REF_SHA" \
+            --pull-request "$PULL_REQUEST" \
+            --merge-candidate "$MERGE_CANDIDATE" \
+            --certificate "$CERTIFICATE" \
+            --certificate-signature "$CERTIFICATE_SIGNATURE" \
+            --provenance "$PROVENANCE" \
+            --provenance-signature "$PROVENANCE_SIGNATURE"
+
+  verify:
+    name: Evaluate every applicable article
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ vars.CONSTITUTION_VERIFIER_REF }}
+          path: authority
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.candidate_ref }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - name: Install uv
+        run: pip install --quiet uv==0.11.7
+      - name: Resolve the tested revision
+        env:
+          MERGE_REF_SHA: ${{ inputs.merge_ref }}
+        run: |
+          set -euo pipefail
+          SHA="$(git -C candidate rev-parse HEAD)"
+          echo "CANDIDATE_SHA=$SHA" >> "$GITHUB_ENV"
+          echo "CANDIDATE_TREE=$(git -C candidate rev-parse 'HEAD^{tree}')" >> "$GITHUB_ENV"
+          if [ -n "$MERGE_REF_SHA" ] && [ "$SHA" != "$MERGE_REF_SHA" ]; then
+            echo "::error::checked out $SHA, but the GitHub merge ref is $MERGE_REF_SHA"
+            exit 1
+          fi
+      - name: Install the candidate environment without credentials
+        run: uv sync --locked --project candidate
+        env:
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+      - name: Produce VERIFY-4 evidence for this revision
+        env:
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+          BASE_SHA: ${{ inputs.base }}
+          HEAD_SHA: ${{ inputs.head }}
+          MERGE_REF_SHA: ${{ inputs.merge_ref }}
+          PULL_REQUEST: ${{ inputs.pull_request }}
+        run: |
+          set -euo pipefail
+          pr_args=()
+          if [ -n "$PULL_REQUEST" ]; then pr_args+=(--pull-request "$PULL_REQUEST"); fi
+          PYTHONPATH="$GITHUB_WORKSPACE/authority" uv run --project candidate \
+            python -m scripts.evidence \
+            --candidate "$GITHUB_WORKSPACE/candidate" \
+            --trusted-root "$GITHUB_WORKSPACE/authority/trust" \
+            --repository "$GITHUB_REPOSITORY" \
+            --revision "$CANDIDATE_SHA" \
+            --base "$BASE_SHA" \
+            --head "$HEAD_SHA" \
+            --merge-ref "$MERGE_REF_SHA" \
+            "${pr_args[@]}" \
+            --out "$GITHUB_WORKSPACE/evidence.json"
+      - name: Evaluate every applicable article
+        env:
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+          BASE_SHA: ${{ inputs.base }}
+          HEAD_SHA: ${{ inputs.head }}
+          MERGE_REF_SHA: ${{ inputs.merge_ref }}
+          PULL_REQUEST: ${{ inputs.pull_request }}
+          MERGE_CANDIDATE: ${{ inputs.merge_candidate }}
+          CERTIFICATE: ${{ inputs.certificate }}
+          CERTIFICATE_SIGNATURE: ${{ inputs.certificate_signature }}
+          PROVENANCE: ${{ inputs.provenance }}
+          PROVENANCE_SIGNATURE: ${{ inputs.provenance_signature }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ -n "$PULL_REQUEST" ]; then
+            args+=(--pull-request "$PULL_REQUEST" --require-pull-request)
+          fi
+          if [ "$MERGE_CANDIDATE" = "true" ]; then
+            args+=(--merge-candidate)
+            if [ -n "$HEAD_SHA" ]; then args+=(--head "$HEAD_SHA"); fi
+            if [ -n "$MERGE_REF_SHA" ]; then args+=(--merge-ref "$MERGE_REF_SHA"); fi
+          fi
+          if [ -n "$CERTIFICATE" ]; then
+            args+=(--certificate "$GITHUB_WORKSPACE/authority/$CERTIFICATE")
+          fi
+          if [ -n "$CERTIFICATE_SIGNATURE" ]; then
+            args+=(--certificate-signature "$GITHUB_WORKSPACE/authority/$CERTIFICATE_SIGNATURE")
+          fi
+          if [ -n "$PROVENANCE" ]; then
+            args+=(--provenance "$GITHUB_WORKSPACE/authority/$PROVENANCE")
+          fi
+          if [ -n "$PROVENANCE_SIGNATURE" ]; then
+            args+=(--provenance-signature "$GITHUB_WORKSPACE/authority/$PROVENANCE_SIGNATURE")
+          fi
+          while read -r email; do
+            [ -n "$email" ] && args+=(--implementer "$email")
+          done < <(git -C candidate log --format='%ae' "$BASE_SHA..$CANDIDATE_SHA" | sort -u)
+          PYTHONPATH="$GITHUB_WORKSPACE/authority" uv run --project candidate \
+            python -m scripts.constitution verify \
+            --root "$GITHUB_WORKSPACE/candidate" \
+            --repository "$GITHUB_REPOSITORY" \
+            --revision "$CANDIDATE_SHA" \
+            --base "$BASE_SHA" \
+            --event admission \
+            --trusted-root "$GITHUB_WORKSPACE/authority/trust" \
+            --external-authority \
+            --evidence "$GITHUB_WORKSPACE/evidence.json" \
+            "${args[@]}" \
+            --output "$GITHUB_WORKSPACE/verdict.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: constitution-verdict
+          path: |
+            verdict.json
+            evidence.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  execute:
+    name: execute
+    needs: [guard, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ vars.CONSTITUTION_VERIFIER_REF }}
+          path: authority
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.candidate_ref }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - name: Install uv
+        run: pip install --quiet uv==0.11.7
+      - name: Export and execute the exact candidate in isolation
+        id: execute
+        env:
+          PYTHONPATH: ${{ github.workspace }}/authority
+          BASE_SHA: ${{ inputs.base }}
+          HEAD_SHA: ${{ inputs.head }}
+          MERGE_REF_SHA: ${{ inputs.merge_ref }}
+          PULL_REQUEST: ${{ inputs.pull_request }}
+        run: |
+          set -euo pipefail
+          SHA="$(git -C candidate rev-parse HEAD)"
+          TREE="$(git -C candidate rev-parse 'HEAD^{tree}')"
+          if [ -n "$MERGE_REF_SHA" ] && [ "$SHA" != "$MERGE_REF_SHA" ]; then
+            echo "::error::checked out $SHA, but the GitHub merge ref is $MERGE_REF_SHA"
+            exit 1
+          fi
+          mkdir -p "$GITHUB_WORKSPACE/execution-evidence"
+          pr_args=()
+          if [ -n "$PULL_REQUEST" ]; then pr_args+=(--pull-request "$PULL_REQUEST"); fi
+          python -m scripts.execute \
+            --candidate "$GITHUB_WORKSPACE/candidate" \
+            --repository "$GITHUB_REPOSITORY" \
+            --revision "$SHA" \
+            --base "$BASE_SHA" \
+            --head "$HEAD_SHA" \
+            --merge-ref "$MERGE_REF_SHA" \
+            --tree "$TREE" \
+            "${pr_args[@]}" \
+            --authority-repository "$GITHUB_REPOSITORY" \
+            --authority-revision "$GITHUB_SHA" \
+            --workflow-path "${{ github.workflow_ref }}" \
+            --event "${{ github.event_name }}" \
+            --job execute \
+            --run-id "${{ github.run_id }}" \
+            --run-attempt "${{ github.run_attempt }}" \
+            --isolate \
+            --logs-dir "$GITHUB_WORKSPACE/execution-evidence/logs" \
+            --out "$GITHUB_WORKSPACE/execution-evidence/execution.json" \
+            | tee "$GITHUB_WORKSPACE/execute-summary.json"
+          DIGEST="$(jq -r .digest "$GITHUB_WORKSPACE/execute-summary.json")"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+      - name: Upload the execution attestation
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: execution-evidence-${{ steps.execute.outputs.digest }}
+          path: execution-evidence
+          if-no-files-found: error
+          retention-days: 30
+
+  issue:
+    name: Sign and admit the verdict
+    needs: [guard, verify, execute]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: constitution-issuer
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ vars.CONSTITUTION_VERIFIER_REF }}
+          path: authority
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.candidate_ref }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: execution-evidence-*
+          path: execution-evidence
+      - name: Collect the trusted run, job and artifact origin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            > "$GITHUB_WORKSPACE/run.json"
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs" \
+            > "$GITHUB_WORKSPACE/jobs.json"
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+            > "$GITHUB_WORKSPACE/artifacts.json"
+          cd authority
+          python -m scripts.constitution execution-origin \
+            --run "$GITHUB_WORKSPACE/run.json" \
+            --jobs "$GITHUB_WORKSPACE/jobs.json" \
+            --artifacts "$GITHUB_WORKSPACE/artifacts.json" \
+            --repository "${{ github.repository }}" \
+            --out "$GITHUB_WORKSPACE/execution-origin.json"
+      - name: Re-evaluate without executing candidate code
+        env:
+          PYTHONPATH: ${{ github.workspace }}/authority
+          BASE_SHA: ${{ inputs.base }}
+          HEAD_SHA: ${{ inputs.head }}
+          MERGE_REF_SHA: ${{ inputs.merge_ref }}
+          PULL_REQUEST: ${{ inputs.pull_request }}
+          MERGE_CANDIDATE: ${{ inputs.merge_candidate }}
+          CERTIFICATE: ${{ inputs.certificate }}
+          CERTIFICATE_SIGNATURE: ${{ inputs.certificate_signature }}
+          PROVENANCE: ${{ inputs.provenance }}
+          PROVENANCE_SIGNATURE: ${{ inputs.provenance_signature }}
+        run: |
+          set -euo pipefail
+          SHA="$(git -C candidate rev-parse HEAD)"
+          echo "CANDIDATE_SHA=$SHA" >> "$GITHUB_ENV"
+          if [ -n "$MERGE_REF_SHA" ] && [ "$SHA" != "$MERGE_REF_SHA" ]; then
+            echo "::error::checked out $SHA, but the GitHub merge ref is $MERGE_REF_SHA"
+            exit 1
+          fi
+          mapfile -t EVIDENCE_FILES < <(find "$GITHUB_WORKSPACE/execution-evidence" -name execution.json)
+          if [ "${#EVIDENCE_FILES[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one execution attestation, found ${#EVIDENCE_FILES[@]}"
+            exit 1
+          fi
+          EVIDENCE_FILE="${EVIDENCE_FILES[0]}"
+          EVIDENCE_DIR="$(dirname "$EVIDENCE_FILE")"
+          LOGS_DIR="$EVIDENCE_DIR/logs"
+          ORIGIN="$GITHUB_WORKSPACE/execution-origin.json"
+          mkdir -p "$GITHUB_WORKSPACE/fresh"
+          pr_args=()
+          if [ -n "$PULL_REQUEST" ]; then pr_args+=(--pull-request "$PULL_REQUEST"); fi
+          python -m scripts.evidence \
+            --candidate "$GITHUB_WORKSPACE/candidate" \
+            --trusted-root "$GITHUB_WORKSPACE/authority/trust" \
+            --repository "$GITHUB_REPOSITORY" \
+            --revision "$SHA" \
+            --base "$BASE_SHA" \
+            --head "$HEAD_SHA" \
+            --merge-ref "$MERGE_REF_SHA" \
+            "${pr_args[@]}" \
+            --no-execute \
+            --execution-evidence "$EVIDENCE_FILE" \
+            --execution-origin "$ORIGIN" \
+            --authority-repository "$GITHUB_REPOSITORY" \
+            --authority-revision "$GITHUB_SHA" \
+            --run-id "${{ github.run_id }}" \
+            --run-attempt "${{ github.run_attempt }}" \
+            --out "$GITHUB_WORKSPACE/fresh/evidence.json"
+          args=()
+          if [ -n "$PULL_REQUEST" ]; then
+            args+=(--pull-request "$PULL_REQUEST" --require-pull-request)
+          fi
+          if [ "$MERGE_CANDIDATE" = "true" ]; then
+            args+=(--merge-candidate)
+            if [ -n "$HEAD_SHA" ]; then args+=(--head "$HEAD_SHA"); fi
+            if [ -n "$MERGE_REF_SHA" ]; then args+=(--merge-ref "$MERGE_REF_SHA"); fi
+          fi
+          if [ -n "$CERTIFICATE" ]; then
+            args+=(--certificate "$GITHUB_WORKSPACE/authority/$CERTIFICATE")
+          fi
+          if [ -n "$CERTIFICATE_SIGNATURE" ]; then
+            args+=(--certificate-signature "$GITHUB_WORKSPACE/authority/$CERTIFICATE_SIGNATURE")
+          fi
+          if [ -n "$PROVENANCE" ]; then
+            args+=(--provenance "$GITHUB_WORKSPACE/authority/$PROVENANCE")
+          fi
+          if [ -n "$PROVENANCE_SIGNATURE" ]; then
+            args+=(--provenance-signature "$GITHUB_WORKSPACE/authority/$PROVENANCE_SIGNATURE")
+          fi
+          while read -r email; do
+            [ -n "$email" ] && args+=(--implementer "$email")
+          done < <(git -C candidate log --format='%ae' "$BASE_SHA..$SHA" | sort -u)
+          python -m scripts.constitution verify \
+            --root "$GITHUB_WORKSPACE/candidate" \
+            --repository "$GITHUB_REPOSITORY" \
+            --revision "$SHA" \
+            --base "$BASE_SHA" \
+            --event admission \
+            --trusted-root "$GITHUB_WORKSPACE/authority/trust" \
+            --external-authority \
+            --evidence "$GITHUB_WORKSPACE/fresh/evidence.json" \
+            --no-execute \
+            --execution-evidence "$EVIDENCE_FILE" \
+            --execution-origin "$ORIGIN" \
+            --execution-logs "$LOGS_DIR" \
+            --authority-repository "$GITHUB_REPOSITORY" \
+            --authority-revision "$GITHUB_SHA" \
+            --run-id "${{ github.run_id }}" \
+            --run-attempt "${{ github.run_attempt }}" \
+            "${args[@]}" \
+            --output "$GITHUB_WORKSPACE/fresh/verdict.json"
+      - name: Sign the freshly evaluated verdict with the designated issuer
+        env:
+          ISSUER_KEY: ${{ secrets.CONSTITUTION_ISSUER_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ISSUER_KEY" ]; then
+            echo "::error::the issuer environment has no CONSTITUTION_ISSUER_KEY"
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$ISSUER_KEY" > "$RUNNER_TEMP/issuer"
+          mkdir -p "$RUNNER_TEMP/candidate-root"
+          cd authority
+          python -m scripts.constitution sign-verdict \
+            --key "$RUNNER_TEMP/issuer" \
+            --input "$GITHUB_WORKSPACE/fresh/verdict.json" \
+            --out "$GITHUB_WORKSPACE/fresh/verdict.sig"
+          python -m scripts.constitution admit \
+            --verdict "$GITHUB_WORKSPACE/fresh/verdict.json" \
+            --signature "$GITHUB_WORKSPACE/fresh/verdict.sig" \
+            --root "$RUNNER_TEMP/candidate-root" \
+            --trusted-root "$GITHUB_WORKSPACE/authority/trust" \
+            --repository "$GITHUB_REPOSITORY" \
+            --revision "$(jq -r .revision "$GITHUB_WORKSPACE/fresh/verdict.json")" \
+            --base "$(jq -r '.base // ""' "$GITHUB_WORKSPACE/fresh/verdict.json")" \
+            --tree "$(jq -r '.tree // ""' "$GITHUB_WORKSPACE/fresh/verdict.json")" \
+            --head "$(jq -r '.head // ""' "$GITHUB_WORKSPACE/fresh/verdict.json")" \
+            --merge-ref "$(jq -r '.merge_ref // ""' "$GITHUB_WORKSPACE/fresh/verdict.json")" \
+            --issuer verifier \
+            --out "$GITHUB_WORKSPACE/fresh/admission.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: constitution-admission
+          path: |
+            fresh/admission.json
+            fresh/verdict.json
+            fresh/verdict.sig
+            fresh/evidence.json
+          retention-days: 30
