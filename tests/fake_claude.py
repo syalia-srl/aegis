@@ -174,6 +174,7 @@ SCRIPTS = (
     "mcp",
     "bgtask",
     "argv",
+    "env",
     "bash",
     "md",
     "split",
