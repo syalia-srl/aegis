@@ -121,15 +121,16 @@ parser measured at under 0.4 MB/s cannot keep up with the reader
 
 **A sign-in drives the harness's own login, in a terminal that stores nothing.**
 When a turn fails to sign in, `SignIns` (`signin/core.py`, #946) runs the
-harness's login command (`data/sign-in.toml`: for Claude, `claude
-setup-token`) in a terminal from `Terminals.spawn_ephemeral`: its store keeps
-only the in-memory ring, it writes no `meta.json`, and it is never archived.
-The terminal's tap sees each chunk first: raw into a `pyte` screen
+harness's login command (`data/sign-in.toml`: for Claude, `claude auth login`)
+in a terminal from `Terminals.spawn_ephemeral`: its store keeps only the
+in-memory ring, it writes no `meta.json`, and it is never archived. The
+terminal's tap sees each chunk first: raw into a `pyte` screen
 (`signin/screen.py`), where the recipe's rules name the step and capture the
-URL or the token, and through `signin/mask.py` before the ring and browsers,
-so a token never reaches the pane, a transcript or the disk. aegis runs no
-OAuth itself. The card is a `sign_in` record upserted by its id; the code the
-person types goes to the PTY only, through ops no agent is given.
+URL, and through `signin/mask.py` before the ring and browsers, so a token
+never reaches the pane, a transcript or the disk. aegis runs no OAuth itself
+and keeps no credential. The card is a `sign_in` record upserted by its id;
+what the person types on an OpenCode card goes to the PTY only, through ops no
+agent is given, and a Claude login is answered in its own terminal.
 
 **The person's own Chrome pairs with the server, and its token opens one socket.**
 The extension (`src/aegis/extension/`, served zipped at
@@ -584,21 +585,21 @@ manual results and precede the next composer task. Extra MCP
 transports, automatic web artifact import and provider-specific research events
 remain outside this first implementation.
 
-**Claude Code signs in with a token nobody refreshes.** Claude Code processes
-sharing one stored sign-in race to refresh its single-use token, and the losers
-are logged out. So every Claude Code process the server starts as itself
-(sessions, recaps, side notes) gets `CLAUDE_CODE_OAUTH_TOKEN` from a 0600 file
-(`claude/login.py`), read at each spawn, unless the server's environment or the
-pool file already sets it. A turn that fails to sign in (`Result.auth_failed`)
-raises one card, in the first failing session's transcript, which every later
-failure joins. Its field goes to the person-only `claude.token` operation, which
-checks the shape, asks Claude Code itself with one `claude -p` in a scratch
-config directory, writes the file and restarts the sessions on the card. aegis
-runs no step of the OAuth flow. The gauges read only what the harness reports:
-each turn's `rate_limit_event` (`stream.RateLimit`) feeds
-`QuotaService.observe`, and no token is read or endpoint called. Cursor and
-OpenCode Go report no quota through their harnesses and have no official
-command for it, so their providers carry no fetch and the gauges say unknown.
+**Claude Code signs in with its own login.** aegis never collects, stores,
+reads or passes on a Claude.ai credential or session token. The sign-in card
+runs the published `claude auth login` in a terminal that stores nothing on
+disk; the person approves in the browser and types any code into that terminal,
+and Claude Code writes and refreshes its own credential. A turn that fails to
+sign in (`Result.auth_failed`) raises one card, in the first failing session's
+transcript, which every later failure joins. When the login's screen reports
+success, the card restarts the sessions on it. The card has no token field, no
+probe and no aegis-owned file; a server whose environment already sets
+`CLAUDE_CODE_OAUTH_TOKEN` or an API key passes it to its children unchanged.
+The gauges read only what the harness reports: each turn's `rate_limit_event`
+(`stream.RateLimit`) feeds `QuotaService.observe`, and no credential is read or
+endpoint called. Cursor and OpenCode Go report no quota through their harnesses
+and have no official command for it, so their providers carry no fetch and the
+gauges say unknown.
 
 **Where aegis has a tool, the harness's twin is off.** A Claude Code session
 with aegis's tools starts with `--disallowedTools` naming every Claude Code tool

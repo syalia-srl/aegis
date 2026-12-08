@@ -340,7 +340,7 @@ class QuotaService:
         self._task = None
         # Readings come from the sessions' own stream too (observe). Once one
         # has, the endpoint refusing our credential says nothing about the
-        # account: a setup-token cannot read it (claude/login.py).
+        # account: a subscription login cannot read it.
         self._streamed = False
 
     @property

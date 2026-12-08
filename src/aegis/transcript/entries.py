@@ -1234,8 +1234,9 @@ class Fold:
                 {**e, "status": status, "summary": status, "detail": det}
             )
         if kind == "claude_login":
-            # The Claude sign-in card (claude/login.py): a later record with the
-            # same id adds the sessions that failed since.
+            # The old Claude sign-in card, kept so older transcripts still
+            # draw: a later record with the same id adds the sessions that
+            # failed since. aegis keeps no token now (signin/core.py).
             cid = str(rec.get("card_id"))
             prev = self._entries.get(cid)
             det = {

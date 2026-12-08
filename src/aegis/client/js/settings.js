@@ -807,8 +807,9 @@ export class Settings {
     return h("section", { id: "set-untested" }, head, note, h("div", { className: "set-queues" }, box), list);
   }
 
-  // Each harness aegis can sign in (signin/status.py): installed, version,
-  // and the sign-in aegis keeps. Sign in opens the card in the last session.
+  // Each harness aegis can sign in (signin/status.py): installed, version.
+  // The credential is the harness's own, so aegis cannot say until when.
+  // Sign in opens the card in the last session.
   harnesses() {
     const box = h("section", { id: "set-harnesses" }, h("div", { className: "set-section-head" }, h("h3", { textContent: this.t("settings.harnesses") })));
     const list = h("div", { className: "set-queues" }, h("p", { className: "set-none", textContent: this.t("settings.reading") }));

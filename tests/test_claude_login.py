@@ -1,79 +1,64 @@
 # ruff: noqa: F811  (pytest fixtures imported from other test modules)
-"""Claude sign-in (claude/login.py): the setup-token every Claude Code process
-gets, the card a failed sign-in raises, and the quota windows read from the
-stream when the usage endpoint refuses that token."""
+"""Claude sign-in: the official CLI's own login, the card a failed sign-in
+raises, and the quota windows read from the stream.
+
+aegis collects, reads and keeps no Claude credential. These tests hold that:
+the card runs ``claude auth login``, the person answers it in that terminal,
+and no aegis token file is written, read or injected.
+"""
 
 from __future__ import annotations
 
 import json
 import logging
-import os
-import stat
 from pathlib import Path
 
 import pytest
 
-from aegis.claude import login
 from aegis.claude.stream import RateLimit, Result, parse
 from aegis.ops import OpError
 from aegis.quota.claude import parse_stream
 from aegis.quota.core import QuotaError, QuotaService
 
 from .conftest import until
-from .test_agents import inbox, turn, world  # noqa: F401  (fixture)
+from .test_agents import inbox, installed_harnesses, turn, world  # noqa: F401  (fixtures)
 
 GOOD = "sk-ant-oat01-" + "A1b2_C3d4-" * 9
-BAD = "sk-ant-oat01-bad" + "x" * 80
+OLD_PATH = "claude-oauth-token"
 
 
-def token_file() -> Path:
-    return Path(os.environ["AEGIS_CLAUDE_TOKEN_FILE"])
+# -- no aegis-owned credential ------------------------------------------------------
+def test_no_source_collects_reads_keeps_or_injects_a_claude_token():
+    """The removal is structural, not a flag: no module names the old file,
+    the old variable or the setup-token command."""
+    root = Path(__file__).parents[1] / "src" / "aegis"
+    files = [p for p in root.rglob("*.py")] + [root / "data" / "sign-in.toml"]
+    for needle in (
+        "AEGIS_CLAUDE_TOKEN_FILE",
+        OLD_PATH,
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "setup-token",
+    ):
+        hits = [str(p.relative_to(root)) for p in files if needle in p.read_text()]
+        assert hits == [], (needle, hits)
 
 
-def put(value: str, mode: int = 0o600) -> Path:
-    p = token_file()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(value + "\n")
-    p.chmod(mode)
-    return p
+async def test_a_token_file_is_ignored_and_never_injected(world, monkeypatch, tmp_path):
+    p = tmp_path / OLD_PATH
+    p.write_text(GOOD + "\n")
+    monkeypatch.setenv("AEGIS_CLAUDE_TOKEN_FILE", str(p))
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    a = await world.spawn()
+    reply = await turn(a, "/env CLAUDE_CODE_OAUTH_TOKEN")
+    assert reply.strip() == "env CLAUDE_CODE_OAUTH_TOKEN="
+    assert p.read_text() == GOOD + "\n", "aegis never writes the old token file"
 
 
-# -- the token file ----------------------------------------------------------------
-def test_the_browser_code_and_other_shapes_are_refused_with_what_to_do():
-    assert "code from the browser" in login.shape_error("abc123#state456")
-    assert login.PREFIX in login.shape_error("sk-ant-api03-whatever")
-    assert login.shape_error("") == "Paste the token first."
-    assert login.shape_error(GOOD) is None
-    assert login.shape_error(f"  {GOOD}\n") is None
-
-
-def test_only_a_private_well_formed_file_is_read():
-    assert login.read_token() is None  # no file: the stored sign-in is used
-    put(GOOD, 0o644)
-    assert login.read_token() is None
-    assert "0600" in login.file_problem(token_file())
-    put("not a token")
-    assert login.read_token() is None
-    put(GOOD)
-    assert login.read_token() == GOOD and login.file_problem(token_file()) is None
-
-
-def test_the_token_reaches_the_servers_children(monkeypatch):
-    put(GOOD)
-    monkeypatch.delenv(login.VAR, raising=False)
-    assert login.with_token({"A": "1"}) == {"A": "1", login.VAR: GOOD}
-    assert login.with_token({login.VAR: "set"}) == {login.VAR: "set"}
-    assert login.with_token(None)[login.VAR] == GOOD
-    token_file().unlink()
-    assert login.with_token(None) is None
-
-
-def test_a_written_token_is_0600_in_a_0700_directory(tmp_path):
-    p = login.write_token(GOOD, tmp_path / "new" / "tok")
-    assert p.read_text() == GOOD + "\n"
-    assert stat.S_IMODE(p.stat().st_mode) == 0o600
-    assert stat.S_IMODE(p.parent.stat().st_mode) == 0o700
-    assert [x.name for x in p.parent.iterdir()] == ["tok"]
+async def test_an_externally_provisioned_environment_is_left_alone(world, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "externally-set")
+    a = await world.spawn()
+    reply = await turn(a, "/env CLAUDE_CODE_OAUTH_TOKEN")
+    assert reply.strip() == "env CLAUDE_CODE_OAUTH_TOKEN=externally-set"
 
 
 # -- the stream --------------------------------------------------------------------
@@ -117,7 +102,7 @@ async def test_the_endpoints_refusal_does_not_hide_a_stream_reading(tmp_path):
         raise QuotaError("unauthorized")
 
     svc = QuotaService(
-        fetch=refused, token_reader=lambda: "setup-token", clock=lambda: 100.0
+        fetch=refused, token_reader=lambda: "credential", clock=lambda: 100.0
     )
     await svc.refresh(force=True)
     assert svc.current().failure == "unauthorized"
@@ -145,48 +130,47 @@ def cards(s) -> list[dict]:
     return [e for e in s.entries() if e["kind"] == "sign_in"]
 
 
-async def test_a_failed_sign_in_raises_one_card_and_a_new_token_restarts_both(
-    world, toasts, caplog
+def detail(s, i: int = -1) -> dict:
+    return cards(s)[i]["detail"]
+
+
+async def test_a_failed_sign_in_runs_the_official_login_and_restarts_both(
+    world, toasts, monkeypatch, caplog
 ):
     caplog.set_level(logging.DEBUG)
-    put(BAD)
+    monkeypatch.setenv("FAKE_CLAUDE_AUTH_FAIL", "1")
     a, b = await world.spawn(), await world.spawn()
     await turn(a, "hello")
     await turn(b, "hello")
     await until(lambda: cards(a), what="the card")
-    (card,) = cards(a)
     assert cards(b) == [] and len(toasts) == 1
-    await until(
-        lambda: len(cards(a)[0]["detail"]["handles"]) == 2, what="b joins the card"
-    )
-    assert cards(a)[0]["detail"]["handles"] == [a.handle, b.handle]
+    await until(lambda: len(detail(a).get("handles", [])) == 2, what="b joins")
+    assert detail(a)["handles"] == [a.handle, b.handle]
     assert world.app.sessions.card(a)["attention_line"] == "Sign-in failed"
+    await until(lambda: detail(a).get("step") == "open_url", what="the login link")
+    assert detail(a)["url"].startswith("https://claude.com/cai/oauth/authorize?")
 
-    call = world.app.registry.call
-    with pytest.raises(OpError) as err:
-        await call(
-            "claude.token",
-            {"log_id": a.log_id, "id": card["id"], "secret": "c0de#st4te"},
-        )
-    assert "code from the browser" in err.value.message
-    with pytest.raises(OpError) as err:
-        await call(
-            "claude.token", {"log_id": a.log_id, "id": card["id"], "secret": BAD}
-        )
-    assert "401" in err.value.message and login.read_token() == BAD
-
-    got = await call(
-        "claude.token", {"log_id": a.log_id, "id": card["id"], "secret": GOOD}
-    )
-    assert sorted(got["restarted"]) == sorted([a.handle, b.handle])
-    assert login.read_token() == GOOD
-    assert stat.S_IMODE(token_file().stat().st_mode) == 0o600
-    assert cards(a)[0]["status"] == "done"
+    # No field on the card takes a secret: the person answers the official
+    # login in its own terminal. Once it succeeds, the sessions can run again.
+    monkeypatch.delenv("FAKE_CLAUDE_AUTH_FAIL")
+    sign_in = world.app.sessions.sign_in
+    sign_in.cards[detail(a)["card_id"]].term.input("FAKECODE\r")
+    await until(lambda: detail(a).get("step") == "done", what="the done card")
+    await until(lambda: detail(a).get("restarted"), what="the restarted list")
+    assert sorted(detail(a)["restarted"]) == sorted([a.handle, b.handle])
     for s in (a, b):
         await until(lambda s=s: inbox(s), timeout=8, what="the renewed message")
         assert "aegis:login · renewed" in json.dumps(inbox(s), ensure_ascii=False)
     everything = json.dumps([a.entries(), b.entries()]) + caplog.text
-    assert GOOD not in everything and BAD not in everything
+    assert "sk-ant-oat01" not in everything
+
+
+async def test_the_old_paste_a_token_operation_is_gone(world):
+    with pytest.raises(OpError):
+        await world.app.registry.call(
+            "claude.token",
+            {"log_id": "log", "id": "card", "secret": GOOD},
+        )
 
 
 async def test_a_turns_rate_limit_event_moves_the_claude_gauges(world, monkeypatch):

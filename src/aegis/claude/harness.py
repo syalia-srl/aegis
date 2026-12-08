@@ -15,7 +15,6 @@ import os
 
 from ..harness import Launch, session_env
 from ..mcp_servers import by_ref
-from . import login
 from . import control
 from .control import Catalog
 from .process import (
@@ -91,7 +90,7 @@ class ClaudeSession:
             launch.stderr_path,
             launch.on_line,
             launch.on_exit,
-            env=login.with_token(env),
+            env=env,
             cgroup=launch.cgroup,
             via=launch.via,
         )

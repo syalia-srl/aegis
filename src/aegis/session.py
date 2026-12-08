@@ -255,7 +255,7 @@ class Host:
         """The harness compacted the session's context."""
 
     def sign_in_failed(self, session: "Session") -> None:
-        """A turn failed because the harness could not sign in (claude/login.py)."""
+        """A turn failed because the harness could not sign in (signin/core.py)."""
 
     def rate_limit(self, session: "Session", windows: dict) -> None:
         """The harness reported the account's usage windows (quota/claude.py)."""

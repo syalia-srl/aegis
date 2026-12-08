@@ -75,7 +75,6 @@ from .gc_ops import register_gc_ops
 from .artifact_ops import register_artifact_ops
 from .config_suggest import register_config_suggest
 from .secret_ops import register_secret_ops
-from .claude import login as claude_login
 from .signin.core import SignIns
 from .signin.recipes import load_recipes
 from .agents import (
@@ -627,7 +626,7 @@ class App:
             self.terminals,
             self._sign_in_recipes,
             lambda text, s: self.toast(text, "error", source=s),
-            {"claude-code": self._check_claude_token, "opencode": self._check_opencode},
+            {"opencode": self._check_opencode},
         )
         self.journal = Journal(
             roots.state_root,
@@ -834,17 +833,6 @@ class App:
             if (r := recipes.get(harness)) is not None and r.cmd[0] == name:
                 r.cmd = [binary, *r.cmd[1:]]
         return recipes
-
-    async def _check_claude_token(self, found: dict) -> str | None:
-        """A Claude setup-token, from the login's screen or pasted: its shape,
-        then one request with it; kept at mode 0600 when it signs in."""
-        token = found["token"].strip()
-        if why := claude_login.shape_error(token):
-            return why
-        if why := await claude_login.probe(self.claude_bin, token):
-            return f"Claude Code refused it: {why}"
-        await asyncio.to_thread(claude_login.write_token, token)
-        return None
 
     async def _check_opencode(self, found: dict) -> str | None:
         """OpenCode stores a key without trying it: one short standalone turn

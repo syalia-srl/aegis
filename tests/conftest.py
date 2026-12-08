@@ -134,8 +134,6 @@ def _no_real_quota(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("CODEX_AUTH", str(off / "codex-auth.json"))
     monkeypatch.setenv("OPENCODE_AUTH", str(off / "opencode-auth.json"))
     monkeypatch.setenv("AEGIS_QUOTA_CACHE", str(off / "cache"))
-    # Nor the Claude token the machine's sessions sign in with (claude/login.py).
-    monkeypatch.setenv("AEGIS_CLAUDE_TOKEN_FILE", str(off / "claude-oauth-token"))
     monkeypatch.setenv("AEGIS_DICTATION_DIR", str(off / "dictation"))
     # Nor the machine's pdf.js: PDFs open in the browser's viewer unless a
     # test asks for the `pdfjs` fixture (pdfjs.py).

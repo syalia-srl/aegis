@@ -24,8 +24,6 @@ class Ops:
     @property
     def chrome(self) -> _chrome: ...
     @property
-    def claude(self) -> _claude: ...
-    @property
     def commands(self) -> _commands: ...
     @property
     def config(self) -> _config: ...
@@ -314,10 +312,6 @@ class _chrome:
         """The CSS variables of the theme the person picked, for the extension's popup."""
     async def unpair(self, *, id: str) -> Any:
         """Forget a paired browser: its token stops working and its socket closes."""
-
-class _claude:
-    async def token(self, *, log_id: str, id: str, secret: str) -> Any:
-        """The sign-in card's paste-a-token field (signin/core.py): check a setup-token, keep it, restart the sessions that failed to sign in."""
 
 class _commands:
     async def list(self, *, log_id: str) -> Any:
