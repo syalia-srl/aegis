@@ -134,12 +134,19 @@ def _scan(sources: list[Path], patterns: dict[str, str], root: Path) -> list[str
     return hits
 
 
-def _run_tests(ctx: Context, nodes: list[str]) -> tuple[bool, str]:
+def _run_tests(ctx: Context, nodes: list[str], min_passed: int = 1) -> tuple[bool, str]:
+    """Run every required test file and insist each one really ran.
+
+    A candidate cannot pass by deleting a required file, skipping a test or
+    selecting a subset: every declared file must exist, pytest must report no
+    skip, failure or error, and at least ``min_passed`` tests must pass. The
+    last line pytest prints is the only thing a gate reads.
+    """
     if not ctx.execute:
         return True, "test execution disabled by caller"
-    available = [node for node in nodes if (ctx.root / node.split("::")[0]).exists()]
-    if not available:
-        return False, "no test file for this article is present in the candidate"
+    missing = [node for node in nodes if not (ctx.root / node.split("::")[0]).is_file()]
+    if missing:
+        return False, "required test file is missing: " + ", ".join(missing)
     env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "HOME": os.environ.get("HOME", "/tmp"),
@@ -155,7 +162,7 @@ def _run_tests(ctx: Context, nodes: list[str]) -> tuple[bool, str]:
             "--no-header",
             "-p",
             "no:cacheprovider",
-            *available,
+            *nodes,
         ],
         cwd=ctx.root,
         env=env,
@@ -163,8 +170,23 @@ def _run_tests(ctx: Context, nodes: list[str]) -> tuple[bool, str]:
         text=True,
         timeout=600,
     )
-    tail = (result.stdout + result.stderr).strip().splitlines()[-1:] or [""]
-    return result.returncode == 0, tail[0][-300:]
+    text = (result.stdout + result.stderr).strip()
+    tail = text.splitlines()[-1:] or [""]
+    summary = tail[0][-300:]
+    if re.search(r"\b(?:skipped|xfailed|xpassed|deselected)\b", summary, re.I):
+        return False, "a required test was skipped: " + summary
+    if result.returncode != 0:
+        return False, summary
+    passed = re.search(r"\b(\d+) passed\b", summary)
+    if passed is None:
+        return False, "no required test ran: " + summary
+    if int(passed.group(1)) < min_passed:
+        return (
+            False,
+            f"only {passed.group(1)} of at least {min_passed} required tests "
+            "passed: " + summary,
+        )
+    return True, summary
 
 
 def _base_constitution(ctx: Context) -> bytes | None:
@@ -361,11 +383,18 @@ def check_verify3(ctx: Context) -> Result:
             "VERIFY-3", "fail", "no trusted reviewer root", _command("VERIFY-3")
         )
     if not ctx.signed_keys:
+        # A forge signs the merges it makes; that signature is not the
+        # implementer's identity and is ignored. Without a verified non-merge
+        # signature there is no authenticated implementer key to separate from
+        # the reviewer, so the conservative answer is unresolved. This is not a
+        # request for a cosmetic signed commit: authenticated implementer or
+        # session provenance is what resolves it.
         return Result(
             "VERIFY-3",
             "unresolved",
-            "judgment needs a signed candidate to separate reviewer and implementer "
-            "keys; the range has no signed commits",
+            "judgment needs a verified implementer signature or authenticated "
+            "implementer provenance; the range has no verified non-merge "
+            "signature, and a forge merge signature does not count",
             _command("VERIFY-3"),
         )
     try:
@@ -391,11 +420,15 @@ def check_verify3(ctx: Context) -> Result:
         [
             f"reviewer_key={proof['fingerprint']}",
             f"signed_commits_checked={proof['signed_commits_checked']}",
+            # An unsigned range is judged on the implementer names git records
+            # and the caller authenticated; a provider's merge signature is
+            # never read as one of them.
+            "verified_implementer_signatures=" + ("yes" if ctx.signed_keys else "none"),
         ],
     )
 
 
-CHALLENGE_ARTICLES = ("AUTH-1", "AUTH-2", "VERIFY-2", "VERIFY-4")
+CHALLENGE_ARTICLES = ("AUTH-1", "AUTH-2", "VERIFY-2", "VERIFY-4", "SCOPE-2")
 
 
 def check_verify4(ctx: Context) -> Result:
@@ -989,19 +1022,33 @@ def check_scope1(ctx: Context) -> Result:
 # checker's inputs and needs VERIFY-4 challenge evidence.
 SCOPE2_TESTS = (
     "tests/test_scope2_cascade.py",
+    "tests/test_scope2_workflow.py",
     "tests/test_cascade.py",
 )
+# The behavioral evidence has this many cases today; a candidate that deletes
+# one, or skips the module, falls below it even when pytest exits 0.
+SCOPE2_MIN_PASSED = 49
 
 
 def check_scope2(ctx: Context) -> Result:
-    ok, tail = _run_tests(ctx, list(SCOPE2_TESTS))
+    if not ctx.execute:
+        # SCOPE-2 is a behavior. A signed verdict that only re-reads the tree
+        # cannot claim it passed without an executed, exact-candidate result
+        # the issuer can authenticate; declining is the conservative answer.
+        return Result(
+            "SCOPE-2",
+            "unresolved",
+            "SCOPE-2 is behavioral and --no-execute cannot certify it without "
+            "an authenticated execution result bound to this exact candidate",
+            _command("SCOPE-2"),
+        )
+    ok, tail = _run_tests(ctx, list(SCOPE2_TESTS), SCOPE2_MIN_PASSED)
     if not ok:
         return Result("SCOPE-2", "fail", tail, _command("SCOPE-2"))
     reason = (
-        "a quota or rate-limit failure never continues a turn on another quota; "
-        "a normal start, an explicit model and a non-quota failure still work"
-        if ctx.execute
-        else "the caller disabled the SCOPE-2 behavior tests"
+        "a quota or rate-limit failure never continues a turn or an automatic "
+        "workflow retry on another quota; a normal start, an explicit model and "
+        "a non-quota failure still work"
     )
     return Result("SCOPE-2", "pass", reason, _command("SCOPE-2"), [f"tests={tail}"])
 

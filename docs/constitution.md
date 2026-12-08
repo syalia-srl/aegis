@@ -137,16 +137,18 @@ trusted `reviewers/allowed_signers`. `identities` is signed and must name every
 alias the reviewer used, because the verifier compares normalized emails, local
 parts, GitHub noreply names and display-name words against every author,
 committer, `Co-authored-by` and `Signed-off-by` trailer in `base..head`, plus
-`--implementer`. It also reads `git verify-commit --raw` and refuses a reviewer
-key that signed a commit in the range. A reviewer who implemented the change is
-refused even when the signature is valid. A certificate for another revision is
-stale and refused.
+`--implementer`. It also reads `git verify-commit` and refuses a reviewer key
+that verifiably signed a non-merge commit in the range. A reviewer who
+implemented the change is refused even when the signature is valid. A
+certificate for another revision is stale and refused.
 
 An undeclared alias on an unsigned commit remains a residual risk: a signed
-certificate can only be compared with the identities and keys git recorded. A
-candidate with no signed commits therefore cannot pass a judgment article, even
-with a valid certificate. That is why `HARNESS-3`, `SCOPE-1` and `SCOPE-2`
-remain blocked here.
+certificate can only be compared with the identities git recorded and the
+caller authenticated. The verifier does not read a forge's merge signature as
+the implementer's: it ignores merge commits and counts only a signature this
+checkout can verify, so adding a cosmetic signed commit proves nothing. A
+range with no verified non-merge signature is unresolved until authenticated
+implementer or session provenance separates the implementer from the reviewer.
 
 The trust root is a directory outside the candidate:
 

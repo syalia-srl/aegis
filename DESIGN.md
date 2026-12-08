@@ -1131,12 +1131,21 @@ a task. A 5xx, an overload, a timeout or a model the provider no longer serves
 still falls across the cascade, and a new start or an explicit `/model` may
 choose any model because neither continues the failed turn. A restart replays
 a cut turn on its own model, and `App.on_quota` continues a gated session on
-the model it stopped on, so neither path picks another quota. Stop and close
-cancel a fall still switching and end the turn once; shutdown cancels it and
-leaves the turn working, so the next boot continues it. It never wraps to the
-top. The cooling table is in memory per server; one timer at its earliest
+the model it stopped on, so none of these paths picks another quota. Stop and
+close cancel a fall still switching and end the turn once; shutdown cancels it
+and leaves the turn working, so the next boot continues it. It never wraps to
+the top. The cooling table is in memory per server; one timer at its earliest
 end calls `App._release_held`, the same release `on_quota` ends with, so held
 queue tasks, schedule ticks and workflow nodes start when a model is free again.
+
+A workflow node's own `retries` is another same-task start, so it follows the
+same rule. A node whose turn failed on a quota keeps the model it failed on:
+`NodeState.retry_model` is recorded with the retry and folded from the run log,
+and `_spawn_node` gives that one model to `start_spec`, which holds while it
+cools instead of taking the cascade's next model. A judge retried after a quota
+failure is pinned the same way. A non-quota failure keeps the ordinary cascade,
+and a manual retry or an edit clears the pin, because those are explicit
+choices.
 
 **A link federates two servers** (#985). One socket, opened by the near server,
 carries both directions: the near server sends calls and subscriptions and reads

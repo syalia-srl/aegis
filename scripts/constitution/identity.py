@@ -88,15 +88,22 @@ def collect(
 
 
 def signed_commit_keys(root: Path, base: str | None, head: str) -> set[str]:
-    """Fingerprints of keys that signed commits in the range.
+    """Fingerprints of keys that verifiably signed commits in the range.
 
-    Unsigned commits contribute nothing. A reviewer whose certificate key is in
-    this set is refused, which closes the identity-alias hole for signed work.
+    Only a signature this checkout can verify counts (``git verify-commit``
+    exits 0), and a merge commit is skipped: a forge signs the merge it
+    creates, and that provider signature is not the implementer's identity.
+    A cosmetic signed-only commit therefore buys nothing; an implementer's
+    authenticated name comes from the authors and trailers ``collect`` reads.
     """
     if not base:
         return set()
     keys: set[str] = set()
-    for commit in _git(root, "log", "--format=%H", f"{base}..{head}").split():
+    for line in _git(root, "log", "--format=%H %P", f"{base}..{head}").splitlines():
+        fields = line.split()
+        if not fields or len(fields) > 2:
+            continue  # a merge commit's signature is its provider's, not a person's
+        commit = fields[0]
         # verify-commit writes the signature diagnostics, including the key
         # fingerprint, to stderr. _git keeps stdout only on success, so this one
         # reads both streams.
@@ -105,5 +112,7 @@ def signed_commit_keys(root: Path, base: str | None, head: str) -> set[str]:
             capture_output=True,
             text=True,
         )
+        if result.returncode != 0:
+            continue  # unsigned, a forged signature, or a key this checkout lacks
         keys.update(KEY_RE.findall(result.stdout + result.stderr))
     return keys

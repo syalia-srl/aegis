@@ -97,7 +97,10 @@ SCOPE_QUOTA_PATHS: tuple[str, ...] = (
     "src/aegis/agents.py",
     "src/aegis/session.py",
     "src/aegis/app.py",
+    "src/aegis/workflows.py",
+    "src/aegis/workflow_log.py",
     "tests/test_scope2_cascade.py",
+    "tests/test_scope2_workflow.py",
     "tests/test_cascade.py",
 )
 
@@ -107,6 +110,17 @@ SCOPE_QUOTA_PATHS: tuple[str, ...] = (
 CHECKER_PATHS: tuple[str, ...] = (
     "scripts/constitution/*",
     "tests/test_constitution*.py",
+    # The SCOPE-2 check is behavioral: these are the code it observes and the
+    # cases it runs, so a change to any of them needs a permitted case, a
+    # deliberate violation and a discovery case on the final candidate.
+    "tests/test_scope2_cascade.py",
+    "tests/test_scope2_workflow.py",
+    "tests/test_cascade.py",
+    "src/aegis/cascade.py",
+    "src/aegis/app.py",
+    "src/aegis/session.py",
+    "src/aegis/workflows.py",
+    "src/aegis/workflow_log.py",
     ".constitution/*",
     ".github/workflows/constitution*.yml",
     ".github/workflows/release.yml",
@@ -127,7 +141,7 @@ ENFORCEMENT_PATHS: tuple[str, ...] = (
 
 # Articles whose check is about a population: a required member can disappear
 # from the observed inputs, so VERIFY-4 asks for a discovery case too.
-POPULATION_ARTICLES: tuple[str, ...] = ("VERIFY-3", "VERIFY-4")
+POPULATION_ARTICLES: tuple[str, ...] = ("VERIFY-3", "VERIFY-4", "SCOPE-2")
 
 # How each article applies. ``always`` means every admission; ``constitution``
 # only when CONSTITUTION.md moved; ``harness``/``identity``/``quota``/``checker``

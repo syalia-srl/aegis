@@ -227,7 +227,10 @@ def test_scope2_applies_when_the_cascade_decision_or_its_inputs_move() -> None:
         "src/aegis/agents.py",
         "src/aegis/app.py",
         "src/aegis/session.py",
+        "src/aegis/workflows.py",
+        "src/aegis/workflow_log.py",
         "tests/test_scope2_cascade.py",
+        "tests/test_scope2_workflow.py",
         "tests/test_cascade.py",
     ):
         on, why = articles.applicable("SCOPE-2", "admission", [path])
@@ -962,7 +965,122 @@ def test_judgment_is_unresolved_without_signed_commits(tmp_path: Path) -> None:
     )
     result = checks.check_verify3(ctx)
     assert result.status == "unresolved"
-    assert "no signed commits" in result.reason
+    assert "verified non-merge signature" in result.reason
+    assert "forge merge signature does not count" in result.reason
+
+
+def _test_root(tmp_path: Path, files: dict[str, str]) -> checks.Context:
+    for name, text in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return checks.Context(
+        root=tmp_path,
+        repository="example/rehearsal",
+        revision="b" * 40,
+        base=None,
+        event="admission",
+        tree="c" * 40,
+    )
+
+
+def test_scope2_does_not_pass_without_execution(tmp_path: Path) -> None:
+    ctx = _test_root(tmp_path, {})
+    ctx.execute = False
+    result = checks.check_scope2(ctx)
+    assert result.status == "unresolved"
+    assert "authenticated execution result" in result.reason
+
+
+def test_run_tests_refuses_a_missing_required_file(tmp_path: Path) -> None:
+    ctx = _test_root(tmp_path, {"tests/one.py": "def test_ok():\n    assert True\n"})
+    ok, why = checks._run_tests(ctx, ["tests/one.py", "tests/two.py"])
+    assert not ok
+    assert "missing: tests/two.py" in why
+
+
+def test_run_tests_refuses_a_skipped_case(tmp_path: Path) -> None:
+    ctx = _test_root(
+        tmp_path,
+        {
+            "tests/one.py": (
+                "import pytest\n\n"
+                "@pytest.mark.skip(reason='weakened')\n"
+                "def test_skipped():\n    assert True\n\n"
+                "def test_ok():\n    assert True\n"
+            )
+        },
+    )
+    ok, why = checks._run_tests(ctx, ["tests/one.py"])
+    assert not ok
+    assert "skipped" in why
+
+
+def test_run_tests_requires_the_declared_number_of_cases(tmp_path: Path) -> None:
+    ctx = _test_root(tmp_path, {"tests/one.py": "def test_ok():\n    assert True\n"})
+    ok, why = checks._run_tests(ctx, ["tests/one.py"], min_passed=2)
+    assert not ok
+    assert "of at least 2 required tests" in why
+
+
+@needs_ssh_keygen
+def test_a_signed_forge_merge_is_not_an_implementer_signature(
+    tmp_path: Path,
+) -> None:
+    from scripts.constitution import identity
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q", "-b", "main"], check=True)
+    key = tmp_path / "signing"
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True
+    )
+    allowed = tmp_path / "allowed_signers"
+    allowed.write_text(
+        f"merge@example.invalid {key.with_suffix('.pub').read_text().strip()}\n"
+    )
+    for name, value in (
+        ("gpg.format", "ssh"),
+        ("user.signingkey", str(key)),
+        ("gpg.ssh.allowedSignersFile", str(allowed)),
+        ("user.name", "Merge"),
+        ("user.email", "merge@example.invalid"),
+    ):
+        subprocess.run(["git", "-C", str(repo), "config", name, value], check=True)
+    (repo / "a").write_text("base")
+    base = _commit(repo, "base", "Merge", "merge@example.invalid")
+    subprocess.run(["git", "-C", str(repo), "switch", "-q", "-c", "side"], check=True)
+    (repo / "b").write_text("side")
+    _commit(repo, "side", "Merge", "merge@example.invalid")
+    subprocess.run(["git", "-C", str(repo), "switch", "-q", "main"], check=True)
+    # The merge is the only signed commit; a provider signs its own merge the
+    # same way, and neither is the implementer's identity.
+    merge = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "merge",
+            "--no-ff",
+            "-q",
+            "--gpg-sign",
+            "-m",
+            "merge",
+            "side",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    revision = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert merge.returncode == 0
+    assert identity.signed_commit_keys(repo, base, revision) == set()
 
 
 def _catalog_data(**overrides: object) -> dict:

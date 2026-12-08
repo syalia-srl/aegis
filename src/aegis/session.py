@@ -47,7 +47,7 @@ from . import file_lock_native, file_lock_trace, file_locks
 from . import attachments, cache, harness_versions, launch as launching, restarts
 from . import layout as canvas
 from .artifacts import ArtifactError, Board
-from .cascade import Step
+from .cascade import Step, classify
 from .claude.control import Catalog
 from .claude.process import ControlError
 from .claude.stream import (
@@ -544,6 +544,10 @@ class Session:
         # Why the last turn failed (an API error, not an interrupt), or None:
         # a queue fails its worker's task on it rather than completing it.
         self.turn_failed: str | None = None
+        # Whether that failure was a quota or rate limit (``Fall.quota``). A
+        # workflow retry reads it, so a quota-bound failure stays on its model
+        # instead of picking the next model on another quota (SCOPE-2).
+        self.quota_blocked = False
         self.worker = worker
         # No tab until its turn ends (#386); a card in the Fleet meanwhile.
         self.quiet = quiet
@@ -1964,9 +1968,14 @@ class Session:
         """Hand a failed turn of a cascade to the host; True when the session
         falls to its next model, which continues this same turn."""
         c, model = self.spec.cascade, self.spec.model
+        # A new result clears what the last turn's failure left behind, so a
+        # workflow retry reads only this turn's quota state.
+        self.quota_blocked = False
         if not ev.is_error or not c or model not in c or interrupting:
             return False
         error = ev.error_text or ev.subtype
+        fall = classify(self.spec.harness, error)
+        self.quota_blocked = bool(fall is not None and fall.quota)
         answer = self._host.cascade_next(self, error)
         if answer is None:
             return False  # an error that stays: the turn ends as before
