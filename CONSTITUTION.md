@@ -18,7 +18,7 @@
 
 ## Harness integration
 
-**HARNESS-1. Source of provider information.** All external information about a provider that aegis uses or presents must come from the installed harness. When the harness omits a value, aegis must treat that value as unknown.
+**HARNESS-1. Source of provider information.** Aegis may use or present public provider metadata from outside the installed harness when the source of each value can be identified. All other external information about a provider must come from the installed harness. When the harness omits such a value, aegis must treat it as unknown.
 
 **HARNESS-2. Authentication.** The installed harness handles authentication with its provider. Aegis may invoke the harness and relay the status it reports. Implementing a provider authentication flow in aegis is outside the project's scope.
 
