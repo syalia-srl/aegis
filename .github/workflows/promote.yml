@@ -1,0 +1,229 @@
+name: promote
+
+# Same-repository promotion. The resolve job asks GitHub for the PR base, head
+# and merge ref; the admission job evaluates that merge commit with no
+# credentials; the promote job holds the deploy key and pushes the exact commit
+# only after the signed verdict, the inventory and the hosted checks verify.
+on:
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Pull request number
+        required: true
+      target_branch:
+        description: Branch to advance
+        required: true
+        default: main
+      mode:
+        description: production advances the PR base; staging rehearses promotion-staging
+        required: true
+        default: production
+        type: choice
+        options:
+          - production
+          - staging
+      certificate:
+        description: Path in the authority ref to the reviewer certificate
+        required: false
+        default: ""
+      certificate_signature:
+        description: Path in the authority ref to the certificate signature
+        required: false
+        default: ""
+      provenance:
+        description: Path in the authority ref to the implementer provenance
+        required: false
+        default: ""
+      provenance_signature:
+        description: Path in the authority ref to the provenance signature
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Acquire PR base, head and merge ref from GitHub
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      base: ${{ steps.resolve.outputs.base }}
+      head: ${{ steps.resolve.outputs.head }}
+      merge: ${{ steps.resolve.outputs.merge }}
+      base_ref: ${{ steps.resolve.outputs.base_ref }}
+    steps:
+      - name: Resolve the pull request
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ inputs.pull_request }}
+          TARGET: ${{ inputs.target_branch }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$PR" | grep -Eq '^[1-9][0-9]*$' \
+            || { echo "::error::pull_request is not a positive integer"; exit 1; }
+          printf '%s' "$TARGET" | grep -Eq '^[A-Za-z0-9._/-]+$' \
+            || { echo "::error::target_branch is not a safe branch name"; exit 1; }
+          case "$MODE" in production|staging) ;; *)
+            echo "::error::mode is not production or staging"; exit 1;; esac
+          data="$(gh api "repos/$REPO/pulls/$PR")"
+          state="$(jq -r .state <<<"$data")"
+          draft="$(jq -r .draft <<<"$data")"
+          merged="$(jq -r .merged <<<"$data")"
+          base="$(jq -r .base.sha <<<"$data")"
+          head="$(jq -r .head.sha <<<"$data")"
+          merge="$(jq -r '.merge_commit_sha // empty' <<<"$data")"
+          base_ref="$(jq -r .base.ref <<<"$data")"
+          [ "$state" = "open" ] || { echo "::error::PR is $state"; exit 1; }
+          [ "$merged" = "false" ] || { echo "::error::PR is already merged"; exit 1; }
+          [ -n "$merge" ] || { echo "::error::GitHub has no merge commit for this PR"; exit 1; }
+          if [ "$MODE" = "staging" ]; then
+            [ "$TARGET" = "promotion-staging" ] || { echo "::error::staging target must be promotion-staging"; exit 1; }
+          else
+            [ "$draft" = "false" ] || { echo "::error::a production promotion needs a ready-for-review PR"; exit 1; }
+            [ "$TARGET" = "$base_ref" ] || { echo "::error::production target $TARGET is not the PR base $base_ref"; exit 1; }
+          fi
+          refs="$(git ls-remote "https://github.com/$REPO" "refs/pull/$PR/merge" "refs/pull/$PR/head")"
+          live_merge="$(awk '$2=="refs/pull/'"$PR"'/merge" {print $1}' <<<"$refs")"
+          live_head="$(awk '$2=="refs/pull/'"$PR"'/head" {print $1}' <<<"$refs")"
+          [ "$live_merge" = "$merge" ] || { echo "::error::merge ref moved: API $merge, git $live_merge"; exit 1; }
+          [ "$live_head" = "$head" ] || { echo "::error::head moved: API $head, git $live_head"; exit 1; }
+          {
+            echo "base=$base"
+            echo "head=$head"
+            echo "merge=$merge"
+            echo "base_ref=$base_ref"
+          } >> "$GITHUB_OUTPUT"
+
+  admission:
+    name: Evaluate and sign the exact merge commit
+    needs: resolve
+    uses: ./.github/workflows/constitution.yml
+    secrets: inherit
+    with:
+      candidate_ref: refs/pull/${{ inputs.pull_request }}/merge
+      base: ${{ needs.resolve.outputs.base }}
+      head: ${{ needs.resolve.outputs.head }}
+      pull_request: ${{ inputs.pull_request }}
+      merge_candidate: "true"
+      merge_ref: ${{ needs.resolve.outputs.merge }}
+      certificate: ${{ inputs.certificate }}
+      certificate_signature: ${{ inputs.certificate_signature }}
+      provenance: ${{ inputs.provenance }}
+      provenance_signature: ${{ inputs.provenance_signature }}
+
+  promote:
+    name: Fast-forward the protected ref with the deploy key
+    needs: [resolve, admission]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: constitution-promotion
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ vars.CONSTITUTION_VERIFIER_REF }}
+          path: authority
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: constitution-admission
+          path: admission
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - name: Write the promotion key without printing it
+        env:
+          PROMOTION_KEY: ${{ secrets.CONSTITUTION_PROMOTION_KEY }}
+        run: |
+          if [ -z "$PROMOTION_KEY" ]; then
+            echo "::error::the promotion environment has no CONSTITUTION_PROMOTION_KEY"
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$PROMOTION_KEY" > "$RUNNER_TEMP/promotion-key"
+      - name: Promote the admitted merge commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ inputs.pull_request }}
+          TARGET: ${{ inputs.target_branch }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$MODE" = "staging" ]; then args+=(--staging); fi
+          cd authority
+          python -m scripts.constitution promote \
+            --work "$RUNNER_TEMP/candidate" \
+            --repository "$REPO" \
+            --pull-request "$PR" \
+            --target-branch "$TARGET" \
+            "${args[@]}" \
+            --remote "git@github.com:$REPO.git" \
+            --trusted-root trust \
+            --verdict "$GITHUB_WORKSPACE/admission/verdict.json" \
+            --signature "$GITHUB_WORKSPACE/admission/verdict.sig" \
+            --issuer verifier \
+            --ssh-key "$RUNNER_TEMP/promotion-key" \
+            --key-inventory config/keys.json \
+            --key-fingerprint "$(jq -r .promotion_fingerprint config/keys.json)" \
+            --out "$GITHUB_WORKSPACE/promotion-receipt.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: promotion-receipt
+          path: promotion-receipt.json
+          retention-days: 30
+
+  attest:
+    name: Sign the promotion receipt with the protected issuer
+    needs: promote
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: constitution-issuer
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ vars.CONSTITUTION_VERIFIER_REF }}
+          path: authority
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: promotion-receipt
+          path: receipt
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - name: Sign the receipt
+        env:
+          ISSUER_KEY: ${{ secrets.CONSTITUTION_ISSUER_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ISSUER_KEY" ]; then
+            echo "::error::the issuer environment has no CONSTITUTION_ISSUER_KEY"
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$ISSUER_KEY" > "$RUNNER_TEMP/issuer"
+          cd authority
+          python -m scripts.constitution sign-promotion \
+            --key "$RUNNER_TEMP/issuer" \
+            --input "$GITHUB_WORKSPACE/receipt/promotion-receipt.json" \
+            --out "$GITHUB_WORKSPACE/receipt/promotion-receipt.sig"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: promotion-attestation
+          path: |
+            receipt/promotion-receipt.json
+            receipt/promotion-receipt.sig
+          retention-days: 30
