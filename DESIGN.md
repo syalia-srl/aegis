@@ -1119,7 +1119,19 @@ idle: `cascade.classify` reads the harness's error text, a fall cools the model
 (or, for Claude Code's usage limit, the whole pool) and picks the next model
 below it, and the session switches with `configure`, records a `cascade` row
 and sends a continue prompt under an `aegis:cascade` header in the same turn, so `turn_ended`, a queue task and
-a workflow node see one turn ending with the last model's answer. Stop and close
+a workflow node see one turn ending with the last model's answer.
+
+A quota or rate-limit failure is not an availability failure. `Fall.quota`
+marks it, and the turn may only continue on a model that `cascade.same_quota`
+proves draws on the failed model's pool; an OpenCode free model names no pool,
+so its quota is ambiguous and the turn stays on the model that failed, with a
+`cascade_blocked` row. That is the SCOPE-2 rule (CONSTITUTION.md): aegis may
+display a harness's quota, not pool it or switch to another quota to continue
+a task. A 5xx, an overload, a timeout or a model the provider no longer serves
+still falls across the cascade, and a new start or an explicit `/model` may
+choose any model because neither continues the failed turn. A restart replays
+a cut turn on its own model, and `App.on_quota` continues a gated session on
+the model it stopped on, so neither path picks another quota. Stop and close
 cancel a fall still switching and end the turn once; shutdown cancels it and
 leaves the turn working, so the next boot continues it. It never wraps to the
 top. The cooling table is in memory per server; one timer at its earliest

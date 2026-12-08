@@ -117,23 +117,34 @@ and whose quota gate is open. When none is, the start is refused or held as
 for a closed gate, with the time the first model is free again. A spawn that
 overrides the model runs that model alone, with no cascade.
 
-When a turn fails because the model ran out of quota, hit a rate limit, timed
-out, was overloaded, or is no longer served, the session falls to the next model below
-it and continues the same turn: the transcript shows a line "cascade: <model>
-failed (<error>); cools until HH:MM. Continuing on <next>.", and the new model
-gets a message from aegis saying what failed. If the switch is refused, the
-line says "could not switch to <next>" and the turn ends with the error; a Stop
-or an interrupt while it switches ends the turn without continuing. An interrupt, a context-too-long or auth
-error, and any error aegis does not recognize end the turn as before. When the
-last model fails, the transcript says "cascade exhausted" and the turn ends with
-the error. A session never climbs back up; the card's model line shows the
-model and its place, such as "opencode/glm-5-free · 2 of 3".
+When a turn fails because the provider is unavailable — a timeout, an
+overload, a 5xx, or a model the provider no longer serves — the session falls
+to the next model below it and continues the same turn: the transcript shows a
+line "cascade: <model> failed (<error>); cools until HH:MM. Continuing on
+<next>.", and the new model gets a message from aegis saying what failed. If
+the switch is refused, the line says "could not switch to <next>" and the turn
+ends with the error; a Stop or an interrupt while it switches ends the turn
+without continuing. An interrupt, a context-too-long or auth error, and any
+error aegis does not recognize end the turn as before. When the last model
+fails, the transcript says "cascade exhausted" and the turn ends with the
+error. A session never climbs back up; the card's model line shows the model
+and its place, such as "opencode/glm-5-free · 2 of 3".
 
-A model that failed cools for its retry-after, or 10 minutes, and new sessions
-skip it. Claude Code's usage limit cools every Claude model at once, since they
-share one account. Cooling is kept in memory by the server: a restart clears it.
-`/model` moves a session within its cascade; a model outside it turns falling
-off for that session, and a handoff from it keeps that model. Codex errors never fall yet.
+A turn that fails because the model ran out of quota or hit a rate limit does
+not continue on another quota: aegis displays quota but does not pool or
+switch it (CONSTITUTION.md, SCOPE-2). The turn ends on the model that failed,
+with a "cascade held" line saying why. If the next model is provably in the
+same quota pool — two `opencode-go/` models, for example, or two Claude
+models — the turn may continue there, because that is still the same quota.
+An OpenCode free model has no pool aegis can name, so its quota is ambiguous
+and a failure stays. A model that failed cools for its retry-after, or 10
+minutes, and new starts skip it; a new start is a new task, not a continuation
+of the failed turn. Claude Code's usage limit cools every Claude
+model at once, since they share one account. Cooling is kept in memory by the
+server: a restart clears it. `/model` and a spawn that names a model are the
+person's explicit choice and may pick any model; a model outside the cascade
+turns falling off for that session, and a handoff from it keeps that model.
+Codex errors never fall yet.
 
 On the Settings page an agent's models are a list in the order they are
 tried, each with its Intelligence Index or "unranked", and buttons to move it up or

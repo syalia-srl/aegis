@@ -47,6 +47,7 @@ from . import file_lock_native, file_lock_trace, file_locks
 from . import attachments, cache, harness_versions, launch as launching, restarts
 from . import layout as canvas
 from .artifacts import ArtifactError, Board
+from .cascade import Step
 from .claude.control import Catalog
 from .claude.process import ControlError
 from .claude.stream import (
@@ -222,12 +223,12 @@ class Host:
         or None when nothing does (registry.py)."""
         return None
 
-    def cascade_next(
-        self, session: "Session", text: str
-    ) -> tuple[str | None, float] | None:
+    def cascade_next(self, session: "Session", text: str) -> Step | None:
         """A turn of a cascade failed with ``text`` (cascade.py): None when it
-        stays; else the model it falls to, None when none is left, and the
-        time the failed model cools until."""
+        stays; else the step it takes, naming the model it falls to (None when
+        none is left) and the time the failed model cools until. A step with
+        ``blocked`` set may not fall because the next model draws on another
+        quota (SCOPE-2)."""
         return None
 
     def notice_blocks(self, session: "Session", at: str) -> str:
@@ -1969,14 +1970,21 @@ class Session:
         answer = self._host.cascade_next(self, error)
         if answer is None:
             return False  # an error that stays: the turn ends as before
-        to, until = answer
+        if answer.blocked:
+            # SCOPE-2: a quota failure may not continue on another quota. The
+            # cascade is not exhausted; the next model is on another quota.
+            self._record(
+                {"kind": "cascade_blocked", "error": error, "why": answer.blocked}
+            )
+            return False
+        to = answer.model
         if to is None:
             self.cascade_exhausted = True
             self._record({"kind": "cascade_exhausted", "error": error})
             return False
         self._fall_stop, self._fall_to = False, to
         self._falling = asyncio.get_running_loop().create_task(
-            self._fall({"from": model, "to": to, "error": error, "until": until})
+            self._fall({"from": model, "to": to, "error": error, "until": answer.until})
         )
         return True
 

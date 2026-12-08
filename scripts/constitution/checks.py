@@ -981,28 +981,29 @@ def check_scope1(ctx: Context) -> Result:
     )
 
 
-QUOTA_SWITCH_PATTERNS = {
-    "quota switching": r"\bswitch_quota\b|\bquota_switch\b",
-    "quota pooling": r"\bpool_quota\b|\bquota_pool\b|\ballocate_quota\b",
-    "cross-pool continuation": r"\bcontinue_on\b|\bfailover_quota\b",
-}
+# SCOPE-2 is a behavior, not a set of names: a quota or rate-limit failure may
+# not continue a turn on another quota, while a normal start, an explicit model
+# choice and a non-quota availability failure still work. These tests drive the
+# real session dispatch with a cascade that crosses providers. A candidate that
+# deletes the evidence fails the check; a candidate that weakens it changes the
+# checker's inputs and needs VERIFY-4 challenge evidence.
+SCOPE2_TESTS = (
+    "tests/test_scope2_cascade.py",
+    "tests/test_cascade.py",
+)
 
 
 def check_scope2(ctx: Context) -> Result:
-    hits = _scan(_python_sources(ctx.root), QUOTA_SWITCH_PATTERNS, ctx.root)
-    if hits:
-        return Result(
-            "SCOPE-2",
-            "fail",
-            "quota switching remains: " + "; ".join(hits[:6]),
-            _command("SCOPE-2"),
-        )
-    return Result(
-        "SCOPE-2",
-        "pass",
-        "no quota switching, pooling or allocation in shipped code; one harness may hold many sessions",
-        _command("SCOPE-2"),
+    ok, tail = _run_tests(ctx, list(SCOPE2_TESTS))
+    if not ok:
+        return Result("SCOPE-2", "fail", tail, _command("SCOPE-2"))
+    reason = (
+        "a quota or rate-limit failure never continues a turn on another quota; "
+        "a normal start, an explicit model and a non-quota failure still work"
+        if ctx.execute
+        else "the caller disabled the SCOPE-2 behavior tests"
     )
+    return Result("SCOPE-2", "pass", reason, _command("SCOPE-2"), [f"tests={tail}"])
 
 
 CHECKS: dict[str, Callable[[Context], Result]] = {

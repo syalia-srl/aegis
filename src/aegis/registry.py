@@ -27,6 +27,7 @@ from typing import Any
 
 from .archive import Position, count_workers, page as archive_page
 from . import attention, cache, guards, restarts, secret_store
+from .cascade import Step
 from .cgroups import SessionCgroups
 from .config import CONTEXT_DEFAULTS
 from .group_store import GroupStore
@@ -537,9 +538,7 @@ class Registry(Host):
             if why:
                 raise OpError("model_ineligible", why)
 
-    def cascade_next(
-        self, session: Session, text: str
-    ) -> tuple[str | None, float] | None:
+    def cascade_next(self, session: Session, text: str) -> Step | None:
         return None if self.cascade is None else self.cascade(session, text)
 
     def notice_blocks(self, session: Session, at: str) -> str:

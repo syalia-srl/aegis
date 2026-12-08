@@ -89,6 +89,16 @@ SCOPE_QUOTA_PATHS: tuple[str, ...] = (
     "src/aegis/scopes.py",
     "src/aegis/budgets.py",
     "src/aegis/config.py",
+    # The cascade decides whether a failed turn moves to another model, and
+    # its inputs are the agent's models and the session/app that carry the
+    # decision. A change to any of them may change SCOPE-2's answer, so the
+    # article applies to it.
+    "src/aegis/cascade.py",
+    "src/aegis/agents.py",
+    "src/aegis/session.py",
+    "src/aegis/app.py",
+    "tests/test_scope2_cascade.py",
+    "tests/test_cascade.py",
 )
 
 # Paths whose change means the verifier itself, its inputs or the guarantees it

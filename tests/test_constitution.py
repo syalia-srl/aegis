@@ -219,6 +219,22 @@ def test_every_article_has_an_applicability_decision() -> None:
     assert set(checks.CHECKS) | {"VERIFY-1"} == set(articles.ARTICLE_IDS)
 
 
+def test_scope2_applies_when_the_cascade_decision_or_its_inputs_move() -> None:
+    """SCOPE-2 is about what the cascade does, so a change to the decision,
+    its inputs or its evidence must bring the article back."""
+    for path in (
+        "src/aegis/cascade.py",
+        "src/aegis/agents.py",
+        "src/aegis/app.py",
+        "src/aegis/session.py",
+        "tests/test_scope2_cascade.py",
+        "tests/test_cascade.py",
+    ):
+        on, why = articles.applicable("SCOPE-2", "admission", [path])
+        assert on, (path, why)
+    assert not articles.applicable("SCOPE-2", "admission", ["README.md"])[0]
+
+
 def test_the_rehearsal_covers_the_required_cases() -> None:
     result = rehearsal.run()
     names = {case["name"] for case in result["cases"]}
