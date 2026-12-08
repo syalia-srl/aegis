@@ -125,12 +125,14 @@ jobs:
       - name: Sign the artifact-bound publication verdict
         env:
           ISSUER_KEY: ${{ secrets.CONSTITUTION_ISSUER_KEY }}
+          PYTHONPATH: ${{ github.workspace }}/verifier/authority
         run: |
           umask 077
+          mkdir -p "$RUNNER_TEMP/candidate-root"
           printf '%s\n' "$ISSUER_KEY" > "$RUNNER_TEMP/issuer"
           uv run python -m scripts.constitution attest-publication \
-            --root "$GITHUB_WORKSPACE/verifier" \
-            --trusted-root "$GITHUB_WORKSPACE/verifier/trust" \
+            --root "$RUNNER_TEMP/candidate-root" \
+            --trusted-root "$GITHUB_WORKSPACE/verifier/authority/trust" \
             --repository "${{ github.repository }}" \
             --revision "$TARGET_SHA" \
             --kind pypi \
@@ -204,11 +206,13 @@ jobs:
           sha256sum -c ../SHA256SUMS
       - name: Require an artifact-bound publication verdict
         if: vars.CONSTITUTION_ENFORCEMENT == 'enabled'
+        env:
+          PYTHONPATH: ${{ github.workspace }}/verifier/authority
         run: |
-          mkdir -p admission
+          mkdir -p "$RUNNER_TEMP/candidate-root" admission
           uv run python -m scripts.constitution publication-check \
-            --root "$GITHUB_WORKSPACE/verifier" \
-            --trusted-root "$GITHUB_WORKSPACE/verifier/trust" \
+            --root "$RUNNER_TEMP/candidate-root" \
+            --trusted-root "$GITHUB_WORKSPACE/verifier/authority/trust" \
             --repository "${{ github.repository }}" \
             --revision "$TARGET_SHA" \
             --kind pypi \

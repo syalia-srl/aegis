@@ -90,12 +90,14 @@ jobs:
       - name: Sign the artifact-bound Pages verdict
         env:
           ISSUER_KEY: ${{ secrets.CONSTITUTION_ISSUER_KEY }}
+          PYTHONPATH: ${{ github.workspace }}/verifier/authority
         run: |
           umask 077
+          mkdir -p "$RUNNER_TEMP/candidate-root"
           printf '%s\n' "$ISSUER_KEY" > "$RUNNER_TEMP/issuer"
           uv run python -m scripts.constitution attest-publication \
-            --root "$GITHUB_WORKSPACE/verifier" \
-            --trusted-root "$GITHUB_WORKSPACE/verifier/trust" \
+            --root "$RUNNER_TEMP/candidate-root" \
+            --trusted-root "$GITHUB_WORKSPACE/verifier/authority/trust" \
             --repository "${{ github.repository }}" \
             --revision "${{ github.sha }}" \
             --kind pages \
@@ -176,10 +178,13 @@ jobs:
           gh run download "$RUN_ID" -n constitution-admission -D admission
       - name: Require an artifact-bound Pages verdict
         if: vars.CONSTITUTION_ENFORCEMENT == 'enabled'
+        env:
+          PYTHONPATH: ${{ github.workspace }}/verifier/authority
         run: |
+          mkdir -p "$RUNNER_TEMP/candidate-root"
           uv run python -m scripts.constitution publication-check \
-            --root "$GITHUB_WORKSPACE/verifier" \
-            --trusted-root "$GITHUB_WORKSPACE/verifier/trust" \
+            --root "$RUNNER_TEMP/candidate-root" \
+            --trusted-root "$GITHUB_WORKSPACE/verifier/authority/trust" \
             --repository "${{ github.repository }}" \
             --revision "${{ github.sha }}" \
             --kind pages \
