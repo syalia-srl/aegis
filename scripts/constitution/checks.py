@@ -569,9 +569,7 @@ def _binding_fault(evidence: dict[str, Any], ctx: Context) -> str | None:
         if value is None:
             continue
         if evidence.get(key) != value:
-            return (
-                f"evidence {key} is {evidence.get(key)!r}, candidate has {value!r}"
-            )
+            return f"evidence {key} is {evidence.get(key)!r}, candidate has {value!r}"
     return None
 
 
