@@ -568,11 +568,8 @@ def _attribution(
             return None, f"{label} names several sources"
         return None, f"{label} names an empty source"
     for key in url_keys:
-        if key in record:
-            if _http_url(record[key]):
-                return cast(str, record[key]).strip(), None
-            if key == "source_url":
-                return None, f"{label} names no usable source URL"
+        if _http_url(record.get(key)):
+            return cast(str, record[key]).strip(), None
     if group is not None:
         return group, None
     if group_ambiguous:

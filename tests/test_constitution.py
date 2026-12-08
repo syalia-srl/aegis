@@ -1028,10 +1028,32 @@ def test_harness1_keeps_schema_faults_out_of_the_constitutional_verdict(
     data["models"]["default"]["price_in"] = "four dollars"
     result = checks.check_harness1(_harness_context(_catalog_root(tmp_path, data)))
     assert result.status == "pass", result.reason
+    data = _catalog_data()
+    data["models"]["default"]["source_url"] = "not a URL"
+    result = checks.check_harness1(
+        _harness_context(_catalog_root(tmp_path / "url", data))
+    )
+    assert result.status == "pass", result.reason
     unreadable = _catalog_root(tmp_path / "shape", _catalog_data(models=[]))
     result = checks.check_harness1(_harness_context(unreadable))
     assert result.status == "unresolved"
     assert "attribution cannot be inspected" in result.reason
+
+
+def test_harness1_accepts_a_record_url_when_the_catalogue_names_none(
+    tmp_path: Path,
+) -> None:
+    data = _catalog_data(
+        models={"one": {"source_url": "https://provider.example/prices"}}
+    )
+    data.pop("source")
+    data.pop("url")
+    result = checks.check_harness1(_harness_context(_catalog_root(tmp_path, data)))
+    assert result.status == "pass", result.reason
+    assert any(
+        "model_sources=https://provider.example/prices (1)" in item
+        for item in result.evidence
+    )
 
 
 def test_harness1_refuses_account_information_in_public_data(
