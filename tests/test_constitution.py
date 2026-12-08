@@ -329,6 +329,7 @@ def test_the_admit_command_accepts_only_the_designated_issuer(
     target = trust_root / "issuers" / "allowed_signers"
     target.parent.mkdir(parents=True)
     target.write_text(f"verifier {key.with_suffix('.pub').read_text().strip()}\n")
+    (trust_root / "external").write_text("review fixture\n")
     candidate = tmp_path / "candidate"
     candidate.mkdir()
     verdict = {
@@ -378,6 +379,7 @@ def test_publication_requires_an_admission_from_the_same_revision(
     target = trust_root / "issuers" / "allowed_signers"
     target.parent.mkdir(parents=True)
     target.write_text(f"verifier {key.with_suffix('.pub').read_text().strip()}\n")
+    (trust_root / "external").write_text("review fixture\n")
     trust = verdicts.TrustRoot.load(trust_root, candidate=tmp_path / "candidate")
     revision = "a" * 40
     admitted = {
@@ -666,7 +668,19 @@ def test_auth2_bootstrap_is_unresolved_without_external_authority(
     )
     assert checks.check_auth2(ctx).status == "unresolved"
     ctx.external_authority = True
-    assert checks.check_auth2(ctx).status == "pass"
+    assert checks.check_auth2(ctx).status == "unresolved"
+    (trust_root / "external").write_text("review fixture\n")
+    assert (
+        checks.check_auth2(
+            checks.Context(
+                **{
+                    **ctx.__dict__,
+                    "trust": verdicts.TrustRoot.load(trust_root, candidate=ROOT),
+                }
+            )
+        ).status
+        == "pass"
+    )
 
 
 def test_activation_refuses_while_host_controls_are_absent(

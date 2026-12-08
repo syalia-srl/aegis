@@ -91,7 +91,7 @@ Each mechanically verifiable article has one command, identified by its ID.
 
 | Article | What the check reads | Applies at admission when | Command |
 |---|---|---|---|
-| AUTH-1 | `CONSTITUTION.md`, `.constitution/approval.sig`, the trusted signer | the document moved or the initial one is adopted | `verify-article AUTH-1` |
+| AUTH-1 | `CONSTITUTION.md`, `.constitution/approval.sig`, the externally authenticated signer | the document moved or the initial one is adopted | `verify-article AUTH-1` |
 | AUTH-2 | enrolled key, trust root outside the tree, external authority | always | `verify-article AUTH-2` |
 | VERIFY-1 | every other article's verdict | always | `verify` |
 | VERIFY-2 | the check registry and CLI dispatch | always | `verify-article VERIFY-2` |
@@ -150,6 +150,7 @@ The trust root is a directory outside the candidate:
 
 ```text
 trust/
+  external                       # written only when the administrator authenticated it
   fingerprint                    # optional pin override, for a rehearsal
   maintainer/allowed_signers
   reviewers/allowed_signers
@@ -157,7 +158,10 @@ trust/
 ```
 
 In production it comes from the verifier's own administration (a repository
-variable or an independent checkout), never from the candidate.
+variable or an independent checkout), never from the candidate. Without the
+`external` marker, AUTH-1 and AUTH-2 are `unresolved`: a local copy derived from
+the candidate proves internal consistency, not maintainer control or external
+trust, and `admit` refuses to authenticate a verdict against it.
 
 ## Amendments
 
@@ -277,6 +281,9 @@ as production enforcement would be wrong.
 These are recorded, not hidden. They block production activation until a
 reviewer resolves them or the article's applicability is formally decided.
 
+* **AUTH-1 is unresolved.** The signature verifies mechanically, but the trust
+  root used for this audit is a local copy; without an independently
+  authenticated trust root, maintainer control is not established.
 * **AUTH-2 is unresolved.** Initial adoption only bootstraps a pinned key; the
   host is unprotected and the workflow is candidate-owned. Supplying a trust
   root and a protected-host snapshot is a separate, external change.

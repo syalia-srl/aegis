@@ -208,6 +208,15 @@ def check_auth1(ctx: Context) -> Result:
         )
     except signatures.SignatureError as exc:
         return Result("AUTH-1", "fail", str(exc), _command("AUTH-1"))
+    if not ctx.trust.external:
+        return Result(
+            "AUTH-1",
+            "unresolved",
+            "the signature verifies under a trust root derived from the candidate; "
+            "maintainer control is not independently authenticated",
+            _command("AUTH-1"),
+            [f"fingerprint={proof['fingerprint']}"],
+        )
     return Result(
         "AUTH-1",
         "pass",
@@ -242,6 +251,15 @@ def check_auth2(ctx: Context) -> Result:
             "fail",
             f"candidate enrolls {enrolled_fingerprint}, trusted root pins {ctx.trust.fingerprint}",
             _command("AUTH-2"),
+        )
+    if not ctx.trust.external:
+        return Result(
+            "AUTH-2",
+            "unresolved",
+            "the trust root is not independently authenticated; a candidate-derived "
+            "copy establishes internal consistency only",
+            _command("AUTH-2"),
+            [f"fingerprint={enrolled_fingerprint}"],
         )
     base_has = _base_constitution(ctx) is not None
     if not base_has and not ctx.external_authority:

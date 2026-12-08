@@ -33,6 +33,7 @@ class TrustRoot:
     reviewers: Path
     issuers: Path
     fingerprint: str
+    external: bool = False
 
     @classmethod
     def load(
@@ -55,6 +56,7 @@ class TrustRoot:
             reviewers=root / "reviewers" / "allowed_signers",
             issuers=root / "issuers" / "allowed_signers",
             fingerprint=pinned or signatures.INITIAL_FINGERPRINT,
+            external=(root / "external").is_file(),
         )
 
 
@@ -253,4 +255,9 @@ def verify_verdict(
         raise VerdictError(f"verdict is {age} old, past {max_age}")
     if verdict.get("status") != "pass":
         raise VerdictError(f"verdict status is {verdict.get('status')!r}")
+    if not trust.external:
+        raise VerdictError(
+            "trust root is not independently authenticated; "
+            "a copy derived from the candidate proves internal consistency only"
+        )
     return {"issuer": issuer, "fingerprint": fingerprint, "digest": digest(verdict)}

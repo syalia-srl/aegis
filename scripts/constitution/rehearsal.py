@@ -114,6 +114,7 @@ def _trust(
         root / "issuers" / "allowed_signers", "verifier", issuer_key.with_suffix(".pub")
     )
     (root / "fingerprint").write_text(fingerprint + "\n")
+    (root / "external").write_text("rehearsal fixture\n")
     return verdicts.TrustRoot.load(root, candidate=Path("/nonexistent/candidate"))
 
 
