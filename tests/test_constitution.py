@@ -720,7 +720,7 @@ def test_readiness_refuses_the_observed_absent_controls() -> None:
         }
     )
     assert result["ready"] is False
-    assert any("branch protection" in item for item in result["missing"])
+    assert any("main has no active branch ruleset" in item for item in result["missing"])
     assert any("constitution-issuer" in item for item in result["missing"])
     assert any("trust root" in item for item in result["missing"])
 
@@ -739,7 +739,9 @@ def test_readiness_accepts_a_fully_controlled_snapshot() -> None:
                 "allow_force_pushes": {"enabled": False},
                 "allow_deletions": {"enabled": False},
                 "enforce_admins": {"enabled": True},
-                "required_status_checks": {"checks": [{"context": "constitution"}]},
+                "required_status_checks": {
+                    "checks": [{"context": "constitution", "integration_id": 12345}]
+                },
             },
             "environments": {
                 "pypi": environment,
@@ -753,6 +755,46 @@ def test_readiness_accepts_a_fully_controlled_snapshot() -> None:
         }
     )
     assert result["ready"] is True, result["missing"]
+
+
+def test_readiness_refuses_a_name_only_or_actions_bound_admission_check() -> None:
+    from scripts.constitution import host
+
+    environment = {
+        "protection_rules": [{"type": "required_reviewers"}],
+        "deployment_branch_policy": {"protected_branches": True},
+        "can_admins_bypass": False,
+    }
+    base = {
+        "protection": {
+            "allow_force_pushes": {"enabled": False},
+            "allow_deletions": {"enabled": False},
+            "enforce_admins": {"enabled": True},
+        },
+        "environments": {
+            "pypi": environment,
+            "constitution-issuer": environment,
+            "github-pages": environment,
+        },
+        "rulesets": [{"id": 1}],
+        "actions": {"sha_pinning_required": True},
+        "trust_root_external": True,
+        "verifier_external": True,
+    }
+    for check in (
+        {"context": "constitution"},
+        {"context": "constitution", "integration_id": host.GITHUB_ACTIONS_INTEGRATION_ID},
+    ):
+        snapshot = {
+            **base,
+            "protection": {
+                **base["protection"],
+                "required_status_checks": {"checks": [check]},
+            },
+        }
+        result = host.readiness(snapshot)
+        assert result["ready"] is False
+        assert any("external integration" in item for item in result["missing"])
 
 
 def test_auth2_bootstrap_is_unresolved_without_external_authority(

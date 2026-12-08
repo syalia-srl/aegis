@@ -226,5 +226,5 @@ jobs:
             --require-admission
         working-directory: verifier
       - name: Publish exactly the downloaded files
-        run: uv publish "$GITHUB_WORKSPACE"/release/dist/*
+        run: uv publish --trusted-publishing always "$GITHUB_WORKSPACE"/release/dist/*
         working-directory: verifier
