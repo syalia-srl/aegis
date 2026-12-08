@@ -17,7 +17,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .core import QuotaProvider, QuotaSnapshot, QuotaWindow, _severity
+from .core import QuotaProvider, QuotaSnapshot, QuotaWindow, _severity, installed
 
 
 def config_path() -> Path:
@@ -82,6 +82,7 @@ PROVIDER = QuotaProvider(
     harness="claude-code",
     # The two windows the gauges draw; the stream reports more.
     bar_windows=(("session", "5 hours"), ("weekly_all", "week")),
+    available=installed("claude"),
     account=account_id,
     # The five-hour window starts at the first message of a session and the
     # weekly ones roll on a fixed boundary, so in both cases the start is

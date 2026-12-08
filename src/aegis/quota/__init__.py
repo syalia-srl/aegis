@@ -101,7 +101,10 @@ def provider_wire(
     note = FAILURE_TEXT.get(state.failure, state.failure)
     if state.snapshot is None and provider.fetch is None:
         # No permitted route to this account: say unknown, never invent or
-        # reach the provider (CONSTITUTION.md, HARNESS-1).
+        # reach the provider (CONSTITUTION.md, HARNESS-1). A harness that is
+        # not installed has no row at all.
+        if not provider.available():
+            return None
         return head | {
             "state": "unknown",
             "note": UNKNOWN_NOTE,

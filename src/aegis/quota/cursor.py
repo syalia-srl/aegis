@@ -11,7 +11,7 @@ reading is unknown rather than invent one.
 
 from __future__ import annotations
 
-from .core import QuotaProvider
+from .core import QuotaProvider, installed
 
 # Longest month. Used only when a reading has no cycle of its own, so a pace
 # line can still be offered. A real cycle replaces it (core.QuotaWindow.span_s).
@@ -23,5 +23,6 @@ PROVIDER = QuotaProvider(
     label="Cursor",
     harness="cursor",
     bar_windows=(("auto", "Auto"), ("api", "API")),
+    available=installed("cursor-agent"),
     window_spans={"auto": MONTH_S, "api": MONTH_S},
 )

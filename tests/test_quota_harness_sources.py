@@ -9,6 +9,7 @@ harness's own ``rate_limit_event``; with no report the value is unknown.
 
 from __future__ import annotations
 
+import shutil
 import socket
 import urllib.request
 from pathlib import Path
@@ -35,8 +36,13 @@ SECRET_FIELDS = (
 
 @pytest.fixture
 def no_provider_account(monkeypatch):
-    """Any attempt to open a provider connection fails the test and is counted."""
+    """Any attempt to open a provider connection fails the test and is counted.
+
+    The harness binaries exist, so a missing reading is shown as unknown rather
+    than hidden as an unused rail.
+    """
     calls: list[tuple] = []
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
 
     def refuse(*args, **kwargs):
         calls.append(args)
@@ -94,6 +100,16 @@ async def test_a_tick_without_a_harness_report_exposes_unknown(
         assert wire["state"] == "unknown"
         assert wire["windows"] == []
         assert "not reported" in wire["note"]
+
+
+@pytest.mark.asyncio
+async def test_an_uninstalled_harness_has_no_empty_row(
+    tmp_path: Path, monkeypatch, no_provider_account
+):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    quota = _quota(tmp_path)
+    await quota.tick()
+    assert quota.snapshot()["providers"] == []
 
 
 @pytest.mark.asyncio

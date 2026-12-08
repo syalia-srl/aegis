@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -143,6 +144,10 @@ class QuotaProvider:
     # provider with its own ``fetch`` polls.
     poll_s: float = POLL_S
     turn_floor_s: float = 10.0
+    # Whether the harness this provider belongs to is installed, so a server
+    # that never had Claude or Cursor shows no empty row. Defaults to true for
+    # a synthetic provider a test builds.
+    available: Callable[[], bool] = lambda: True
     # What identifies the account the reading is of, from the installed
     # harness's own state, or None. Only
     # its hash goes on the wire, so two linked servers on one account can show
@@ -504,6 +509,11 @@ class QuotaService:
             failure=self._failure,
             retry_in_s=max(0.0, self._backoff_until - now),
         )
+
+
+def installed(binary: str) -> Callable[[], bool]:
+    """Whether a harness's executable is on PATH, as ``aegis serve`` finds it."""
+    return lambda: shutil.which(binary) is not None
 
 
 FAILURE_TEXT = {

@@ -10,7 +10,7 @@ on it can say the reading is unknown rather than invent one.
 
 from __future__ import annotations
 
-from .core import QuotaProvider
+from .core import QuotaProvider, installed
 
 
 PROVIDER = QuotaProvider(
@@ -18,6 +18,7 @@ PROVIDER = QuotaProvider(
     label="OpenCode Go",
     harness="opencode",
     bar_windows=(("rolling", "5 hours"), ("weekly", "week"), ("monthly", "month")),
+    available=installed("opencode"),
     # `monthly` is a calendar month, so 30 days is an approximation: on a
     # 31-day month it overstates the elapsed fraction by 3.3% and understates
     # the projection by about the same, which can only change a colour within
