@@ -11,6 +11,7 @@ import json
 import os
 import socket
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -20,6 +21,8 @@ from aegis import files
 from aegis.agents import agents_from, resolve
 from aegis.app import App
 from aegis.ops import OpError
+from aegis.quota import codex as quota_codex
+from aegis.quota import core as quota_core
 from aegis.roots import make_roots
 from aegis.web import build_web
 
@@ -94,7 +97,26 @@ class World:
 
 
 @pytest.fixture
-async def world(tmp_path, fake_claude):
+def installed_harnesses(monkeypatch):
+    """Name the harness executables the quota seam finds, never the host's.
+
+    The providers ask ``shutil.which`` at call time, both for
+    ``QuotaProvider.available`` and for Codex's probe, so a dev machine's
+    installed Codex/Claude/OpenCode would otherwise decide the wire. Every test
+    here starts with none, and a test calls this with the basenames that exist
+    before the App's first quota tick."""
+    stub = SimpleNamespace(which=lambda name: None)
+    monkeypatch.setattr(quota_core, "shutil", stub)
+    monkeypatch.setattr(quota_codex, "shutil", stub)
+
+    def install(*names: str) -> None:
+        stub.which = lambda name: f"/usr/bin/{name}" if name in names else None
+
+    return install
+
+
+@pytest.fixture
+async def world(tmp_path, fake_claude, installed_harnesses):
     (tmp_path / ".aegis.yaml").write_text(CONFIG)
     w = await World(tmp_path, fake_claude).start()
     yield w
@@ -242,11 +264,35 @@ async def test_a_call_acts_as_its_own_session(world):
     assert rows[0]["title"] == "session_list" and rows[0]["glyph"] == "swap"
 
 
-async def test_quota_read_returns_the_snapshot(world):
+async def test_quota_read_returns_the_snapshot(world, installed_harnesses):
+    installed_harnesses()
     a = await world.spawn()
     said = await turn(a, mcp("quota_read"))
-    # conftest leaves no credentials, so no provider has anything to say.
+    # No harness is installed in this world, so no provider has a row at all.
     assert json.loads(said.removeprefix("mcp ok: ")) == {"providers": []}
+
+
+async def test_quota_read_shows_an_installed_silent_harness_as_unknown(
+    world, installed_harnesses
+):
+    installed_harnesses("claude")
+    a = await world.spawn()
+    said = await turn(a, mcp("quota_read"))
+    assert json.loads(said.removeprefix("mcp ok: ")) == {
+        "providers": [
+            {
+                "name": "claude",
+                "label": "Claude",
+                "harness": "claude-code",
+                "account": None,
+                "state": "unknown",
+                "note": "the installed harness has not reported this reading",
+                "read_at": None,
+                "retry_at": None,
+                "windows": [],
+            }
+        ]
+    }
 
 
 # -- the inbox ----------------------------------------------------------------------
