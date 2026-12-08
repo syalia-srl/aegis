@@ -63,6 +63,7 @@ COMMAND_TAIL: tuple[str, ...] = (
 )
 
 ALLOWED_WORKFLOWS = (
+    ".github/workflows/constitution.yml",
     ".github/workflows/verify.yml",
     ".github/workflows/promote.yml",
 )
