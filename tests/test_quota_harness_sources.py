@@ -147,16 +147,27 @@ async def test_credentials_on_disk_never_reach_a_provider(
     )
     for variable in (
         "CLAUDE_CREDS",
-        "CLAUDE_CONFIG",
         "CURSOR_AUTH",
         "OPENCODE_AUTH",
     ):
         monkeypatch.setenv(variable, str(creds))
+    monkeypatch.setenv("CLAUDE_CONFIG", str(tmp_path / "no-harness-config.json"))
+
+    opened: list[Path] = []
+    real_open = Path.open
+
+    def watched(self: Path, *args, **kwargs):
+        if self == creds:
+            opened.append(self)
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", watched)
 
     quota = _quota(tmp_path)
     await quota.tick()
 
     assert no_provider_account == []
+    assert opened == []
     shown = quota.snapshot()
     assert canary not in str(shown)
     assert all(p["windows"] == [] for p in shown["providers"])

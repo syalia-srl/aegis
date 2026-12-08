@@ -1,8 +1,9 @@
 """Subscription-quota core, shared by every provider.
 
-A provider module (``claude``, ``opencode``) knows one vendor's credentials,
-endpoint and payload shape, and produces a ``QuotaSnapshot``. Polling,
-staleness, severity and pace live here and know nothing about any vendor.
+A provider module (``claude``, ``cursor``, ``opencode``, ``codex``) knows one
+vendor's display windows and, only where the installed harness offers one, its
+official fetch and payload shape. Polling, staleness, severity and pace live
+here and know nothing about any vendor.
 Copied from the legacy tree's ``aegis/usage/quota.py`` without its Rich
 renderers; ``aegis.quota.Quota`` turns readings into the wire snapshot.
 
@@ -121,11 +122,12 @@ class QuotaProvider:
     open. That is the point — it is what tells you which rail to launch on.
 
     ``fetch`` and ``read_token`` are the only route to a provider, and both may
-    be None. A provider whose quota the installed harness reports (Claude's
-    stream, Codex's app-server) sets neither and is fed through ``observe``; a
-    provider with no permitted source (Cursor, OpenCode Go) sets neither and
-    stays unknown. Nothing in this package reaches a provider account directly
-    (CONSTITUTION.md, HARNESS-1).
+    be None. A provider whose quota arrives on the harness's stream (Claude)
+    sets neither and is fed through ``observe``; a provider with no permitted
+    source (Cursor, OpenCode Go) sets neither and stays unknown; Codex sets
+    both because its fetch is the official harness's own app-server. Nothing
+    in this package reaches a provider account directly (CONSTITUTION.md,
+    HARNESS-1).
     """
 
     name: str  # "claude" | "opencode-go"
