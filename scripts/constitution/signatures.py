@@ -14,7 +14,9 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections import deque
 from pathlib import Path
+from typing import Any
 
 # The fingerprint of the key enrolled in .constitution/authority/allowed_signers
 # at initial adoption. A verifier materialized outside the candidate carries its
@@ -45,11 +47,16 @@ def repository_identity(repository: str) -> str:
     return value if "." in value.split("/", 1)[0] else f"github.com/{value}"
 
 
+def payload_from_digests(repository: str, old: str, new: str) -> bytes:
+    """The signed bytes when only the transition digests are known."""
+    return f"{repository_identity(repository)}\nold={old}\nnew={new}\n".encode()
+
+
 def payload(repository: str, old: bytes | None, new: bytes | None) -> bytes:
     """The exact bytes the maintainer signs. An absent file is not an empty one."""
     old_value = ABSENT if old is None else sha256(old)
     new_value = ABSENT if new is None else sha256(new)
-    return f"{repository_identity(repository)}\nold={old_value}\nnew={new_value}\n".encode()
+    return payload_from_digests(repository, old_value, new_value)
 
 
 def key_fingerprint(key: str) -> str:
@@ -198,6 +205,47 @@ def constitution_bytes(root: Path) -> bytes | None:
     return path.read_bytes() if path.is_file() else None
 
 
+def _verify_pinned(
+    payload_bytes: bytes,
+    signature: Path,
+    allowed_signers: Path,
+    *,
+    expected_fingerprint: str | None,
+    identity: str,
+) -> str:
+    printed = fingerprint_of_allowed_signers(allowed_signers, identity)
+    expected = expected_fingerprint or INITIAL_FINGERPRINT
+    if printed != expected:
+        raise SignatureError(
+            f"trusted signer fingerprint {printed} does not match the pinned {expected}"
+        )
+    actual = verify(payload_bytes, signature, allowed_signers, identity=identity)
+    if actual != expected:
+        raise SignatureError(f"signature came from {actual}, not the pinned {expected}")
+    return actual
+
+
+def verify_transition_digests(
+    repository: str,
+    old: str,
+    new: str,
+    signature: Path,
+    allowed_signers: Path,
+    *,
+    expected_fingerprint: str | None = None,
+    identity: str = MAINTAINER_IDENTITY,
+) -> dict[str, str]:
+    """Check one signed transition when only its digests are known."""
+    actual = _verify_pinned(
+        payload_from_digests(repository, old, new),
+        signature,
+        allowed_signers,
+        expected_fingerprint=expected_fingerprint,
+        identity=identity,
+    )
+    return {"signer": identity, "fingerprint": actual, "old": old, "new": new}
+
+
 def verify_transition(
     repository: str,
     old: bytes | None,
@@ -209,20 +257,120 @@ def verify_transition(
     identity: str = MAINTAINER_IDENTITY,
 ) -> dict[str, str]:
     """Check a signed constitutional transition under one trusted signer."""
-    printed = fingerprint_of_allowed_signers(allowed_signers, identity)
-    expected = expected_fingerprint or INITIAL_FINGERPRINT
-    if printed != expected:
-        raise SignatureError(
-            f"trusted signer fingerprint {printed} does not match the pinned {expected}"
-        )
-    actual = verify(
-        payload(repository, old, new), signature, allowed_signers, identity=identity
+    return verify_transition_digests(
+        repository,
+        ABSENT if old is None else sha256(old),
+        ABSENT if new is None else sha256(new),
+        signature,
+        allowed_signers,
+        expected_fingerprint=expected_fingerprint,
+        identity=identity,
     )
-    if actual != expected:
-        raise SignatureError(f"signature came from {actual}, not the pinned {expected}")
-    return {
-        "signer": identity,
-        "fingerprint": actual,
-        "old": ABSENT if old is None else sha256(old),
-        "new": ABSENT if new is None else sha256(new),
-    }
+
+
+DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _signature_label(path: Path, root: Path) -> str:
+    try:
+        return str(path.relative_to(root))
+    except ValueError:
+        return str(path)
+
+
+def verify_chain(
+    repository: str,
+    old: bytes | None,
+    new: bytes | None,
+    root: Path,
+    allowed_signers: Path,
+    *,
+    expected_fingerprint: str | None = None,
+    identity: str = MAINTAINER_IDENTITY,
+) -> dict[str, Any]:
+    """Verify every signed step from the base text to the candidate text.
+
+    ``.constitution/approval.sig`` signs the final step. Earlier steps are
+    receipts under ``.constitution/history/<new digest>.sig``; a receipt's file
+    name is only the claimed digest, so the signed payload must still match it.
+    The chain starts at the base revision's digest and ends at the candidate's,
+    which keeps a correctly signed but reordered or stale receipt from passing.
+    """
+    start = ABSENT if old is None else sha256(old)
+    end = ABSENT if new is None else sha256(new)
+    if start == end:
+        raise SignatureError("no transition: previous and proposed text are identical")
+    root = root.resolve()
+    approval = root / ".constitution" / "approval.sig"
+    history = root / ".constitution" / "history"
+    receipts: list[tuple[str, Path]] = []
+    if history.is_dir():
+        for path in sorted(history.glob("*.sig")):
+            claimed = path.name.removesuffix(".sig")
+            if DIGEST_RE.fullmatch(claimed) and path.is_file():
+                receipts.append((claimed, path))
+    queue: deque[tuple[str, list[dict[str, str]]]] = deque([(start, [])])
+    seen = {start}
+    while queue:
+        node, links = queue.popleft()
+        try:
+            proof = verify_transition_digests(
+                repository,
+                node,
+                end,
+                approval,
+                allowed_signers,
+                expected_fingerprint=expected_fingerprint,
+                identity=identity,
+            )
+        except SignatureError:
+            proof = None
+        if proof is not None:
+            transitions = links + [
+                {
+                    **proof,
+                    "signature": _signature_label(approval, root),
+                }
+            ]
+            return {
+                "signer": identity,
+                "fingerprint": proof["fingerprint"],
+                "start": start,
+                "end": end,
+                "transitions": transitions,
+            }
+        if len(links) >= len(receipts):
+            continue
+        for claimed, path in receipts:
+            if claimed == node or claimed in seen:
+                continue
+            try:
+                step = verify_transition_digests(
+                    repository,
+                    node,
+                    claimed,
+                    path,
+                    allowed_signers,
+                    expected_fingerprint=expected_fingerprint,
+                    identity=identity,
+                )
+            except SignatureError:
+                continue
+            seen.add(claimed)
+            queue.append(
+                (
+                    claimed,
+                    links
+                    + [
+                        {
+                            **step,
+                            "signature": _signature_label(path, root),
+                        }
+                    ],
+                )
+            )
+    raise SignatureError(
+        f"no signed transition chain from {start} to {end}; the latest "
+        ".constitution/approval.sig must sign the final step and every earlier "
+        "step needs a receipt under .constitution/history/<new digest>.sig"
+    )

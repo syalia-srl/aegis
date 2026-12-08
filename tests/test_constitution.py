@@ -35,7 +35,7 @@ def test_inventory_reads_the_eleven_articles() -> None:
     assert inventory.ids() == articles.ARTICLE_IDS
     assert (
         inventory.sha256
-        == "cd63d509af231f115ac630a3dfe61be7006e8f13acb6a9d83bcdbc1e8a9148db"
+        == "8a47712f0cfc30e16c52f5982b73d65739fa1afa266e0da5bf971fa0a04f9081"
     )
 
 
@@ -64,35 +64,144 @@ def test_a_renamed_article_needs_a_schema_change() -> None:
 
 
 @needs_ssh_keygen
-def test_the_initial_signature_verifies_under_the_pinned_key() -> None:
+def test_the_signed_chain_covers_absent_initial_and_amended_texts() -> None:
     data = (ROOT / "CONSTITUTION.md").read_bytes()
-    proof = signatures.verify_transition(
+    proof = signatures.verify_chain(
         "syalia-srl/aegis",
         None,
         data,
-        ROOT / ".constitution" / "approval.sig",
+        ROOT,
         ROOT / ".constitution" / "authority" / "allowed_signers",
         expected_fingerprint=signatures.INITIAL_FINGERPRINT,
     )
-    assert proof["new"] == signatures.sha256(data)
-    assert proof["old"] == "absent"
+    assert proof["start"] == "absent"
+    assert proof["end"] == signatures.sha256(data)
+    assert [(step["old"], step["new"]) for step in proof["transitions"]] == [
+        (
+            "absent",
+            "cd63d509af231f115ac630a3dfe61be7006e8f13acb6a9d83bcdbc1e8a9148db",
+        ),
+        (
+            "cd63d509af231f115ac630a3dfe61be7006e8f13acb6a9d83bcdbc1e8a9148db",
+            "8a47712f0cfc30e16c52f5982b73d65739fa1afa266e0da5bf971fa0a04f9081",
+        ),
+    ]
 
 
 @needs_ssh_keygen
-def test_one_added_space_breaks_the_signature() -> None:
+def test_one_added_space_breaks_the_chain() -> None:
     data = (
         (ROOT / "CONSTITUTION.md")
         .read_bytes()
         .replace(b"Aegis Constitution", b"Aegis  Constitution", 1)
     )
-    with pytest.raises(signatures.SignatureError, match="incorrect signature"):
-        signatures.verify_transition(
+    with pytest.raises(
+        signatures.SignatureError, match="incorrect signature|no signed"
+    ):
+        signatures.verify_chain(
             "syalia-srl/aegis",
             None,
             data,
-            ROOT / ".constitution" / "approval.sig",
+            ROOT,
             ROOT / ".constitution" / "authority" / "allowed_signers",
         )
+
+
+@needs_ssh_keygen
+def test_a_missing_initial_receipt_breaks_the_chain(tmp_path: Path) -> None:
+    constitution = tmp_path / ".constitution"
+    constitution.mkdir()
+    shutil.copy(ROOT / ".constitution" / "approval.sig", constitution / "approval.sig")
+    with pytest.raises(signatures.SignatureError, match="no signed transition chain"):
+        signatures.verify_chain(
+            "syalia-srl/aegis",
+            None,
+            (ROOT / "CONSTITUTION.md").read_bytes(),
+            tmp_path,
+            ROOT / ".constitution" / "authority" / "allowed_signers",
+        )
+
+
+@needs_ssh_keygen
+def test_a_reordered_or_wrong_old_digest_is_refused(tmp_path: Path) -> None:
+    constitution = tmp_path / ".constitution"
+    (constitution / "history").mkdir(parents=True)
+    shutil.copy(
+        ROOT / ".constitution" / "approval.sig",
+        constitution
+        / "history"
+        / "8a47712f0cfc30e16c52f5982b73d65739fa1afa266e0da5bf971fa0a04f9081.sig",
+    )
+    shutil.copy(
+        ROOT
+        / ".constitution"
+        / "history"
+        / "cd63d509af231f115ac630a3dfe61be7006e8f13acb6a9d83bcdbc1e8a9148db.sig",
+        constitution / "approval.sig",
+    )
+    with pytest.raises(signatures.SignatureError, match="no signed transition chain"):
+        signatures.verify_chain(
+            "syalia-srl/aegis",
+            None,
+            (ROOT / "CONSTITUTION.md").read_bytes(),
+            tmp_path,
+            ROOT / ".constitution" / "authority" / "allowed_signers",
+        )
+    with pytest.raises(
+        signatures.SignatureError, match="incorrect signature|no signed"
+    ):
+        signatures.verify_chain(
+            "syalia-srl/aegis",
+            b"a different previous text",
+            (ROOT / "CONSTITUTION.md").read_bytes(),
+            ROOT,
+            ROOT / ".constitution" / "authority" / "allowed_signers",
+        )
+
+
+def test_an_unchanged_constitution_needs_no_transition(tmp_path: Path) -> None:
+    repo = tmp_path / "unchanged"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    (repo / "CONSTITUTION.md").write_bytes((ROOT / "CONSTITUTION.md").read_bytes())
+    base = _commit(repo, "same text", "Base", "base@example.invalid")
+    ctx = checks.Context(
+        root=repo,
+        repository="example/rehearsal",
+        revision=base,
+        base=base,
+        event="admission",
+        execute=False,
+    )
+    result = checks.check_auth1(ctx)
+    assert result.status == "pass"
+    assert "did not move" in result.reason
+
+
+@needs_ssh_keygen
+def test_auth1_keeps_an_unauthenticated_trust_root_unresolved() -> None:
+    trust_root = Path("/tmp/aegis-auth1-local-trust")
+    shutil.rmtree(trust_root, ignore_errors=True)
+    target = trust_root / "maintainer" / "allowed_signers"
+    target.parent.mkdir(parents=True)
+    shutil.copy(ROOT / ".constitution" / "authority" / "allowed_signers", target)
+    trust = verdicts.TrustRoot.load(trust_root, candidate=ROOT)
+    ctx = checks.Context(
+        root=ROOT,
+        repository="syalia-srl/aegis",
+        revision="HEAD",
+        base=None,
+        event="admission",
+        trust=trust,
+        execute=False,
+    )
+    result = checks.check_auth1(ctx)
+    assert result.status == "unresolved"
+    assert any("transitions=2" in item for item in result.evidence)
+    (trust_root / "external").write_text("review fixture\n")
+    ctx.trust = verdicts.TrustRoot.load(trust_root, candidate=ROOT)
+    assert checks.check_auth1(ctx).status == "pass"
+    shutil.rmtree(trust_root, ignore_errors=True)
 
 
 def test_payload_distinguishes_absent_from_empty() -> None:
@@ -791,3 +900,111 @@ def test_judgment_is_unresolved_without_signed_commits(tmp_path: Path) -> None:
     result = checks.check_verify3(ctx)
     assert result.status == "unresolved"
     assert "no signed commits" in result.reason
+
+
+def _catalog_data(**overrides: object) -> dict:
+    data = {
+        "source": "Artificial Analysis",
+        "url": "https://artificialanalysis.ai",
+        "refreshed": "2026-10-30",
+        "models": {
+            "default": {
+                "aa": "claude-opus-5-5",
+                "coding": None,
+                "intelligence": 58.4,
+                "price_in": 4,
+                "price_out": 20,
+            }
+        },
+    }
+    data.update(overrides)
+    return data
+
+
+def _catalog_root(tmp_path: Path, data: object) -> Path:
+    root = tmp_path / "candidate"
+    path = root / "src" / "aegis" / "data" / "models.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(data))
+    return root
+
+
+def _harness_context(root: Path) -> checks.Context:
+    return checks.Context(
+        root=root,
+        repository="example/rehearsal",
+        revision="a" * 40,
+        base=None,
+        event="admission",
+        execute=False,
+    )
+
+
+def test_harness1_accepts_the_shipped_catalogue() -> None:
+    result = checks.check_harness1(_harness_context(ROOT))
+    assert result.status == "pass", result.reason
+    assert any(
+        "source=Artificial Analysis; models=40; offers=0" in item
+        for item in result.evidence
+    )
+
+
+def test_harness1_refuses_catalogue_without_attribution(tmp_path: Path) -> None:
+    root = _catalog_root(tmp_path, _catalog_data(source=""))
+    result = checks.check_harness1(_harness_context(root))
+    assert result.status == "fail"
+    assert "names no source" in result.reason
+    root = _catalog_root(tmp_path / "url", _catalog_data(url=""))
+    result = checks.check_harness1(_harness_context(root))
+    assert result.status == "fail"
+    assert "source URL" in result.reason
+
+
+def test_harness1_refuses_account_information_in_public_data(
+    tmp_path: Path,
+) -> None:
+    root = _catalog_root(tmp_path, _catalog_data(account={"id": "private", "quota": 3}))
+    result = checks.check_harness1(_harness_context(root))
+    assert result.status == "fail"
+    assert "account information" in result.reason
+
+
+def test_harness1_accepts_models_dev_offers_with_their_source(
+    tmp_path: Path,
+) -> None:
+    offers = {
+        "go/model": {
+            "provider": "go",
+            "model": "model",
+            "source_url": "https://models.dev",
+            "free": True,
+        }
+    }
+    root = _catalog_root(
+        tmp_path,
+        _catalog_data(
+            offers=offers,
+            catalog_source_url="https://models.dev",
+        ),
+    )
+    assert checks.check_harness1(_harness_context(root)).status == "pass"
+    offers["go/model"].pop("source_url")
+    root = _catalog_root(tmp_path / "missing", _catalog_data(offers=offers))
+    result = checks.check_harness1(_harness_context(root))
+    assert result.status == "fail"
+    assert "names no source" in result.reason
+
+
+def test_harness1_reads_the_catalogue_in_a_wheel(tmp_path: Path) -> None:
+    import zipfile
+
+    wheel = tmp_path / "aegis-0.0.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("aegis/data/models.json", json.dumps(_catalog_data()))
+    root = tmp_path / "candidate"
+    root.mkdir()
+    ctx = _harness_context(root)
+    ctx.artifacts = wheel
+    result = checks.check_harness1(ctx)
+    assert result.status == "pass", result.reason
+    assert any("aegis-0.0.0-py3-none-any.whl" in item for item in result.evidence)

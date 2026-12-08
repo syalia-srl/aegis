@@ -25,6 +25,8 @@ These are measurements, not requirements. Absence is recorded as absence.
 | Actions permissions | `allowed_actions: all`, `sha_pinning_required: false` |
 | Secrets present | `AA_API_KEY`, `AEGIS_KEYSTORE_B64`, `AEGIS_KEYSTORE_PASSWORD` (names only; values were not read) |
 | Initial maintainer key | `SHA256:5Z52zZT/q6oQi/vesjHIGUNfrqkbakpVNjQh39EINpM`, signature verifies over `github.com/syalia-srl/aegis`, `old=absent`, `new=cd63d509af231f115ac630a3dfe61be7006e8f13acb6a9d83bcdbc1e8a9148db` |
+| Signed constitution transitions | `absent -> cd63d509…` in `.constitution/history/<digest>.sig`; `cd63d509… -> 8a47712f…` in `.constitution/approval.sig`; both verify under the pinned key |
+| Shipped provider catalogue | `src/aegis/data/models.json`: `source=Artificial Analysis`, `url=https://artificialanalysis.ai`, 40 model values each with an `aa` slug, 0 offers, refreshed 2026-10-30 |
 
 Nothing above is an external control. The admission workflow is dormant until
 a maintainer sets `CONSTITUTION_ENFORCEMENT=enabled`; see *Activation*.
@@ -91,7 +93,7 @@ Each mechanically verifiable article has one command, identified by its ID.
 
 | Article | What the check reads | Applies at admission when | Command |
 |---|---|---|---|
-| AUTH-1 | `CONSTITUTION.md`, `.constitution/approval.sig`, the externally authenticated signer | the document moved or the initial one is adopted | `verify-article AUTH-1` |
+| AUTH-1 | `CONSTITUTION.md`, `.constitution/approval.sig`, `.constitution/history/*.sig`, the externally authenticated signer | the document moved or the initial one is adopted | `verify-article AUTH-1` |
 | AUTH-2 | enrolled key, trust root outside the tree, external authority | always | `verify-article AUTH-2` |
 | VERIFY-1 | every other article's verdict | always | `verify` |
 | VERIFY-2 | the check registry and CLI dispatch | always | `verify-article VERIFY-2` |
@@ -178,9 +180,14 @@ trust, and `admit` refuses to authenticate a verdict against it.
    The payload is `github.com/<owner>/<name>`, `old=<sha256-or-absent>`,
    `new=<sha256-or-absent>`, namespace `constitution`, principal `maintainer`.
    A deletion is `--new absent`; a restoration is `--old absent`.
-3. Commit the document and the signature together. Admission verifies the
-   transition under the pinned key. A changed byte, an unsigned deletion or a
-   signature from another key is refused.
+3. Commit the document and the signature together. When a transition supersedes
+   an earlier one, move the superseded signature to
+   `.constitution/history/<new digest>.sig` and put the final transition in
+   `.constitution/approval.sig`. Admission verifies the whole chain from the
+   base revision to the candidate, so the initial receipt and the latest
+   signature must both be present and in order. A changed byte, a missing
+   receipt, a reordered or stale digest, an unsigned deletion or a signature
+   from another key is refused.
 4. A candidate may not substitute its own trusted signer or relax the
    enforcement files. AUTH-2 compares `.constitution/authority/*`, the
    constitution workflow, `release.yml`, `pages.yml` and the checker package to
@@ -281,15 +288,22 @@ as production enforcement would be wrong.
 These are recorded, not hidden. They block production activation until a
 reviewer resolves them or the article's applicability is formally decided.
 
-* **AUTH-1 is unresolved.** The signature verifies mechanically, but the trust
-  root used for this audit is a local copy; without an independently
-  authenticated trust root, maintainer control is not established.
+* **AUTH-1 is unresolved.** The chain verifies mechanically: the history
+  receipt signs `absent -> cd63d509…` and `.constitution/approval.sig` signs
+  `cd63d509… -> 8a47712f…`. The trust root used for this audit is still a local
+  copy; without an independently authenticated trust root, maintainer control is
+  not established.
 * **AUTH-2 is unresolved.** Initial adoption only bootstraps a pinned key; the
   host is unprotected and the workflow is candidate-owned. Supplying a trust
   root and a protected-host snapshot is a separate, external change.
-* **HARNESS-1 is unresolved.** The candidate ships provider model data in
-  `src/aegis/data/models.json` and no check establishes that it came from the
-  installed harness. The check reports `unresolved` instead of passing.
+* **HARNESS-1 passes mechanically.** The shipped
+  `src/aegis/data/models.json` attributes every model value to Artificial
+  Analysis (`source`, `url` and an `aa` slug per entry) and ships no offers, and
+  the adapter tests still report unknown values when the harness omits them.
+  The article asks for an identifiable source, not a network fetch, so this
+  check does not establish that Artificial Analysis's published numbers are
+  accurate. Account information remains harness-only; the catalogue check
+  refuses an account, quota, token or usage field.
 * **HARNESS-3, SCOPE-1 and SCOPE-2 need independent review.** The mechanical
   scans find no user model and no quota switching, and no provider auth flow,
   but a project-wide absence and the provider terms need a signed certificate

@@ -9,13 +9,16 @@ environment with no publication credentials.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
 import sys
+import tarfile
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable, cast
 
 from . import articles, signatures, verdicts
 
@@ -196,37 +199,42 @@ def check_auth1(ctx: Context) -> Result:
         return Result(
             "AUTH-1", "fail", "no independently obtained trust root", _command("AUTH-1")
         )
-    signature = ctx.root / ".constitution" / "approval.sig"
     try:
-        proof = signatures.verify_transition(
+        proof = signatures.verify_chain(
             ctx.repository,
             old,
             new,
-            signature,
+            ctx.root,
             ctx.trust.maintainer,
             expected_fingerprint=ctx.trust.fingerprint,
         )
     except signatures.SignatureError as exc:
         return Result("AUTH-1", "fail", str(exc), _command("AUTH-1"))
+    transitions = proof["transitions"]
+    evidence = [
+        f"fingerprint={proof['fingerprint']}",
+        f"transitions={len(transitions)}",
+        *[
+            f"{step['signature']}: {step['old']} -> {step['new']}"
+            for step in transitions
+        ],
+    ]
     if not ctx.trust.external:
         return Result(
             "AUTH-1",
             "unresolved",
-            "the signature verifies under a trust root derived from the candidate; "
-            "maintainer control is not independently authenticated",
+            "the signature chain verifies under a trust root derived from the "
+            "candidate; maintainer control is not independently authenticated",
             _command("AUTH-1"),
-            [f"fingerprint={proof['fingerprint']}"],
+            evidence,
         )
     return Result(
         "AUTH-1",
         "pass",
-        f"signed transition verified under {proof['fingerprint']}",
+        f"signed transition chain verified under {proof['fingerprint']} "
+        f"({len(transitions)} step{'s' if len(transitions) != 1 else ''})",
         _command("AUTH-1"),
-        [
-            f"old={proof['old']}",
-            f"new={proof['new']}",
-            f"signature={signature.relative_to(ctx.root)}",
-        ],
+        evidence,
     )
 
 
@@ -461,18 +469,180 @@ MODEL_DATA_CANDIDATES = (
     "aegis/data/models.json",
 )
 
+# An external value may be public only when it names where it came from. These
+# keys would describe a provider account rather than public metadata, so they
+# must come from the installed harness, not from the vendored catalogue.
+ACCOUNT_INFORMATION_KEYS = frozenset(
+    {
+        "account",
+        "account_id",
+        "api_key",
+        "apikey",
+        "auth",
+        "authorization",
+        "balance",
+        "credits",
+        "credential",
+        "credentials",
+        "email",
+        "login",
+        "oauth",
+        "password",
+        "quota",
+        "subscription",
+        "token",
+        "tokens",
+        "usage",
+        "user",
+    }
+)
+HTTP_URL_RE = re.compile(r"^https?://\S+$")
+
+
+def _http_url(value: object) -> bool:
+    return isinstance(value, str) and bool(HTTP_URL_RE.match(value.strip()))
+
+
+def _account_information(value: object, path: str = "") -> list[str]:
+    hits: list[str] = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            label = f"{path}.{key}".lstrip(".")
+            if str(key).lower() in ACCOUNT_INFORMATION_KEYS:
+                hits.append(label)
+            hits.extend(_account_information(item, label))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            hits.extend(_account_information(item, f"{path}[{index}]"))
+    return hits
+
+
+def _catalog_problem(data: object) -> str | None:
+    """Why a shipped catalogue does not identify the source of each value."""
+    if not isinstance(data, dict):
+        return "the provider catalogue is not a JSON object"
+    catalog = cast(dict[str, Any], data)
+    models = catalog.get("models")
+    if not isinstance(models, dict) or not models:
+        return "the provider catalogue has no models"
+    source = catalog.get("source")
+    if not isinstance(source, str) or not source.strip():
+        return "the provider catalogue names no source for its values"
+    if not _http_url(catalog.get("url")):
+        return "the provider catalogue names no source URL"
+    for name, entry in models.items():
+        if not isinstance(entry, dict):
+            return f"model {name!r} is not an object"
+        if not str(entry.get("aa") or "").strip():
+            return f"model {name!r} names no record in {source}"
+        for key in ("coding", "intelligence", "price_in", "price_out"):
+            value = entry.get(key)
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, int | float)
+            ):
+                return f"model {name!r} has a non-numeric {key}"
+    offers = catalog.get("offers")
+    if offers is not None:
+        if not isinstance(offers, dict):
+            return "offers is not an object"
+        catalog_url = catalog.get("catalog_source_url")
+        for name, offer in offers.items():
+            if not isinstance(offer, dict):
+                return f"offer {name!r} is not an object"
+            if not str(offer.get("provider") or "").strip():
+                return f"offer {name!r} names no provider"
+            if not (
+                _http_url(offer.get("source_url"))
+                or (isinstance(offer.get("source"), str) and offer["source"].strip())
+                or _http_url(catalog_url)
+            ):
+                return f"offer {name!r} names no source"
+    account = _account_information(data)
+    if account:
+        return (
+            "the provider catalogue carries account information that must come "
+            "from the installed harness: " + ", ".join(account[:6])
+        )
+    return None
+
+
+def _artifact_paths(ctx: Context) -> list[Path]:
+    if ctx.artifacts is None:
+        return []
+    base = Path(ctx.artifacts)
+    if base.is_dir():
+        return sorted(path for path in base.rglob("*") if path.is_file())
+    return [base]
+
+
+def _catalog_in_artifact(path: Path) -> bytes | None:
+    try:
+        if path.name.endswith(".whl"):
+            with zipfile.ZipFile(path) as archive:
+                try:
+                    return archive.read("aegis/data/models.json")
+                except KeyError:
+                    return None
+        if path.name.endswith((".tar.gz", ".tgz")):
+            with tarfile.open(path) as archive:
+                for member in archive.getmembers():
+                    if member.isfile() and member.name.endswith(
+                        "/src/aegis/data/models.json"
+                    ):
+                        handle = archive.extractfile(member)
+                        return handle.read() if handle is not None else None
+    except (OSError, tarfile.TarError, zipfile.BadZipFile):
+        return None
+    return None
+
+
+def _artifact_catalogs(ctx: Context) -> list[tuple[str, object]]:
+    found: list[tuple[str, object]] = []
+    for path in _artifact_paths(ctx):
+        data = _catalog_in_artifact(path)
+        if data is None:
+            continue
+        try:
+            value: object = json.loads(data)
+        except ValueError:
+            value = None
+        found.append((f"{path.name}: aegis/data/models.json", value))
+    return found
+
+
+def _catalog_evidence(label: str, data: dict[str, Any]) -> str:
+    return (
+        f"{label}: source={data.get('source')}; models={len(data.get('models') or {})}; "
+        f"offers={len(data.get('offers') or {})}; attribution={data.get('url')}"
+    )
+
 
 def check_harness1(ctx: Context) -> Result:
-    present = [path for path in MODEL_DATA_CANDIDATES if (ctx.root / path).is_file()]
-    if present:
-        return Result(
-            "HARNESS-1",
-            "unresolved",
-            "aegis ships provider model data ("
-            + ", ".join(present)
-            + ") and no check establishes that it came from the installed harness",
-            _command("HARNESS-1"),
-        )
+    evidence: list[str] = []
+    problem: str | None = None
+    for relative in MODEL_DATA_CANDIDATES:
+        path = ctx.root / relative
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError) as exc:
+            problem = f"{relative}: cannot read the provider catalogue: {exc}"
+            break
+        problem = _catalog_problem(data)
+        if problem:
+            problem = f"{relative}: {problem}"
+            break
+        evidence.append(_catalog_evidence(relative, data))
+    if problem is None:
+        for label, data in _artifact_catalogs(ctx):
+            problem = _catalog_problem(data)
+            if problem:
+                problem = f"{label}: {problem}"
+                break
+            evidence.append(_catalog_evidence(label, cast(dict[str, Any], data)))
+    if problem:
+        return Result("HARNESS-1", "fail", problem, _command("HARNESS-1"), evidence)
     ok, tail = _run_tests(
         ctx,
         [
@@ -482,14 +652,24 @@ def check_harness1(ctx: Context) -> Result:
             "tests/test_quota_cursor.py",
         ],
     )
+    if not ok:
+        return Result("HARNESS-1", "fail", tail, _command("HARNESS-1"), evidence)
+    test_note = (
+        "the adapter tests still report unknown values when the harness omits them"
+        if ctx.execute
+        else "the caller disabled the adapter tests"
+    )
+    reason = (
+        "public provider metadata names its source for every value and " + test_note
+        if evidence
+        else "no public provider metadata ships; " + test_note
+    )
     return Result(
         "HARNESS-1",
-        "pass" if ok else "fail",
-        "adapter tests report unknown values when the harness omits them"
-        if ok
-        else tail,
+        "pass",
+        reason,
         _command("HARNESS-1"),
-        [f"tests={tail}"],
+        [*evidence, f"tests={tail}"],
     )
 
 
