@@ -469,6 +469,50 @@ MODEL_DATA_CANDIDATES = (
     "aegis/data/models.json",
 )
 
+QUOTA_SOURCE_DIRS = (
+    "src/aegis/quota",
+    "aegis/quota",
+)
+
+# HARNESS-1 permits provider usage only as the installed harness reports it.
+# A quota source that names a provider endpoint, imports an HTTP client or
+# spells a credential field is reaching the account directly, whatever its
+# tests say.
+DIRECT_PROVIDER_ROUTE_PATTERNS = {
+    "a provider usage endpoint": (
+        r"https?://(?:[a-z0-9-]+\.)*(?:anthropic\.com|cursor\.sh|opencode\.ai|"
+        r"openai\.com|chatgpt\.com)"
+    ),
+    "a direct HTTP client": (
+        r"\b(?:urllib\.request|urlopen|http\.client)\b"
+        r"|\b(?:import|from)\s+(?:httpx|requests|aiohttp)\b"
+    ),
+    "a provider credential field": (
+        r"[\"'](?:accessToken|access_token|refreshToken|refresh_token|"
+        r"api_key|apiKey|client_secret)[\"']"
+    ),
+}
+
+
+def _quota_sources(root: Path) -> list[Path]:
+    found: list[Path] = []
+    for relative in QUOTA_SOURCE_DIRS:
+        base = root / relative
+        if base.is_dir():
+            found.extend(
+                path for path in base.rglob("*.py") if "__pycache__" not in path.parts
+            )
+    return sorted(set(found))
+
+
+def _direct_provider_route(root: Path) -> str | None:
+    sources = _quota_sources(root)
+    if not sources:
+        return None
+    hits = _scan(sources, DIRECT_PROVIDER_ROUTE_PATTERNS, root)
+    return "; ".join(hits[:6]) if hits else None
+
+
 # An external value may be public only when it names where it came from. These
 # keys would describe a provider account rather than public metadata, so they
 # must come from the installed harness, not from the vendored catalogue.
@@ -753,6 +797,14 @@ def _catalog_evidence(label: str, data: dict[str, Any]) -> str:
 
 def check_harness1(ctx: Context) -> Result:
     evidence: list[str] = []
+    route = _direct_provider_route(ctx.root)
+    if route:
+        return Result(
+            "HARNESS-1",
+            "fail",
+            "a quota source reaches a provider account directly: " + route,
+            _command("HARNESS-1"),
+        )
     problem: tuple[str, str] | None = None
     status = "fail"
     for relative in MODEL_DATA_CANDIDATES:
@@ -789,17 +841,18 @@ def check_harness1(ctx: Context) -> Result:
         ctx,
         [
             "tests/test_harness.py",
+            "tests/test_quota_harness_sources.py",
+            "tests/test_quota_claude.py",
             "tests/test_quota_codex.py",
-            "tests/test_quota_opencode.py",
-            "tests/test_quota_cursor.py",
         ],
     )
     if not ok:
         return Result("HARNESS-1", "fail", tail, _command("HARNESS-1"), evidence)
     test_note = (
-        "the adapter tests still report unknown values when the harness omits them"
+        "the quota entry point exposes unknown when the harness reports nothing "
+        "and reaches no provider account"
         if ctx.execute
-        else "the caller disabled the adapter tests"
+        else "the caller disabled the quota behavior tests"
     )
     reason = (
         "public provider metadata names its source for every value and " + test_note

@@ -288,12 +288,18 @@ async def test_the_floor_follows_the_service_poll_interval():
     assert len(svc._calls) == 2
 
 
-def test_claude_polls_every_three_minutes():
-    """60 s per process starved the endpoint into 429s (#41)."""
-    from aegis.quota.claude import PROVIDER
+@pytest.mark.asyncio
+async def test_a_harness_only_provider_neither_fetches_nor_loses_its_reading():
+    """Claude is fed by the stream; a refresh must not read a token or clear it."""
+    from aegis.quota.claude import PROVIDER, parse_stream
 
-    assert PROVIDER.poll_s == 180.0
-    assert PROVIDER.turn_floor_s == 60.0
+    assert PROVIDER.fetch is None and PROVIDER.read_token is None
+    svc = QuotaService(clock=lambda: 100.0)
+    reading = parse_stream({"five_hour": {"utilization": 0.3}}, now=100.0)
+    svc.observe(reading)
+    await svc.refresh(force=True)
+    assert svc.current().snapshot is reading
+    assert svc.current().failure == ""
 
 
 async def test_a_backoff_reports_how_long_until_the_next_try():

@@ -1112,6 +1112,41 @@ def test_harness1_refuses_account_information_in_public_data(
     assert "account information" in result.reason
 
 
+def _quota_root(tmp_path: Path, source: str) -> Path:
+    root = _catalog_root(tmp_path, _catalog_data())
+    path = root / "src" / "aegis" / "quota" / "claude.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(source)
+    return root
+
+
+def test_harness1_refuses_a_quota_source_that_names_a_provider_endpoint(
+    tmp_path: Path,
+) -> None:
+    root = _quota_root(tmp_path, 'URL = "https://api.anthropic.com/api/oauth/usage"\n')
+    result = checks.check_harness1(_harness_context(root))
+    assert result.status == "fail"
+    assert "reaches a provider account directly" in result.reason
+
+
+def test_harness1_refuses_a_quota_source_with_a_direct_http_client(
+    tmp_path: Path,
+) -> None:
+    root = _quota_root(tmp_path, "import urllib.request\n")
+    result = checks.check_harness1(_harness_context(root))
+    assert result.status == "fail"
+    assert "a direct HTTP client" in result.reason
+
+
+def test_harness1_refuses_a_quota_source_with_a_credential_field(
+    tmp_path: Path,
+) -> None:
+    root = _quota_root(tmp_path, 'FIELD = "accessToken"\n')
+    result = checks.check_harness1(_harness_context(root))
+    assert result.status == "fail"
+    assert "a provider credential field" in result.reason
+
+
 def test_harness1_accepts_models_dev_offers_with_their_source(
     tmp_path: Path,
 ) -> None:

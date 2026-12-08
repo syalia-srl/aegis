@@ -88,6 +88,16 @@ The older views still work: `--sessions` lists the costliest sessions,
 `--tools` the cost and calls by activity, `--session <handle>` one session and
 `--model <id>` one model.
 
+## Where a quota reading comes from
+
+A gauge shows only what the installed harness reports. Claude Code reports the
+five-hour, weekly and Opus windows on each turn, so the Claude gauge appears
+after the first turn that carries them and keeps its last reading while no
+turn runs. Cursor and OpenCode Go report no quota through their harnesses and
+offer no official command for it: their gauges say the reading is unknown.
+Aegis reads no provider token and calls no provider account endpoint. Codex is
+the one provider whose own app-server answers, as the next section describes.
+
 ## ChatGPT quota through Codex
 
 A Codex login backed by ChatGPT shows a **ChatGPT** quota gauge in the Fleet

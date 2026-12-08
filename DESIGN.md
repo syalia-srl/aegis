@@ -591,9 +591,11 @@ raises one card, in the first failing session's transcript, which every later
 failure joins. Its field goes to the person-only `claude.token` operation, which
 checks the shape, asks Claude Code itself with one `claude -p` in a scratch
 config directory, writes the file and restarts the sessions on the card. aegis
-runs no step of the OAuth flow. The usage endpoint refuses that token, so each
-turn's `rate_limit_event` (`stream.RateLimit`) feeds `QuotaService.observe`, and
-once one has, an unauthorized fetch no longer marks the gauges failed.
+runs no step of the OAuth flow. The gauges read only what the harness reports:
+each turn's `rate_limit_event` (`stream.RateLimit`) feeds
+`QuotaService.observe`, and no token is read or endpoint called. Cursor and
+OpenCode Go report no quota through their harnesses and have no official
+command for it, so their providers carry no fetch and the gauges say unknown.
 
 **Where aegis has a tool, the harness's twin is off.** A Claude Code session
 with aegis's tools starts with `--disallowedTools` naming every Claude Code tool

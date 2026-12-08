@@ -99,7 +99,7 @@ Each mechanically verifiable article has one command, identified by its ID.
 | VERIFY-2 | the check registry and CLI dispatch | always | `verify-article VERIFY-2` |
 | VERIFY-3 | reviewer certificate and implementer identities | HARNESS-3 or a scope article applies | `verify-article VERIFY-3` |
 | VERIFY-4 | challenge evidence bound to the final revision | a checker, input or guarantee moved | `verify-article VERIFY-4` |
-| HARNESS-1 | shipped provider data and adapter tests | a harness or quota path moved | `verify-article HARNESS-1` |
+| HARNESS-1 | shipped provider data, quota sources and behavior | a harness or quota path moved | `verify-article HARNESS-1` |
 | HARNESS-2 | authorization endpoints, secrets and code grants | a harness or sign-in path moved | `verify-article HARNESS-2` |
 | HARNESS-3 | the reviewer's terms assessment | a harness path moved | `verify-article HARNESS-3` |
 | SCOPE-1 | user classes, identity assignment, member registries | an identity path moved | `verify-article SCOPE-1` |
@@ -298,8 +298,7 @@ reviewer resolves them or the article's applicability is formally decided.
   root and a protected-host snapshot is a separate, external change.
 * **HARNESS-1 passes mechanically.** The shipped
   `src/aegis/data/models.json` attributes every model value to Artificial
-  Analysis (`source`, `url` and an `aa` slug per entry) and ships no offers, and
-  the adapter tests still report unknown values when the harness omits them.
+  Analysis (`source`, `url` and an `aa` slug per entry) and ships no offers.
   The article asks for an identifiable source, not a network fetch or a
   particular index: a catalogue-level source covers every model it lists
   unambiguously, a record may name its own source as text or URL, and a
@@ -310,6 +309,15 @@ reviewer resolves them or the article's applicability is formally decided.
   faults belong to `aegis.ranking.valid`, which reports them when the catalogue
   is loaded; they are not constitutional violations, and block this check as
   `unresolved` only when they make attribution unreadable.
+  The quota check no longer trusts adapter tests alone. It scans
+  `src/aegis/quota/*.py` for a provider endpoint, an HTTP client or a
+  credential field, and runs `tests/test_quota_harness_sources.py` at the real
+  `Quota` entry point: a harness report is shown, no report is unknown, and a
+  tick with a trapped network and canary token files reaches neither. Claude
+  reads the turn's own `rate_limit_event`; Codex uses its official app-server
+  `account/rateLimits/read`; Cursor and OpenCode Go have no permitted source
+  and stay unknown. The direct token reads and Anthropic, Cursor and OpenCode
+  usage calls that shipped earlier are removed.
 * **HARNESS-3, SCOPE-1 and SCOPE-2 need independent review.** The mechanical
   scans find no user model and no quota switching, and no provider auth flow,
   but a project-wide absence and the provider terms need a signed certificate

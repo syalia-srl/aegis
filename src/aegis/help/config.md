@@ -366,8 +366,9 @@ either launch line is reached (`projected: 90` at 90%), and stopped at
 `stop`, which is on the percent used. A stop cuts the running turns it covers,
 and continues them once a fresh reading finds the guard open: a stale reading
 or none keeps them cut. A stop never cuts a turn a person started, and a
-person's message to a cut session runs. A pool aegis has never read sets no
-line, and a reading older than 15 minutes closes the guard and never stops it.
+person's message to a cut session runs. A pool whose harness has not reported
+a reading sets no line, and a reading older than 15 minutes closes the guard
+and never stops it.
 A `quota:` with `on_closed:` or `advice:` and no pool is an error.
 
 Beside the pools sit `on_closed:` and, for an agent, `advice`:

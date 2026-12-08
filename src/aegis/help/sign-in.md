@@ -98,9 +98,8 @@ another machine, as in the steps above.
 
 ## Quota with a long-lived token
 
-The Claude gauges read your usage from an endpoint that needs a scope the
-setup-token lacks, so it refuses it. Each turn of a Claude session also
-reports the five-hour and weekly windows, and the gauges take those readings
-when the endpoint refuses. They update as sessions run and keep their last
-reading while none does; the weekly Opus window shows only while the
-endpoint works.
+A setup-token signs a Claude session in; it does not give aegis a second way to
+read the account. Claude Code reports the five-hour, weekly and Opus windows
+on each turn, and the gauges show those readings. They update as sessions run
+and keep their last reading while none does; before the first turn reports,
+the reading is unknown.

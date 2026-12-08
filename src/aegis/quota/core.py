@@ -116,28 +116,35 @@ class QuotaProvider:
     ``harness`` names the aegis driver whose panes spend this quota — used to
     route a turn-end refresh to the provider whose number just moved. It does
     *not* gate visibility: quota is an account property, so every provider we
-    hold credentials for is shown whether or not one of its agents is open.
-    That is the point — it is what tells you which rail to launch on.
+    hold a permitted reading for is shown whether or not one of its agents is
+    open. That is the point — it is what tells you which rail to launch on.
+
+    ``fetch`` and ``read_token`` are the only route to a provider, and both may
+    be None. A provider whose quota the installed harness reports (Claude's
+    stream, Codex's app-server) sets neither and is fed through ``observe``; a
+    provider with no permitted source (Cursor, OpenCode Go) sets neither and
+    stays unknown. Nothing in this package reaches a provider account directly
+    (CONSTITUTION.md, HARNESS-1).
     """
 
     name: str  # "claude" | "opencode-go"
     label: str  # bar prefix when >1 is shown
     harness: str  # matches an Agent's harness
     bar_windows: tuple[tuple[str, str], ...]  # (kind, label), display order
-    fetch: Callable[..., "QuotaSnapshot"]
-    read_token: Callable[..., str | None]
+    fetch: Callable[..., "QuotaSnapshot"] | None = None
+    read_token: Callable[..., str | None] | None = None
     # How long each window lasts, in seconds, keyed by kind. Neither payload
     # carries a window length or a start time, only `resets_at`, so this is the
     # other half of what pace needs. A kind that is absent here gets no
     # projection and keeps its level-only colour, which is what makes a new
     # vendor window safe to meet.
     window_spans: Mapping[str, float] = field(default_factory=dict)
-    # Background cadence, and the floor a turn-end refresh honours. Per
-    # provider because Claude's endpoint 429s under polling that OpenCode's
-    # takes without complaint.
+    # Background cadence, and the floor a turn-end refresh honours. Only a
+    # provider with its own ``fetch`` polls.
     poll_s: float = POLL_S
     turn_floor_s: float = 10.0
-    # What identifies the account the reading is of, read locally, or None. Only
+    # What identifies the account the reading is of, from the installed
+    # harness's own state, or None. Only
     # its hash goes on the wire, so two linked servers on one account can show
     # its gauges once (links.py) without either learning the other's id.
     account: Callable[[], str | None] = lambda: None
@@ -291,8 +298,8 @@ class QuotaService:
     def __init__(
         self,
         *,
-        fetch,
-        token_reader,
+        fetch=None,
+        token_reader=None,
         clock=boot_clock,
         poll_s: float = POLL_S,
         cache: Path | None = None,
@@ -351,13 +358,16 @@ class QuotaService:
     ) -> None:
         """Fetch unless we, or another process, fetched recently.
 
-        ``min_interval`` overrides the default floor — the turn-end trigger
-        passes a shorter one so a finished turn updates the number promptly
-        without letting a burst of short turns hammer an undocumented endpoint.
-
-        ``force`` skips the floor but never the 429 backoff: once the endpoint
-        has asked us to stop, an explicit refresh must not override it.
+        A service without a ``fetch`` is fed by harness reports only; refreshing
+        it does nothing and reads no credential. ``min_interval`` overrides the
+        default floor — the turn-end trigger passes a shorter one so a finished
+        turn updates the number promptly without letting a burst of short turns
+        hammer a provider. ``force`` skips the floor but never the 429 backoff:
+        once the provider has asked us to stop, an explicit refresh must not
+        override it.
         """
+        if self._fetch is None:
+            return
         now = self._clock()
         if now < self._backoff_until:
             return
@@ -366,7 +376,7 @@ class QuotaService:
             return
         self._last_attempt = now
 
-        token = self._read_token()
+        token = None if self._read_token is None else self._read_token()
         if not token:
             if not self._streamed:
                 self._snapshot = None
