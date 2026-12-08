@@ -334,6 +334,14 @@ def check_verify3(ctx: Context) -> Result:
         return Result(
             "VERIFY-3", "fail", "no trusted reviewer root", _command("VERIFY-3")
         )
+    if not ctx.signed_keys:
+        return Result(
+            "VERIFY-3",
+            "unresolved",
+            "judgment needs a signed candidate to separate reviewer and implementer "
+            "keys; the range has no signed commits",
+            _command("VERIFY-3"),
+        )
     try:
         proof = verdicts.verify_certificate(
             verdicts.read_json(ctx.certificate),

@@ -140,9 +140,11 @@ key that signed a commit in the range. A reviewer who implemented the change is
 refused even when the signature is valid. A certificate for another revision is
 stale and refused.
 
-Unsigned commits contribute no key fingerprint, so the alias comparison then
-rests on the identities the reviewer signed. That residual risk is why
-`HARNESS-3`, `SCOPE-1` and `SCOPE-2` still need an independent reviewer.
+An undeclared alias on an unsigned commit remains a residual risk: a signed
+certificate can only be compared with the identities and keys git recorded. A
+candidate with no signed commits therefore cannot pass a judgment article, even
+with a valid certificate. That is why `HARNESS-3`, `SCOPE-1` and `SCOPE-2`
+remain blocked here.
 
 The trust root is a directory outside the candidate:
 

@@ -691,3 +691,89 @@ def test_activation_refuses_while_host_controls_are_absent(
     output = json.loads(capsys.readouterr().out)
     assert output["status"] == "refuse"
     assert output["stage"] == "host_controls"
+
+
+def test_unrelated_reviewers_sharing_a_surname_do_not_overlap() -> None:
+    from scripts.constitution import identity
+
+    one = identity.identity_tokens(["John Smith <john@example.invalid>"])
+    two = identity.identity_tokens(["Mary Smith <mary@example.invalid>"])
+    assert not (one & two)
+
+
+@needs_ssh_keygen
+def test_signed_commit_keys_read_verify_commit_stderr(tmp_path: Path) -> None:
+    from scripts.constitution import identity
+
+    repo = tmp_path / "signed"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    key = tmp_path / "signing"
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True
+    )
+    allowed = tmp_path / "allowed_signers"
+    allowed.write_text(
+        f"signed@example.invalid {key.with_suffix('.pub').read_text().strip()}\n"
+    )
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "config",
+            "gpg.format",
+            "ssh",
+        ],
+        check=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "user.signingkey", str(key)], check=True
+    )
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "config",
+            "gpg.ssh.allowedSignersFile",
+            str(allowed),
+        ],
+        check=True,
+    )
+    (repo / "a").write_text("base")
+    base = _commit(repo, "base", "Signed", "signed@example.invalid")
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "commit.gpgsign", "true"], check=True
+    )
+    (repo / "a").write_text("head")
+    head = _commit(repo, "head", "Signed", "signed@example.invalid")
+    keys = identity.signed_commit_keys(repo, base, head)
+    assert any(item.startswith("SHA256:") for item in keys)
+
+
+@needs_ssh_keygen
+def test_judgment_is_unresolved_without_signed_commits(tmp_path: Path) -> None:
+    key = tmp_path / "reviewer"
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True
+    )
+    trust_root = tmp_path / "trust"
+    target = trust_root / "reviewers" / "allowed_signers"
+    target.parent.mkdir(parents=True)
+    target.write_text(f"reviewer {key.with_suffix('.pub').read_text().strip()}\n")
+    ctx = checks.Context(
+        root=tmp_path,
+        repository="example/rehearsal",
+        revision="a" * 40,
+        base=None,
+        event="admission",
+        trust=verdicts.TrustRoot.load(trust_root, candidate=tmp_path / "candidate"),
+        certificate=tmp_path / "cert.json",
+        certificate_signature=tmp_path / "cert.sig",
+        all_articles=True,
+        execute=False,
+    )
+    result = checks.check_verify3(ctx)
+    assert result.status == "unresolved"
+    assert "no signed commits" in result.reason

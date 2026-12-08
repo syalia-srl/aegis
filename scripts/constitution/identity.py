@@ -54,10 +54,9 @@ def identity_tokens(values: list[str] | set[str]) -> set[str]:
                     tokens.add(local.split("+", 1)[-1])
         name = EMAIL_RE.sub("", value).strip(" <>")
         if name:
+            # The full display name, not its words: two unrelated reviewers can
+            # share a surname, and a surname is not an identity.
             tokens.add(name)
-            for word in re.split(r"[^a-z0-9]+", name):
-                if len(word) >= 3:
-                    tokens.add(word)
         # A GitHub noreply address carries the account after the plus sign.
         if "@users.noreply.github.com" in value and "+" in value:
             tokens.add(value.split("+", 1)[1].split("@", 1)[0])
@@ -98,6 +97,13 @@ def signed_commit_keys(root: Path, base: str | None, head: str) -> set[str]:
         return set()
     keys: set[str] = set()
     for commit in _git(root, "log", "--format=%H", f"{base}..{head}").split():
-        raw = _git(root, "verify-commit", "--raw", commit)
-        keys.update(KEY_RE.findall(raw))
+        # verify-commit writes the signature diagnostics, including the key
+        # fingerprint, to stderr. _git keeps stdout only on success, so this one
+        # reads both streams.
+        result = subprocess.run(
+            ["git", "-C", str(root), "verify-commit", "--raw", commit],
+            capture_output=True,
+            text=True,
+        )
+        keys.update(KEY_RE.findall(result.stdout + result.stderr))
     return keys
