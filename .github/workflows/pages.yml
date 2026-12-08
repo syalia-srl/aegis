@@ -87,10 +87,6 @@ jobs:
             exit 1
           fi
           gh run download "$RUN_ID" -n constitution-admission -D admission
-      - name: Materialize the trust root
-        run: |
-          mkdir -p "$RUNNER_TEMP/trust"
-          printf '%s' "${{ vars.CONSTITUTION_TRUST_ROOT_B64 }}" | base64 -d | tar -xz -C "$RUNNER_TEMP/trust"
       - name: Sign the artifact-bound Pages verdict
         env:
           ISSUER_KEY: ${{ secrets.CONSTITUTION_ISSUER_KEY }}
@@ -99,7 +95,7 @@ jobs:
           printf '%s\n' "$ISSUER_KEY" > "$RUNNER_TEMP/issuer"
           uv run python -m scripts.constitution attest-publication \
             --root "$GITHUB_WORKSPACE/verifier" \
-            --trusted-root "$RUNNER_TEMP/trust" \
+            --trusted-root "$GITHUB_WORKSPACE/verifier/trust" \
             --repository "${{ github.repository }}" \
             --revision "${{ github.sha }}" \
             --kind pages \
@@ -168,8 +164,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p "$RUNNER_TEMP/trust" admission
-          printf '%s' "${{ vars.CONSTITUTION_TRUST_ROOT_B64 }}" | base64 -d | tar -xz -C "$RUNNER_TEMP/trust"
+          mkdir -p admission
           RUN_ID="${{ inputs.admission_run_id }}"
           if [ -z "$RUN_ID" ]; then
             RUN_ID="$(gh api "repos/${{ github.repository }}/actions/workflows/constitution.yml/runs?head_sha=${{ github.sha }}&status=success&per_page=1" --jq '.workflow_runs[0].id')"
@@ -184,7 +179,7 @@ jobs:
         run: |
           uv run python -m scripts.constitution publication-check \
             --root "$GITHUB_WORKSPACE/verifier" \
-            --trusted-root "$RUNNER_TEMP/trust" \
+            --trusted-root "$GITHUB_WORKSPACE/verifier/trust" \
             --repository "${{ github.repository }}" \
             --revision "${{ github.sha }}" \
             --kind pages \

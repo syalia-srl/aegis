@@ -84,6 +84,33 @@ def read_json(path: Path) -> Any:
         raise VerdictError(f"cannot read {path}: {exc}") from exc
 
 
+def read_certificate(path: Path) -> tuple[dict[str, Any], bytes]:
+    """The certificate and the exact canonical bytes that were signed.
+
+    The file must hold exactly canonical JSON, optionally followed by one
+    newline. Re-serializing a parsed object and checking a signature over the
+    result is not enough: a document could be parsed from bytes that differ from
+    the bytes the reviewer signed. The verifier consumes these same bytes.
+    """
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise VerdictError(f"cannot read {path}: {exc}") from exc
+    try:
+        value = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise VerdictError(f"{path} is not JSON: {exc}") from exc
+    if not isinstance(value, dict):
+        raise VerdictError(f"{path} is not a JSON object")
+    payload = canonical(value)
+    if raw not in (payload, payload + b"\n"):
+        raise VerdictError(
+            f"{path} is not the canonical JSON that was parsed; "
+            "the certificate signature must cover the bytes actually consumed"
+        )
+    return value, payload
+
+
 def now() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat()
 
@@ -105,6 +132,9 @@ def certificate(
     articles: dict[str, dict[str, str]],
     identities: list[str] | None = None,
     pull_request: int | None = None,
+    base: str | None = None,
+    head: str | None = None,
+    merge_ref: str | None = None,
 ) -> dict[str, Any]:
     declared = list(identities or [])
     if reviewer not in declared:
@@ -115,6 +145,9 @@ def certificate(
         "identities": declared,
         "repository": repository,
         "revision": revision,
+        "base": base,
+        "head": head,
+        "merge_ref": merge_ref,
         "event": event,
         "pull_request": pull_request,
         "articles": articles,
@@ -140,10 +173,20 @@ def verify_certificate(
     required_articles: set[str],
     implementers: set[str],
     signed_keys: set[str] | None = None,
+    base: str | None = None,
+    head: str | None = None,
+    merge_ref: str | None = None,
+    tree: str | None = None,
+    payload: bytes | None = None,
     max_age: timedelta = timedelta(hours=72),
 ) -> dict[str, Any]:
     if cert.get("kind") != CERTIFICATE_KIND:
         raise VerdictError(f"certificate kind is {cert.get('kind')!r}")
+    if payload is not None and payload != canonical(cert):
+        raise VerdictError(
+            "the bytes presented for signature are not the canonical certificate "
+            "that was consumed"
+        )
     reviewer = str(cert.get("reviewer") or "")
     if not reviewer:
         raise VerdictError("certificate names no reviewer")
@@ -167,13 +210,26 @@ def verify_certificate(
         raise VerdictError(
             f"certificate names PR {cert.get('pull_request')!r}, not {pull_request}"
         )
-    fingerprint = signatures.verify(
-        canonical(cert),
-        signature,
-        trust.reviewers,
-        identity=reviewer,
-        namespace=signatures.CERTIFICATE_NAMESPACE,
-    )
+    for field, value in (
+        ("base", base),
+        ("head", head),
+        ("merge_ref", merge_ref),
+        ("tree", tree),
+    ):
+        if value is not None and cert.get(field) != value:
+            raise VerdictError(
+                f"certificate names {field} {cert.get(field)!r}, not {value!r}"
+            )
+    try:
+        fingerprint = signatures.verify(
+            payload if payload is not None else canonical(cert),
+            signature,
+            trust.reviewers,
+            identity=reviewer,
+            namespace=signatures.CERTIFICATE_NAMESPACE,
+        )
+    except signatures.SignatureError as exc:
+        raise VerdictError(f"certificate signature did not verify: {exc}") from exc
     declared = cert.get("identities")
     if not isinstance(declared, list) or not declared:
         raise VerdictError(
@@ -213,7 +269,19 @@ def verify_certificate(
         "identities": sorted(reviewer_tokens),
         "articles": sorted(required_articles),
         "signed_commits_checked": bool(signed_keys),
+        "certificate": cert,
     }
+
+
+def verify_certificate_file(
+    certificate: Path,
+    signature: Path,
+    trust: TrustRoot,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """Authenticate the certificate bytes actually consumed by the verifier."""
+    cert, payload = read_certificate(certificate)
+    return verify_certificate(cert, signature, trust, payload=payload, **kwargs)
 
 
 def sign_verdict(verdict: dict[str, Any], key: Path, signature: Path) -> Path:
@@ -231,6 +299,8 @@ def verify_verdict(
     repository: str,
     revision: str,
     event: str,
+    head: str | None = None,
+    merge_ref: str | None = None,
     max_age: timedelta = timedelta(hours=72),
 ) -> dict[str, Any]:
     if verdict.get("kind") != VERDICT_KIND:
@@ -243,6 +313,14 @@ def verify_verdict(
         )
     if verdict.get("event") != event:
         raise VerdictError(f"verdict covers {verdict.get('event')!r}, not {event!r}")
+    if head is not None and verdict.get("head") != head:
+        raise VerdictError(
+            f"verdict covers PR head {verdict.get('head')!r}, not {head!r}"
+        )
+    if merge_ref is not None and verdict.get("merge_ref") != merge_ref:
+        raise VerdictError(
+            f"verdict covers merge ref {verdict.get('merge_ref')!r}, not {merge_ref!r}"
+        )
     fingerprint = signatures.verify(
         canonical(verdict),
         signature,

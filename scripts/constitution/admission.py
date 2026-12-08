@@ -36,14 +36,21 @@ def prepare(ctx: checks.Context) -> checks.Context:
     if ctx.merge_candidate:
         if len(parts) != 3:
             raise AdmissionError(f"{ctx.revision} is not a two-parent merge candidate")
+        if not ctx.head:
+            raise AdmissionError("a merge candidate needs the GitHub-acquired PR head")
         if ctx.base and not parts[1].startswith(ctx.base[:12]):
             raise AdmissionError(
                 f"merge candidate's first parent {parts[1]} is not base {ctx.base}"
             )
-        if ctx.head and not parts[2].startswith(ctx.head[:12]):
+        if not parts[2].startswith(ctx.head[:12]):
             raise AdmissionError(
                 f"merge candidate's second parent {parts[2]} is not head {ctx.head}"
             )
+        if ctx.merge_ref and ctx.merge_ref != ctx.revision:
+            raise AdmissionError(
+                f"GitHub merge ref is {ctx.merge_ref}, checkout is {ctx.revision}"
+            )
+        ctx.merge_ref = ctx.merge_ref or ctx.revision
         ctx.candidate_kind = "merge"
     ctx.implementers = identity.collect(
         ctx.root, ctx.base, ctx.revision, extra=sorted(ctx.implementers)
@@ -71,12 +78,24 @@ def evaluate(ctx: checks.Context) -> dict[str, Any]:
         if ctx.base
         else False
     )
+    checker_moved = bool(
+        ctx.event == "admission" and articles.matches(ctx.paths, articles.CHECKER_PATHS)
+    )
+    forced = not base_has or checker_moved or ctx.all_articles
+    if not base_has:
+        basis = "initial_adoption"
+    elif checker_moved:
+        basis = "checker_or_enforcement_change"
+    elif ctx.all_articles:
+        basis = "explicit_all_articles"
+    else:
+        basis = "ordinary_admission"
     results: dict[str, checks.Result] = {}
     for article_id in articles.ARTICLE_IDS:
         if article_id == "VERIFY-1":
             continue
         if ctx.all_articles:
-            on, reason = True, "the adoption audit evaluates every article"
+            on, reason = True, "the admission audit evaluates every article"
         else:
             on, reason = articles.applicable(
                 article_id, ctx.event, ctx.paths, base_has_constitution=base_has
@@ -95,6 +114,52 @@ def evaluate(ctx: checks.Context) -> dict[str, Any]:
                 f"check could not run: {exc}",
                 checks._command(article_id),
             )
+
+    if forced:
+        vacuous = [
+            article_id
+            for article_id, result in results.items()
+            if result.status == "not_applicable"
+        ]
+        for article_id in vacuous:
+            results[article_id] = checks.Result(
+                article_id,
+                "fail",
+                "the adoption or a verifier change requires an explicit evaluation, "
+                "but the article was skipped as not applicable",
+                checks._command(article_id),
+            )
+
+    # A judgment article may pass mechanically, but it is not admitted on that
+    # result alone: the certificate must authenticate and cover it. This gate is
+    # deliberately independent of which check ran first or whether execution was
+    # disabled, so a forged certificate cannot leave a per-article pass behind.
+    judged = checks.judgment_articles(ctx)
+    if judged:
+        try:
+            authenticated = checks.authenticate_certificate(ctx, judged)
+        except verdicts.VerdictError:
+            authenticated = None
+        for article_id in sorted(judged):
+            result = results.get(article_id)
+            if result is None or result.status != "pass":
+                continue
+            if authenticated is None:
+                results[article_id] = checks.Result(
+                    article_id,
+                    "fail",
+                    "the mechanical result passed but no authenticated "
+                    "reviewer certificate covers this judgment article",
+                    checks._command(article_id),
+                )
+            elif article_id not in authenticated["articles"]:
+                results[article_id] = checks.Result(
+                    article_id,
+                    "fail",
+                    "the mechanical result passed but the authenticated "
+                    "certificate does not cover this judgment article",
+                    checks._command(article_id),
+                )
 
     blocking = {
         article_id: result
@@ -144,10 +209,16 @@ def evaluate(ctx: checks.Context) -> dict[str, Any]:
         "revision": ctx.revision,
         "base": ctx.base,
         "head": ctx.head,
+        "merge_ref": ctx.merge_ref,
         "tree": ctx.tree,
         "candidate_kind": ctx.candidate_kind,
         "event": ctx.event,
         "pull_request": ctx.pull_request,
+        "guarantees": {
+            "all_evaluated": forced,
+            "basis": basis,
+            "checker_paths_moved": checker_moved,
+        },
         "status": status,
         "constitution_sha256": inventory.sha256,
         "inventory": {
@@ -184,6 +255,8 @@ def check_admission(
     revision: str,
     base: str | None,
     tree: str | None = None,
+    head: str | None = None,
+    merge_ref: str | None = None,
 ) -> dict[str, Any]:
     proof = verdicts.verify_verdict(
         verdict,
@@ -193,6 +266,8 @@ def check_admission(
         repository=repository,
         revision=revision,
         event="admission",
+        head=head,
+        merge_ref=merge_ref,
     )
     if verdict.get("base") != base:
         raise verdicts.VerdictError(
@@ -201,6 +276,19 @@ def check_admission(
     if tree is not None and verdict.get("tree") != tree:
         raise verdicts.VerdictError(
             f"verdict covers tree {verdict.get('tree')!r}, candidate tree is {tree!r}"
+        )
+    if head is not None and verdict.get("head") != head:
+        raise verdicts.VerdictError(
+            f"verdict covers PR head {verdict.get('head')!r}, not {head!r}"
+        )
+    if merge_ref is not None and verdict.get("merge_ref") != merge_ref:
+        raise verdicts.VerdictError(
+            f"verdict covers merge ref {verdict.get('merge_ref')!r}, not {merge_ref!r}"
+        )
+    guarantees = verdict.get("guarantees") or {}
+    if verdict.get("candidate_kind") == "merge" and not guarantees.get("all_evaluated"):
+        raise verdicts.VerdictError(
+            "a merge-candidate admission must evaluate every guarantee explicitly"
         )
     require_pass(verdict)
     return {

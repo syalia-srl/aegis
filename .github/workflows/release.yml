@@ -122,10 +122,6 @@ jobs:
           fi
           mkdir -p admission
           gh run download "$RUN_ID" -n constitution-admission -D admission
-      - name: Materialize the trust root
-        run: |
-          mkdir -p "$RUNNER_TEMP/trust"
-          printf '%s' "${{ vars.CONSTITUTION_TRUST_ROOT_B64 }}" | base64 -d | tar -xz -C "$RUNNER_TEMP/trust"
       - name: Sign the artifact-bound publication verdict
         env:
           ISSUER_KEY: ${{ secrets.CONSTITUTION_ISSUER_KEY }}
@@ -134,7 +130,7 @@ jobs:
           printf '%s\n' "$ISSUER_KEY" > "$RUNNER_TEMP/issuer"
           uv run python -m scripts.constitution attest-publication \
             --root "$GITHUB_WORKSPACE/verifier" \
-            --trusted-root "$RUNNER_TEMP/trust" \
+            --trusted-root "$GITHUB_WORKSPACE/verifier/trust" \
             --repository "${{ github.repository }}" \
             --revision "$TARGET_SHA" \
             --kind pypi \
@@ -209,11 +205,10 @@ jobs:
       - name: Require an artifact-bound publication verdict
         if: vars.CONSTITUTION_ENFORCEMENT == 'enabled'
         run: |
-          mkdir -p "$RUNNER_TEMP/trust"
-          printf '%s' "${{ vars.CONSTITUTION_TRUST_ROOT_B64 }}" | base64 -d | tar -xz -C "$RUNNER_TEMP/trust"
+          mkdir -p admission
           uv run python -m scripts.constitution publication-check \
             --root "$GITHUB_WORKSPACE/verifier" \
-            --trusted-root "$RUNNER_TEMP/trust" \
+            --trusted-root "$GITHUB_WORKSPACE/verifier/trust" \
             --repository "${{ github.repository }}" \
             --revision "$TARGET_SHA" \
             --kind pypi \

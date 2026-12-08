@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,8 @@ from . import (
     articles,
     checks,
     host,
+    inputs,
+    promotion,
     publishing,
     rehearsal,
     signatures,
@@ -46,7 +49,26 @@ def _context(args: argparse.Namespace) -> checks.Context:
     )
     if certificate and not certificate_signature:
         certificate_signature = certificate.with_suffix(certificate.suffix + ".sig")
+    provenance = Path(args.provenance) if getattr(args, "provenance", None) else None
+    provenance_signature = (
+        Path(args.provenance_signature)
+        if getattr(args, "provenance_signature", None)
+        else None
+    )
+    if provenance and not provenance_signature:
+        provenance_signature = provenance.with_suffix(provenance.suffix + ".sig")
     evidence = Path(args.evidence) if getattr(args, "evidence", None) else None
+    execution_evidence = (
+        Path(args.execution_evidence)
+        if getattr(args, "execution_evidence", None)
+        else None
+    )
+    execution_origin = (
+        Path(args.execution_origin) if getattr(args, "execution_origin", None) else None
+    )
+    execution_logs = (
+        Path(args.execution_logs) if getattr(args, "execution_logs", None) else None
+    )
     return checks.Context(
         root=root,
         repository=args.repository,
@@ -56,9 +78,21 @@ def _context(args: argparse.Namespace) -> checks.Context:
         trust=trust,
         certificate=certificate,
         certificate_signature=certificate_signature,
+        provenance=provenance,
+        provenance_signature=provenance_signature,
         evidence=evidence,
+        execution=execution_evidence,
+        execution_origin=execution_origin,
+        execution_logs=execution_logs,
+        authority_repository=getattr(
+            args, "authority_repository", "syalia-srl/aegis-authority"
+        ),
+        authority_revision=getattr(args, "authority_revision", "") or "",
+        run_id=getattr(args, "run_id", None),
+        run_attempt=getattr(args, "run_attempt", None),
         pull_request=getattr(args, "pull_request", None),
         head=getattr(args, "head", None),
+        merge_ref=getattr(args, "merge_ref", None),
         merge_candidate=getattr(args, "merge_candidate", False),
         implementers=set(getattr(args, "implementer", []) or []),
         execute=not getattr(args, "no_execute", False),
@@ -79,9 +113,19 @@ def _add_context(
     parser.add_argument("--fingerprint")
     parser.add_argument("--certificate")
     parser.add_argument("--certificate-signature")
+    parser.add_argument("--provenance")
+    parser.add_argument("--provenance-signature")
     parser.add_argument("--evidence")
+    parser.add_argument("--execution-evidence")
+    parser.add_argument("--execution-origin")
+    parser.add_argument("--execution-logs")
+    parser.add_argument("--authority-repository", default="syalia-srl/aegis-authority")
+    parser.add_argument("--authority-revision")
+    parser.add_argument("--run-id", type=int)
+    parser.add_argument("--run-attempt", type=int)
     parser.add_argument("--pull-request", type=int)
     parser.add_argument("--head", help="the PR head when evaluating a merge candidate")
+    parser.add_argument("--merge-ref", help="the GitHub refs/pull/<n>/merge commit")
     parser.add_argument("--merge-candidate", action="store_true")
     parser.add_argument("--implementer", action="append", default=[])
     parser.add_argument("--all-articles", action="store_true")
@@ -157,6 +201,8 @@ def cmd_admit(args: argparse.Namespace) -> int:
         revision=args.revision,
         base=args.base or None,
         tree=args.tree or None,
+        head=args.head,
+        merge_ref=args.merge_ref,
     )
     if args.out:
         verdicts.write_json(Path(args.out), receipt)
@@ -202,6 +248,71 @@ def cmd_sign_verdict(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_sign_provenance(args: argparse.Namespace) -> int:
+    """Sign the exact canonical bytes of a maintainer-authorized roster."""
+    from . import provenance
+
+    manifest, payload = provenance.read(Path(args.input))
+    signatures.sign(
+        payload,
+        Path(args.key),
+        Path(args.out),
+        namespace=provenance.NAMESPACE,
+    )
+    _print(
+        {
+            "provenance": args.input,
+            "signature": args.out,
+            "canonical_sha256": verdicts.digest(manifest),
+            "payload_bytes": len(payload),
+        }
+    )
+    return 0
+
+
+def cmd_validate_inputs(args: argparse.Namespace) -> int:
+    """Reject unsafe dispatch inputs before any candidate checkout or shell."""
+    try:
+        inputs.validate_workflow(
+            repository_value=args.repository,
+            candidate_ref_value=args.candidate_ref,
+            base=args.base,
+            head=args.head,
+            merge_ref=args.merge_ref,
+            pull_request_value=args.pull_request,
+            merge_candidate=args.merge_candidate,
+            certificate=args.certificate,
+            certificate_signature=args.certificate_signature,
+            provenance=args.provenance,
+            provenance_signature=args.provenance_signature,
+            authority_root=Path(args.authority_root),
+        )
+    except inputs.InputError as exc:
+        _print({"status": "reject", "reason": str(exc)})
+        return 1
+    _print({"status": "accept"})
+    return 0
+
+
+def cmd_execution_origin(args: argparse.Namespace) -> int:
+    """Reduce the GitHub Actions API payload to a canonical origin document."""
+    from . import execution
+
+    run = verdicts.read_json(Path(args.run))
+    jobs = verdicts.read_json(Path(args.jobs))
+    artifacts = verdicts.read_json(Path(args.artifacts))
+    origin = execution.build_origin(
+        repository=args.repository,
+        run=run,
+        jobs=jobs,
+        artifacts=artifacts,
+        collected_at=args.collected_at,
+    )
+    verdicts.write_json(Path(args.out), origin)
+    _print(origin)
+    return 0
+
+
 def cmd_certify(args: argparse.Namespace) -> int:
     covered: dict[str, dict[str, str]] = {}
     for item in args.article:
@@ -222,6 +333,9 @@ def cmd_certify(args: argparse.Namespace) -> int:
         event=args.event,
         articles=covered,
         pull_request=args.pull_request,
+        base=getattr(args, "base", None) or None,
+        head=getattr(args, "head", None),
+        merge_ref=getattr(args, "merge_ref", None),
     )
     verdicts.write_json(Path(args.out), cert)
     verdicts.sign_certificate(cert, Path(args.key), Path(args.signature))
@@ -383,6 +497,49 @@ def cmd_activation(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_promote(args: argparse.Namespace) -> int:
+    token = os.environ.get(args.token_env) if args.token_env else None
+    try:
+        receipt = promotion.promote(
+            work=Path(args.work).resolve(),
+            repository=args.repository,
+            pull_number=args.pull_request,
+            target_branch=args.target_branch,
+            remote=args.remote,
+            trust_path=Path(args.trusted_root),
+            verdict_path=Path(args.verdict),
+            signature_path=Path(args.signature),
+            issuer=args.issuer,
+            ssh_key=Path(args.ssh_key),
+            key_inventory_path=Path(args.key_inventory),
+            expected_key_fingerprint=args.key_fingerprint,
+            required_checks=args.check or promotion.DEFAULT_CHECKS,
+            token=token,
+            dry_run=args.dry_run,
+            staging=args.staging,
+        )
+    except (promotion.PromotionError, verdicts.VerdictError) as exc:
+        _print({"status": "refuse", "reason": str(exc)})
+        return 1
+    if args.out:
+        verdicts.write_json(Path(args.out), receipt)
+        if args.sign_key:
+            promotion.sign_receipt(
+                receipt,
+                Path(args.sign_key),
+                Path(args.signature_out or args.out + ".sig"),
+            )
+    _print(receipt)
+    return 0
+
+
+def cmd_sign_promotion(args: argparse.Namespace) -> int:
+    receipt = verdicts.read_json(Path(args.input))
+    promotion.sign_receipt(receipt, Path(args.key), Path(args.out))
+    _print({"receipt": args.input, "signature": args.out})
+    return 0
+
+
 def cmd_rehearse(args: argparse.Namespace) -> int:
     result = rehearsal.run(Path(args.out_dir) if args.out_dir else None)
     _print(result)
@@ -422,6 +579,8 @@ def build_parser() -> argparse.ArgumentParser:
     admit.add_argument("--revision", required=True)
     admit.add_argument("--base", default="")
     admit.add_argument("--tree")
+    admit.add_argument("--head")
+    admit.add_argument("--merge-ref")
     admit.add_argument("--out")
     admit.set_defaults(func=cmd_admit)
 
@@ -444,6 +603,43 @@ def build_parser() -> argparse.ArgumentParser:
     sign_verdict.add_argument("--input", required=True)
     sign_verdict.add_argument("--out", required=True)
     sign_verdict.set_defaults(func=cmd_sign_verdict)
+    sign_provenance = sub.add_parser(
+        "sign-provenance", help="sign an implementer provenance statement"
+    )
+    sign_provenance.add_argument("--key", required=True)
+    sign_provenance.add_argument("--input", required=True)
+    sign_provenance.add_argument("--out", required=True)
+    sign_provenance.set_defaults(func=cmd_sign_provenance)
+
+    validate = sub.add_parser(
+        "validate-inputs",
+        help="reject unsafe dispatch inputs before any candidate code runs",
+    )
+    validate.add_argument("--authority-root", required=True)
+    validate.add_argument("--repository", required=True)
+    validate.add_argument("--candidate-ref", required=True)
+    validate.add_argument("--base", required=True)
+    validate.add_argument("--head", default="")
+    validate.add_argument("--merge-ref", default="")
+    validate.add_argument("--pull-request", default="")
+    validate.add_argument("--merge-candidate", default="false")
+    validate.add_argument("--certificate", default="")
+    validate.add_argument("--certificate-signature", default="")
+    validate.add_argument("--provenance", default="")
+    validate.add_argument("--provenance-signature", default="")
+    validate.set_defaults(func=cmd_validate_inputs)
+
+    execution_origin = sub.add_parser(
+        "execution-origin",
+        help="build the authenticated run/job/artifact origin for execution evidence",
+    )
+    execution_origin.add_argument("--run", required=True)
+    execution_origin.add_argument("--jobs", required=True)
+    execution_origin.add_argument("--artifacts", required=True)
+    execution_origin.add_argument("--repository", required=True)
+    execution_origin.add_argument("--collected-at")
+    execution_origin.add_argument("--out", required=True)
+    execution_origin.set_defaults(func=cmd_execution_origin)
 
     certify = sub.add_parser("certify", help="build and sign a review certificate")
     certify.add_argument("--key", required=True)
@@ -454,6 +650,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--event", choices=("admission", "publication"), default="admission"
     )
     certify.add_argument("--pull-request", type=int)
+    certify.add_argument("--base")
+    certify.add_argument("--head")
+    certify.add_argument("--merge-ref")
     certify.add_argument("--article", action="append", default=[])
     certify.add_argument("--identity", action="append", default=[])
     certify.add_argument("--out", required=True)
@@ -540,6 +739,43 @@ def build_parser() -> argparse.ArgumentParser:
     )
     rehearse.add_argument("--out-dir")
     rehearse.set_defaults(func=cmd_rehearse)
+
+    promote = sub.add_parser(
+        "promote",
+        help="advance a protected ref to one exact admitted merge candidate",
+    )
+    promote.add_argument(
+        "--work", required=True, help="empty or candidate git worktree"
+    )
+    promote.add_argument("--repository", required=True)
+    promote.add_argument("--pull-request", type=int, required=True)
+    promote.add_argument("--target-branch", required=True)
+    promote.add_argument("--remote", default="https://github.com")
+    promote.add_argument("--trusted-root", required=True)
+    promote.add_argument("--verdict", required=True)
+    promote.add_argument("--signature", required=True)
+    promote.add_argument("--issuer", default="verifier")
+    promote.add_argument("--ssh-key", required=True)
+    promote.add_argument("--key-inventory", required=True)
+    promote.add_argument("--key-fingerprint", required=True)
+    promote.add_argument("--check", action="append", default=[])
+    promote.add_argument("--token-env", default="GITHUB_TOKEN")
+    promote.add_argument("--dry-run", action="store_true")
+    promote.add_argument(
+        "--staging",
+        action="store_true",
+        help="rehearse against refs/heads/promotion-staging, not the PR base",
+    )
+    promote.add_argument("--out")
+    promote.add_argument("--sign-key")
+    promote.add_argument("--signature-out")
+    promote.set_defaults(func=cmd_promote)
+
+    sign_promotion = sub.add_parser("sign-promotion", help="sign a promotion receipt")
+    sign_promotion.add_argument("--key", required=True)
+    sign_promotion.add_argument("--input", required=True)
+    sign_promotion.add_argument("--out", required=True)
+    sign_promotion.set_defaults(func=cmd_sign_promotion)
     return parser
 
 
@@ -551,6 +787,7 @@ def main(argv: list[str] | None = None) -> int:
         admission.AdmissionError,
         articles.ConstitutionError,
         checks.CheckError,
+        inputs.InputError,
         publishing.PublicationError,
         rehearsal.RehearsalError,
         signatures.SignatureError,

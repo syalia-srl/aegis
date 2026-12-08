@@ -90,11 +90,11 @@ def collect(
 def signed_commit_keys(root: Path, base: str | None, head: str) -> set[str]:
     """Fingerprints of keys that verifiably signed commits in the range.
 
-    Only a signature this checkout can verify counts (``git verify-commit``
-    exits 0), and a merge commit is skipped: a forge signs the merge it
-    creates, and that provider signature is not the implementer's identity.
-    A cosmetic signed-only commit therefore buys nothing; an implementer's
-    authenticated name comes from the authors and trailers ``collect`` reads.
+    Only a signature this checkout can verify (``git verify-commit`` exits 0)
+    counts, and a merge commit is skipped: a forge signs the merge it creates,
+    and that provider signature is not the implementer's identity. A cosmetic
+    signed-only commit therefore buys nothing; an implementer's authenticated
+    name comes from the authors and trailers ``collect`` reads.
     """
     if not base:
         return set()

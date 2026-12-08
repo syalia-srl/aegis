@@ -89,10 +89,9 @@ SCOPE_QUOTA_PATHS: tuple[str, ...] = (
     "src/aegis/scopes.py",
     "src/aegis/budgets.py",
     "src/aegis/config.py",
-    # The cascade decides whether a failed turn moves to another model, and
-    # its inputs are the agent's models and the session/app that carry the
-    # decision. A change to any of them may change SCOPE-2's answer, so the
-    # article applies to it.
+    # The cascade decides whether a failed turn or an automatic retry moves to
+    # another model, and its inputs are the agent's models and the session,
+    # app and workflow that carry the decision.
     "src/aegis/cascade.py",
     "src/aegis/agents.py",
     "src/aegis/session.py",
@@ -292,13 +291,32 @@ def applicable(
     *,
     base_has_constitution: bool = True,
 ) -> tuple[bool, str]:
-    """Whether an article applies, and a sentence a reviewer can check."""
+    """Whether an article applies, and a sentence a reviewer can check.
+
+    An admission that adopts the constitution, or that changes the verifier or
+    an input the verifier observes, has no unchanged baseline to argue from:
+    the guarantees themselves are being established or redefined. Every article
+    is therefore evaluated explicitly. A path table cannot say "no harness path
+    moved" when the thing that decides harness relevance moved.
+    """
     table = (
         ADMISSION_APPLICABILITY if event == "admission" else PUBLICATION_APPLICABILITY
     )
     rule = table[article_id]
     if rule == "never":
         return False, f"{article_id} does not apply to {event}"
+    if not base_has_constitution:
+        return (
+            True,
+            "the initial constitution is being adopted; every guarantee is "
+            "evaluated explicitly",
+        )
+    if event == "admission" and matches(paths, CHECKER_PATHS):
+        return (
+            True,
+            "the verifier, an enforcement input or a guarantee it observes moved; "
+            "every guarantee is evaluated explicitly",
+        )
     if rule == "always":
         return True, f"{article_id} applies to every {event}"
     if rule == "constitution":
