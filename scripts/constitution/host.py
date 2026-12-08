@@ -77,9 +77,7 @@ def _legacy_protection(protection: dict[str, Any] | None) -> list[str]:
 def _targets_main(ruleset: dict[str, Any]) -> bool:
     ref_name = (ruleset.get("conditions") or {}).get("ref_name") or {}
     include = [str(value) for value in ref_name.get("include") or []]
-    return any(
-        value in ("~DEFAULT_BRANCH", "refs/heads/main") for value in include
-    )
+    return any(value in ("~DEFAULT_BRANCH", "refs/heads/main") for value in include)
 
 
 def _active_main_ruleset(rulesets: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -106,7 +104,11 @@ def _ruleset_protection(rulesets: list[dict[str, Any]]) -> list[str]:
     if "pull_request" not in types:
         missing.append("the main ruleset does not require a pull request")
     status = next(
-        (rule for rule in active.get("rules") or [] if rule.get("type") == "required_status_checks"),
+        (
+            rule
+            for rule in active.get("rules") or []
+            if rule.get("type") == "required_status_checks"
+        ),
         None,
     )
     if status is None:

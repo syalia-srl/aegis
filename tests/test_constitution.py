@@ -720,7 +720,9 @@ def test_readiness_refuses_the_observed_absent_controls() -> None:
         }
     )
     assert result["ready"] is False
-    assert any("main has no active branch ruleset" in item for item in result["missing"])
+    assert any(
+        "main has no active branch ruleset" in item for item in result["missing"]
+    )
     assert any("constitution-issuer" in item for item in result["missing"])
     assert any("trust root" in item for item in result["missing"])
 
@@ -783,7 +785,10 @@ def test_readiness_refuses_a_name_only_or_actions_bound_admission_check() -> Non
     }
     for check in (
         {"context": "constitution"},
-        {"context": "constitution", "integration_id": host.GITHUB_ACTIONS_INTEGRATION_ID},
+        {
+            "context": "constitution",
+            "integration_id": host.GITHUB_ACTIONS_INTEGRATION_ID,
+        },
     ):
         snapshot = {
             **base,
