@@ -78,7 +78,9 @@ _BOOTTIME = getattr(time, "CLOCK_BOOTTIME", None)
 class QuotaError(Exception):
     """A fetch failed.
 
-    ``kind`` is ``unauthorized``, ``rate_limited`` or ``unreachable``.
+    ``kind`` is ``no_credentials``, ``unauthorized``, ``rate_limited`` or
+    ``unreachable``. ``no_credentials`` means the harness answered that there
+    is no subscription login to read, not that reading it failed.
     """
 
     def __init__(self, kind: str) -> None:
@@ -298,8 +300,10 @@ class QuotaService:
     reading another fetched inside the floor instead of asking again, and a 429
     any of them sees backs off all of them. Quota is an account property, so
     one reading per account is the honest number; N pollers were what starved
-    Claude's endpoint into 429s in the first place. Times in the file are wall
-    clock, converted to this process's monotonic clock on load.
+    Claude's endpoint into 429s in the first place. When ``account_tag`` names
+    the account, a cached reading is adopted only for that same tag; an
+    unknown tag adopts none. Times in the file are wall clock, converted to
+    this process's monotonic clock on load.
     """
 
     def __init__(
@@ -311,6 +315,7 @@ class QuotaService:
         poll_s: float = POLL_S,
         cache: Path | None = None,
         wall=time.time,
+        account_tag=None,
     ) -> None:
         self._clock = clock
         self._wall = wall
@@ -318,8 +323,18 @@ class QuotaService:
         self._read_token = token_reader
         self._poll_s = poll_s
         self._cache = cache
+        self._account_tag = account_tag
         self._snapshot: QuotaSnapshot | None = None
+        # The account tag the current snapshot belongs to. Kept apart from
+        # ``account_tag()`` because a probe may report a different login while
+        # the snapshot still holds the previous one's reading.
+        self._snapshot_tag: str | None = None
         self._failure = ""
+        # Whether this service has asked the provider at least once. An
+        # account-bound cache is shown while that first ask runs, but it never
+        # replaces the ask: the login may have changed since the file was
+        # written and only the probe can say.
+        self._asked = False
         self._last_attempt = 0.0
         self._backoff_until = 0.0
         self._task = None
@@ -387,6 +402,7 @@ class QuotaService:
         if not token:
             if not self._streamed:
                 self._snapshot = None
+                self._snapshot_tag = None
                 self._failure = "no_credentials"
             return
 
@@ -395,17 +411,30 @@ class QuotaService:
             return
         if (
             not force
+            and (self._account_tag is None or self._asked)
             and self._snapshot is not None
             and not self._failure
             and now - self._snapshot.fetched_at < floor
         ):
             return
 
+        self._asked = True
         try:
             import asyncio
 
             snapshot = await asyncio.to_thread(self._fetch, token)
         except QuotaError as exc:
+            if exc.kind == "no_credentials" and not self._streamed:
+                # The harness says there is no subscription login (an API key,
+                # a logout, or no account at all). Drop the old reading rather
+                # than show it under the new login, and clear the shared copy
+                # so no other process adopts it either.
+                self._snapshot = None
+                self._snapshot_tag = None
+                self._failure = "no_credentials"
+                self._save_cache()
+                return
+            self._drop_for_another_account()
             if not (self._streamed and exc.kind == "unauthorized"):
                 self._note_failure(exc.kind, now)
             return
@@ -413,6 +442,7 @@ class QuotaService:
             self._note_failure("unreachable", now)
             return
         self._snapshot = snapshot
+        self._snapshot_tag = None if self._account_tag is None else self._account_tag()
         self._failure = ""
         self._backoff_until = 0.0
         self._save_cache()
@@ -422,8 +452,22 @@ class QuotaService:
         and newer than any cached one."""
         self._streamed = True
         self._snapshot = snapshot
+        self._snapshot_tag = None
         self._failure = ""
         self._save_cache()
+
+    def _drop_for_another_account(self) -> None:
+        """Drop a reading that belongs to a login the harness no longer reports.
+
+        A probe can name a different account even when the rate-limit read
+        fails. Keeping the old windows would show one account's usage under
+        another's tag, so they go; the failure is what the wire then says.
+        """
+        if self._account_tag is None or self._snapshot is None:
+            return
+        if self._account_tag() != self._snapshot_tag:
+            self._snapshot = None
+            self._snapshot_tag = None
 
     def _note_failure(self, kind: str, now: float) -> None:
         self._failure = kind
@@ -458,11 +502,25 @@ class QuotaService:
                 )
         except (OSError, ValueError, KeyError, TypeError):
             return
+        # A provider that names the account binds a reading to it. An unknown
+        # identity adopts nothing: without a reported account we cannot tell
+        # whose reading the file holds, and inventing one would show another
+        # login's usage. Backoff is not account-specific and still applies.
+        tag = None if self._account_tag is None else self._account_tag()
+        trusted = self._account_tag is None or (
+            tag is not None and raw.get("account") == tag
+        )
         # +1 s: our own write comes back through float round-trips.
-        if snap is not None and (
-            self._snapshot is None or snap.fetched_at > self._snapshot.fetched_at + 1
+        if (
+            snap is not None
+            and trusted
+            and (
+                self._snapshot is None
+                or snap.fetched_at > self._snapshot.fetched_at + 1
+            )
         ):
             self._snapshot = snap
+            self._snapshot_tag = tag
             self._failure = ""
         if backoff > now and backoff > self._backoff_until:
             self._backoff_until = backoff
@@ -478,6 +536,9 @@ class QuotaService:
             "backoff_until_wall": wall + (self._backoff_until - now)
             if self._backoff_until > now
             else 0.0,
+            # The hashed identity the reading belongs to, never the identity
+            # itself. None means the harness did not report one.
+            "account": None if self._account_tag is None else self._account_tag(),
             "windows": [
                 {
                     "kind": w.kind,

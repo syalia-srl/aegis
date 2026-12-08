@@ -1147,6 +1147,19 @@ def test_harness1_refuses_a_quota_source_with_a_credential_field(
     assert "a provider credential field" in result.reason
 
 
+def test_harness1_refuses_a_quota_source_that_reads_a_credential_file(
+    tmp_path: Path,
+) -> None:
+    root = _quota_root(
+        tmp_path,
+        "import os\nfrom pathlib import Path\n"
+        'PATH = Path(os.environ["CODEX_HOME"]) / "auth.json"\n',
+    )
+    result = checks.check_harness1(_harness_context(root))
+    assert result.status == "fail"
+    assert "a provider credential file" in result.reason
+
+
 def test_harness1_accepts_models_dev_offers_with_their_source(
     tmp_path: Path,
 ) -> None:

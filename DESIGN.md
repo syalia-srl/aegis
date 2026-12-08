@@ -1468,14 +1468,18 @@ never the viewport, because the landing page applies the same rules to a window
 that sits inside a page.
 
 **Codex asks its own account service about ChatGPT quota.** `quota.codex`
-registers beside the other providers and uses the file-backed ChatGPT login's
-account metadata to identify the subscription. A short `CodexProcess` probe
-asks `account/rateLimits/read` without a thread or inference, letting Codex
-handle OAuth and refresh. The existing quota service runs the blocking wrapper
-off the event loop, caches readings and reports failures. The payload's actual
-window duration maps the five-hour and weekly kinds, independent of whether
-they are primary or secondary. The `codex` bucket wins over the legacy view;
-other model buckets are not combined. Keyring-only detection is deferred.
+registers beside the other providers and asks the installed app-server
+`account/read` (without refreshing) for the login and `account/rateLimits/read`
+for the windows, in one short `CodexProcess` probe that opens no thread and
+runs no inference. Codex owns authentication and refresh; aegis reads no
+credential or account file. The account identity is the email the app-server
+reports, hashed before it reaches the wire; a null email leaves it unknown,
+and a shared cache reading is adopted only for the same reported account. The
+existing quota service runs the blocking wrapper off the event loop, caches
+readings and reports failures. The payload's actual window duration maps the
+five-hour and weekly kinds, independent of whether they are primary or
+secondary. The `codex` bucket wins over the legacy view; other model buckets
+are not combined.
 
 **A quota projection runs at the current rate.** `quota.projection.Projector`
 keeps, per billing and window kind, an exponentially weighted rate of the

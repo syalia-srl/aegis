@@ -26,7 +26,6 @@ PROVIDER_HOSTS = ("api.anthropic.com", "api2.cursor.sh", "opencode.ai")
 SECRET_FIELDS = (
     "accessToken",
     "access_token",
-    "refreshToken",
     "refresh_token",
     "api_key",
     "apiKey",
@@ -83,6 +82,9 @@ def test_quota_sources_name_no_provider_endpoint_or_secret_field():
         assert host not in text
     for field in SECRET_FIELDS:
         assert field not in text
+    # The one protocol option with a token-like name: app-server account/read
+    # must be asked not to refresh. A boolean false cannot copy a credential.
+    assert '"refreshToken": False' in text
     assert "urllib.request" not in text and "urlopen" not in text
 
 

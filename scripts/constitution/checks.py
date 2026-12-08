@@ -488,8 +488,18 @@ DIRECT_PROVIDER_ROUTE_PATTERNS = {
         r"|\b(?:import|from)\s+(?:httpx|requests|aiohttp)\b"
     ),
     "a provider credential field": (
-        r"[\"'](?:accessToken|access_token|refreshToken|refresh_token|"
-        r"api_key|apiKey|client_secret)[\"']"
+        r"[\"'](?:accessToken|access_token|refresh_token|api_key|apiKey|client_secret)[\"']"
+        # account/read takes a boolean ``refreshToken: false`` to decline a
+        # refresh; that option is not a copied credential. A quoted field that
+        # holds anything else is.
+        r"|[\"']refreshToken[\"']\s*:\s*(?!\s*(?:false|False)\b)"
+    ),
+    # A provider's stored login is the harness's to read (HARNESS-2). Naming
+    # the file, its directory or aegis's own override variable is the direct
+    # read this article forbids, whatever the code does with the bytes.
+    "a provider credential file": (
+        r"[\"'](?:auth|creds|credentials)\.json[\"']"
+        r"|\b(?:CODEX_AUTH|CODEX_HOME|CLAUDE_CREDS|OPENCODE_AUTH)\b"
     ),
 }
 

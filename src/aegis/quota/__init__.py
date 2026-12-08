@@ -199,6 +199,10 @@ class Quota:
                 # An observed reading is harness-derived and process-lived;
                 # a file written by an older direct fetch is not adopted.
                 cache=(root / f"{p.name}.json") if p.fetch is not None else None,
+                # Only readings this same reported account fetched are reused.
+                account_tag=(lambda p=p: account_hash(p.account()))
+                if p.fetch is not None
+                else None,
                 wall=wall,
             )
             for p in providers
