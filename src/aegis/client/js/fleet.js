@@ -38,11 +38,14 @@ function cwdTail(cwd) {
 
 // transcript/describe.py's money(): a sub-cent session (cheap OpenCode models)
 // would otherwise read $0.00.
-// A session's model and, on a cascade, its place in it (session.py meta).
+// A session's model and, on a cascade, its place in it and the engines it falls
+// to next (session.py meta): "m · 1 of 2 · then sonnet".
 export function modelLine(m, t = en) {
   const c = m.cascade;
   if (!c || c.at === null || c.at === undefined) return m.model;
-  return c.exhausted ? t("fleet.cascadeExhausted", { model: m.model }) : t("fleet.cascadeAt", { model: m.model, at: c.at + 1, total: c.models.length });
+  const line = c.exhausted ? t("fleet.cascadeExhausted", { model: m.model }) : t("fleet.cascadeAt", { model: m.model, at: c.at + 1, total: c.models.length });
+  const next = (c.next || []).map((leg) => leg.agent).filter(Boolean);
+  return next.length && !c.exhausted ? t("fleet.cascadeThen", { line, agents: next.join(", ") }) : line;
 }
 
 export function money(usd) {

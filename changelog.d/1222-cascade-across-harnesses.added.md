@@ -3,6 +3,7 @@
   while the session keeps its own role. Every start skips to the first free
   engine; a turn that exhausts one engine hands off to a session on the next,
   with the task, the last turns and an instruction to read the old session,
-  and a queue task follows it.
+  and a queue task follows it. The session card names the engines it would
+  fall to next ("· then sonnet").
 
 help: config#cascades

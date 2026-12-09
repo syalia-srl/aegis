@@ -340,3 +340,43 @@ def test_no_card_literal_was_left_in_entries():
     for key, literal in moved.items():
         assert literal in en[key], (key, literal)
         assert literal not in src, f"{literal} is still in entries.js"
+
+
+def test_the_session_card_names_the_engines_a_cascade_falls_to_next():
+    """fleet.js modelLine adds "then <agents>" for a cascade's ``next`` legs
+    and nothing once the cascade is exhausted."""
+    import json
+    import re
+    import shutil
+    import subprocess
+
+    import pytest
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    root = Path(__file__).resolve().parent.parent / "src" / "aegis" / "client" / "js"
+    src = (root / "fleet.js").read_text()
+    fn = re.search(r"export function modelLine.*?\n}\n", src, re.S).group(0)
+    words = {
+        k: re.search(
+            rf'"{re.escape(k)}": "(.*?)"', (root / "labels" / "en.js").read_text()
+        ).group(1)
+        for k in ("fleet.cascadeAt", "fleet.cascadeExhausted", "fleet.cascadeThen")
+    }
+    script = (
+        "const en=(k,v)=>(%s)[k].replace(/\\{(\\w+)\\}/g,(_,n)=>v[n]);\n"
+        % json.dumps(words)
+        + fn.replace("export ", "")
+        + "\nconst c=(o)=>({model:'a',cascade:{models:['a','b'],at:0,...o}});"
+        + "console.log(JSON.stringify([modelLine(c({next:[{agent:'sonnet'},{agent:'x'}]}),en),"
+        + "modelLine(c({}),en),modelLine(c({exhausted:true,next:[{agent:'sonnet'}]}),en)]))"
+    )
+    out = subprocess.run(
+        [node, "-e", script], capture_output=True, text=True, check=True
+    )
+    assert json.loads(out.stdout) == [
+        "a · 1 of 2 · then sonnet, x",
+        "a · 1 of 2",
+        "a · cascade exhausted",
+    ]
