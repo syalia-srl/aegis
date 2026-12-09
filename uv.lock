@@ -13,7 +13,6 @@ source = { editable = "." }
 dependencies = [
     { name = "fastmcp" },
     { name = "httpx" },
-    { name = "jsonschema" },
     { name = "pydantic" },
     { name = "pyte" },
     { name = "ruamel-yaml" },
@@ -52,7 +51,6 @@ requires-dist = [
     { name = "fastembed", marker = "extra == 'embeddings'", specifier = ">=0.4" },
     { name = "fastmcp", specifier = ">=3.2.0" },
     { name = "httpx", specifier = ">=0.28" },
-    { name = "jsonschema", specifier = ">=4.26" },
     { name = "playwright", marker = "extra == 'browser'", specifier = ">=1.63.0" },
     { name = "pydantic", specifier = ">=2.12.5" },
     { name = "pyte", specifier = ">=0.8" },

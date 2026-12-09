@@ -31,7 +31,6 @@ dependencies = [
     "typer>=0.24.1",
     "uvicorn>=0.32",
     "websockets>=13.0",
-    "jsonschema>=4.26",
     "pyte>=0.8",
 ]
 

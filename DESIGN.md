@@ -476,23 +476,6 @@ reaches the shell. `call._post` reads it when no token is in the environment.
 restart creates a new file. It grants the same session authority to processes
 of the same OS user; it is not a boundary between those processes.
 
-**A run is one blocking operation over a normal session.** `run`
-(`run_ops.py`) spawns a quiet session of an agent, sends one prompt through the
-same `Session.send` a person's message takes, waits for that turn's end, and
-reads the final assistant message from the fold. With a JSON Schema pasted
-into the prompt with one instruction, it parses the message (a lone fenced
-`json` block counts), validates it, and sends the error back in the same
-session up to `retries` times. Its exit code is the contract, so a failure
-returns as a result instead of raising: 10 for no message, 11 for no JSON, 12
-for a schema violation, 13 for a timeout, 14 for a failed harness or session.
-The CLI calls it on the server's websocket as the root's admin; agents call it
-as the tool `run`. A run inside a run carries its depth in `AEGIS_RUN_DEPTH`:
-the child's environment gets the next depth, the server reads it back from the
-session's tag for a tool call, and depth 4 is refused. A run is capped at the
-caller's permission and cannot run the caller's own agent unless asked, and it
-is a normal session for usage and the journal; it closes on success unless
-`keep` is set, and a failure keeps it to read.
-
 **A session's other MCP servers are composed at each start (#960).**
 `App.mcp_for` reads the config in force, so an edit applies at the next start:
 the agent's `mcp:` names, from the file's map or `Server(mcp=...)`, then the
