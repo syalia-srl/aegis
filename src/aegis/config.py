@@ -79,6 +79,7 @@ AGENT_KEYS = (
     "harness", "provider", "model", "models", "effort", "permission", "priming", "description",
     "keep_harness_tools", "exit", "mcp",
     "harness_tools", "isolated", "primer", "notices", "tools", "quota", "budget",
+    "base_url", "pool", "api_key_file", "env",
 )  # fmt: skip
 QUEUE_KEYS = ("agent", "priority", "quiet", "quota", "max_pending", "description")
 
@@ -823,14 +824,24 @@ class Finding:
         return asdict(self)
 
 
+class AgentRef(BaseModel):
+    """An ``- agent: name`` entry of ``models:``: it borrows that agent's
+    engine as a cascade leg (agents.py, spec 2026-12-07)."""
+
+    model_config = {"extra": "forbid"}
+    agent: str
+
+
 class AgentDoc(BaseModel):
     model_config = {"extra": "forbid"}
     name: str
     harness: str = ""
     model: str = ""
     # The cascade, when the agent names two or more models; empty for a
-    # one-model agent, which uses ``model``.
-    models: list[str] | dict[str, Any] = Field(default_factory=list)
+    # one-model agent, which uses ``model``. An entry is a model name or an
+    # ``agent:`` entry borrowing another agent's engine; a mapping is a free-provider
+    # selector.
+    models: list[str | AgentRef] | dict[str, Any] = Field(default_factory=list)
     effort: str = ""
     permission: str = ""
     priming: str | None = None
@@ -852,6 +863,13 @@ class AgentDoc(BaseModel):
     # The budget: node as the file has it (budgets.py), whatever its shape:
     # a save writes it back unchanged, a wrong one too; None: no budget:.
     budget: Any = None
+    # Its connection (agents.py) as the agent's own map has it, ~ unexpanded:
+    # shown read-only and written back unchanged. env is kept whatever its
+    # shape, like budget; None: no env:.
+    base_url: str = ""
+    pool: str = ""
+    api_key_file: str = ""
+    env: Any = None
 
 
 class QueueDoc(BaseModel):
@@ -941,7 +959,7 @@ def doc_from(data: dict) -> ConfigDoc:
             name=a.name,
             harness=a.harness,
             model=a.model,
-            models=a.model_selector or (list(a.models) if len(a.models) > 1 else []),
+            models=_models_field(a),
             effort=a.effort,
             permission=a.permission,
             priming=a.priming,
@@ -953,6 +971,7 @@ def doc_from(data: dict) -> ConfigDoc:
             tools=_tools_raw(data, a.name),
             quota=_quota_raw((data.get("agents") or {}).get(a.name)),
             budget=_budget_raw((data.get("agents") or {}).get(a.name)),
+            **_connection_raw((data.get("agents") or {}).get(a.name)),
         )
         for a in agents_from(data)
     ]
@@ -1032,6 +1051,18 @@ def _budget_raw(node: object) -> Any:
     if not isinstance(node, dict) or "budget" not in node:
         return None
     return json.loads(json.dumps(cast(dict, node)["budget"], default=str))
+
+
+def _connection_raw(node: object) -> dict:
+    """An agent's connection keys as its own map has them, so a save neither
+    expands the key file's ~ nor drops a connection the reader refuses."""
+    d = cast(dict, node) if isinstance(node, dict) else {}
+    out: dict[str, Any] = {
+        k: str(d[k]) for k in ("base_url", "pool", "api_key_file") if d.get(k)
+    }
+    if "env" in d:
+        out["env"] = json.loads(json.dumps(d["env"], default=str))
+    return out
 
 
 def _mcp_raw(data: dict, name: str) -> list[str]:
@@ -1321,6 +1352,14 @@ def validate(doc: ConfigDoc, extra_mcp: Iterable[str] = ()) -> list[Finding]:
 
     names = [a.name for a in doc.agents]
     servers = {m.name for m in doc.mcp} | set(extra_mcp)
+    # Parse every agent together, so that a leg may find the agent that lends
+    # its engine (spec 2026-12-07).
+    raws = {
+        d.name: d.model_dump(exclude={"name", "models" if not d.models else "model"})
+        for d in doc.agents
+        if d.name.strip()
+    }
+    parsed = {x.name: x for x in agents_from({"agents": raws})}
     for a in doc.agents:
         row = f"agents.{a.name}"
         if not a.name.strip():
@@ -1334,9 +1373,8 @@ def validate(doc: ConfigDoc, extra_mcp: Iterable[str] = ()) -> list[Finding]:
                 f"harness {a.harness!r} is not one of {', '.join(HARNESSES)}",
             )
             continue
-        raw = a.model_dump(exclude={"name", "models" if not a.models else "model"})
-        (agent,) = agents_from({"agents": {a.name: raw}})
-        if agent.error:
+        agent = parsed.get(a.name)
+        if agent is not None and agent.error:
             err(row, row, agent.error)
         elif unknown := [n for n in a.mcp if n not in servers]:
             err(
@@ -1501,7 +1539,13 @@ def _set_agent(node: CommentedMap, a: AgentDoc) -> None:
         _put(holder, "models", dict(a.models))
     elif len(a.models) > 1:
         holder.pop("model", None)
-        _put(holder, "models", list(a.models))
+        written = [m if isinstance(m, str) else {"agent": m.agent} for m in a.models]
+        listed = holder.get("models")
+        if isinstance(listed, list):
+            if list(listed) != written:
+                listed[:] = written  # in place, so the list keeps its style
+        else:
+            holder["models"] = written
     elif isinstance(listed := holder.get("models"), list):
         holder.pop("model", None)
         if list(listed) != [a.model]:
@@ -1549,6 +1593,15 @@ def _set_agent(node: CommentedMap, a: AgentDoc) -> None:
         _put(node, "budget", a.budget)
     else:
         node.pop("budget", None)
+    for k in ("base_url", "pool", "api_key_file"):
+        if getattr(a, k):
+            _put(node, k, getattr(a, k))
+        else:
+            node.pop(k, None)
+    if a.env is not None:
+        _put(node, "env", a.env)
+    else:
+        node.pop("env", None)
     for k, default in SWITCHES.items():
         if getattr(a, k) != default:
             _put(node, k, getattr(a, k))
@@ -1902,3 +1955,13 @@ def accept_version(path: Path, harness: str, version: str) -> None:
         with contextlib.suppress(OSError):
             tmp.unlink(missing_ok=True)
         raise OpError("unwritable", f"{path} cannot be written: {e}") from e
+
+
+def _models_field(a) -> list[str | AgentRef] | dict[str, Any]:
+    """The ``models:`` value an agent writes back: its selector, else its
+    entries as written, else its plain models when there are several."""
+    if a.model_selector:
+        return dict(a.model_selector)
+    if a.entries:
+        return list(a.entries)
+    return list(a.models) if len(a.models) > 1 else []

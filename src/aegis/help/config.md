@@ -75,6 +75,18 @@ Each one has:
   none of the machine's harness config, its priming as the whole prompt, and
   no nudges or notices. `help_read library#product-agents` says what each does.
 
+- `base_url:`, `pool:`, `api_key_file:` and `env:` (optional, Claude Code) run
+  this agent's sessions on an endpoint of its own — another account or a
+  gateway that speaks Anthropic's API — instead of Anthropic. `pool:` is
+  required with `base_url:` and names the account those sessions spend: one
+  aegis meters (`claude`, `opencode-go`, `cursor`), or `none` for one it does
+  not. With `opencode-go` the key is the one the Go gauge reads;
+  `api_key_file:` names a 0600 file of your own. `env:` adds names to the
+  process but may not carry a credential: the key travels in the file or from
+  the pool. A session with a connection never gets the Claude sign-in token,
+  and `isolated:` still decides whether it loads this machine's Claude Code
+  config — `aegis doctor` warns when it does.
+
 The harness can also be written as `provider:` with the harness's name, or as
 a nested `provider:` map whose `name` is the harness and whose other keys are
 the fields. aegis keeps whichever form the file uses.
@@ -86,8 +98,9 @@ the model for one session.
 
 ## Cascades
 
-`models:` gives an agent an ordered list of models, best first, all on the
-agent's harness:
+`models:` gives an agent an ordered list of models, best first. A plain entry
+is a model on the agent's own harness; an `agent: X` entry falls to another
+agent's engine (see [Falling to another agent's engine](#falling-to-another-agents-engine)):
 
 ```yaml
 agents:
@@ -133,9 +146,65 @@ share one account. Cooling is kept in memory by the server: a restart clears it.
 `/model` moves a session within its cascade; a model outside it turns falling
 off for that session, and a handoff from it keeps that model. Codex errors never fall yet.
 
+### Falling to another agent's engine
+
+An entry `- agent: X` in `models:` lends the agent X's engine: X's harness,
+plain models, connection (base URL, API key file and env), `pool` and
+kept harness tools. Everything else stays the agent's own: its priming,
+permission, effort, tools, quota guard, budget, MCP servers and name on the
+record.
+
+```yaml
+agents:
+  surgeon:
+    harness: claude-code
+    base_url: https://api.commandcode.ai/provider
+    pool: commandcode
+    effort: high
+    permission: full
+    models:
+      - claude-sonnet-5-5        # a plain entry: this agent's engine
+      - moonshotai/Kimi-K3
+      - agent: go-sonnet         # go-sonnet's engine and models
+      - agent: opencode          # the opencode harness, with its models
+```
+
+`models:` is split into legs in order: a run of plain entries is a leg on the
+agent's own engine, and each `agent: X` is a leg on X's engine. A model listed
+twice on the same engine keeps its first place, and two adjacent legs on the
+same engine merge into one, so falling between them is a move in place.
+
+Every start skips to the first leg with a free model, as it skips cooling
+models inside a leg. When every model of a leg is cooling or gated, a turn that
+fails falls to the next leg: a different harness or connection cannot switch
+model in place, so the session hands off to a new session on the next engine.
+The transcript says "cascade: <model> failed (<error>); cools until HH:MM. No
+model left on <harness>: handing off to <harness> · <model> (agent <X>).", and
+the handoff rows that follow name the new session. The failed model cannot
+write a brief, so the new session gets the first message of the old one, its
+last turns and an instruction to read the old session with
+`peer_read target=<handle> last=200 tools=true` before it acts. A queue task
+the old session ran follows the new session and completes with its turns. If
+the new session cannot start, the task fails with that reason. A session falls
+only down the list, so two sessions never hand a task back and forth. The
+card's cascade shows the engines left in `next`.
+
+A workflow node does not fall to another engine: when its leg is exhausted it
+records "cascade exhausted" and the node fails as before.
+
+An agent whose entries cannot be followed cannot be spawned, and its error says
+why: X names no agent in the file; X has an error of its own or a model that
+fails its harness; X is the agent itself; the first entry is an `agent:` entry
+(the first entry is the model the agent starts on); an entry is a mapping with
+keys other than `agent`. `aegis doctor` and Settings warn, without blocking,
+when X has `agent:` entries of its own (they are not followed), when X runs on
+the agent's own engine (name its models directly), and when a leg is dropped
+because every model in it repeats an earlier one.
+
+
 On the Settings page an agent's models are a list in the order they are
 tried, each with its Intelligence Index or "unranked", and buttons to move it up or
-down or remove it; the last model cannot be removed. "Add model" offers the
+down or remove it; the last model cannot be removed. An `agent:` entry is one row, "→ X", with its harness as the tooltip; it moves and is removed like a model but is not edited inside, and it cannot be first. "Add model" offers the
 rest of the harness's models, and "Sort by ranking" puts them in the ranking's
 order. Under the list a warning names the first pair out of that order, as
 `aegis doctor` does, and a model that is cooling shows dimmed with "cooling

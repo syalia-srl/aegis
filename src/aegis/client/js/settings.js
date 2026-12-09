@@ -937,7 +937,9 @@ export class Settings {
       ev.stopPropagation();
       if (add.value) set([...list, add.value]);
     });
-    const info = (m) => this.modelInfo(a.harness, m);
+    // An entry is a model string or a borrowed engine, {agent}.
+    const name = (m) => (typeof m === "string" ? m : `agent:${m.agent}`);
+    const info = (m) => (typeof m === "string" ? this.modelInfo(a.harness, m) : undefined);
     // Ranked before unranked, then Intelligence Index down, Coding Index
     // breaking ties: negative when p goes first.
     const key = (m) => ((x) => (x?.intelligence == null ? [0, 0, 0] : [1, x.intelligence, x.coding ?? 0]))(info(m));
@@ -951,11 +953,11 @@ export class Settings {
     const set = (next, focus) => {
       list = next;
       a.models = list.length > 1 ? [...list] : [];
-      a.model = list[0] ?? "";
+      a.model = typeof list[0] === "string" ? list[0] : ""; // the server rejects a head that is no model
       this.touch();
       box.draw();
       // The button pressed is gone with its row: the focus follows the model.
-      if (focus) box.querySelector(`li[data-model="${CSS.escape(focus[0])}"] button[data-a=${focus[1]}]:not(:disabled)`)?.focus();
+      if (focus) box.querySelector(`li[data-model="${CSS.escape(name(focus[0]))}"] button[data-a=${focus[1]}]:not(:disabled)`)?.focus();
     };
     box.clear = () => {
       list = [];
@@ -973,7 +975,7 @@ export class Settings {
           const act = (kind, text, words, to) => {
             const b = button(text, null, () => set(to(), [m, kind]), "set-casc-btn");
             b.dataset.a = kind;
-            b.setAttribute("aria-label", `${words} ${m}`);
+            b.setAttribute("aria-label", `${words} ${name(m)}`);
             return b;
           };
           const swap = (j) => () => {
@@ -987,26 +989,27 @@ export class Settings {
           up.disabled = i === 0;
           down.disabled = i === list.length - 1;
           rm.disabled = list.length === 1; // an agent runs at least one model
+          const lender = typeof m === "string" ? null : this.doc.agents.find((y) => y.name === m.agent);
           const li = h(
             "li",
-            { className: until ? "cool" : "", title: x?.label || m },
+            { className: until ? "cool" : "", title: lender === null ? x?.label || m : lender ? lender.harness : "not in agents" },
             h("span", { className: "i", textContent: i + 1 }),
-            h("span", { className: "m", textContent: until ? `${m} · cooling until ${until}` : m }),
-            h("span", { className: x?.intelligence == null ? "sc none" : "sc", textContent: score(x) }),
+            h("span", { className: "m", textContent: lender === null ? (until ? `${m} · cooling until ${until}` : m) : `→ ${m.agent}` }),
+            h("span", { className: lender === null && x?.intelligence != null ? "sc" : "sc none", textContent: lender === null ? score(x) : "agent" }),
             h("span", { className: "mv" }, up, down, rm),
           );
-          li.dataset.model = m;
+          li.dataset.model = name(m);
           return li;
         }),
       );
       add.options = this.modelOptions(a.harness).filter((o) => !list.includes(o.value));
       add.value = "";
-      sort.hidden = list.length < 2;
+      sort.hidden = list.length < 2 || list.some((m) => typeof m !== "string");
       // The first pair out of ranking order, with both scores.
       let w = "";
       for (let i = 0; i < list.length && !w; i++)
         for (let j = i + 1; j < list.length && !w; j++)
-          if (order(list[j], list[i]) < 0) w = `${list[i]} (${score(info(list[i]))}) is above ${list[j]} (${score(info(list[j]))})`;
+          if (typeof list[i] === "string" && typeof list[j] === "string" && order(list[j], list[i]) < 0) w = `${list[i]} (${score(info(list[i]))}) is above ${list[j]} (${score(info(list[j]))})`;
       warn.textContent = w;
       warn.hidden = !w;
       const m = this.models;
@@ -1181,7 +1184,7 @@ export class Settings {
       this.draw();
     }, "link danger");
     const fold = h("details", { className: "set-priming", open: !!a.priming }, h("summary", { textContent: a.priming ? "Priming" : "Add a priming" }), priming);
-    card.append(name, h("div", { className: "picks" }, harness, effort, permission), casc, description, h("div", { className: "set-card-foot" }, fold, this.keepFold(a), this.mcpFold(a), this.scopeFold(a), this.quotaFold(a.quota, "agents.*.quota"), this.budgetFold(a), this.productFold(a), this.exitFold(a), star, del));
+    card.append(name, h("div", { className: "picks" }, harness, effort, permission), casc, description, h("div", { className: "set-card-foot" }, fold, this.keepFold(a), this.mcpFold(a), this.scopeFold(a), this.quotaFold(a.quota, "agents.*.quota"), this.budgetFold(a), this.connectionFold(a), this.productFold(a), this.exitFold(a), star, del));
     if (isDefault) card.classList.add("is-default");
     return card;
   }
@@ -1286,6 +1289,21 @@ export class Settings {
     });
     const fold = h("details", { className: "set-priming set-budget" }, h("summary", { textContent: "Budget" }), ...lines, h("p", { className: "set-none", textContent: "Past a cap its sessions are told to finish, and no turn a person did not start runs until the cap has room. Edit budget: in .aegis.yaml; help: config, Budget an agent." }));
     fold.dataset.key = "agents.*.budget";
+    return fold;
+  }
+
+  // A claude-code agent's connection (agents.py): the endpoint, the pool it
+  // is metered on, its key file and its env, shown as the file has them; a
+  // save writes them back unchanged. They are edited in .aegis.yaml.
+  connectionFold(a) {
+    const keys = ["base_url", "pool", "api_key_file"].filter((k) => a[k]);
+    const env = a.env != null && typeof a.env === "object" && !Array.isArray(a.env) ? Object.entries(a.env) : null;
+    if (!keys.length && a.env == null) return null;
+    const lines = keys.map((k) => h("div", { className: "kv" }, h("span", { textContent: k }), h("span", { textContent: a[k] })));
+    if (env) lines.push(...env.map(([k, v]) => h("div", { className: "kv" }, h("span", { textContent: `env ${k}` }), h("span", { textContent: String(v) }))));
+    else if (a.env != null) lines.push(h("div", { className: "kv" }, h("span", { textContent: "env invalid" }), h("span", { textContent: JSON.stringify(a.env) })));
+    const fold = h("details", { className: "set-priming set-connection" }, h("summary", { textContent: "Connection" }), ...lines, h("p", { className: "set-none", textContent: "Claude Code runs against this endpoint instead of Anthropic, metered on the pool. Edit base_url, pool, api_key_file and env in .aegis.yaml; help: config." }));
+    fold.dataset.key = "agents.*.base_url agents.*.pool agents.*.api_key_file agents.*.env";
     return fold;
   }
 

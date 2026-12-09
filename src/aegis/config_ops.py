@@ -15,9 +15,11 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 
+from .cascade import cooling_owner
 from .config import AgentDoc, ConfigDoc, McpDoc, mcp_raw, stamp_from, write
 from . import mcp_servers
 from .ops import OpError
+from .quota_gate import pool_for
 from . import service
 from .doctor import Found, detect, doctor, propose
 from .agents import agents_from
@@ -28,6 +30,16 @@ if TYPE_CHECKING:
     from .app import App
 
 DETECT_TTL_S = 60.0
+
+
+def _draws_on(agent, model: str) -> tuple[str, str | None]:
+    """The cooling keys an agent's sessions on ``model`` draw on: its
+    connection's endpoint, else its harness, and its pool. A catalogue row
+    and a session read the same keys."""
+    return (
+        cooling_owner(agent.harness, agent.base_url or None),
+        pool_for(agent.harness, model),
+    )
 
 
 class CatalogParams(BaseModel):
@@ -264,7 +276,11 @@ def register_config_ops(app: App) -> None:
         a = p.agent
         if isinstance(a.models, list) and len(a.models) == 1:
             a = a.model_copy(update={"model": a.models[0], "models": []})
-        selection = a.models or ([a.model] if a.model else [])
+        selection: list[str] | dict = (
+            a.models
+            if isinstance(a.models, dict)
+            else [m for m in a.models if isinstance(m, str)]
+        ) or ([a.model] if a.model else [])
         await preview_models(PreviewParams(harness=a.harness, models=selection), caller)
         doc = app.config.current().doc.model_copy(deep=True)
         old = next(
@@ -413,12 +429,18 @@ def register_config_ops(app: App) -> None:
                     for v in (m.value, m.resolved)
                     if v in a.models
                 ]
+                names = {u["agent"] for u in used}
                 rows.append(
                     {
                         "harness": f.harness,
                         **m.wire(),
                         "used_by": list({u["agent"]: u for u in used}.values()),
-                        "cooling_until": app.cooling.until(f.harness, m.value, now),
+                        "cooling_until": app.cooling.latest(
+                            f.harness,
+                            [v for v in (m.value, m.resolved) if v],
+                            now,
+                            [_draws_on(a, m.value) for a in agents if a.name in names],
+                        ),
                     }
                 )
         rows.sort(

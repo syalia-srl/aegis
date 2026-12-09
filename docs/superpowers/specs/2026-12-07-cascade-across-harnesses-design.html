@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>aegis · spec · A cascade that crosses harnesses</title>
+<style>
+/* The house theme of docs/superpowers/specs/2026-11-15-agent-scopes-and-quota-guards-design.html,
+   without its embedded @font-face blocks: the font stacks fall back to system fonts. */
+:root{
+  --bg:#11100e;--chrome:#0b0a09;--side:#0d0c0b;--surface:#191814;--raised:#1d1b17;--rule:#2a2721;
+  --ink:#dcd9cf;--strong:#f1ede2;--muted:#8a867b;--faint:#6f6b62;
+  --accent:#e0a872;--accent-soft:rgba(224,168,114,.16);--on-accent:#1a140d;
+  --ok:#9db07e;--err:#d9806f;--err-bg:#221512;--warn:#e0a872;--comms:#9fb4d0;
+  --font-ui:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --font-prose:'SS4',Georgia,serif;
+  --font-mono:'JBM',ui-monospace,Menlo,monospace;
+  --r:6px;--r-lg:10px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:56px}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-ui);font-size:14px;line-height:1.5}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+code{font-family:var(--font-mono);font-size:.86em;background:var(--raised);border:1px solid var(--rule);border-radius:4px;padding:0 4px;color:var(--strong)}
+.chrome{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:14px;height:40px;padding:0 18px;background:var(--chrome);border-bottom:1px solid var(--rule);font-family:var(--font-mono);font-size:12px;color:var(--muted)}
+.chrome .tab{height:100%;display:flex;align-items:center;padding:0 14px;background:var(--bg);color:var(--strong);box-shadow:inset 0 2px 0 var(--accent)}
+.chrome .st{margin-left:auto;display:flex;gap:10px}
+.pill{font-family:var(--font-mono);font-size:11px;border:1px solid var(--rule);border-radius:999px;padding:1px 9px;color:var(--muted);white-space:nowrap}
+.pill.acc{color:var(--accent);border-color:#5a4430}
+.wrap{display:grid;grid-template-columns:220px minmax(0,1fr);max-width:1180px;margin:0 auto}
+nav.toc{position:sticky;top:40px;align-self:start;height:calc(100vh - 40px);overflow:auto;padding:28px 10px 28px 18px;font-family:var(--font-mono);font-size:11.5px;border-right:1px solid var(--rule)}
+nav.toc a{display:block;padding:4px 8px;margin:1px 0;border-radius:var(--r);color:var(--muted)}
+nav.toc a:hover{background:var(--raised);color:var(--strong);text-decoration:none}
+nav.toc a.on{color:var(--strong);background:var(--raised);box-shadow:inset 2px 0 0 var(--accent)}
+nav.toc .sub{padding-left:20px;font-size:11px}
+main{padding:34px 46px 120px;min-width:0}
+@media (max-width:860px){.wrap{grid-template-columns:1fr}nav.toc{display:none}main{padding:24px 18px 80px}}
+h1{font-family:var(--font-mono);font-weight:500;font-size:22px;color:var(--strong);margin:0 0 6px;letter-spacing:-.01em}
+.lede{font-family:var(--font-prose);font-size:18px;color:var(--ink);max-width:70ch;margin:14px 0 0;line-height:1.55}
+h2{font-family:var(--font-mono);font-weight:500;font-size:15px;color:var(--strong);margin:56px 0 14px;padding-top:14px;border-top:1px solid var(--rule)}
+h2 .n{color:var(--accent);margin-right:10px}
+h3{font-family:var(--font-mono);font-weight:500;font-size:13px;color:var(--accent);margin:32px 0 8px}
+p,li{font-family:var(--font-prose);font-size:16px;line-height:1.6;max-width:72ch}
+li{margin:4px 0}
+.meta{font-family:var(--font-mono);font-size:11.5px;color:var(--faint);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.trio{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin:22px 0}
+@media (max-width:900px){.trio{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-lg);padding:16px 18px}
+.card h4{margin:0 0 6px;font-family:var(--font-mono);font-weight:500;font-size:12.5px;color:var(--strong)}
+.card p{font-size:14.5px;margin:6px 0 0}
+.stats{display:flex;gap:26px;margin:22px 0 4px;flex-wrap:wrap}
+.stat .v{font-family:var(--font-mono);font-size:26px;color:var(--strong)}
+.stat .k{font-family:var(--font-mono);font-size:11px;color:var(--faint);max-width:26ch}
+.tbl{width:100%;border-collapse:collapse;margin:14px 0;font-size:13px}
+.tbl th{text-align:left;font-family:var(--font-mono);font-weight:500;font-size:11px;color:var(--faint);padding:7px 10px;border-bottom:1px solid var(--rule)}
+.tbl td{padding:9px 10px;border-bottom:1px solid var(--rule);vertical-align:top;color:var(--ink)}
+.tbl td:first-child{color:var(--strong);font-family:var(--font-mono);font-size:12px;white-space:nowrap}
+.tbl .why{color:var(--muted)}
+.who{font-family:var(--font-mono);font-size:10.5px;color:var(--accent)}
+.who.q{color:var(--comms)}
+.who.u{color:var(--err)}
+pre{font-family:var(--font-mono);font-size:12px;line-height:1.55;background:var(--chrome);border:1px solid var(--rule);border-radius:var(--r);padding:12px 14px;overflow:auto;color:var(--ink);margin:12px 0}
+pre .c{color:var(--faint)}
+.notice{margin:6px 0;border-left:2px solid var(--warn);background:var(--accent-soft);border-radius:0 var(--r) var(--r) 0;padding:8px 12px;font-family:var(--font-mono);font-size:11.5px;color:var(--strong);overflow-wrap:anywhere;white-space:pre-wrap}
+.notice .lbl{color:var(--accent);font-size:10.5px;display:block;margin-bottom:3px}
+.notice.err{border-left-color:var(--err);background:var(--err-bg)}
+.notice.err .lbl{color:var(--err)}
+.notice.ok{border-left-color:var(--ok);background:rgba(157,176,126,.1)}
+.notice.ok .lbl{color:var(--ok)}
+@media (max-width:640px){
+  .chrome .st .pill:not(.acc){display:none}
+  .chrome{gap:8px;padding:0 10px}
+  .chrome .tab{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;padding:0 8px}
+  .chrome .st{min-width:0}
+  .chrome .st .pill{overflow:hidden;text-overflow:ellipsis;max-width:40vw}
+  .tbl thead{display:none}
+  .tbl,.tbl tbody,.tbl tr,.tbl td{display:block;width:auto}
+  .tbl tr{padding:10px 0;border-bottom:1px solid var(--rule)}
+  .tbl td{border:0;padding:2px 0}
+  .tbl td:first-child{white-space:normal;margin-bottom:2px}
+  code{overflow-wrap:anywhere}
+  svg{max-width:100%;height:auto}
+}
+</style>
+<body>
+
+<div class="chrome">
+  <span>aegis</span>
+  <span class="tab">spec · A cascade that crosses harnesses</span>
+  <span class="st"><span class="pill acc">implemented · PR pending</span><span class="pill">2026-12-07</span><span class="pill">refs #472 · #1113 · #874 · #1019</span></span>
+</div>
+
+<div class="wrap">
+<nav class="toc" id="toc">
+  <a href="#delivers">What this delivers</a>
+  <a href="#today">What aegis does today</a>
+  <a href="#decisions">Decisions</a>
+  <a href="#yaml">In .aegis.yaml</a>
+  <a class="sub" href="#yaml-legs">Legs</a>
+  <a class="sub" href="#yaml-borrow">What a leg borrows</a>
+  <a class="sub" href="#yaml-errors">Errors and warnings</a>
+  <a class="sub" href="#yaml-write">Settings and the file</a>
+  <a href="#spec">The spec of a session</a>
+  <a href="#start">At start</a>
+  <a href="#fall">Falling to another engine</a>
+  <a class="sub" href="#fall-flow">The flow</a>
+  <a class="sub" href="#fall-opening">The first message</a>
+  <a class="sub" href="#fall-queue">A queue task follows</a>
+  <a href="#cooling">Cooling by endpoint</a>
+  <a href="#sees">What the person sees</a>
+  <a href="#errors">When it cannot fall</a>
+  <a href="#testing">Testing</a>
+  <a href="#delivery">Delivery</a>
+  <a href="#open">Non-goals and open questions</a>
+</nav>
+
+<main>
+<h1>A cascade that crosses harnesses: fallbacks on another agent's engine</h1>
+<div class="meta"><span>docs/superpowers/specs/2026-12-07-cascade-across-harnesses-design.html</span><span>·</span><span>proposed, not started</span><span>·</span><span>written against pool-connection 69a882f</span></div>
+<p class="lede">An agent's <code>models:</code> is a cascade, and every model in it runs on the agent's one harness and its one connection. The 2026-10-18 cascade spec left crossing harnesses out because a conversation cannot move from Claude Code to OpenCode. That same spec says that when the Claude subscription runs out, "only a model on another harness could help, which a cascade cannot hold". Since #1113, the same is true of an agent on a connection: when Command Code's pool runs out, its cascade has nowhere to go, even though OpenCode Go is one agent away. This spec lets a cascade entry name another agent, <code>- agent: go-sonnet</code>, and borrow its engine: harness, models, connection and pool. A session keeps falling in place while the next model shares its engine. When the next model needs another engine, aegis hands the session off to a new one on that engine, with the same role. Plain <code>models:</code> lists mean what they mean today.</p>
+
+<h2 id="delivers"><span class="n">01</span>What this delivers</h2>
+<div class="trio">
+  <div class="card"><h4>One new entry form</h4><p><code>- agent: X</code> in <code>models:</code> appends X's models, run on X's harness and connection and metered on X's pool. Everything else about the session (priming, permission, effort, scope, guard, budget, MCP servers, switches) stays the agent's own. One level only: X's own <code>agent:</code> entries are not followed, so there is no loop to detect.</p></div>
+  <div class="card"><h4>Start on the first free engine</h4><p>Every start (a tab, <code>session_spawn</code>, a queue worker, a handoff, a schedule) walks the legs in order and starts on the first model that is neither cooling nor gated, on whichever engine it is. A queue on a spent Command Code account starts its worker on OpenCode Go and never fails a turn to find out.</p></div>
+  <div class="card"><h4>Fall mid-turn by handoff</h4><p>When a failed turn exhausts the current leg, the session hands off to a new session on the next free leg. The handoff carries the first message, the last turns, and an instruction to <code>peer_read</code> the old session for anything missing. A queue task moves with it and completes with the new session's answer.</p></div>
+</div>
+
+<h2 id="today"><span class="n">02</span>What aegis does today</h2>
+<ul>
+  <li><code>agents.py:16</code>: "Every model of a cascade runs on the agent's harness." <code>resolve()</code> (<code>agents.py:452</code>) drops the cascade when a spawn overrides the model or the harness, and keeps the connection for every model of the cascade ("every model of a cascade runs on the one account").</li>
+  <li><code>App.start_spec</code> (<code>app.py:1318</code>) calls <code>cascade.pick</code> over <code>spec.cascade</code>, with the cooling owner and pool of the one spec.</li>
+  <li><code>Session._cascade</code> (<code>session.py:1781</code>) asks <code>App.cascade_next</code> on a failed turn. It either moves the model in place (<code>configure(model=…)</code>, then <code>CONTINUE_PROMPT</code>) or records <code>cascade_exhausted</code>.</li>
+  <li>A handoff (<code>_start_handoff</code>, <code>app.py:2803</code>) starts a session from any agent, carries wakers (<code>registry.carry</code>, #1019) and archives the old session when the new one ends its first turn. An agent's own handoff waits for its turn to end (<code>mark_handoff_pending</code> → <code>start_pending_handoff</code>, #874).</li>
+  <li><code>queues.move</code> (<code>queues.py:323</code>) moves the tasks a session <em>enqueued</em>, but not the task it <em>works</em>: <code>t.worker</code> stays the old log id. <code>queues.turn_ended</code> completes a worker's task when its turn ends and <code>registry.finished</code> holds. A pending handoff does not hold it.</li>
+  <li><code>_cooling_owner</code> (<code>app.py:482</code>) is still <code>cooling_owner(spec.harness, None)</code>; its docstring says "a spec carries no connection yet". Since #1115 it does. Two connections that serve the same model id therefore share one model-fall key.</li>
+</ul>
+
+<h2 id="decisions"><span class="n">03</span>Decisions</h2>
+<p>A <span class="who">decided</span> tag marks what the person asking for this settled before the spec. A <span class="who q">proposed</span> tag marks the author's proposal, open to the maintainer.</p>
+<table class="tbl">
+<thead><tr><th>Decision</th><th>Choice</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Any change of engine is a handoff <span class="who">decided</span></td><td>Same engine: move the model in place, as today. Another harness, or the same harness on another connection: hand off to a new session.</td><td class="why">One rule, and it reuses a path that already carries wakers, groups and archiving. Resuming Claude Code on another endpoint (<code>--resume</code> with a new <code>ANTHROPIC_BASE_URL</code>) would keep the whole context, but it means restarting a live process with a different environment, and thinking-block signatures may not survive the change of provider. It is left for later (<a href="#open">open question 1</a>).</td></tr>
+<tr><td>The entry names an agent, which lends its engine <span class="who">decided</span></td><td><code>- agent: X</code> borrows X's harness, models, connection, pool and <code>keep_harness_tools</code>. The role stays the agent's own.</td><td class="why">The connection already lives on agents, key file and all. Naming it again inline would copy <code>base_url</code> and <code>pool</code> into every cascade that uses it. A <code>surgeon</code> on OpenCode Go is still a <code>surgeon</code>.</td></tr>
+<tr><td>X's whole list <span class="who">decided</span></td><td>The entry appends every plain model X names, in X's order. X's <code>agent:</code> entries are ignored, with a warning.</td><td class="why">The YAML stays short. One level means a cascade can never loop.</td></tr>
+<tr><td>The head is the agent's own <span class="who q">proposed</span></td><td>The first entry of <code>models:</code> must be a plain model.</td><td class="why"><code>model</code> stays the cascade's head, so the card, the catalogue's "used by", the Settings row and every consumer of <code>Agent.model</code> are unchanged.</td></tr>
+<tr><td>Workflow nodes stay in place <span class="who q">proposed</span></td><td>A session that is a workflow node never falls across engines. It exhausts its leg as today.</td><td class="why">A node's session is tracked by the run (<code>workflows.owner</code>), not by the queue. Following a handoff there is its own change.</td></tr>
+<tr><td>Local agents only <span class="who q">proposed</span></td><td><code>agent:</code> names an agent of this server.</td><td class="why">A far handoff archives the old session at once and cannot be read back with <code>peer_read</code> (<code>HANDOFF_HEAD_FAR</code>). That loses the only way to recover what the brief misses.</td></tr>
+</tbody>
+</table>
+
+<h2 id="yaml"><span class="n">04</span>In .aegis.yaml</h2>
+<pre>agents:
+  surgeon:
+    harness: claude-code
+    base_url: https://api.commandcode.ai/provider
+    pool: commandcode
+    effort: high
+    permission: full
+    models:
+      - claude-sonnet-5-5        <span class="c"># a plain entry: this agent's engine, as today</span>
+      - moonshotai/Kimi-K3
+      - agent: go-sonnet         <span class="c"># go-sonnet's engine: claude-code on OpenCode Go</span>
+      - agent: opencode          <span class="c"># the opencode harness, with its four models</span></pre>
+
+<h3 id="yaml-legs">Legs</h3>
+<p>Loading an agent splits <code>models:</code> into <b>legs</b>, in order. A leg is the models that run on one engine. An engine is the tuple (harness, <code>base_url</code>, <code>api_key_file</code>, <code>env</code>, pool). A run of plain entries is a leg on the agent's own engine, and each <code>agent: X</code> is a leg on X's engine with X's plain models. For <code>surgeon</code> above:</p>
+<table class="tbl">
+<thead><tr><th>Leg</th><th>Engine</th><th>Models</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>claude-code · commandcode</td><td><code>claude-sonnet-5-5</code>, <code>moonshotai/Kimi-K3</code></td></tr>
+<tr><td>1</td><td>claude-code · opencode-go (via <code>go-sonnet</code>)</td><td><code>deepseek-v4.1-flash</code></td></tr>
+<tr><td>2</td><td>opencode (via <code>opencode</code>)</td><td><code>opencode-go/deepseek-v4.1-flash</code>, <code>opencode-go/hy4-flash</code>, <code>opencode-go/mimo-v2.6-flash</code>, <code>opencode-go/glm-5.3-flash</code></td></tr>
+</tbody>
+</table>
+<ul>
+  <li>A pair (engine, model) listed twice keeps its first place and joins <code>repeated</code>, as a repeated plain model does today. A leg the dedupe leaves empty is dropped.</li>
+  <li>Two adjacent legs on an equal engine merge into one. Falling between them is then a move in place, not a handoff.</li>
+  <li>Plain entries after an <code>agent:</code> entry form a new leg on the agent's own engine. That is allowed: a later leg may go back to the own engine on other models.</li>
+  <li><code>Agent.models</code> keeps its meaning for every consumer that reads it today: the agent's own plain models, in order. The legs are a new field, <code>Agent.legs</code>, filled in a second pass after every agent is parsed, because a leg reads another agent.</li>
+</ul>
+
+<h3 id="yaml-borrow">What a leg borrows</h3>
+<table class="tbl">
+<thead><tr><th>From X</th><th>Stays the agent's own</th></tr></thead>
+<tbody>
+<tr><td><code>harness</code>, its plain models, <code>base_url</code>, <code>api_key_file</code>, <code>env</code>, <code>pool</code>, <code>keep_harness_tools</code> (it names harness tools)</td><td><code>priming</code>, <code>permission</code>, <code>effort</code>, <code>tools</code> and its scope, <code>quota</code> guard, <code>budget</code>, <code>mcp</code>, <code>exit</code>, the switches (<code>harness_tools</code>, <code>isolated</code>, <code>primer</code>, <code>notices</code>), the <code>agent</code> name on the record</td></tr>
+</tbody>
+</table>
+
+<h3 id="yaml-errors">Errors and warnings</h3>
+<p>An error makes the agent unspawnable, with its <code>error</code> line, and leaves the others alone, as every agent error does today.</p>
+<ul>
+  <li><b>Error:</b> X names no agent in the file; X has an error of its own; X is the agent itself; the first entry is an <code>agent:</code> entry; an entry is a mapping with keys other than <code>agent</code>; a borrowed model fails its harness's model check (<code>_model_error</code>).</li>
+  <li><b>Warning</b> (doctor and the Settings row): X has <code>agent:</code> entries, which are ignored; a leg was dropped because every model in it was repeated; X runs on the agent's own engine (name its models directly).</li>
+</ul>
+
+<h3 id="yaml-write">Settings and the file</h3>
+<p><code>AgentDoc.models</code> becomes <code>list[str | AgentRef]</code>, where <code>AgentRef</code> is <code>{agent: str}</code> with extra keys forbidden. Saving from Settings writes the entries back in their order, mappings included. Today's writer (<code>config.py:1459</code>) writes <code>list(a.models)</code> and would drop every <code>agent:</code> entry. This is the one place where the change could break a file that works, so it gets a round-trip test. The Settings cascade editor shows an <code>agent:</code> entry as one row, "→ go-sonnet · claude-code · opencode-go · 1 model", which can be moved and removed but not edited inside. Adding one from Settings is <a href="#open">open question 3</a>; the YAML is enough for the first version.</p>
+
+<h2 id="spec"><span class="n">05</span>The spec of a session</h2>
+<p><code>SpawnSpec.cascade</code> keeps its meaning: the models of the <b>current</b> leg, so every reader of it (the in-place fall, <code>_cascade_meta</code>, <code>/model</code> completion, <code>queues.guard_gate</code>) keeps working unchanged. One field is added:</p>
+<pre>@dataclass(frozen=True)
+class Leg:                      <span class="c"># session.py, beside Connection</span>
+    agent: str                  <span class="c"># the agent that lends the engine</span>
+    harness: str
+    models: tuple[str, ...]
+    connection: Connection | None
+    pool: str | None
+    keep_harness_tools: tuple[str, ...] = ()
+
+SpawnSpec.fallbacks: tuple[Leg, ...] = ()   <span class="c"># the legs after the current one</span></pre>
+<ul>
+  <li><code>record()</code> writes <code>"fallbacks"</code> only when it is not empty, and <code>from_record</code> reads it, with a missing key as <code>()</code>. A record from before this change, and every record of an agent without <code>agent:</code> entries, is byte-for-byte what it is today. An older build reading a newer record ignores the key, as <code>from_record</code> ignores every key it does not name.</li>
+  <li>A leg on the agent's own engine is a <code>Leg</code> too, with <code>agent</code> set to the agent itself.</li>
+  <li><code>resolve()</code>: an override of the model or the harness drops <code>fallbacks</code> along with <code>cascade</code>. A model chosen by hand runs alone, as today.</li>
+</ul>
+
+<h2 id="start"><span class="n">06</span>At start</h2>
+<p><code>App.start_spec</code> walks the legs in order: the spec's own <code>cascade</code> first, then each of <code>fallbacks</code>. For each leg it builds the leg's spec, <code>with_leg(spec, leg)</code>. That replaces <code>harness</code>, <code>connection</code>, <code>pool</code>, <code>keep_harness_tools</code> and <code>cascade</code>, and sets <code>fallbacks</code> to the legs after it. It then calls today's <code>pick(…, -1, …)</code> with that spec's cooling owner, pool and gate. The first model found decides the spec that starts. When none is found, the <code>closed</code> answer names the earliest time any leg is free again, as <code>pick</code> does today for one leg.</p>
+<p><code>queues.guard_gate</code> asks the guards over every model of every leg, each under its own leg's spec. A queue whose worker can still start somewhere stays open.</p>
+
+<h2 id="fall"><span class="n">07</span>Falling to another engine</h2>
+<h3 id="fall-flow">The flow</h3>
+<ol>
+  <li>A turn fails. <code>classify</code>, <code>cool</code> and <code>pick</code> over the current leg run as today. A model found there is a move in place, exactly as today.</li>
+  <li>The leg is exhausted. If the session is a workflow node, or <code>fallbacks</code> is empty, it records <code>cascade_exhausted</code> as today. Otherwise <code>cascade_next</code> picks over <code>fallbacks</code> in order, as <a href="#start">at start</a>, with the gate of the session's owner. It returns a third kind of answer, a <code>Leg</code> and a model, besides "this model" and "none".</li>
+  <li>The session records <code>{"kind": "cascade_handoff", "from": model, "harness": old harness, "to_agent": leg.agent, "to_harness": leg.harness, "to": model, "error": text, "until": cool end}</code>. It marks the handoff pending, <code>mark_handoff_pending({"cascade": {"leg": index, "model": model, "error": text}})</code>, and sets <code>cascade_handoff</code> so that its queue task waits for the new session (<a href="#fall-queue">below</a>). The failed turn then ends as a failed turn ends today.</li>
+  <li><code>registry.turn_ended</code> calls <code>start_pending_handoff</code> as for any pending handoff. When the pending params carry <code>cascade</code>, it builds the new spec with <code>with_leg(old.spec, old.spec.fallbacks[index])</code> and <code>model</code>, instead of <code>_handoff_spec</code>. The tail of <code>_start_handoff</code> is shared: <code>continues</code>, group, <code>start_spec(guarded=False)</code>, <code>reg.spawn</code>, <code>carry</code>, the settings that follow, the <code>handoff_to</code> and <code>handoff_from</code> lines, and the first message. <code>_start_handoff</code> gains <code>spec: SpawnSpec | None = None</code> to take a spec already built.</li>
+  <li>The new session's <code>fallbacks</code> are only the legs after the one it runs. A fall only goes down the list, so two sessions can never hand a task back and forth.</li>
+</ol>
+<p>The permission check in <code>_start_handoff</code> (<code>capped</code>) passes, because the new spec keeps the old permission.</p>
+
+<h3 id="fall-opening">The first message</h3>
+<p>The model that failed cannot write a brief, so the new session gets the next best things. <code>handoff_opening</code> gains <code>first</code>, the session's first user message (the task), truncated to <code>SPAWN_TAIL_CHARS</code>. It is included when <code>spawn_tail</code> left it out: <code>spawn_tail</code> keeps the last three user turns, and each in-place fall adds one (<code>CONTINUE_PROMPT</code>), so a long worker can lose its task from the tail. The instruction is a new constant:</p>
+<pre>CASCADE_HANDOFF = (
+    "The previous model, {from_model} on {from_harness}, failed with: {error}. "
+    "No model on that engine is free, so this session continues the task on "
+    "{harness}/{model}. {handle} could not write you a brief: what follows is "
+    "its first message and its last turns. If anything you need is missing "
+    "(what was decided, which files changed, what was already tried or "
+    "failed), read it with peer_read target={handle} last=200 tools=true "
+    "before you act, and do not redo work it already did. Then continue the "
+    "task from where it stopped."
+)</pre>
+<p>The message is ordered as <code>handoff_opening</code> orders it today: head, adopted children, carried wakers, first message, tail, and last the instruction above. The agent reads the instruction last. <code>HANDOFF_HEAD</code> already says the old session can be read after it is archived. The instruction adds when to read it and what to look for.</p>
+
+<h3 id="fall-queue">A queue task follows</h3>
+<p>When the cascade handoff is marked, the new session does not exist yet, so the task cannot move then. Instead the session sets a flag, <code>Session.cascade_handoff = True</code>, which <code>call_off_pending</code> clears. <code>queues.turn_ended</code> returns early for a session with the flag set, so the failed turn does not complete the task with the error, whatever order the turn-ended handlers run in. Queues gain <code>move_worker(old, new)</code>, which sets <code>t.worker = new</code> on the task <code>old</code> runs and logs <code>moved</code>. <code>_start_handoff</code> calls it right after <code>reg.spawn</code> when the spec came from a cascade, next to <code>carry</code>. From then on the new session's turns complete the task, as any worker's do. If the start is called off, or the new session does not take its first message, the task is still on <code>old</code> (or is moved back with <code>move_worker(new, old)</code> on the path that already calls <code>carry(new, old)</code>), and it fails at once with the reason, because nothing else would end it.</p>
+<p>Ordinary handoffs of a worker keep today's behaviour. Whether they should also move <code>t.worker</code> is <a href="#open">open question 4</a>.</p>
+
+<h2 id="cooling"><span class="n">08</span>Cooling by endpoint</h2>
+<p><code>_cooling_owner(spec)</code> becomes <code>cooling_owner(spec.harness, spec.connection.base_url if spec.connection else None)</code>, as <code>cascade.cooling_owner</code>'s docstring already promises. Without this, a rate limit on Command Code's <code>claude-sonnet-5-5</code> would cool the same id on the person's own Claude sign-in, and a cascade across them would skip a model that is free. This is the only change to <code>cascade.py</code>'s callers outside the legs. Pool falls already key by pool (#1113).</p>
+
+<h2 id="sees"><span class="n">09</span>What the person sees</h2>
+<ul>
+  <li><code>_cascade_meta</code> gains <code>"next": [{"agent", "harness", "pool", "models"}]</code> for the remaining legs. <code>session_list</code> and the card show where the session would go next.</li>
+  <li>The transcript folds <code>cascade_handoff</code> into one row: "cascade · Kimi-K3 failed (usage limit) → handed off to <code>surgeon-2</code> on claude-code · opencode-go / deepseek-v4.1-flash". <code>transcript/entries.py:877</code> already folds the cascade kinds, and this is one more.</li>
+  <li>Both tabs get the handoff lines that exist today (<code>handoff_to</code> / <code>handoff_from</code>), so the person can follow the work to the new tab.</li>
+  <li><code>aegis doctor</code> lists each agent's legs ("surgeon: 3 legs · commandcode → opencode-go → opencode") and the warnings from <a href="#yaml-errors">04</a>.</li>
+  <li>The help page <code>config.md</code> (agents, cascade) documents the entry. The changelog fragment points at it.</li>
+</ul>
+
+<h2 id="errors"><span class="n">10</span>When it cannot fall</h2>
+<table class="tbl">
+<thead><tr><th>Case</th><th>What happens</th></tr></thead>
+<tbody>
+<tr><td>Every leg cooling or gated</td><td><code>cascade_exhausted</code> with the earliest reopen time, as today.</td></tr>
+<tr><td>The new session does not start (gate closed by now, harness binary missing, spawn error)</td><td><code>call_off_pending</code> gives the session back and says why, as for any pending handoff. The session records <code>cascade_exhausted</code> with the reason, and its queue task, if it has one, fails with that reason. A task is never lost silently.</td></tr>
+<tr><td>The new session does not take its first message</td><td><code>_start_handoff</code>'s existing path: carried wakers go back to the old session, and the error is reported. The task fails with it.</td></tr>
+<tr><td>A person stops or interrupts during the fall</td><td>No handoff is marked. An interrupt never classifies as a fall (<code>_STAY</code>), and <code>_cascade</code> already returns early while interrupting.</td></tr>
+<tr><td>The agent's file changes between spawn and fall</td><td>The legs were copied into the spec at spawn, as the connection is. The fall uses what the session started with.</td></tr>
+</tbody>
+</table>
+
+<h2 id="testing"><span class="n">11</span>Testing</h2>
+<table class="tbl">
+<thead><tr><th>What</th><th>Where</th></tr></thead>
+<tbody>
+<tr><td>Legs from <code>models:</code>: order, merge of adjacent equal engines, dedupe by (engine, model), every error and warning of <a href="#yaml-errors">04</a></td><td><code>tests/test_agent_config.py</code></td></tr>
+<tr><td>Regression: an agent with plain <code>models:</code> resolves to the same <code>SpawnSpec</code> and the same record as before</td><td><code>tests/test_agent_config.py</code>, <code>tests/test_session.py</code></td></tr>
+<tr><td>Round trip: load and save from Settings keeps the <code>agent:</code> entries in place</td><td><code>tests/test_config_write.py</code>, <code>tests/test_config_coverage.py</code></td></tr>
+<tr><td><code>record</code> / <code>from_record</code> with and without <code>fallbacks</code></td><td><code>tests/test_session.py</code></td></tr>
+<tr><td><code>start_spec</code> starts on leg 1 when leg 0 is cooling or gated; closed when all are; <code>guard_gate</code> open while one leg can start</td><td><code>tests/test_cascade_app.py</code>, <code>tests/test_queues*.py</code></td></tr>
+<tr><td>Cooling owner is the endpoint for a connection spec</td><td><code>tests/test_cascade_app.py</code></td></tr>
+<tr><td>Fake harness: a 429 on the last model of leg 0 records <code>cascade_handoff</code>; the new session runs leg 1's engine with the old priming and permission; its first message holds the task, the tail and <code>CASCADE_HANDOFF</code></td><td><code>tests/test_cascade_app.py</code> with <code>tests/fake_claude.py</code></td></tr>
+<tr><td>A queue task follows the fall and completes with the new worker's answer; a called-off start fails the task with its reason</td><td><code>tests/test_queues*.py</code></td></tr>
+<tr><td>A workflow node exhausts in place</td><td><code>tests/test_workflows*.py</code></td></tr>
+</tbody>
+</table>
+<p>Per AGENTS.md, it is also exercised against an <code>aegis serve</code> started after the change. Use an agent whose first leg is a connection agent with one model the gateway does not serve, which fails with a model-not-found error and falls. Its second leg is another engine. Check that the fall lands there, with the task and the <code>peer_read</code> instruction in the new session's first message.</p>
+
+<h2 id="delivery"><span class="n">12</span>Delivery</h2>
+<ul>
+  <li>An issue on <code>syalia-srl/aegis</code>: it reopens the "cascades that cross harnesses" non-goal of #472 with the case above and this spec's handoff answer.</li>
+  <li>One PR from branch <code>cascade-cross-harness</code>, stacked on <code>pool-connection</code> (#1115), because legs borrow connections. If #1115 is not merged first, the PR's base is that branch.</li>
+  <li>A changelog fragment, <code>changelog.d/&lt;issue&gt;-cascade-across-harnesses.added.md</code>, ending <code>help: config#…</code>. DESIGN.md gets the legs in the cascade section. This spec's status changes as it lands.</li>
+  <li>In the fork: a new series row in <code>FORK.md</code>, and <code>udl/deploy</code> regenerated and tagged.</li>
+</ul>
+
+<h2 id="open"><span class="n">13</span>Non-goals and open questions</h2>
+<p><b>Non-goals:</b> crossing to a linked server; following an agent's <code>agent:</code> entries more than one level deep; falling per HTTP request; moving a workflow node across engines.</p>
+<ol>
+  <li><b>Resume across connections.</b> A fall between two connections of <code>claude-code</code> could restart the process with <code>--resume</code> and the new endpoint, and keep the whole conversation. It needs a measurement of whether gateways accept another provider's thinking signatures before it can replace the handoff for that case.</li>
+  <li><b>Inline engines.</b> <code>- {harness: opencode, model: …}</code> without an agent. Not needed while every engine worth falling to already has an agent.</li>
+  <li><b>Adding a leg from Settings.</b> An "Add agent" button beside "Add model" in the cascade editor.</li>
+  <li><b>Ordinary handoffs of a queue worker.</b> They leave <code>t.worker</code> on the old session today, so the task completes with the old session's last prose. <code>move_worker</code> could serve them too. This is a separate change, with its own issue.</li>
+</ol>
+</main>
+</div>
+
+<script>
+// contents rail highlight, as in the 2026-11-15 spec
+const links = [...document.querySelectorAll('nav.toc a')];
+const io = new IntersectionObserver(es => es.forEach(en => {
+  if (en.isIntersecting) links.forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + en.target.id));
+}), {rootMargin: '-45% 0px -50% 0px'});
+document.querySelectorAll('h2[id],h3[id]').forEach(h => io.observe(h));
+</script>
+</body>
+</html>

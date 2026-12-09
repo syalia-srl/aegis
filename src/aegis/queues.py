@@ -228,6 +228,9 @@ class Queues:
         self._path = path
         self._config = config
         self.tasks: dict[str, Task] = {}
+        # Tasks a cascade's fall moved in this run: a boot that started the
+        # fall has sent its worker the opening, so resume sends nothing more.
+        self._moved: set[str] = set()
         self._dispatching = False
         self._again = False
         # The grace checks after a worker's SIGTERM, cancelled by a stop.
@@ -354,6 +357,23 @@ class Queues:
         self._status(old)
         self._registry.refresh_card(old)
         self._registry.refresh_card(new)
+
+    def move_worker(self, old: str, new: str) -> bool:
+        """A cascade handoff (spec 2026-12-07): the task ``old`` runs is run
+        by ``new`` from now on. True when a task moved."""
+        t = self.task_of_worker(old)
+        if t is None:
+            return False
+        t.worker = new
+        self._moved.add(t.id)
+        self._log(t, "moved")
+        return True
+
+    def fail_worker(self, log_id: str, why: str) -> None:
+        """A task whose worker is ``log_id`` fails with ``why``: nothing else
+        will end it (a cascade that could not hand off, spec 2026-12-07)."""
+        if (t := self.task_of_worker(log_id)) is not None:
+            self._fail(t, why)
 
     # -- operations ------------------------------------------------------------------
     async def enqueue(
@@ -498,13 +518,14 @@ class Queues:
         except OpError:
             return Gate("open")
         spec = dataclasses.replace(spec, started_by=enqueuer)
-        models = spec.cascade if spec.model in spec.cascade else (spec.model,)
         first: Gate | None = None
-        for m in models:
-            g = guard(spec, name, m)
-            if g.may_start:
-                return g
-            first = first or g
+        for s in spec.leg_specs():
+            models = s.cascade if s.model in s.cascade else (s.model,)
+            for m in models:
+                g = guard(s, name, m)
+                if g.may_start:
+                    return g
+                first = first or g
         return first or Gate("open")
 
     def admit(
@@ -669,6 +690,8 @@ class Queues:
                 continue
             if s.log_id in self._registry.continuing:
                 continue  # the registry already told it the server restarted
+            if t.id in self._moved:
+                continue  # a cascade's fall at boot just sent it its opening
             try:
                 await s.deliver(
                     f"> from queue:{t.queue} · task#{t.id} · restart · {iso_now()}",
@@ -693,6 +716,11 @@ class Queues:
         return self._registry.finished(s)
 
     def turn_ended(self, s: Session) -> None:
+        # A cascade handoff is pending: the failed turn must not complete the
+        # task with its error; the new session's turns complete it
+        # (spec 2026-12-07).
+        if getattr(s, "cascade_handoff", False):
+            return
         t = self.task_of_worker(s.log_id)
         if t is None or not self.finished(s):
             return

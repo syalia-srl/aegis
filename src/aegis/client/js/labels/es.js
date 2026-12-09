@@ -649,6 +649,7 @@ export default {
   "fleet.offline": "{name} sin conexión",
   "fleet.cascadeExhausted": "{model} · cascada agotada",
   "fleet.cascadeAt": "{model} · {at} de {total}",
+  "fleet.cascadeThen": "{line} · luego {agents}",
   "fleet.empty": "No hay sesiones abiertas. Empieza una con +.",
   "fleet.needsYou": "Te necesitan",
   "fleet.everythingElse": "Todo lo demás",

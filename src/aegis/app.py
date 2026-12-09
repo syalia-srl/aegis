@@ -65,7 +65,9 @@ from . import layout as canvas
 from . import ranking
 from . import workflow_store
 from .agent_ops import (
+    CASCADE_HANDOFF,
     far_error,
+    first_message,
     handoff_opening,
     register_agent_ops,
     spawn_opening,
@@ -86,7 +88,7 @@ from .agents import (
     model_suggestions,
     resolve,
 )
-from .cascade import Cooling, Fall, classify, pick
+from .cascade import Cooling, Fall, classify, cooling_owner, pick, pick_legs
 from .cgroups import SessionCgroups
 from .channels import Channels, Throttle
 from .claude.process import PERMISSION_MODE, ControlError
@@ -150,7 +152,7 @@ from .quota_gate import (
     Gate,
     continued,
     opens_again,
-    pool_for,
+    pool_of,
     refusal,
 )
 from .btws import SideNotes
@@ -511,6 +513,21 @@ class ArchiveParams(_Strict):
     )
 
 
+def _cooling_owner(spec: SpawnSpec) -> str:
+    """The owner a session's model falls are written and read under: its
+    connection's endpoint, else its harness (cascade.cooling_owner)."""
+    return cooling_owner(
+        spec.harness, spec.connection.base_url if spec.connection else None
+    )
+
+
+def _cooling_pool(spec: SpawnSpec, model: str | None = None) -> str | None:
+    """The pool a session's falls are written and read under: the one its
+    spawn recorded, ``none`` kept (pool_of reads it as None, which would let
+    a harness derive a pool the session does not draw on), else pool_of's."""
+    return spec.pool or pool_of(spec, model)
+
+
 def _dead(e: Exception) -> OpError:
     return OpError(
         "session_dead",
@@ -634,7 +651,7 @@ class App:
             self.publish,
             meta_of=self._meta_of_session,
             accounts=lambda: {
-                p["harness"]: f"{p['name']}:{p['account']}"
+                p["name"]: f"{p['name']}:{p['account']}"
                 for p in self.quota.snapshot()["providers"]
                 if p["account"]
             },
@@ -685,7 +702,8 @@ class App:
         reg.workflows = self.workflows
         reg.browsers = self.browsers
         self.catalogs = commands.Catalogs(
-            roots.state_root / "stderr" / "catalog-probe.log"
+            roots.state_root / "stderr" / "catalog-probe.log",
+            lambda: self.config.current().agents,
         )
         # The last sends that carried a nonce, oldest first: (log_id, nonce)
         # -> the delivery a retry answers with instead of delivering again.
@@ -775,6 +793,7 @@ class App:
         reg.start_spec = self.start_spec
         reg.guard = self.guard
         reg.cascade = self.cascade_next
+        reg.cascade_legs = self.cascade_leg
         reg.start_pending_handoff = self.start_pending_handoff
         self.registry = Ops()
         self.registry.who = self.who
@@ -1085,8 +1104,8 @@ class App:
         self.whos[key] = who
         return host_tokens.mint(self.host_secret, key, ttl)
 
-    def gate(self, owner: str | None, harness: str, model: str | None) -> Gate:
-        """Whether a harness may start on that pool for its owner: always,
+    def gate(self, owner: str | None, pool: str | None, model: str | None) -> Gate:
+        """Whether a session may start on that pool for its owner: always,
         since quota lines per token left with multi-user mode (#958). The
         guards on agents and queues are ``guard``."""
         return Gate("open")
@@ -1127,7 +1146,7 @@ class App:
         cur = self.config.current()
         agents = {a.name: a.guard for a in cur.agents}
         queues = {n: q.get("guard") for n, q in cur.queues.items()}
-        pool = pool_for(spec.harness, model or spec.model)
+        pool = pool_of(spec, model)
         over = guards.levels(
             spec.record(), queue, agents, queues, self._record_of, pool
         )
@@ -1389,19 +1408,30 @@ class App:
                 q = self.quota_guard(spec, queue, spec.model)
                 return spec, q if q.state == "stopped" else b
 
-        def gate(m: str) -> Gate:
+        def gate(spec: SpawnSpec, m: str) -> Gate:
             if spec.model_selector and (why := self.model_catalog.restriction(spec, m)):
                 return Gate("closed", why)
             return self.quota_guard(spec, queue, m) if guarded else Gate("open")
 
         if spec.model not in spec.cascade:
-            return spec, gate(spec.model)
-        model, why = pick(
-            spec.cascade, -1, spec.harness, gate, self.cooling, time.time()
+            return spec, gate(spec, spec.model)
+        specs = spec.leg_specs()
+        i, model, why = pick_legs(
+            [
+                (
+                    s.cascade,
+                    _cooling_owner(s),
+                    (lambda m, s=s: gate(s, m)),
+                    (lambda m, s=s: _cooling_pool(s, m)),
+                )
+                for s in specs
+            ],
+            self.cooling,
+            time.time(),
         )
-        if model is None:
+        if i is None:
             return spec, Gate("closed", why)
-        return dataclasses.replace(spec, model=model), Gate("open")
+        return dataclasses.replace(specs[i], model=model), Gate("open")
 
     def cascade_next(self, s, text: str) -> tuple[str | None, float] | None:
         """A cascade's turn failed: cool its model and pick the next one below
@@ -1410,26 +1440,56 @@ class App:
         fall = classify(spec.harness, text)
         if fall is None:
             return None
-        until = self.cool(spec.harness, spec.model, fall)
+        owner = _cooling_owner(spec)
+        until = self.cool(owner, spec.model, fall, _cooling_pool(spec))
         model, _ = pick(
             spec.cascade,
             spec.cascade.index(spec.model),
-            spec.harness,
+            owner,
             lambda m: (
                 Gate("closed", why)
                 if spec.model_selector
                 and (why := self.model_catalog.restriction(spec, m))
-                else self.gate(spec.owner, spec.harness, m)
+                else self.gate(spec.owner, pool_of(spec, m), m)
             ),
             self.cooling,
             time.time(),
+            lambda m: _cooling_pool(spec, m),
         )
         return model, until
 
-    def cool(self, harness: str, model: str, fall: Fall) -> float:
-        """Cool a model that fell, and arm the timer that releases what it
-        held when the first cooling model is free again."""
-        end = self.cooling.cool(harness, model, fall, time.time())
+    def cascade_leg(self, s) -> tuple[int, str] | None:
+        """A cascade's current leg is exhausted: the first later leg with a
+        model free now, as (index into spec.fallbacks, model), or None. A
+        workflow node never leaves its leg (spec 2026-12-07, decisions)."""
+        spec = s.spec
+        if not spec.fallbacks or getattr(s, "workflow", None):
+            return None
+        specs = spec.leg_specs()[1:]
+        i, model, _ = pick_legs(
+            [
+                (
+                    x.cascade,
+                    _cooling_owner(x),
+                    (lambda m, x=x: self.gate(x.owner, pool_of(x, m), m)),
+                    (lambda m, x=x: _cooling_pool(x, m)),
+                )
+                for x in specs
+            ],
+            self.cooling,
+            time.time(),
+        )
+        if i is None or model is None:
+            return None
+        return i, model
+
+    def cool(
+        self, owner: str, model: str, fall: Fall, pool: str | None = None
+    ) -> float:
+        """Cool a model that fell, under its cooling owner (cascade.cooling_owner)
+        and the session's pool, and arm the timer that releases what it held
+        when the first cooling model is free again."""
+        end = self.cooling.cool(owner, model, fall, time.time(), pool)
         self._arm_cooling()
         return end
 
@@ -1731,6 +1791,7 @@ class App:
             priming = (
                 f"{priming}\n\n{req.system_prompt}" if priming else req.system_prompt
             )
+        moved = req.harness != spec.harness
         spec = dataclasses.replace(
             spec,
             agent=req.agent,
@@ -1745,6 +1806,11 @@ class App:
             isolated=req.isolated,
             primer=req.primer,
             notices=req.notices,
+            # A connection belongs to claude-code, as in agents.resolve: a
+            # policy that moves the spawn to another harness drops it and its
+            # pool, which pool_of then derives from the harness and model.
+            connection=None if moved else spec.connection,
+            pool=None if moved else spec.pool,
         )
         return spec, dict(req.env)
 
@@ -2143,11 +2209,15 @@ class App:
 
     def _meta_of_session(self, log_id: str) -> dict:
         """A session's meta, live or archived; {} when it has none (an old
-        store, a crash before the meta was written)."""
+        store, a crash before the meta was written). A turn can end before
+        the first publish writes the file, so a live session answers with its
+        own card: its usage row then carries its agent, pool and connection
+        instead of the defaults, which billed a Go turn to Claude."""
         try:
             meta = json.loads(self.sessions.metas.path(log_id).read_text())
         except (OSError, ValueError):
-            return {}
+            live = self.sessions.sessions.get(log_id)
+            return live.meta() if live is not None else {}
         return meta if isinstance(meta, dict) else {}
 
     def place_of(self, caller: Caller) -> Place:
@@ -2931,10 +3001,17 @@ class App:
         return r
 
     async def _start_handoff(
-        self, old, p: HandoffParams, capped: bool, caller: Caller
+        self,
+        old,
+        p: HandoffParams,
+        capped: bool,
+        caller: Caller,
+        fall: dict | None = None,
     ) -> dict:
         """Start the session that continues ``old``, and send its first message.
-        The old one is archived when it finishes its first turn."""
+        The old one is archived when it finishes its first turn. ``fall`` is a
+        cascade handoff's leg and model: the new spec runs that leg, and the
+        first message carries what the failed model could not write."""
         if (far := self._far_of(p)) is not None:
             return await self._start_far_handoff(old, p, far, caller)
         reg = self.sessions
@@ -2944,18 +3021,34 @@ class App:
         kids = tuple(
             k.handle for k in reg.sessions.values() if k.spec.spawned_by == old.log_id
         )
+        base = (
+            old.spec.on_leg(fall["leg"], model=fall["model"])
+            if fall
+            else self._handoff_spec(old, p, capped)
+        )
         spec = dataclasses.replace(
-            self._handoff_spec(old, p, capped),
+            base,
             continues=old.log_id,
             spawned_from=None,
             group=old.spec.group,
         )
-        spec, g = self.start_spec(spec, guarded=False)
+        if fall:
+            # cascade_leg already picked the leg and model with the gates: run
+            # them as named, so the row says the model that runs. Only a
+            # paused server refuses.
+            g = Gate("stopped", pause.WHY) if self.paused is not None else Gate("open")
+        else:
+            spec, g = self.start_spec(spec, guarded=False)
         if not g.may_start:
             raise OpError("quota_closed", refusal(spec.owner or self.user, g))
         # Set before the spawn awaits, so a second click in that window is
         # refused rather than starting a second session.
-        old.mark_continued("starting")
+        if fall:
+            # The pending fall stays until the new session has the task: the
+            # flag is read from it.
+            old._set(continued_by="starting")
+        else:
+            old.mark_continued("starting")
         try:
             s = await reg.spawn(spec)
         except (OSError, TimeoutError) as e:
@@ -2970,6 +3063,10 @@ class App:
         # What would wake the old session wakes the new one (#1019); moved
         # back if it does not take over (Registry._call_off_handoff).
         carried = reg.carry(old.log_id, s.log_id)
+        # A cascade's queue task moves with the session (spec 2026-12-07),
+        # before the first message, so a fast first turn completes it.
+        if fall and reg.queues is not None:
+            reg.queues.move_worker(old.log_id, s.log_id)
         # The person's settings on the session follow it too (#1022).
         settings = []
         if old.autohandoff:
@@ -2987,19 +3084,41 @@ class App:
         what = carried + settings
         old.report({"kind": "handoff_to", "handle": s.handle, "carried": what})
         s.report({"kind": "handoff_from", "handle": old.handle, "carried": what})
+        instruction = (
+            CASCADE_HANDOFF.format(
+                from_model=old.spec.model,
+                from_harness=old.spec.harness,
+                error=fall["error"],
+                harness=spec.harness,
+                model=spec.model,
+                handle=old.handle,
+            )
+            if fall
+            else p.msg
+        )
         prompt = handoff_opening(
             old.handle,
             report.get("handoff"),
             spawn_tail(old.entries()),
             kids=kids,
-            instruction=p.msg,
+            instruction=instruction,
             carried=carried,
+            first=first_message(old.entries()) if fall else None,
         )
         try:
             await s.send(prompt)
-        except (BrokenPipeError, ConnectionResetError, FileNotFoundError) as e:
+        except Exception as e:
+            # A cascade's task moved back, so its session owns it when the
+            # start is called off below and it fails with the reason.
+            if fall and reg.queues is not None:
+                reg.queues.move_worker(s.log_id, old.log_id)
             old.mark_continued(None)
             reg.carry(s.log_id, old.log_id)
+            # Nothing owns the half-started session now: close it.
+            try:
+                await reg.close(s.log_id)
+            except Exception:
+                log.exception("aegis: could not close %s after its handoff", s.handle)
             raise OpError(
                 "harness_failed", f"{s.handle} did not take its first message: {e}"
             ) from e
@@ -3008,12 +3127,21 @@ class App:
     async def start_pending_handoff(self, old) -> None:
         """The agent's turn ended: start the handoff it asked for. Nobody waits
         on an answer here, so a refusal gives the session back and says why."""
-        params = HandoffParams(**(old.handoff_pending or {}))
+        params = dict(old.handoff_pending or {})
+        fall = params.pop("cascade", None)
+        params = HandoffParams(**params)
         try:
             caller = Caller("agent", old.log_id)
-            await self._start_handoff(old, params, capped=True, caller=caller)
-        except OpError as e:
-            self.sessions.call_off_pending(old, f"did not start: {e.message}")
+            await self._start_handoff(
+                old, params, capped=True, caller=caller, fall=fall
+            )
+        except Exception as e:
+            # Anything that stopped the start calls it off: a fall's task
+            # would otherwise stay running with nobody to end it.
+            why = e.message if isinstance(e, OpError) else f"{type(e).__name__}: {e}"
+            self.sessions.call_off_pending(
+                old, f"did not start: {why}", cascade=bool(fall)
+            )
 
     async def _spawn_far(
         self, p: SpawnParams, name: str, far: str, parent, caller: Caller

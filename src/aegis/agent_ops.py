@@ -535,6 +535,19 @@ HANDOFF_CARRIED = (
     "What {handle} was waiting on is yours now and wakes you as it ends: "
     "{carried}. monitor_list, feed_list, task_status and schedule_list show them."
 )
+# A cascade's failed model cannot write a brief, so the new session gets its
+# first message and last turns, and is told how to read the old session for
+# what they miss (spec 2026-12-07).
+CASCADE_HANDOFF = (
+    "The previous model, {from_model} on {from_harness}, failed with: {error}. "
+    "No model on that engine is free, so this session continues the task on "
+    "{harness}/{model}. {handle} could not write you a brief: what follows is "
+    "its first message and its last turns. If anything you need is missing "
+    "(what was decided, which files changed, what was already tried or "
+    "failed), read it with peer_read target={handle} last=200 tools=true "
+    "before you act, and do not redo work it already did. Then continue the "
+    "task from where it stopped."
+)
 
 
 def handoff_opening(
@@ -545,17 +558,21 @@ def handoff_opening(
     instruction: str | None = None,
     far: bool = False,
     carried: list[str] | None = None,
+    first: str | None = None,
 ) -> str:
     """A handoff's first message: who it continues, the sessions it started
     that the new one adopts (#641), what it was waiting on, which wakes the new
-    one now (#1019), the brief when the agent wrote one, the
-    last turns as /spawn carries them (#354), and last, so it is what the agent
-    reads last, the instruction it was handed off with (#874)."""
+    one now (#1019), the old session's first message when the brief could not
+    carry the task, the brief when the agent wrote one, the last turns as
+    /spawn carries them (#354), and last, so it is what the agent reads last,
+    the instruction it was handed off with (#874)."""
     parts = [(HANDOFF_HEAD_FAR if far else HANDOFF_HEAD).format(handle=handle)]
     if kids:
         parts.append(HANDOFF_KIDS.format(handle=handle, kids=", ".join(kids)))
     if carried:
         parts.append(HANDOFF_CARRIED.format(handle=handle, carried=", ".join(carried)))
+    if first:
+        parts.append("Its first message:\n\n" + first)
     if brief:
         parts.append("Its brief for you:\n\n" + brief)
     if tail:
@@ -563,6 +580,26 @@ def handoff_opening(
     if instruction:
         parts.append("What to do now:\n\n" + instruction)
     return "\n\n".join(parts)
+
+
+_OPENING_START = "You continue the work of session "
+_FIRST_AT = "Its first message:\n\n"
+_FIRST_ENDS = ("Its brief for you:\n\n", "Its last turns:\n\n", "What to do now:\n\n")
+
+
+def first_message(entries: list[dict]) -> str:
+    """The session's first user message as ``peer_read`` renders it, cut to
+    ``SPAWN_TAIL_CHARS``: a cascade handoff's task (spec 2026-12-07). When the
+    session itself began as a handoff, its first message is the opening, which
+    carries the task it was given: that is what a second fall passes on."""
+    e = next((e for e in entries if e["kind"] == "user"), None)
+    md = (e.get("md") or "") if e else ""
+    if md.startswith(_OPENING_START):
+        _, _, rest = md.partition(_FIRST_AT)
+        ends = [i for h in _FIRST_ENDS if (i := rest.find("\n\n" + h)) >= 0]
+        return rest[: min(ends)][:SPAWN_TAIL_CHARS] if ends else rest[:SPAWN_TAIL_CHARS]
+    text = _render(e, False) if e else ""
+    return (text or "")[:SPAWN_TAIL_CHARS]
 
 
 def spawn_tail(entries: list[dict]) -> str:

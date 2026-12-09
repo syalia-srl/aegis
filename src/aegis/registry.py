@@ -40,6 +40,7 @@ from .notices import TEXT_MAX
 from .ops import OpError
 from .roots import Roots
 from .policy import EventKind, McpServer, Refused
+from .quota_gate import NONE, pool_of
 from .session import Host, Session, SpawnSpec
 from .transcript.entries import Fold, fold_records, tool_output
 from .transcript.store import Store, read_store, stored
@@ -194,6 +195,9 @@ class Registry(Host):
         self.start_spec = None
         # The app's cascade_next, which cools and picks (Host.cascade_next).
         self.cascade = None
+        # The app's cascade_leg, which picks a later leg when this one is
+        # exhausted (Host.cascade_leg).
+        self.cascade_legs = None
         # Starts the handoff an agent asked for in the turn that just ended
         # (app.start_pending_handoff).
         self.start_pending_handoff = None
@@ -260,12 +264,19 @@ class Registry(Host):
 
     def turn_ended(self, session: Session) -> None:
         self.event("turn_end", session.log_id, {})
+        if session.cascade_handoff and not session.standing.get("turn_error"):
+            # A restart cut the turn that asked for the fall and it went on to
+            # succeed: nothing was exhausted, so no fall, and the task
+            # completes once with this answer (spec 2026-12-07).
+            session.mark_continued(None)
         if self.feeds is not None:
             self.feeds.turn_ended(session)
         if self.queues is not None:
             self.queues.turn_ended(session)
         if self.quota is not None:
-            self.quota.turn_ended(session.spec.harness)
+            # A pool that resolves to no account is passed as NONE: None
+            # would mean Claude to Quota.turn_ended.
+            self.quota.turn_ended(session.spec.harness, pool_of(session.spec) or NONE)
         self._retire_predecessor(session)
         self._pending_handoff(session)
         self._close_when_finished(session)
@@ -308,7 +319,12 @@ class Registry(Host):
         # Only a turn that ended with the model's answer counts: a send that
         # failed reaches here with no Result, so no "ended" at all.
         ended = new.standing.get("ended") or {}
-        if ended.get("how") not in ("reported", "silent", "command") or old.in_turn:
+        # A new session whose own leg is exhausted falls on: its failed turn is
+        # the chain's next link, so the old session is archived as usual
+        # (spec 2026-12-07).
+        if not new.cascade_handoff and (
+            ended.get("how") not in ("reported", "silent", "command") or old.in_turn
+        ):
             self._call_off_handoff(old, new, "its first turn did not finish")
             return
         # The sessions the old one started report to the new one now (#641).
@@ -324,15 +340,33 @@ class Registry(Host):
         session back when the turn failed."""
         if s.continued_by != "pending":
             return
-        if s.standing.get("turn_error"):
+        # A cascade handoff starts after the failed turn that asked for it:
+        # that failure is what exhausted the leg (spec 2026-12-07).
+        cascade = s.cascade_handoff
+        if s.standing.get("turn_error") and not cascade:
             self.call_off_pending(s, "the turn that asked for it failed")
         elif self.start_pending_handoff is not None:
             asyncio.get_running_loop().create_task(self.start_pending_handoff(s))
 
-    def call_off_pending(self, s: Session, why: str) -> None:
-        """A handoff an agent asked for will not start."""
+    def call_off_pending(
+        self, s: Session, why: str, cascade: bool | None = None
+    ) -> None:
+        """A handoff an agent asked for will not start. ``cascade`` says it was
+        a fall when starting it already cleared the pending handoff."""
+        if cascade is None:
+            cascade = s.cascade_handoff
         s.mark_continued(None)
-        s.report({"kind": "handoff_off", "handle": "the new session", "why": why})
+        if cascade:
+            # The leg is exhausted and the fall could not start: say why, and
+            # fail the task that moved with it so it is never lost silently
+            # (spec 2026-12-07).
+            s.report({"kind": "cascade_exhausted", "error": why})
+            if self.queues is not None:
+                self.queues.fail_worker(
+                    s.log_id, f"the cascade could not hand off: {why}"
+                )
+        else:
+            s.report({"kind": "handoff_off", "handle": "the new session", "why": why})
         self._maybe_unquiet(s)
 
     def _call_off_handoff(self, old: Session, new: Session, why: str) -> None:
@@ -342,6 +376,16 @@ class Registry(Host):
         if old.continued_by == new.log_id:
             old.mark_continued(None)
             self.carry(new.log_id, old.log_id)
+            # A cascade's task moved to the new session; it goes back and
+            # fails with the reason, because nothing else will end it. An
+            # ordinary handoff's new session runs no task, so this is a
+            # no-op (spec 2026-12-07).
+            if self.queues is not None and self.queues.move_worker(
+                new.log_id, old.log_id
+            ):
+                self.queues.fail_worker(
+                    old.log_id, f"the cascade's new session did not take over: {why}"
+                )
             old.report({"kind": "handoff_off", "handle": new.handle, "why": why})
             self._maybe_unquiet(old)
 
@@ -542,6 +586,11 @@ class Registry(Host):
     ) -> tuple[str | None, float] | None:
         return None if self.cascade is None else self.cascade(session, text)
 
+    def cascade_leg(self, session: Session) -> tuple[int, str] | None:
+        """The later leg a session falls to when its own is exhausted
+        (Host.cascade_leg), or None when there is none."""
+        return None if self.cascade_legs is None else self.cascade_legs(session)
+
     def notice_blocks(self, session: Session, at: str) -> str:
         if not session.spec.notices:
             return ""
@@ -596,11 +645,18 @@ class Registry(Host):
             self.know_how.reset(session)
 
     def sign_in_failed(self, session: Session) -> None:
+        """A Claude Code session on another account (a connection) failed to
+        sign in to that endpoint, not to Claude: no Claude sign-in card, the
+        turn stays an ordinary failed one. Other harnesses keep their card."""
+        spec = session.spec
+        if spec.harness == "claude-code" and pool_of(spec) != "claude":
+            return
         if self.sign_in is not None:
-            self.sign_in.failed(session, session.spec.harness)
+            self.sign_in.failed(session, spec.harness)
 
     def rate_limit(self, session: Session, windows: dict) -> None:
-        if self.quota is not None:
+        """Only a session drawing on Claude's pool reports Claude's windows."""
+        if self.quota is not None and pool_of(session.spec) == "claude":
             self.quota.observe(windows)
 
     def quota_hold(self, session: Session) -> str | None:
@@ -985,7 +1041,9 @@ class Registry(Host):
             continued_by=None
             if meta.get("continued_by") == "starting"
             else meta.get("continued_by"),
-            handoff_pending=meta.get("handoff_pending"),
+            handoff_pending=None
+            if meta.get("continued_by") == "starting"
+            else meta.get("handoff_pending"),
             quiet=bool(meta.get("quiet")),
             stay_quiet=bool(meta.get("stay_quiet")),
             autoclose=bool(meta.get("autoclose")),

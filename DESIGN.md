@@ -586,7 +586,9 @@ sharing one stored sign-in race to refresh its single-use token, and the losers
 are logged out. So every Claude Code process the server starts as itself
 (sessions, recaps, side notes) gets `CLAUDE_CODE_OAUTH_TOKEN` from a 0600 file
 (`claude/login.py`), read at each spawn, unless the server's environment or the
-pool file already sets it. A turn that fails to sign in (`Result.auth_failed`)
+pool file already sets it. A session with a connection is the exception: it runs
+on its endpoint's key, gets none of the four Anthropic variables it would
+inherit, and, when isolated, links no `.credentials.json` (`claude/connection.py`). A turn that fails to sign in (`Result.auth_failed`)
 raises one card, in the first failing session's transcript, which every later
 failure joins. Its field goes to the person-only `claude.token` operation, which
 checks the shape, asks Claude Code itself with one `claude -p` in a scratch
@@ -594,6 +596,18 @@ config directory, writes the file and restarts the sessions on the card. aegis
 runs no step of the OAuth flow. The usage endpoint refuses that token, so each
 turn's `rate_limit_event` (`stream.RateLimit`) feeds `QuotaService.observe`, and
 once one has, an unauthorized fetch no longer marks the gauges failed.
+
+**A pool is an account, and a session may name another than its harness's.**
+`quota:` guards, gauges, notices, cooling and billing ask a session's pool,
+resolved once by `quota_gate.pool_of`: the pool its spawn record carries, else
+what its harness and model imply (`pool_for`, the derivation). The card
+publishes it and the sidebar draws the gauge by that name, so the rule lives in
+Python and the browser only draws. `POOLS` keeps mapping each pool to the
+harness that draws on it by default. A pool fall cools the account itself,
+while a model fall cools its owner — a connection's endpoint, else the harness —
+so a limit on one endpoint never holds another's models. The Claude-only paths —
+the `rate_limit_event` reading, the turn-end refresh and the sign-in card — act
+only for a session whose pool is `claude`.
 
 **Where aegis has a tool, the harness's twin is off.** A Claude Code session
 with aegis's tools starts with `--disallowedTools` naming every Claude Code tool
@@ -1119,6 +1133,29 @@ leaves the turn working, so the next boot continues it. It never wraps to the
 top. The cooling table is in memory per server; one timer at its earliest
 end calls `App._release_held`, the same release `on_quota` ends with, so held
 queue tasks, schedule ticks and workflow nodes start when a model is free again.
+
+**A cascade can cross engines through legs** (#1222). `Agent.legs` splits
+`models:` into runs on one engine (harness, connection, pool): plain entries
+are the agent's own, each `agent: X` entry borrows X's engine and plain models,
+while the session keeps its own role. `resolve` copies them onto the spec as
+`SpawnSpec.fallbacks` (the legs after the current one), so a restart or a
+changed file does not move a running session. `start_spec` and
+`queues.guard_gate` walk the spec's own cascade and then each leg, and a model
+cools by its endpoint (`cooling_owner`), not by harness alone. When a turn
+exhausts the current leg, `Host.cascade_leg` picks the next leg with a free
+model; the session records `cascade_handoff` and marks a pending handoff with
+the `cascade` params. `Session.cascade_handoff` is derived from that pending
+handoff, so it survives a restart, and it makes `queues.turn_ended` leave the
+task alone. `registry.turn_ended` then starts that handoff on a spec
+built by `with_leg`; its first message is the task and last turns plus an
+instruction to `peer_read` the old session, and `Queues.move_worker` points the
+task at the new session, or back at the old one when the start is called off,
+which fails the task with the reason. A workflow node never falls across
+engines, and a fall never overwrites a handoff the agent asked for in the same
+turn. The fall starts the leg and model `cascade_leg` named, with no second
+pick. A later fall carries the original task, read out of the handoff opening.
+The card's
+`cascade.next` lists the legs left.
 
 **A link federates two servers** (#985). One socket, opened by the near server,
 carries both directions: the near server sends calls and subscriptions and reads
