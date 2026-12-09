@@ -1,6 +1,6 @@
 """``aegis serve``, ``aegis init``, ``aegis doctor``, ``aegis link``, ``aegis service``, ``aegis usage``,
-``aegis journal``, ``aegis map``, ``aegis call``, ``aegis tools``, ``aegis completions``, ``aegis pdfjs``, and
-``aegis`` alone, which is ``serve --window``.
+``aegis journal``, ``aegis map``, ``aegis call``, ``aegis tools``, ``aegis run``, ``aegis completions``,
+``aegis pdfjs``, and ``aegis`` alone, which is ``serve --window``.
 
 This is the only module that reads the process's working directory.
 
@@ -1010,6 +1010,208 @@ def tools(
     from .call import tools as run
 
     run(name)
+
+
+async def _run_server(port: int, token: str, params: dict, timeout: float):
+    """One ``run`` call on the server's websocket, as the admin this root's token is."""
+    import json
+
+    from websockets.asyncio.client import connect
+    from websockets.exceptions import WebSocketException
+    from websockets.typing import Origin
+
+    from .links import PROTO
+    from .ops import OpError
+
+    host = f"127.0.0.1:{port}"
+    try:
+        async with connect(
+            f"ws://{host}/ws",
+            origin=Origin(f"http://{host}"),
+            proxy=None,
+        ) as ws:
+            await ws.send(json.dumps({"t": "hello", "proto": PROTO, "token": token}))
+            async with asyncio.timeout(30):
+                welcome = json.loads(await ws.recv())
+            if welcome.get("t") != "welcome":
+                raise OpError(
+                    "connection_failed", "the aegis server refused the connection"
+                )
+            await ws.send(
+                json.dumps({"t": "call", "id": 1, "op": "run", "params": params})
+            )
+            async with asyncio.timeout(timeout):
+                while True:
+                    message = json.loads(await ws.recv())
+                    if message.get("t") == "reply" and message.get("id") == 1:
+                        if error := message.get("error"):
+                            raise OpError(error["code"], error["message"])
+                        return message["result"]
+    except (OSError, WebSocketException) as e:
+        raise OpError("connection_failed", f"no aegis server on {host}: {e}") from e
+
+
+@app.command()
+def run(
+    agent: str = typer.Option(..., "--agent", help="The agent preset that runs it."),
+    prompt: str | None = typer.Option(
+        None, "--prompt", help="The first message. `-` reads stdin."
+    ),
+    prompt_file: Path | None = typer.Option(
+        None, "--prompt-file", help="Read the first message from this file."
+    ),
+    cwd: Path | None = typer.Option(None, "--cwd", help="Where the session starts."),
+    schema_file: Path | None = typer.Option(
+        None, "--schema", help="A JSON Schema (2020-12) for the final message."
+    ),
+    timeout_s: int = typer.Option(
+        1800, "--timeout", help="Seconds before the run times out; at most 14400."
+    ),
+    retries: int = typer.Option(
+        2, "--retries", help="Schema retries in the same session."
+    ),
+    permission: str | None = typer.Option(
+        None, "--permission", help="read, write, auto or full; at most the caller's."
+    ),
+    json_out: bool = typer.Option(
+        False, "--json", help="Print only the value, canonical. On with a schema."
+    ),
+    meta: Path | None = typer.Option(
+        None, "--meta", help="Write the run's metadata here; never the value."
+    ),
+    keep: bool = typer.Option(
+        False, "--keep", help="Leave the session open when the run ends."
+    ),
+    allow_self: bool = typer.Option(
+        False, "--allow-self", help="Let an agent run itself."
+    ),
+    port: int = typer.Option(DEFAULT_PORT, "--port", help="The server's port."),
+    root: Path | None = _ROOT_OPTION,
+) -> None:
+    """Run one agent, one prompt, one value: a fresh session, an optional schema."""
+    import json as _json
+    import os
+
+    from .ops import OpError
+    from .roots import make_roots
+    from .run_ops import RUN_DEPTH
+
+    if (prompt is None) == (prompt_file is None):
+        typer.echo("give one of --prompt or --prompt-file", err=True)
+        raise typer.Exit(2)
+    if not 1 <= timeout_s <= 14400:
+        typer.echo("--timeout must be from 1 to 14400 seconds", err=True)
+        raise typer.Exit(2)
+    if retries < 0:
+        typer.echo("--retries cannot be negative", err=True)
+        raise typer.Exit(2)
+    if permission is not None:
+        from .agents import PERMISSION_ORDER
+
+        if permission not in PERMISSION_ORDER:
+            typer.echo(f"no permission {permission!r}", err=True)
+            raise typer.Exit(2)
+    try:
+        depth = int(os.environ.get(RUN_DEPTH, "0") or "0")
+    except ValueError:
+        typer.echo(f"{RUN_DEPTH} is not a number", err=True)
+        raise typer.Exit(2) from None
+
+    if prompt_file is not None:
+        text = (
+            sys.stdin.read()
+            if str(prompt_file) == "-"
+            else prompt_file.read_text(encoding="utf-8")
+        )
+    elif prompt == "-":
+        text = sys.stdin.read()
+    else:
+        text = prompt or ""
+
+    schema = None
+    if schema_file is not None:
+        from jsonschema import Draft202012Validator, SchemaError
+
+        try:
+            schema = schema_file.read_text(encoding="utf-8")
+            Draft202012Validator.check_schema(_json.loads(schema))
+        except (OSError, ValueError, SchemaError) as e:
+            typer.echo(f"{schema_file}: not a JSON Schema: {e}", err=True)
+            raise typer.Exit(2) from e
+
+    where = Path.cwd() if cwd is None else Path(cwd).expanduser()
+    if not where.is_absolute():
+        where = Path.cwd() / where
+    where = where.resolve()
+    state_root = make_roots(start=Path.cwd(), root=root).state_root
+    token_file = state_root / "token"
+    if not token_file.is_file():
+        typer.echo(f"no aegis server for {state_root}", err=True)
+        raise typer.Exit(14)
+    token = token_file.read_text(encoding="utf-8").strip()
+    params = {
+        "agent": agent,
+        "prompt": text,
+        "cwd": str(where),
+        "schema": schema,
+        "timeout_s": timeout_s,
+        "retries": retries,
+        "permission": permission,
+        "keep": keep,
+        "allow_self": allow_self,
+        "depth": depth,
+    }
+    try:
+        result = asyncio.run(_run_server(port, token, params, timeout=timeout_s + 120))
+    except TimeoutError:
+        typer.echo(f"the run did not answer within {timeout_s + 120} seconds", err=True)
+        raise typer.Exit(13) from None
+    except OpError as e:
+        typer.echo(e.message, err=True)
+        raise typer.Exit(14) from e
+
+    if meta is not None:
+        record = {
+            "session": result["session"],
+            "agent": result["agent"],
+            "model": result["model"],
+            "exit": result["exit"],
+            "duration_ms": result["duration_ms"],
+            "schema_sha256": result["schema_sha256"],
+        }
+        try:
+            meta.write_text(_json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        except OSError as e:
+            typer.echo(f"{meta}: {e}", err=True)
+            raise typer.Exit(2) from e
+
+    code = int(result["exit"])
+    value = result["value"]
+    if code != 0:
+        if value not in (None, ""):
+            typer.echo(
+                value if isinstance(value, str) else _json.dumps(value, sort_keys=True),
+                err=True,
+            )
+        if result.get("error"):
+            typer.echo(result["error"], err=True)
+        raise typer.Exit(code)
+
+    if schema is not None or json_out:
+        if schema is None and isinstance(value, str):
+            try:
+                value = _json.loads(value)
+            except ValueError as e:
+                typer.echo(value, err=True)
+                typer.echo(f"not JSON: {e}", err=True)
+                raise typer.Exit(11) from e
+        typer.echo(
+            _json.dumps(
+                value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            )
+        )
+    else:
+        typer.echo(value)
 
 
 completions_app = typer.Typer(
