@@ -115,6 +115,11 @@ path (`issuer.agent`, `result.exit`) or a subject field (`repository`,
 it defaults to `.constitution/trust/aegis.pub` of the current repository when
 that file exists. `--sig FILE` overrides the signature path.
 
+For a `--file` subject, `--expect sha256=VALUE` with the document's own value is
+self-satisfying: the signer chose that hash. A verifier passes a SHA-256 it
+computed outside the document, from the artifact it holds, or the check proves
+only that the document agrees with itself.
+
 The same check without aegis:
 
 ```bash
@@ -156,6 +161,12 @@ The server refuses to sign before it writes anything when:
 A person attesting from a shell is not an agent, so the agent rule does not
 apply. `author` and `checks` in the document say what the server looked at, so
 a verifier can tell what was enforced.
+
+The journal is per server: it records the commits the sessions of this aegis
+authored. A commit written on another aegis has no author here, so an alias with
+`independence: true` refuses it with attest_no_author, and that is the
+intended answer rather than a bug: this server cannot see who wrote it, and an
+unknown author is not an independent one.
 
 ## The config block
 
