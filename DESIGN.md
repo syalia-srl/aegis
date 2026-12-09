@@ -496,20 +496,6 @@ and depth 4 is refused. A run's permission is the lowest of the agent's own,
 unless asked. It is a normal session for usage and the journal; it closes when
 the run ends, success or failure, unless `keep` is set.
 
-**An attestation is one command the server runs and signs.** `attest`
-(`attest.py`, `attest_ops.py`) resolves one subject once, from a ref, a PR, a
-tag or a file, and runs an alias from the `attest:` config block in a detached
-worktree under the state root with a whitelisted environment. It records the
-exit, duration and output hash, then signs the canonical
-`aegis-attestation/v1` document with the server's Ed25519 key. The session never
-reads the private key; agent authority comes from its session token, and
-independence is decided from the journal's commit row, whose `log_id` is the
-session that wrote the commit. A required independence with no author refuses,
-because unknown is not independent. A command that fails is still attested: the
-document records the non-zero exit, and the CLI exits non-zero after writing
-`FILE` and `FILE.sig`. `ssh-keygen -Y verify` is the check; `aegis attest verify`
-only wraps it.
-
 **A session's other MCP servers are composed at each start (#960).**
 `App.mcp_for` reads the config in force, so an edit applies at the next start:
 the agent's `mcp:` names, from the file's map or `Server(mcp=...)`, then the

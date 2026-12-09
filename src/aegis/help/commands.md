@@ -114,7 +114,6 @@ and no aegis command is refused before it costs a turn.
 | `aegis call <tool> [args]` | from an agent's shell, call one of its aegis tools as that agent; see below |
 | `aegis tools [tool]` | from an agent's shell, list its aegis tools, or print one tool's description and JSON schema |
 | `aegis run --agent NAME` | run one agent, one prompt, one value: a fresh session, an optional JSON Schema and the exit codes that say what happened ([run](run)) |
-| `aegis attest <alias>` | run an alias from `.aegis.yaml` at one fixed ref, PR, tag or file and sign a canonical document with the server's key; `aegis attest verify`, `key export`, `key rotate` and `list` are the rest ([attest](attest)) |
 | `aegis gc [--days N] [--apply]` | reclaim the disk that sessions archived more than N days ago (7 by default) still hold. Their transcripts are packed: images emptied, the rest gzipped, still read by `peer_read`, the archive and the journal. Their uploads, sent files, stderr logs, browser folders and the harness's own transcript (`~/.claude/projects`) are deleted, so they can no longer resume, and so is every browser profile no browser used in that time. Without `--apply` it only lists what would go and how much |
 | `aegis import-legacy <dir>` | copy the sessions of aegis before 2.0 into the archive, to read |
 | `aegis completions install [shell]` | install tab completion for bash, fish, zsh or nushell; the shell defaults to this one |

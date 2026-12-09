@@ -71,7 +71,6 @@ TOP_KEYS = (
     "session_memory_max", "terminals", "terminal_memory_max", "park", "network",
     "host", "workflows", "harness_versions", "notices", "nudges",
     "knowledge", "exit_via", "max_workers", "hosts", "mcp", "model_ranking", "quota",
-    "attest",
 )  # fmt: skip
 # Read once at boot, before the server knows its name (cli.serve), so a host's
 # block cannot set them.
@@ -82,10 +81,6 @@ AGENT_KEYS = (
     "harness_tools", "isolated", "primer", "notices", "tools", "quota", "budget",
 )  # fmt: skip
 QUEUE_KEYS = ("agent", "priority", "quiet", "quota", "max_pending", "description")
-ATTEST_KEYS = ("server", "key", "commands")
-ATTEST_COMMAND_KEYS = (
-    "run", "agents", "timeout", "schema", "independence", "keep_log",
-)  # fmt: skip
 
 Stamp = tuple[int, int, int]
 
@@ -1151,82 +1146,6 @@ def _under_off(settings: dict, key: str) -> bool:
     return any(settings.get(".".join(parts[:i])) is False for i in range(1, len(parts)))
 
 
-def attest_from(raw: object) -> dict:
-    """The ``attest:`` block: a server name, a key path and command aliases.
-
-    A wrong block is kept whole with an ``error`` the doctor names, rather than
-    dropped or filled in: an alias nobody can read must not look configured.
-    """
-    out: dict = {"server": None, "key": None, "commands": {}}
-    if raw is None:
-        return out
-    if not isinstance(raw, dict):
-        return {**out, "error": "attest: not a mapping"}
-    data = cast(dict[str, Any], raw)
-    errors: list[str] = []
-    unknown = [k for k in data if k not in ATTEST_KEYS]
-    if unknown:
-        errors.append(f"attest: does not read {', '.join(map(str, unknown))}")
-    server = data.get("server")
-    if server is not None and (not isinstance(server, str) or not server.strip()):
-        errors.append("attest.server: a non-empty name, such as aegis@vps")
-    key = data.get("key")
-    if key is not None and (not isinstance(key, str) or not key.strip()):
-        errors.append("attest.key: a non-empty path")
-    commands = data.get("commands")
-    parsed: dict[str, dict] = {}
-    if commands is not None and not isinstance(commands, dict):
-        errors.append("attest.commands: a mapping of alias to command")
-    else:
-        for name, node in (commands or {}).items():
-            alias = str(name)
-            row = f"attest.commands.{alias}"
-            if not isinstance(node, dict):
-                errors.append(f"{row}: a mapping")
-                continue
-            unknown = [k for k in node if k not in ATTEST_COMMAND_KEYS]
-            if unknown:
-                errors.append(f"{row}: does not read {', '.join(map(str, unknown))}")
-            run = node.get("run")
-            if not isinstance(run, str) or not run.strip():
-                errors.append(f"{row}.run: the command to run")
-            agents = node.get("agents", [])
-            if not isinstance(agents, list) or not all(
-                isinstance(a, str) for a in agents
-            ):
-                errors.append(f"{row}.agents: a list of agent names")
-                agents = []
-            timeout = node.get("timeout", 1800)
-            if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout < 1:
-                errors.append(f"{row}.timeout: a whole number of seconds")
-                timeout = 1800
-            schema = node.get("schema")
-            if schema is not None and (
-                not isinstance(schema, str) or not schema.strip()
-            ):
-                errors.append(f"{row}.schema: a path, or omit it")
-            independence = node.get("independence", False)
-            if not isinstance(independence, bool):
-                errors.append(f"{row}.independence: true or false")
-                independence = False
-            keep_log = node.get("keep_log", False)
-            if not isinstance(keep_log, bool):
-                errors.append(f"{row}.keep_log: true or false")
-                keep_log = False
-            parsed[alias] = {
-                "run": run if isinstance(run, str) else "",
-                "agents": list(agents),
-                "timeout": timeout,
-                "schema": schema if isinstance(schema, str) else None,
-                "independence": independence,
-                "keep_log": keep_log,
-            }
-    out.update(server=server, key=key, commands=parsed)
-    if errors:
-        out["error"] = "; ".join(errors)
-    return out
-
-
 @dataclass(frozen=True)
 class Snapshot:
     path: Path
@@ -1267,9 +1186,6 @@ class Snapshot:
     # A multi_user block, which aegis 3.0 removed (#958): the server refuses
     # to start until it is gone.
     multi_user_error: str | None = None
-    # The attest: block: aliases a reviewer may run and attest, and the
-    # server's key (attest.py).
-    attest: dict = field(default_factory=lambda: attest_from(None))
     # Why the file on disk is not the one in force, when it does not parse.
     error: str | None = None
 
@@ -1329,7 +1245,6 @@ class Snapshot:
             host=host,
             host_error=host_error,
             multi_user_error=multi_user_error,
-            attest=attest_from(data.get("attest")),
         )
 
     def wire(self) -> dict:

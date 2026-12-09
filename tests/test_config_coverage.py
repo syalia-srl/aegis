@@ -22,10 +22,8 @@ JS = Path(__file__).parents[1] / "src" / "aegis" / "client" / "js" / "settings.j
 # Spelled another way in the file, edited by the control of the key it names.
 ALIASES = {"agents.*.provider": "agents.*.harness"}
 # Keys the form leaves out on purpose. hosts holds what differs per server, and
-# the form edits the shared layer every server reads (#950). attest is per
-# server too: its key path and server name cannot be shared through git, and
-# `aegis doctor` validates the block.
-HOST_ONLY = {"hosts.*", "attest.*"}
+# the form edits the shared layer every server reads (#950).
+HOST_ONLY = {"hosts.*"}
 
 # A file that sets every key, none to its default.
 FULL = """\
@@ -117,7 +115,6 @@ def reader_keys() -> list[str]:
         "btw": ["agent"],
         "group_names": ["agent"],
         "hosts": ["*"],  # a server's name
-        "attest": ["*"],  # aliases, the server name and the key path
     }
     scalars = {
         "default_agent",

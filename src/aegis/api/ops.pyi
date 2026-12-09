@@ -17,23 +17,6 @@ class Ops:
     def artifact(self) -> _artifact: ...
     @property
     def attachment(self) -> _attachment: ...
-    async def attest(
-        self,
-        *,
-        alias: str,
-        cwd: str | None = ...,
-        ref: str | None = ...,
-        pr: int | None = ...,
-        tag: str | None = ...,
-        file: str | None = ...,
-        verdict: str = ...,
-        note: str | None = ...,
-        out: str | None = ...,
-        evidence: builtins.list[str] = ...,
-        timeout_s: int | None = ...,
-        expires_hours: int = ...,
-    ) -> Any:
-        """Run one alias from attest.commands at one fixed subject and sign a canonical aegis-attestation/v1 document with the server's key. Resolve --ref, --pr, --tag or --file once; run the command in a detached worktree with a whitelisted environment; record its exit, duration and output hash. Refuse before signing when the caller's agent is not on the alias, when independence is required and the journal's author is the caller's session or unknown, and when the subject moved. A failed command is still an attestation with a non-zero result. Writes --out and --out.sig."""
     @property
     def browser(self) -> _browser: ...
     @property
