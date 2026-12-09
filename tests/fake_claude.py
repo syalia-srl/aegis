@@ -15,6 +15,9 @@ stdout. The text of a prompt picks a script:
                    of reading it, dup repeats the usage on a tool line.
     [[slow]]       anywhere in a prompt: wait 1.5 s before answering.
     /md TEXT       TEXT as the reply, each literal \\n a newline, then a result.
+    /json TEXT     TEXT as the reply, ignoring a schema instruction after it.
+    /jsonschema A => B
+                   A as the first reply; B when a run retries a schema failure.
     /notice        three system notices and nothing else.
     /big           a Read whose result is 2 MB on one line.
     /exit N        a few stderr lines, then exit with code N.
@@ -176,6 +179,8 @@ SCRIPTS = (
     "argv",
     "bash",
     "md",
+    "json",
+    "jsonschema",
     "split",
     "read",
     "readn",
