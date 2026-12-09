@@ -9,6 +9,7 @@ verify``, not only through the convenience wrapper.
 import asyncio
 import subprocess
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -232,6 +233,32 @@ async def test_a_forged_signature_fails(world, tmp_path):
     assert e.value.code == "attest_signature"
 
 
+async def test_an_expired_document_is_refused_and_its_window_is_signed(world, tmp_path):
+    repo = make_repo(tmp_path)
+    out = tmp_path / "expiring.json"
+    result = await call(world, repo, out, ref="HEAD", expires_hours=1)
+    document = result["document"]
+    issued = datetime.strptime(document["issued_at"], "%Y-%m-%dT%H:%M:%SZ")
+    expires = datetime.strptime(document["expires_at"], "%Y-%m-%dT%H:%M:%SZ")
+    assert expires - issued == timedelta(hours=1)
+
+    signers_file = signers(tmp_path, result["public"])
+    assert (
+        attest.verify(
+            out, signers=signers_file, now=issued.replace(tzinfo=timezone.utc)
+        )["verdict"]
+        == "pass"
+    )
+    with pytest.raises(attest.AttestError) as e:
+        attest.verify(
+            out,
+            signers=signers_file,
+            now=expires.replace(tzinfo=timezone.utc) + timedelta(seconds=1),
+        )
+    assert e.value.code == "attest_expired"
+    assert expires.strftime("%Y-%m-%dT%H:%M:%SZ") in e.value.message
+
+
 async def test_another_subject_fails(world, tmp_path):
     repo = make_repo(tmp_path)
     out = tmp_path / "review.json"
@@ -328,6 +355,37 @@ async def test_the_authors_session_cannot_attest_its_own_commit(world, tmp_path)
             Caller("agent", log_id),
         )
     assert e.value.code == "attest_self"
+
+
+async def test_rotation_keeps_the_old_line_until_it_is_removed(world, tmp_path):
+    repo = make_repo(tmp_path)
+    out = tmp_path / "before-rotation.json"
+    result = await call(world, repo, out, ref="HEAD")
+    old_line = result["public"]
+
+    rotated = CliRunner().invoke(
+        cli.app, ["attest", "key", "rotate", "--root", str(tmp_path)]
+    )
+    assert rotated.exit_code == 0, rotated.output
+    new_line = rotated.stdout.splitlines()[0]
+    assert new_line != old_line
+
+    exported = CliRunner().invoke(
+        cli.app, ["attest", "key", "export", "--all", "--root", str(tmp_path)]
+    )
+    assert exported.exit_code == 0, exported.output
+    lines = exported.stdout.splitlines()
+    assert len(lines) == 2
+    assert lines[0] == new_line and lines[1] == old_line
+
+    # Both lines in the signers file: the document the old key signed still
+    # verifies. Only the new line: nothing verifies it, so rotation invalidated
+    # nothing until the old line is removed.
+    report = attest.verify(out, signers=signers(tmp_path, "\n".join(lines)))
+    assert report["verdict"] == "pass"
+    with pytest.raises(attest.AttestError) as e:
+        attest.verify(out, signers=signers(tmp_path, new_line))
+    assert e.value.code == "attest_signature"
 
 
 async def test_independence_without_a_journal_author_is_refused(world, tmp_path):
