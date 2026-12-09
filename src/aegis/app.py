@@ -116,6 +116,7 @@ from .monitors import Monitors, iso_now
 from .names import valid_handle
 from .notice_ops import register_notice_ops
 from .run_ops import register_run_ops
+from .attest_ops import register_attest_ops
 from .notices import Notices
 from .nudges import Nudges
 from . import park
@@ -818,6 +819,7 @@ class App:
         register_knowledge_ops(self)
         register_notice_ops(self)
         register_run_ops(self)
+        register_attest_ops(self)
         register_schedule_ops(self)
         register_workflow_ops(self)
         self.mcp_server, self.mcp_app = build_mcp(
