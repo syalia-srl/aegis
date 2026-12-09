@@ -422,6 +422,7 @@ def resolve(
                 "repository": repo,
                 "tag": tag,
                 "ref": name,
+                "tag_object": obj,
                 "commit": commit,
                 "tree": tree,
             },
@@ -499,9 +500,12 @@ def unchanged(subject: Subject) -> bool:
                 found.get("baseRefOid") or ""
             ) == subject.data.get("base")
         if subject.data["kind"] == "tag":
+            # The document's tag object, not a fresh read of the tag: re-tagging
+            # the same commit makes a new object and must move the subject.
             name = f"refs/tags/{subject.internal['tag']}"
             return (
-                git(subject.root, "rev-parse", "--verify", name) == subject.tag_object
+                git(subject.root, "rev-parse", "--verify", name)
+                == subject.data.get("tag_object")
                 and git(subject.root, "rev-parse", "--verify", f"{name}^{{commit}}")
                 == subject.commit
             )

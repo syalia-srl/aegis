@@ -245,6 +245,25 @@ async def test_another_subject_fails(world, tmp_path):
     assert e.value.code == "attest_expect"
 
 
+async def test_the_tag_object_is_recorded_and_a_retag_moves_it(world, tmp_path):
+    repo = make_repo(tmp_path)
+    git(repo, "tag", "-a", "v1", "-m", "one")
+    commit = git(repo, "rev-parse", "HEAD")
+    first = await call(world, repo, tmp_path / "tag.json", alias="sha", tag="v1")
+    subject = first["document"]["subject"]
+    assert subject["kind"] == "tag"
+    assert subject["commit"] == commit
+    assert subject["tag_object"] == git(repo, "rev-parse", "refs/tags/v1")
+
+    # Re-tagging the same commit makes a new tag object; the document keeps the
+    # one it signed, and a second attestation records the new one.
+    git(repo, "tag", "-f", "-a", "v1", "-m", "two")
+    assert git(repo, "rev-parse", "refs/tags/v1^{commit}") == commit
+    assert git(repo, "rev-parse", "refs/tags/v1") != subject["tag_object"]
+    second = await call(world, repo, tmp_path / "tag2.json", alias="sha", tag="v1")
+    assert second["document"]["subject"]["tag_object"] != subject["tag_object"]
+
+
 async def test_a_file_that_changed_is_refused(world, tmp_path):
     repo = make_repo(tmp_path)
     out = tmp_path / "review.json"
