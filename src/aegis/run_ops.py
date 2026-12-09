@@ -9,9 +9,12 @@ session.
 
 The exit code is the contract, so a failure is still a result: the operation
 returns it instead of raising, and the CLI prints the value and exits with it.
-A run inside a run is carried in ``AEGIS_RUN_DEPTH``; the session it starts
-gets the next depth, and depth 4 is refused. A run never has more permission
-than the caller (ops.py).
+A run that never starts is another thing: a bad parameter, a scope, quota or
+connection refusal raises before the session exists, and the CLI exits 15 so a
+script can tell it from a harness that crashed (14). A run inside a run is
+carried in ``AEGIS_RUN_DEPTH``; the session it starts gets the next depth, and
+depth 4 is refused. A run never has more permission than the caller or than
+the agent's own preset (ops.py).
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ from pydantic import BaseModel, Field
 
 from .agents import PERMISSION_ORDER, resolve
 from .ops import OpError
+from .scopes import check_name
 
 if TYPE_CHECKING:
     from .app import App
@@ -45,13 +49,38 @@ MAX_DEPTH = 3
 # The marker the retry prompt opens with. The fake harness matches it.
 RETRY_MARKER = "AEGIS-RUN-RETRY"
 
-# Exit codes, exactly the contract in the spec.
+# Exit codes, exactly the contract in the spec. REFUSED is a run that never
+# started; FAILED is a harness or session that started and then broke.
 OK = 0
 NO_MESSAGE = 10
 NOT_JSON = 11
 SCHEMA_VIOLATION = 12
 TIMEOUT = 13
 FAILED = 14
+REFUSED = 15
+
+# The operations' codes that mean "refused before the session started". The CLI
+# turns these into REFUSED and every other OpError into FAILED, so a script can
+# tell a refusal from a crash. resolve()'s codes and the host policy's are here
+# because a spec that never resolved is a refusal too; the depth and self checks
+# raise their own before anything is spawned.
+REFUSALS = frozenset(
+    {
+        "bad_agent",
+        "bad_model",
+        "bad_params",
+        "bad_schema",
+        "connection_failed",
+        "harness_unsupported",
+        "no_agent",
+        "out_of_scope",
+        "quota_closed",
+        "refused",
+        "run_depth",
+        "run_self",
+        "unknown_agent",
+    }
+)
 
 FENCE = re.compile(r"\A```json[ \t]*\n(.*?)\n```[ \t]*\Z", re.S)
 
@@ -72,7 +101,9 @@ class RunParams(BaseModel):
     timeout_s: int = Field(1800, description="Seconds before the run is a timeout.")
     retries: int = Field(2, description="Schema retries in the same session.")
     permission: str | None = Field(
-        None, description="read, write, auto or full; at most the caller's."
+        None,
+        description="read, write, auto or full; the run gets the lowest of it, "
+        "the agent's configured permission and the caller's.",
     )
     keep: bool = Field(False, description="Leave the session open when the run ends.")
     allow_self: bool = Field(
@@ -208,9 +239,11 @@ def register_run_ops(app: "App") -> None:
             "0 (valid or non-empty text), 10 (no final message), 11 (not JSON), "
             "12 (schema violation after retries), 13 (timeout), 14 (harness or "
             "session failure), the value, the session, the agent, the model, the "
-            "duration and the schema's SHA-256. The session closes on success "
-            "unless keep is true; a failure keeps it to read. A run inside a run "
-            "stops at depth 3 (AEGIS_RUN_DEPTH); an agent cannot run itself "
+            "duration and the schema's SHA-256. The session closes when the run "
+            "ends, success or failure, unless keep is true. A run refused before "
+            "it starts (a bad parameter, the agent outside the caller's scope, a "
+            "closed quota) raises instead, and the CLI exits 15. A run inside a "
+            "run stops at depth 3 (AEGIS_RUN_DEPTH); an agent cannot run itself "
             "unless allow_self is true."
         ),
     )
@@ -235,6 +268,11 @@ def register_run_ops(app: "App") -> None:
                 "run_self",
                 f"{p.agent} cannot run itself; pass allow_self to allow it",
             )
+        agents, default = app._agents()
+        if parent is not None:
+            # Same check session.spawn makes: a preset that names its agents
+            # keeps a run from reaching one outside that list.
+            check_name(parent.spec.scope, "agents", p.agent or default or "")
         if p.prompt is None:
             raise OpError("bad_params", "a run needs a prompt")
         if p.timeout_s < 1 or p.timeout_s > 14400:
@@ -243,18 +281,8 @@ def register_run_ops(app: "App") -> None:
             raise OpError("bad_params", "retries cannot be negative")
 
         permission = p.permission
-        if permission is not None:
-            if permission not in PERMISSION_ORDER:
-                raise OpError("bad_params", f"no permission {permission!r}")
-            if parent is not None and PERMISSION_ORDER.index(
-                permission
-            ) > PERMISSION_ORDER.index(parent.spec.permission):
-                raise OpError(
-                    "not_allowed",
-                    f"your session runs with {parent.spec.permission}, so a run "
-                    f"can have at most {parent.spec.permission}",
-                )
-        agents, default = app._agents()
+        if permission is not None and permission not in PERMISSION_ORDER:
+            raise OpError("bad_params", f"no permission {permission!r}")
         base = parent.spec.cwd if parent is not None else app.roots.harness_cwd
         spec = resolve(
             agents,
@@ -266,12 +294,17 @@ def register_run_ops(app: "App") -> None:
             owner=app.who(caller).name,
             within=parent.spec.scope if parent is not None else None,
         )
-        # The agent's configured permission still applies; a caller's ceiling,
-        # when lower, wins (an explicit flag above it was refused).
-        if parent is not None and PERMISSION_ORDER.index(
-            spec.permission
-        ) > PERMISSION_ORDER.index(parent.spec.permission):
-            spec = dataclasses.replace(spec, permission=parent.spec.permission)
+        # A run's permission is the lowest of three: the agent's configured
+        # permission, the flag when given, and the caller's. The flag cannot
+        # raise the agent's own ceiling, and neither can the agent raise the
+        # caller's.
+        configured = next(a.permission for a in agents if a.name == spec.agent)
+        limits = [PERMISSION_ORDER.index(configured)]
+        if permission is not None:
+            limits.append(PERMISSION_ORDER.index(permission))
+        if parent is not None:
+            limits.append(PERMISSION_ORDER.index(parent.spec.permission))
+        spec = dataclasses.replace(spec, permission=PERMISSION_ORDER[min(limits)])
         spec = dataclasses.replace(
             spec, tags={**spec.tags, RUN_DEPTH_TAG: str(depth + 1)}
         )
@@ -352,7 +385,9 @@ def register_run_ops(app: "App") -> None:
                 with contextlib.suppress(Exception):
                     await s.interrupt()
         finally:
-            if s is not None and code == OK and not p.keep:
+            # The default is to close, whatever the outcome: a run is a tool
+            # call, not a tab. keep is the one way to leave it open.
+            if s is not None and not p.keep:
                 with contextlib.suppress(Exception):
                     await sessions.close(s.log_id)
 

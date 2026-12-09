@@ -321,7 +321,7 @@ pre .c{color:var(--faint)} pre .k{color:var(--accent)} pre .s{color:var(--ok)}
 <tr><td>What disappears</td><td>The authority branch, the verifier pin, the issuer key, the promotion key, the staging branches, the provenance statement</td><td class="why"><span class="who">maintainer</span> None of it is needed once one server key signs one document.</td></tr>
 <tr><td>Changing the constitution</td><td>Still the maintainer's signature over the old and new text</td><td class="why"><span class="who">maintainer</span> The one act that cannot be delegated to an agent.</td></tr>
 <tr><td>How <code>run</code> waits</td><td>A blocking CLI and a blocking tool: the caller gets the value in the same turn</td><td class="why"><span class="who q">proposed</span> A queue result arrives in a later turn and cannot be captured by a command. The alias needs the value now.</td></tr>
-<tr><td>Run session lifetime</td><td>A quiet session, closed on success, kept on failure for inspection</td><td class="why"><span class="who q">proposed</span> A run is a tool call, not a tab. A failure is worth reading.</td></tr>
+<tr><td>Run session lifetime</td><td>A quiet session, closed when the run ends unless <code>--keep</code></td><td class="why"><span class="who q">proposed</span> A run is a tool call, not a tab. Its transcript stays in the archive.</td></tr>
 <tr><td>Attestation storage</td><td>A file the caller names, with a detached <code>.sig</code>; no GitHub API</td><td class="why"><span class="who q">proposed</span> The author commits it and the gate reads it. Nothing to wire between aegis and GitHub.</td></tr>
 <tr><td>Release artifact</td><td><code>.constitution/release.json</code> in the tagged tree</td><td class="why"><span class="who q">proposed</span> The release workflow reads the tag it is publishing, like any other file.</td></tr>
 </tbody>
@@ -344,10 +344,10 @@ pre .c{color:var(--faint)} pre .k{color:var(--accent)} pre .s{color:var(--ok)}
 <tr><td><code>--schema FILE</code></td><td>A JSON Schema (2020-12). Without it, the run prints the final message as text and exits 0 if it is non-empty.</td></tr>
 <tr><td><code>--timeout S</code></td><td>Default 1800, maximum 14400.</td></tr>
 <tr><td><code>--retries N</code></td><td>Schema retries in the same session. Default 2.</td></tr>
-<tr><td><code>--permission read|write|full</code></td><td>At most the caller's. The agent's configured permission still applies.</td></tr>
-<tr><td><code>--json</code></td><td>Print only the value, canonical, one line or pretty. Default on when a schema is given.</td></tr>
+<tr><td><code>--permission read|write|auto|full</code></td><td>The lowest of the agent's configured permission, this flag and the caller's.</td></tr>
+<tr><td><code>--json</code></td><td>Print only the value, canonical, one line or pretty. Default on when a schema is given. Without <code>--schema</code> the message is parsed as JSON, and a message that is not JSON exits 11.</td></tr>
 <tr><td><code>--meta FILE</code></td><td>Write <code>{session, agent, model, exit, duration_ms, schema_sha256}</code>. Never the value.</td></tr>
-<tr><td><code>--keep</code></td><td>Leave the session open when the run ends.</td></tr>
+<tr><td><code>--keep</code></td><td>Leave the session open when the run ends. By default it is closed, success or failure.</td></tr>
 </tbody>
 </table>
 
@@ -366,9 +366,15 @@ pre .c{color:var(--faint)} pre .k{color:var(--accent)} pre .s{color:var(--ok)}
 <tr><td><code>12</code></td><td>The value does not match the schema, after retries.</td></tr>
 <tr><td><code>13</code></td><td>Timeout.</td></tr>
 <tr><td><code>14</code></td><td>The harness or the session failed.</td></tr>
+<tr><td><code>15</code></td><td>The run was refused before it started: a bad parameter, an agent outside the caller's scope, a closed quota or no connection.</td></tr>
 </tbody>
 </table>
-<p>A run inside a run is allowed to depth 3, carried in <code>AEGIS_RUN_DEPTH</code>. The same agent cannot call itself beyond that, and <code>--allow-self</code> is off by default. Each run is a session and appears in usage and in the journal like any other.</p>
+<p>A refusal (15) never started a session; a harness failure (14) did, and the
+session it left stays in the archive. A run inside a run is allowed to depth 3,
+carried in <code>AEGIS_RUN_DEPTH</code>. The same agent cannot call itself
+beyond that, <code>--allow-self</code> is off by default, and a preset that
+names its <code>tools.agents</code> cannot run one outside that list. Each run
+is a session and appears in usage and in the journal like any other.</p>
 
 <h2 id="attest"><span class="n">04</span><code>aegis attest</code></h2>
 <p>An attestation is one command, run by the server, at one exact subject, signed by the server. The agent asks; the server observes.</p>

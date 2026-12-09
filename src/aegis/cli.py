@@ -1031,8 +1031,13 @@ async def _run_server(port: int, token: str, params: dict, timeout: float):
             proxy=None,
         ) as ws:
             await ws.send(json.dumps({"t": "hello", "proto": PROTO, "token": token}))
-            async with asyncio.timeout(30):
-                welcome = json.loads(await ws.recv())
+            try:
+                async with asyncio.timeout(30):
+                    welcome = json.loads(await ws.recv())
+            except TimeoutError as e:
+                raise OpError(
+                    "connection_failed", f"the aegis server on {host} did not answer"
+                ) from e
             if welcome.get("t") != "welcome":
                 raise OpError(
                     "connection_failed", "the aegis server refused the connection"
@@ -1071,10 +1076,15 @@ def run(
         2, "--retries", help="Schema retries in the same session."
     ),
     permission: str | None = typer.Option(
-        None, "--permission", help="read, write, auto or full; at most the caller's."
+        None,
+        "--permission",
+        help="read, write, auto or full; a run gets the lowest of it, the agent's and the caller's.",
     ),
     json_out: bool = typer.Option(
-        False, "--json", help="Print only the value, canonical. On with a schema."
+        False,
+        "--json",
+        help="Print only the value. On with a schema; without one, the message is "
+        "parsed as JSON and a non-JSON message exits 11.",
     ),
     meta: Path | None = typer.Option(
         None, "--meta", help="Write the run's metadata here; never the value."
@@ -1094,7 +1104,7 @@ def run(
 
     from .ops import OpError
     from .roots import make_roots
-    from .run_ops import RUN_DEPTH
+    from .run_ops import FAILED, REFUSALS, REFUSED, RUN_DEPTH
 
     if (prompt is None) == (prompt_file is None):
         typer.echo("give one of --prompt or --prompt-file", err=True)
@@ -1147,7 +1157,7 @@ def run(
     token_file = state_root / "token"
     if not token_file.is_file():
         typer.echo(f"no aegis server for {state_root}", err=True)
-        raise typer.Exit(14)
+        raise typer.Exit(REFUSED)
     token = token_file.read_text(encoding="utf-8").strip()
     params = {
         "agent": agent,
@@ -1168,7 +1178,7 @@ def run(
         raise typer.Exit(13) from None
     except OpError as e:
         typer.echo(e.message, err=True)
-        raise typer.Exit(14) from e
+        raise typer.Exit(REFUSED if e.code in REFUSALS else FAILED) from e
 
     if meta is not None:
         record = {
