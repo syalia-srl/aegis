@@ -458,3 +458,24 @@ async def test_list_prints_the_configured_aliases(tmp_path):
     result = CliRunner().invoke(cli.app, ["attest", "list", "--root", str(tmp_path)])
     assert result.exit_code == 0, result.output
     assert "sha" in result.output and "independent" in result.output
+
+
+def test_a_refusal_prints_the_code_and_message(tmp_path, monkeypatch):
+    from aegis.ops import OpError
+
+    (tmp_path / ".aegis.yaml").write_text(CONFIG)
+    token = tmp_path / ".aegis/state/token"
+    token.parent.mkdir(parents=True)
+    token.write_text("token\n")
+    monkeypatch.delenv("AEGIS_MCP_URL", raising=False)
+    monkeypatch.delenv("AEGIS_SESSION_TOKEN", raising=False)
+
+    def refuse(*args, **kwargs):
+        raise OpError("attest_moved", "the subject changed between resolution")
+
+    monkeypatch.setattr(cli, "_attest_ws", refuse)
+    result = CliRunner().invoke(
+        cli.app, ["attest", "sha", "--ref", "HEAD", "--root", str(tmp_path)]
+    )
+    assert result.exit_code == 15
+    assert "attest_moved: the subject changed" in result.output

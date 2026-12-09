@@ -186,4 +186,6 @@ whose agent does not exist; `aegis attest list` prints what is configured.
 
 The exit code is 0 when the command succeeded and the verdict is `pass`; a
 non-zero command exit is that code, and a `fail` verdict with a zero command
-exits 1. A refusal before signing exits 15.
+exits 1. A refusal before signing exits 15 and prints `code: message` on
+stderr, so a script can tell attest_moved from attest_no_author without
+parsing the sentence.

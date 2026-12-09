@@ -1483,7 +1483,7 @@ def attest(
                 path, sig_path=sig, signers=signers_file, expect=wanted
             )
         except core.AttestError as e:
-            typer.echo(e.message, err=True)
+            typer.echo(f"{e.code}: {e.message}", err=True)
             raise typer.Exit(1) from e
         if json_out:
             typer.echo(_json.dumps(report, sort_keys=True, ensure_ascii=False))
@@ -1554,7 +1554,7 @@ def attest(
                 timeout=14400 + 120,
             )
     except OpError as e:
-        typer.echo(e.message, err=True)
+        typer.echo(f"{e.code}: {e.message}", err=True)
         raise typer.Exit(15) from e
     except TimeoutError:
         typer.echo("the attestation did not answer before the timeout", err=True)
