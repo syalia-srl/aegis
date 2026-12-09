@@ -33,7 +33,7 @@ TOOLS = frozenset(
     memory_delete memory_read memory_remind memory_save memory_search mention_reply meta
     models_list models_catalog models_preview
     monitor_cancel monitor_list monitor_sessions monitor_start notice_announce
-    peer_handoff peer_read plan_update queue_enqueue queues_list quota_read schedule_create
+    peer_handoff peer_read plan_update queue_enqueue queues_list quota_read run schedule_create
     schedule_delete schedule_fire schedule_list schedule_pause schedule_resume
     schedule_runs schedule_test schedule_update secret_request secret_send
     session_close session_group session_handoff session_list session_quiet
