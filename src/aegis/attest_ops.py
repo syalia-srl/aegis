@@ -210,6 +210,7 @@ def register_attest_ops(app: "App") -> None:
         worktree: Path | None = None
         try:
             if subject.commit:
+                attest.sweep_worktrees(root, app.roots.state_root)
                 worktree = attest.add_worktree(
                     root, app.roots.state_root, subject.commit
                 )

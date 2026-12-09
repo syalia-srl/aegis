@@ -353,6 +353,23 @@ async def test_a_failed_command_is_attested_and_the_worktree_is_gone(world, tmp_
     assert not list(worktrees.glob("*"))
 
 
+async def test_a_stale_orphan_worktree_is_swept(world, tmp_path):
+    repo = make_repo(tmp_path)
+    base = tmp_path / ".aegis/state/attest/worktrees"
+    base.mkdir(parents=True)
+    stale = base / "deadbeef-00000000"
+    stale.mkdir()
+    (stale / "left").write_text("a server died here\n")
+    subprocess.run(["touch", "-d", "2 hours ago", str(stale)], check=True)
+    fresh = base / "justmade-11111111"
+    fresh.mkdir()
+
+    result = await call(world, repo, tmp_path / "swept.json", ref="HEAD")
+    assert result["document"]["result"]["exit"] == 0
+    assert not stale.exists()
+    assert fresh.exists()
+
+
 async def test_a_failed_verdict_still_records_the_command(world, tmp_path):
     repo = make_repo(tmp_path)
     out = tmp_path / "failed-verdict.json"

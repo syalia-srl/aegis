@@ -575,6 +575,49 @@ def remove_worktree(root: Path, path: Path) -> None:
         pass
 
 
+ORPHAN_SECONDS = 3600  # a checkout no run owns is swept only once it is this old
+
+
+def sweep_worktrees(
+    root: Path, state_root: Path, *, older_than: float = ORPHAN_SECONDS
+) -> list[Path]:
+    """Remove old checkouts git no longer references.
+
+    A server killed between ``git worktree add`` and the cleanup leaves one
+    behind. Only directories older than an hour that ``git worktree list`` does
+    not name are removed, so a command still running under its own checkout is
+    never touched.
+    """
+    base = state_root / "attest" / "worktrees"
+    if not base.is_dir():
+        return []
+    known: set[Path] = set()
+    r = _run(["git", "-C", str(root), "worktree", "list", "--porcelain"], root)
+    if r.returncode == 0:
+        for line in r.stdout.decode(errors="replace").splitlines():
+            if line.startswith("worktree "):
+                known.add(Path(line[len("worktree ") :]).resolve())
+    cutoff = time.time() - older_than
+    removed = []
+    for entry in base.iterdir():
+        try:
+            if entry.resolve() in known or entry.stat().st_mtime > cutoff:
+                continue
+        except OSError:
+            continue
+        if entry.is_dir():
+            shutil.rmtree(entry, ignore_errors=True)
+        else:
+            entry.unlink(missing_ok=True)
+        removed.append(entry)
+    if removed:
+        try:
+            _run(["git", "-C", str(root), "worktree", "prune"], root)
+        except AttestError:
+            pass
+    return removed
+
+
 # -- execution -------------------------------------------------------------
 
 
