@@ -28,7 +28,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import socket
 import subprocess
 import tempfile
@@ -579,25 +578,14 @@ def run_command(command: str, cwd: Path, timeout_s: int) -> dict:
     stderr = b""
     code = 127
     try:
-        proc = subprocess.Popen(
+        r, timed_out = launch.run_group(
             ["sh", "-c", command],
             cwd=str(cwd),
             env=_env(home),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
+            timeout=max(1, int(timeout_s)),
         )
-        try:
-            stdout, stderr = proc.communicate(timeout=max(1, int(timeout_s)))
-            code = proc.returncode
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            stdout, stderr = proc.communicate()
-            code = 124
+        stdout, stderr = r.stdout or b"", r.stderr or b""
+        code = r.returncode
     except OSError as e:
         stderr = str(e).encode()
     finally:
