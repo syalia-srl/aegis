@@ -27,6 +27,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -51,6 +52,9 @@ LOG_CAP = 1 << 20  # one mebibyte per stream, then the log says it was cut
 # The placeholders an alias's command may name, all filled from the subject the
 # server resolved once.
 PLACEHOLDERS = ("repository", "ref", "sha", "base", "tree", "pull_request")
+
+# One pass, so a value that itself holds ``{sha}`` is never expanded again.
+PLACEHOLDER = re.compile(r"\{(?P<name>" + "|".join(PLACEHOLDERS) + r")\}")
 
 
 class AttestError(Exception):
@@ -512,7 +516,13 @@ def unchanged(subject: Subject) -> bool:
 
 
 def expand(command: str, subject: Subject) -> str:
-    """One expansion, in the server, from the values the server resolved."""
+    """One expansion, in the server, from the values the server resolved.
+
+    The command stays a shell string the admin authored; each value is data and
+    is quoted for the shell. Git ref names may hold ``$``, ``;``, backticks and
+    ``(``, so an unquoted value would run as code as the server's user. A single
+    pass keeps a value that holds a placeholder from being expanded twice.
+    """
     values = {
         "repository": subject.data.get("repository", ""),
         "ref": subject.data.get("ref", ""),
@@ -521,10 +531,9 @@ def expand(command: str, subject: Subject) -> str:
         "tree": subject.tree or "",
         "pull_request": subject.data.get("pull_request", ""),
     }
-    out = command
-    for name in PLACEHOLDERS:
-        out = out.replace("{" + name + "}", str(values[name]))
-    return out
+    return PLACEHOLDER.sub(
+        lambda found: shlex.quote(str(values[found.group("name")])), command
+    )
 
 
 def add_worktree(root: Path, state_root: Path, commit: str) -> Path:

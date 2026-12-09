@@ -44,6 +44,18 @@ attest:
       run: "git rev-parse HEAD"
       agents: [opus]
       independence: true
+    inject:
+      run: "echo {ref}"
+      agents: [opus]
+      keep_log: true
+    plain:
+      run: 'echo "{ref}"'
+      agents: [opus]
+      keep_log: true
+    at:
+      run: "git rev-parse {sha}"
+      agents: [opus]
+      keep_log: true
 """
 
 
@@ -120,6 +132,50 @@ def ssh_verify(tmp_path: Path, out: Path, line: str) -> subprocess.CompletedProc
         input=out.read_bytes(),
         capture_output=True,
     )
+
+
+def kept_log(root: Path, document: dict) -> str:
+    """The log the document points at, relative to the state root of ``root``."""
+    return (root / ".aegis/state" / document["result"]["log"]).read_text()
+
+
+async def test_a_branch_name_cannot_run_code(world, tmp_path):
+    """The value is data: a shell in a branch name reaches no shell."""
+    repo = make_repo(tmp_path)
+    pwned = tmp_path / "pwned"
+    name = f"x$(touch$IFS{pwned})"
+    git(repo, "branch", name)
+    result = await call(world, repo, tmp_path / "inject.json", alias="inject", ref=name)
+    document = result["document"]
+    assert document["result"]["exit"] == 0
+    assert not pwned.exists()
+    assert kept_log(tmp_path, document).strip() == f"refs/heads/{name}"
+
+
+async def test_a_placeholder_is_expanded_once(world, tmp_path):
+    """A branch literally named {sha} must not be replaced by the commit."""
+    repo = make_repo(tmp_path)
+    git(repo, "branch", "{sha}")
+    result = await call(
+        world, repo, tmp_path / "twice.json", alias="inject", ref="{sha}"
+    )
+    document = result["document"]
+    assert kept_log(tmp_path, document).strip() == "refs/heads/{sha}"
+    assert git(repo, "rev-parse", "HEAD") not in kept_log(tmp_path, document)
+
+
+async def test_an_ordinary_value_expands_unbroken_by_quoting(world, tmp_path):
+    """Quoting a safe value is a no-op, so echo and double quotes still read it."""
+    repo = make_repo(tmp_path)
+    commit = git(repo, "rev-parse", "HEAD")
+
+    plain = await call(world, repo, tmp_path / "plain.json", alias="plain", ref="HEAD")
+    assert plain["document"]["result"]["exit"] == 0
+    assert kept_log(tmp_path, plain["document"]).strip() == "refs/heads/main"
+
+    at = await call(world, repo, tmp_path / "at.json", alias="at", ref="HEAD")
+    assert at["document"]["result"]["exit"] == 0
+    assert kept_log(tmp_path, at["document"]).strip() == commit
 
 
 async def test_a_valid_attestation_verifies_with_plain_ssh_keygen(world, tmp_path):

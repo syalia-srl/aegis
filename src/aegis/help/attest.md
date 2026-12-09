@@ -45,7 +45,12 @@ aegis attest release-check --tag v2.4.0 --verdict pass \
 
 The command's string expands `{repository}`, `{ref}`, `{sha}`, `{base}`,
 `{tree}` and `{pull_request}` from the subject the server resolved. Expansion
-happens once, in the server.
+happens once, in the server, and each value is quoted for the shell
+(`shlex.quote`): the command is the admin's shell string, the values are data. A
+branch may hold `$`, `;`, backticks or `(`, and an unquoted value would run as
+code as the server's user. Write the placeholder bare, as in `--revision {sha}`
+or `--base "{base}"`: a ref or a SHA stays bare, and a value that needs quoting
+is quoted for you.
 
 ## What runs
 
