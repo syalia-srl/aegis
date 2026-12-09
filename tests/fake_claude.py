@@ -15,6 +15,9 @@ stdout. The text of a prompt picks a script:
                    of reading it, dup repeats the usage on a tool line.
     [[slow]]       anywhere in a prompt: wait 1.5 s before answering.
     /md TEXT       TEXT as the reply, each literal \\n a newline, then a result.
+    /json TEXT     TEXT as the reply, ignoring a schema instruction after it.
+    /jsonschema A => B
+                   A as the first reply; B when a run retries a schema failure.
     /notice        three system notices and nothing else.
     /big           a Read whose result is 2 MB on one line.
     /exit N        a few stderr lines, then exit with code N.
@@ -176,6 +179,8 @@ SCRIPTS = (
     "argv",
     "bash",
     "md",
+    "json",
+    "jsonschema",
     "split",
     "read",
     "readn",
@@ -301,6 +306,15 @@ def mcp_call(tool: str, arguments: dict) -> tuple[bool, str]:
 
 def prompts_file() -> str:
     return os.path.join(HOME, f"{SESSION_ID}.prompts")
+
+
+# ``run_ops.schema_instruction`` appends this after a schema run's prompt; a
+# fake script's argument ends where it begins.
+RUN_INSTRUCTION = "\n\nReturn exactly one JSON object that matches this JSON Schema"
+
+
+def without_run_instruction(text: str) -> str:
+    return text.split(RUN_INSTRUCTION, 1)[0]
 
 
 def earlier_prompts() -> list[str]:
@@ -641,6 +655,14 @@ def run(text: str) -> None:
     before = earlier_prompts()
     with open(prompts_file(), "a") as f:
         f.write(json.dumps(text) + "\n")
+    # A schema retry carries this marker; answer with the correction the test
+    # asked for, not the prompt echo. `/jsonschema FIRST => SECOND` sets it.
+    if "AEGIS-RUN-RETRY" in text:
+        reply = state.get("json_retry")
+        if reply is not None:
+            assistant({"type": "text", "text": reply})
+            result()
+            return
     if word in ("/busy", "/deafsleep"):
         state["deaf"] = word == "/deafsleep"
         tid = tool_id()
@@ -783,6 +805,18 @@ def run(text: str) -> None:
         result()
     elif word == "/md":
         assistant({"type": "text", "text": arg.replace("\\n", "\n")})
+        result()
+    elif word == "/json":
+        # The reply a run's schema test wants: the arg before the schema
+        # instruction, as JSON text, with literal \n made newlines.
+        body = without_run_instruction(arg).replace("\\n", "\n").strip()
+        assistant({"type": "text", "text": body})
+        result()
+    elif word == "/jsonschema":
+        # `/jsonschema FIRST => SECOND`: FIRST now, SECOND on a schema retry.
+        first, _, second = without_run_instruction(arg).partition(" => ")
+        state["json_retry"] = (second or first).replace("\\n", "\n").strip()
+        assistant({"type": "text", "text": first.replace("\\n", "\n").strip()})
         result()
     elif word == "/split":
         # Two replies with a tool call between them: one turn's messages.
