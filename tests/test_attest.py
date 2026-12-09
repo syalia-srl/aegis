@@ -1,0 +1,310 @@
+"""``aegis attest``: a real subject, a real signature, and the refusals.
+
+The app runs under uvicorn in the test's loop, as ``run``'s tests do. The
+repository is a real git checkout, the command runs through ``sh -c``, the key
+is a real Ed25519 key and the signature is checked with plain ``ssh-keygen -Y
+verify``, not only through the convenience wrapper.
+"""
+
+import asyncio
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from aegis import attest, cli
+from aegis.journal import db
+from aegis.ops import Caller, OpError
+
+from .test_agents import World
+
+CONFIG = """\
+default_agent: opus
+agents:
+  opus: {harness: claude-code, model: opus, effort: high, permission: full}
+  narrow: {harness: claude-code, model: opus, effort: high, permission: full}
+attest:
+  server: aegis@test
+  commands:
+    sha:
+      run: "git rev-parse HEAD"
+      agents: [opus]
+    fail:
+      run: "exit 3"
+      agents: [opus]
+    touch:
+      run: "printf x >> target.txt"
+      agents: [opus]
+    move:
+      run: "git update-ref refs/heads/moving HEAD~1"
+      agents: [opus]
+    independent:
+      run: "git rev-parse HEAD"
+      agents: [opus]
+      independence: true
+"""
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def make_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "config", "user.name", "Test")
+    git(repo, "config", "user.email", "test@example.com")
+    (repo / "target.txt").write_text("one\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "first")
+    (repo / "target.txt").write_text("two\n")
+    git(repo, "commit", "-q", "-am", "second")
+    git(repo, "branch", "moving")
+    git(repo, "remote", "add", "origin", "https://github.com/syalia-srl/aegis.git")
+    return repo
+
+
+@pytest.fixture
+async def world(tmp_path, fake_claude):
+    (tmp_path / ".aegis.yaml").write_text(CONFIG)
+    w = await World(tmp_path, fake_claude).start()
+    yield w
+    await w.stop()
+
+
+def params(repo: Path, out: Path, alias: str = "sha", **more) -> dict:
+    return {
+        "alias": alias,
+        "cwd": str(repo),
+        "out": str(out),
+        "verdict": "pass",
+        **more,
+    }
+
+
+async def call(world, repo: Path, out: Path, alias: str = "sha", **more):
+    return await world.app.registry.call(
+        "attest", params(repo, out, alias, **more), Caller("user")
+    )
+
+
+def signers(tmp_path: Path, line: str) -> Path:
+    path = tmp_path / "aegis.pub"
+    path.write_text(line + "\n")
+    return path
+
+
+def ssh_verify(tmp_path: Path, out: Path, line: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [
+            "ssh-keygen",
+            "-Y",
+            "verify",
+            "-f",
+            str(signers(tmp_path, line)),
+            "-I",
+            "aegis@test",
+            "-n",
+            "aegis-attestation",
+            "-s",
+            str(out) + ".sig",
+        ],
+        input=out.read_bytes(),
+        capture_output=True,
+    )
+
+
+async def test_a_valid_attestation_verifies_with_plain_ssh_keygen(world, tmp_path):
+    repo = make_repo(tmp_path)
+    out = tmp_path / "review.json"
+    result = await call(world, repo, out, ref="HEAD")
+    document = result["document"]
+    commit = git(repo, "rev-parse", "HEAD")
+    assert document["kind"] == attest.KIND
+    assert document["subject"]["commit"] == commit
+    assert document["subject"]["repository"] == "syalia-srl/aegis"
+    assert document["result"]["exit"] == 0
+    assert document["issuer"]["session"] is None
+    assert out.read_bytes() == attest.canonical(document)
+    assert out.with_name(out.name + ".sig").is_file()
+
+    checked = ssh_verify(tmp_path, out, result["public"])
+    assert checked.returncode == 0, checked.stderr
+    assert b"Good" in checked.stdout
+
+    report = attest.verify(
+        out,
+        signers=signers(tmp_path, result["public"]),
+        expect={
+            "claim": "sha",
+            "repository": "syalia-srl/aegis",
+            "commit": commit,
+        },
+    )
+    assert report["verdict"] == "pass"
+    assert "subject-unchanged" in report["checks"]
+
+
+async def test_the_key_export_matches_the_signature(world, tmp_path):
+    repo = make_repo(tmp_path)
+    out = tmp_path / "review.json"
+    await call(world, repo, out, ref="HEAD")
+    exported = CliRunner().invoke(
+        cli.app, ["attest", "key", "export", "--root", str(tmp_path)]
+    )
+    assert exported.exit_code == 0, exported.output
+    line = exported.stdout.strip()
+    assert line.startswith("aegis@test ssh-ed25519 ")
+    assert ssh_verify(tmp_path, out, line).returncode == 0
+
+
+async def test_a_forged_signature_fails(world, tmp_path):
+    repo = make_repo(tmp_path)
+    out = tmp_path / "review.json"
+    result = await call(world, repo, out, ref="HEAD")
+    Path(str(out) + ".sig").write_text("not a signature\n")
+    with pytest.raises(attest.AttestError) as e:
+        attest.verify(out, signers=signers(tmp_path, result["public"]))
+    assert e.value.code == "attest_signature"
+
+
+async def test_another_subject_fails(world, tmp_path):
+    repo = make_repo(tmp_path)
+    out = tmp_path / "review.json"
+    result = await call(world, repo, out, ref="HEAD")
+    with pytest.raises(attest.AttestError) as e:
+        attest.verify(
+            out,
+            signers=signers(tmp_path, result["public"]),
+            expect={"commit": "0" * 40},
+        )
+    assert e.value.code == "attest_expect"
+
+
+async def test_a_file_that_changed_is_refused(world, tmp_path):
+    repo = make_repo(tmp_path)
+    out = tmp_path / "review.json"
+    with pytest.raises(OpError) as e:
+        await call(world, repo, out, alias="touch", file="target.txt")
+    assert e.value.code == "attest_moved"
+    assert not out.exists()
+
+
+async def test_a_branch_that_moved_is_refused(world, tmp_path):
+    repo = make_repo(tmp_path)
+    out = tmp_path / "review.json"
+    with pytest.raises(OpError) as e:
+        await call(world, repo, out, alias="move", ref="moving")
+    assert e.value.code == "attest_moved"
+    assert not out.exists()
+
+
+async def test_an_agent_outside_the_alias_is_refused(world, tmp_path):
+    repo = make_repo(tmp_path)
+    spawned = await world.app.registry.call("session.spawn", {"agent": "narrow"})
+    caller = Caller("agent", spawned["log_id"])
+    with pytest.raises(OpError) as e:
+        await world.app.registry.call(
+            "attest", params(repo, tmp_path / "review.json", ref="HEAD"), caller
+        )
+    assert e.value.code == "attest_agent"
+
+
+async def test_the_authors_session_cannot_attest_its_own_commit(world, tmp_path):
+    repo = make_repo(tmp_path)
+    commit = git(repo, "rev-parse", "HEAD")
+    spawned = await world.app.registry.call("session.spawn", {"agent": "opus"})
+    log_id = spawned["log_id"]
+
+    def insert(con):
+        db.insert(
+            con,
+            db.Entry(
+                log_id=log_id,
+                rec=1,
+                n=0,
+                ts=time.time(),
+                handle="author",
+                repo="syalia-srl/aegis",
+                kind="commit",
+                tag="",
+                text=commit[:7],
+                source=None,
+                files_unknown=False,
+                touches=[],
+                top=None,
+                sha=commit,
+            ),
+        )
+
+    await asyncio.wrap_future(world.app.journal.run(insert))
+    with pytest.raises(OpError) as e:
+        await world.app.registry.call(
+            "attest",
+            params(repo, tmp_path / "review.json", alias="independent", ref="HEAD"),
+            Caller("agent", log_id),
+        )
+    assert e.value.code == "attest_self"
+
+
+async def test_independence_without_a_journal_author_is_refused(world, tmp_path):
+    repo = make_repo(tmp_path)
+    with pytest.raises(OpError) as e:
+        await call(
+            world, repo, tmp_path / "review.json", alias="independent", ref="HEAD"
+        )
+    assert e.value.code == "attest_no_author"
+
+
+async def test_a_failed_command_is_attested_and_the_worktree_is_gone(world, tmp_path):
+    repo = make_repo(tmp_path)
+    out = tmp_path / "failed.json"
+    result = await call(world, repo, out, alias="fail", ref="HEAD")
+    document = result["document"]
+    assert document["result"]["exit"] == 3
+    assert out.is_file()
+    assert document["result"]["log"]
+    assert (tmp_path / ".aegis/state" / document["result"]["log"]).is_file()
+    assert ssh_verify(tmp_path, out, result["public"]).returncode == 0
+    worktrees = tmp_path / ".aegis/state/attest/worktrees"
+    assert not list(worktrees.glob("*"))
+
+
+async def test_a_failed_verdict_still_records_the_command(world, tmp_path):
+    repo = make_repo(tmp_path)
+    out = tmp_path / "failed-verdict.json"
+    result = await call(world, repo, out, ref="HEAD", verdict="fail", note="no")
+    assert result["document"]["verdict"] == "fail"
+    assert result["document"]["result"]["exit"] == 0
+    assert result["document"]["note"] == "no"
+
+
+def test_a_malformed_alias_is_reported_by_config_and_doctor():
+    from aegis import config, doctor
+
+    cfg = config.attest_from(
+        {
+            "server": "aegis@test",
+            "commands": {
+                "bad": {"run": "", "agents": ["ghost"], "timeout": 0},
+            },
+        }
+    )
+    assert "error" in cfg
+    findings = doctor._attest(cfg, ("opus",))
+    assert any(f.level == "error" and "ghost" in f.message for f in findings)
+
+
+async def test_list_prints_the_configured_aliases(tmp_path):
+    (tmp_path / ".aegis.yaml").write_text(CONFIG)
+    result = CliRunner().invoke(cli.app, ["attest", "list", "--root", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert "sha" in result.output and "independent" in result.output
