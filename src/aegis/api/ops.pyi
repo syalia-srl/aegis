@@ -17,6 +17,23 @@ class Ops:
     def artifact(self) -> _artifact: ...
     @property
     def attachment(self) -> _attachment: ...
+    async def attest(
+        self,
+        *,
+        alias: str,
+        cwd: str | None = ...,
+        ref: str | None = ...,
+        pr: int | None = ...,
+        tag: str | None = ...,
+        file: str | None = ...,
+        verdict: str = ...,
+        note: str | None = ...,
+        out: str | None = ...,
+        evidence: builtins.list[str] = ...,
+        timeout_s: int | None = ...,
+        expires_hours: int = ...,
+    ) -> Any:
+        """Run one alias from attest.commands at one fixed subject and sign a canonical aegis-attestation/v1 document with the server's key. Resolve --ref, --pr, --tag or --file once; run the command in a detached worktree with a whitelisted environment; record its exit, duration and output hash. Refuse before signing when the caller's agent is not on the alias, when independence is required and the journal's author is the caller's session or unknown, and when the subject moved. A failed command is still an attestation with a non-zero result. Writes --out and --out.sig."""
     @property
     def browser(self) -> _browser: ...
     @property
@@ -83,6 +100,21 @@ class Ops:
     def quota(self) -> _quota: ...
     @property
     def recap(self) -> _recap: ...
+    async def run(
+        self,
+        *,
+        agent: str,
+        prompt: str | None = ...,
+        cwd: str | None = ...,
+        schema: str | None = ...,
+        timeout_s: int = ...,
+        retries: int = ...,
+        permission: str | None = ...,
+        keep: bool = ...,
+        allow_self: bool = ...,
+        depth: int = ...,
+    ) -> Any:
+        """Start a fresh session of an agent, send one prompt and wait for its final message. With a schema, return one JSON object that matches it, retrying in the same session with the validation error. Returns exit 0 (valid or non-empty text), 10 (no final message), 11 (not JSON), 12 (schema violation after retries), 13 (timeout), 14 (harness or session failure), the value, the session, the agent, the model, the duration and the schema's SHA-256. The session closes when the run ends, success or failure, unless keep is true. A run refused before it starts (a bad parameter, the agent outside the caller's scope, a closed quota) raises instead, and the CLI exits 15. A run inside a run stops at depth 3 (AEGIS_RUN_DEPTH); an agent cannot run itself unless allow_self is true."""
     @property
     def schedule(self) -> _schedule: ...
     @property

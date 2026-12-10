@@ -1205,8 +1205,9 @@ class Registry(Host):
         schedule: dict | None = None,
         workflow: dict | None = None,
         launch_by: str = "agent",
+        env: dict[str, str] | None = None,
     ) -> Session:
-        spec, env = await self.admit(spec)
+        spec, admitted = await self.admit(spec)
         log_id = mint_log_id()
         if self.knowledge_native(spec.owner):
             spec = dataclasses.replace(spec, knowledge_native=True)
@@ -1227,7 +1228,7 @@ class Registry(Host):
             }
         )
         self.sessions[log_id] = s
-        s.host_env, s.admitted = env, True
+        s.host_env, s.admitted = {**admitted, **(env or {})}, True
         self._group_changed(s.spec.group)
         self._publish("sessions", [{"upsert": s.wire()}])
         s.launch_by = launch_by

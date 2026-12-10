@@ -477,6 +477,40 @@ reaches the shell. `call._post` reads it when no token is in the environment.
 restart creates a new file. It grants the same session authority to processes
 of the same OS user; it is not a boundary between those processes.
 
+**A run is one blocking operation over a normal session.** `run`
+(`run_ops.py`) spawns a quiet session of an agent, sends one prompt through the
+same `Session.send` a person's message takes, waits for that turn's end, and
+reads the final assistant message from the fold. With a JSON Schema pasted
+into the prompt with one instruction, it parses the message (a lone fenced
+`json` block counts), validates it, and sends the error back in the same
+session up to `retries` times. Its exit code is the contract, so a failure
+returns as a result instead of raising: 10 for no message, 11 for no JSON, 12
+for a schema violation, 13 for a timeout, 14 for a failed harness or session.
+A run that never starts raises instead, and the CLI exits 15: a bad parameter,
+an agent outside the caller's scope, a closed quota or no connection, so a
+script can tell a refusal from a crash. The CLI calls it on the server's
+websocket as the root's admin; agents call it as the tool `run`. A run inside a
+run carries its depth in `AEGIS_RUN_DEPTH`: the child's environment gets the
+next depth, the server reads it back from the session's tag for a tool call,
+and depth 4 is refused. A run's permission is the lowest of the agent's own,
+`--permission` and the caller's, and it cannot run the caller's own agent
+unless asked. It is a normal session for usage and the journal; it closes when
+the run ends, success or failure, unless `keep` is set.
+
+**An attestation is one command the server runs and signs.** `attest`
+(`attest.py`, `attest_ops.py`) resolves one subject once, from a ref, a PR, a
+tag or a file, and runs an alias from the `attest:` config block in a detached
+worktree under the state root with a whitelisted environment. It records the
+exit, duration and output hash, then signs the canonical
+`aegis-attestation/v1` document with the server's Ed25519 key. The session never
+reads the private key; agent authority comes from its session token, and
+independence is decided from the journal's commit row, whose `log_id` is the
+session that wrote the commit. A required independence with no author refuses,
+because unknown is not independent. A command that fails is still attested: the
+document records the non-zero exit, and the CLI exits non-zero after writing
+`FILE` and `FILE.sig`. `ssh-keygen -Y verify` is the check; `aegis attest verify`
+only wraps it.
+
 **A session's other MCP servers are composed at each start (#960).**
 `App.mcp_for` reads the config in force, so an edit applies at the next start:
 the agent's `mcp:` names, from the file's map or `Server(mcp=...)`, then the

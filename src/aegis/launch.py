@@ -36,6 +36,7 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+import signal
 import subprocess
 import webbrowser
 from collections.abc import Callable
@@ -189,6 +190,39 @@ def run(
         text=text,
         errors=errors,
     )
+
+
+def run_group(
+    argv: list[str],
+    *,
+    cwd: str | Path | None = None,
+    env: dict[str, str] | None = None,
+    timeout: float | None = None,
+) -> tuple[subprocess.CompletedProcess, bool]:
+    """``run`` in a new process group, so a timeout kills what it started.
+
+    Returns the completed process and whether the timeout fired; the process's
+    exit is then 124, as ``timeout(1)`` means. A caller that does not need the
+    group kill uses ``run``.
+    """
+    proc = subprocess.Popen(
+        argv,
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+        return (
+            subprocess.CompletedProcess(argv, proc.returncode, stdout, stderr),
+            False,
+        )
+    except subprocess.TimeoutExpired:
+        signal_process(proc.pid, signal.SIGKILL, group=True)
+        stdout, stderr = proc.communicate()
+        return subprocess.CompletedProcess(argv, 124, stdout, stderr), True
 
 
 def foreground(argv: list[str]) -> subprocess.Popen:

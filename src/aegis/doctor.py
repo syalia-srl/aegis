@@ -288,6 +288,27 @@ def _unknown_keys(data: dict) -> list[Finding]:
     return out
 
 
+def _attest(cfg: dict, agents: tuple[str, ...]) -> list[Finding]:
+    """The ``attest:`` block: its aliases, their agents, timeouts and paths."""
+    if not cfg.get("commands") and "error" not in cfg:
+        return []
+    out = [Finding("error", "attest", cfg["error"])] if "error" in cfg else []
+    names = set(agents)
+    for alias, node in (cfg.get("commands") or {}).items():
+        row = f"attest.commands.{alias}"
+        unknown = [a for a in node.get("agents", []) if a not in names]
+        if unknown:
+            out.append(
+                Finding(
+                    "error",
+                    f"{row}.agents",
+                    f"no agent named {', '.join(unknown)}",
+                    row,
+                )
+            )
+    return out
+
+
 def _agent(a: Agent, f: Found | None) -> list[Finding]:
     row = f"agents.{a.name}"
     if a.error:
@@ -711,6 +732,7 @@ async def doctor(
     if snap.host_error:
         out.append(Finding("error", "host", snap.host_error))
     out.append(_workflows(snap.workflows, tuple(a.name for a in snap.agents)))
+    out += _attest(snap.attest, tuple(a.name for a in snap.agents))
     out.append(_session_memory(snap))
     out.append(_state(roots))
     out += _knowledge(roots)
