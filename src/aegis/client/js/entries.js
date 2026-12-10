@@ -4,6 +4,7 @@
 // decided in Python. These functions only turn it into the markup the themes
 // style; they compute nothing about tools.
 
+import { canvasOf, mountCanvas } from "./canvas-doc.js";
 import markdownit from "../vendor/markdown-it.mjs";
 import { copyButton } from "./copy.js";
 import { speakButton } from "./speak.js";
@@ -2537,7 +2538,7 @@ export function phoneButton(id, t = en) {
     if (on) phoneIds.add(id);
     else phoneIds.delete(id);
     const sel = CSS.escape(id);
-    for (const f of document.querySelectorAll(`#a2 iframe[data-artifact="${sel}"]`)) f.parentElement.classList.toggle("phone", on);
+    for (const f of document.querySelectorAll(`#a2 iframe[data-artifact="${sel}"]`)) (f.closest(".stage") || f.parentElement).classList.toggle("phone", on);
     for (const x of document.querySelectorAll(`#a2 .btn.phone[data-phone="${sel}"]`)) x.setAttribute("aria-pressed", String(on));
   });
   return b;
@@ -2556,7 +2557,17 @@ export function artifactStage(e, { base = fileBase } = {}) {
   f.dataset.status = e.status;
   f.dataset.stateRev = String(e.detail.state_rev); // the state it starts with
   stage.append(f);
+  if (e.detail.canvas_version && e.status === "live") mountCanvas(stage, f, e, markdown);
   return stage;
+}
+
+export function patchCanvasFrame(frame, entry, base = fileBase) {
+  const editor = frame && entry.status === "live" && canvasOf(frame);
+  if (!editor) return false;
+  const url = fileUrl(entry.detail.url, base);
+  editor.replaceComponent(url, entry.detail.file_id);
+  editor.refresh();
+  return true;
 }
 
 // A row updated in place, so a live frame is not reloaded by every patch.
@@ -2588,8 +2599,18 @@ const UPDATERS = {
     if (!card || card.dataset.status !== e.status) return false;
     if (lined ? !card.querySelector(".held") : !frame) return false;
     // A new caption, a new title or a new page (a resend) remounts the card.
-    if (card.dataset.md !== (e.md || "")) return false;
+    if (card.dataset.md !== (e.md || "")) {
+      if (!e.detail?.canvas_version) return false;
+      card.parentElement.querySelector(":scope > .cap")?.remove();
+      if (e.md) {
+        const cap = markdown(e.md);
+        cap.classList.add("cap");
+        card.before(cap);
+      }
+      card.dataset.md = e.md || "";
+    }
     if (node.querySelector(".fbar .fn")?.textContent !== e.title) return false;
+    if (patchCanvasFrame(frame, e, base)) return true;
     if (frame && frame.getAttribute("src") !== fileUrl(e.detail?.url, base)) return false;
     // Only a state the agent set since the frame last had one: every page
     // record patches this entry, and an emit must not echo the state back.
