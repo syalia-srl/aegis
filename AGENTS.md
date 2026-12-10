@@ -28,6 +28,15 @@ reviewer signs every merge, and a reviewer signs every release.
   the base text and one receipt under `.constitution/history/` per earlier step.
   The gate verifies the chain from the base revision with the base's checker and
   its `maintainer.allowed_signers`, so a candidate cannot enroll its own key.
+- **The authority is the maintainer's, not the candidate's.** The gate accepts
+  `.constitution/trust/aegis.pub` only with `.constitution/trust/aegis.pub.sig`,
+  a signature under namespace `constitution-authority` by the principal
+  `maintainer`, whose fingerprint must be
+  `SHA256:5Z52zZT/q6oQi/vesjHIGUNfrqkbakpVNjQh39EINpM`. The gate workflow pins
+  that constant; on the founding pull request the reviewer compares it in the
+  candidate's workflow with the one in `docs/constitution.md`. A rotation is a
+  normal pull request carrying the new line and a new signature from the
+  maintainer.
 - **Every merge carries one reviewer artifact.** `.constitution/review.json` and
   its `.sig` are an `aegis attest` document naming this repository, this pull
   request, the verdict `pass`, the `reviewer` issuer and one commit: the head, or
@@ -38,8 +47,10 @@ reviewer signs every merge, and a reviewer signs every release.
   `.sig` in the tagged tree, claim `constitution-release`, the same signature,
   subject and issuer rules, verified before anything is published.
 
-The commands, the artifact commit rule and the bootstrap path are in
-`docs/constitution.md`.
+`verify-article` in `scripts/constitution` is the reviewer's tool, not a gate
+step: it runs the mechanical check behind one article ID on the candidate, and
+the gate never calls it. The commands, the mechanically checkable articles, the
+artifact commit rule and the bootstrap path are in `docs/constitution.md`.
 
 ## What done means
 
