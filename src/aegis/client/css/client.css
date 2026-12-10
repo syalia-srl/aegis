@@ -2755,3 +2755,23 @@
 .aegis .mdl-session-rule{font-size:11px;color:var(--muted);overflow-wrap:anywhere;margin:8px 0}.aegis .mdl-session-rule summary{cursor:pointer;color:var(--accent)}
 
 .aegis .models-page .pick{display:block;width:100%}.aegis .models-page .pick>input{width:100%;padding-right:24px}.aegis .mdl-model code{background:none;padding:0}
+
+/* Canvas controls live outside the component's sandbox. */
+.aegis .stage.canvas-stage{display:block;height:auto;min-width:0}
+.aegis .canvas-controls{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;background:var(--raised);border-bottom:1px solid var(--rule)}
+.aegis .canvas-block{padding:10px 12px;border-bottom:1px solid var(--rule)}
+.aegis .canvas-stage textarea{display:block;box-sizing:border-box;width:100%;padding:8px;background:var(--surface);color:var(--ink);border:1px solid var(--rule);border-radius:var(--r);font:inherit;resize:vertical}
+.aegis .canvas-stage [hidden]{display:none}
+.aegis .canvas-preview{overflow-wrap:anywhere}
+.aegis .canvas-component{position:relative}
+.aegis .canvas-stage .canvas-component iframe{display:block;width:100%;height:280px;border:0;background:var(--bg)}
+.aegis .canvas-stage.phone .canvas-component iframe{width:390px;max-width:100%;margin-inline:auto}
+.aegis .canvas-annotation{position:absolute;inset:0;width:100%;border:2px solid var(--accent);background:var(--accent-soft);color:var(--ink);cursor:crosshair}
+.aegis .canvas-comments{display:flex;flex-wrap:wrap;gap:8px;padding-inline:12px}
+@media (pointer:coarse){.aegis .canvas-stage .btn{min-height:44px}}
+.aegis .canvas-markers{position:absolute;inset:0;pointer-events:none}
+.aegis .canvas-pin{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;background:var(--raised);border:1px solid var(--accent)}
+.aegis .canvas-annotation{touch-action:none}
+.aegis .canvas-comment-row{flex:1 1 16rem;min-width:0;overflow-wrap:anywhere}
+.aegis .canvas-stage.phone .canvas-component{width:min(390px,100%);margin-inline:auto}
+.aegis .acard:has(>.canvas-stage){overflow:clip}

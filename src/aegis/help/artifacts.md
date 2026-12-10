@@ -1,12 +1,75 @@
 ---
 title: Artifacts
 kind: howto
-when: showing the person a page they can click, tune or answer, instead of asking in prose
+when: showing the person a page they can click, tune or answer, editing together in Canvas, keeping a page in view, or sending a screenshot or final presentation
 hints:
-  - Ask an agent to show you a page to choose from instead of a question in prose. #write-and-send-one
-  - Ask an agent to send a filterable table with table_send instead of a Markdown table. #send-a-table
-  - A page an agent sent can stay docked beside the transcript while you work. #pages-that-stay-in-view
+  - Ask an agent to send a table with table_send, then add notes in Canvas.
+  - Use Send to Agent or Alt+Enter in the Canvas editor to send your changes.
 ---
+
+
+Use `artifact_create` to make an HTML draft. Write the component into the returned
+path, then use `artifact_send` to open it in Canvas. Set `markdown` on the send
+for starting prose and `dock` to open the same artifact beside the transcript.
+Use `file_send` for files and final presentations. Its sandboxed HTML preview
+can still run interactive controls.
+
+## Edit and send
+
+Edit the Markdown above or below the component. Use **Insert Markdown below**
+to add a block. Headings, lists, links and fences with language labels render
+in the preview. Editable leaf headings, paragraphs and figure captions from
+the source HTML are also available as Markdown blocks. Their text changes in
+the component when it can still find the corresponding element.
+
+Use **Annotate component** to focus the host overlay. Choose a region and write
+a Markdown comment. Comments retain their captured revision and location even
+if the component changes. A page may suggest a text anchor when you select
+text. Use the comment's button to edit it again.
+
+Use **Attach file** to stage a file for the next send. Draft edits save without starting an agent turn. **Send to Agent** sends the
+person's changes via the ordinary session composer path. Alt+Enter works
+while focus is in Canvas's host editor, toolbar or annotation controls. To
+use the shortcut after interacting with an embedded page, move focus to
+the host toolbar or editor. A sandboxed page cannot authorize a send.
+
+## Read and update
+
+Use `artifact_read` for the document revision, blocks, component state and
+changes. Set `since` to read operations after a known revision and `through` to
+read a captured snapshot. Use
+`artifact_update` with that revision and an `edit` object:
+
+- Replace a text range with `kind: "text"`, `block`, `start`, `end`
+  and `text`. Offsets count Unicode code points.
+- Insert Markdown after a block with `kind: "insert"`, `block` and `text`.
+- Update component state with `kind: "state"`, `block: "component"` and
+  `value`. Set `path` to scope the edit to keys or array indices within the
+  state. You can also supply `state` and `revision` to replace the whole value.
+
+Independent edits can merge. When a range overlaps a newer edit, read the
+current revision before trying again. A renderer replacement with `resend`
+keeps the document. Use `artifact_close` to withdraw the artifact.
+
+## Send a table
+
+Use `table_send` with columns and rows, a GFM table in `markdown`, or an HTML
+table in `html`. Set `edit` to permit cell or structural edits. Search,
+filter and sort are available in the component. The Canvas toolbar sends
+the resulting state and Markdown changes together.
+
+## Component bridge
+
+`aegis.ready(fn)` reads initial state and theme. Use `aegis.state(value)`
+to persist component state and `aegis.onState(fn)` to receive updates. The
+host controls human delivery. Component emit, submit and upload cannot
+send a message in Canvas. Historical artifacts retain the bridge behavior
+they had when sent. Runtime errors are attributed to the component.
+
+## Historical artifacts
+
+The original bridge contract below applies to artifacts already stored before Canvas.
+
 
 An artifact is an interactive page you write for the person: a choice among
 things that must be seen, values to tune, a form, a question whose answer has
@@ -45,7 +108,7 @@ A send is refused when the page lost the script tag, or never calls
 `aegis.submit`, `aegis.emit` or `aegis.state`, since then no answer could ever
 reach you.
 
-## Send a table
+## Historical table artifacts
 
 When the person should filter, search or edit tabular data — not read a static
 Markdown table in the reply — call `table_send` instead of writing a page by
@@ -181,8 +244,8 @@ opens the browser's own menu inside the page.
 
 ## Send a file instead
 
-To send the person something they only need to look at, such as a screenshot, a
-rendered PDF or a draft, `file_send` is enough. Pass `paths` (1 to 20
+To send the person a screenshot, rendered PDF, draft or final interactive
+HTML presentation, use `file_send`. Pass `paths` (1 to 20
 absolute paths, shown as one card that pages through them with ‹ › or a
 sideways swipe on a touch screen, going round from the last to the first) and an optional
 `caption`. The files are copied, so later edits are not seen until you send
@@ -198,8 +261,7 @@ while the set is open in the viewer.
 
 ## Pages that stay in view
 
-A card scrolls away as the transcript grows. To keep a page or a file on
-screen beside the transcript, dock it: pass `dock` to `artifact_send` or
+To keep a page in view beside the transcript as it grows, dock it: pass `dock` to `artifact_send` or
 `file_send`, or to `workflow_arm` for a workflow's card. The person can dock any card too, and move, resize and undock
 what you docked. `dock` takes one of:
 
