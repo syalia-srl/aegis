@@ -355,8 +355,8 @@ def test_chart_filter_and_caption_send_from_focused_component(server, page):  # 
         name="Markdown block caption",
     ).locator("xpath=..")
     caption_block.get_by_role("button", name="Insert Markdown below").click()
-    inserted = caption_block.locator("xpath=following-sibling::section[1]").locator(
-        "textarea"
+    inserted = stage.get_by_role(
+        "textbox", name=re.compile(r"^Markdown block [a-f0-9-]{36}$")
     )
     inserted.fill("**Between caption and chart**")
     expect(frame.locator("#caption + div strong")).to_have_text(
