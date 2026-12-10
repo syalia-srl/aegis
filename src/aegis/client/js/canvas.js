@@ -47,7 +47,7 @@
 import { annotatable, annotate } from "./annotations.js";
 import { Tray } from "./comments.js";
 import { drawArtifact, drawFile } from "./viewer.js";
-import { DOCKED, entryFiles, fileUrl, fillWorkflow, hold, inWindow, paneFile, popButton, workflowTitle, patchCanvasFrame } from "./entries.js";
+import { DOCKED, entryFiles, fileUrl, fillWorkflow, hold, inWindow, paneFile, popButton, workflowTitle } from "./entries.js";
 import { icon, iconText } from "./glyphs.js";
 import * as menu from "./menu.js";
 
@@ -645,7 +645,6 @@ export class Canvas {
       return this.syncStrip(); // its tab gets its title
     }
     const frame = node.querySelector("iframe[data-artifact]");
-    if (patchCanvasFrame(frame, e)) return;
     if (frame && frame.dataset.status === e.status && frame.getAttribute("src") === fileUrl(e.detail?.url)) {
       // A state the agent set reaches the frame here too: the card's row
       // (entries.js, UPDATERS.artifact) may be unmounted, and then nothing

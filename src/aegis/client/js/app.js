@@ -335,7 +335,6 @@ artifacts.setup({
   toast: (message) => toast(message, { kind: "error" }),
   waitOnline: () => waitOnline(),
   local: (key) => !app.forKey(key).server,
-  confirmVersion: (details) => untestedAsk(details),
 });
 const pointing = { items: (ctx) => pointItems(ctx), send: (key, text) => toComposer(key, text) };
 const viewer = new Viewer($("viewer"), { entry: (id) => transcript.entries.get(id), point: pointing });

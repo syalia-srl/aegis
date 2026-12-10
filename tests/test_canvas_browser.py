@@ -16,7 +16,7 @@ from .test_browser import (  # noqa: F401
     full_browser,
     page,
     push_ready,
-    historical_server as server,
+    server,
     spawn,
     turns_done,
 )

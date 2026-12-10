@@ -1345,7 +1345,6 @@ class Session:
         *,
         through_lock: bool = False,
         by_person: bool = False,
-        canvas_nonce: str | None = None,
     ) -> None:
         """Send ``text`` to the harness. With files ``attached``, ``text`` is
         the typed text plus their paths, and ``typed`` what the person wrote,
@@ -1354,9 +1353,7 @@ class Session:
         if not through_lock:
             self.check_lock()
             self.check_handed_off()
-        await self._send(
-            text, typed, attached, by_person=by_person, canvas_nonce=canvas_nonce
-        )
+        await self._send(text, typed, attached, by_person=by_person)
 
     async def _send(
         self,
@@ -1366,7 +1363,6 @@ class Session:
         *,
         steered: bool = False,
         by_person: bool = False,
-        canvas_nonce: str | None = None,
         inbox: list[dict] | None = None,
     ) -> None:
         if self.spec.model_selector:
@@ -1411,8 +1407,6 @@ class Session:
         record: dict = {"kind": "send", "text": text}
         if inbox:
             record["inbox"] = inbox
-        if canvas_nonce:
-            record["canvas_nonce"] = canvas_nonce
         if attached:
             record |= {"typed": typed or "", "files": attached}
         if steered:
@@ -1632,7 +1626,6 @@ class Session:
             "recap",
             "peek",
             "artifact_state",
-            "artifact_canvas",
             "artifact_event",
             "secret_gone",
             "name",
