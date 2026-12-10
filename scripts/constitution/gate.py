@@ -13,10 +13,14 @@ is: the subject is the pull request head, or the head's parent when the last
 commit changes only the artifact and its signature. A release uses the same
 rules with ``.constitution/release.json`` at the tagged commit.
 
-The base revision is the trust root. When it has no
-``.constitution/trust/aegis.pub`` there is no gate on ``main`` yet, so this run
-is a bootstrap: it reads the trust root, the checker and the aegis code from the
-candidate and still requires the signature, the subject and the reviewer.
+The base revision is the trust root, and the trust root is accepted because the
+maintainer enrolled it: ``.constitution/trust/aegis.pub.sig`` is a detached
+signature over the key's exact bytes, and its signer must be the pinned
+maintainer fingerprint. When the base has no ``.constitution/trust/aegis.pub``
+there is no gate on ``main`` yet, so this run is a bootstrap: it reads the trust
+root, the checker and the aegis code from the candidate, still requires the
+signature, the subject and the reviewer, and additionally verifies that the
+candidate's enrollment and its transition chain carry the pinned fingerprint.
 """
 
 from __future__ import annotations
@@ -28,6 +32,8 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
+
+from . import authority
 
 ARTIFACT = Path(".constitution") / "review.json"
 RELEASE_ARTIFACT = Path(".constitution") / "release.json"
@@ -110,6 +116,7 @@ def verify_chain(
     repository: str,
     base: str,
     head: str,
+    fingerprint: str | None = None,
 ) -> dict:
     """Run the checker from ``checker`` over the chain in ``candidate``."""
     command = [
@@ -128,6 +135,8 @@ def verify_chain(
         "--allowed-signers",
         str(signers),
     ]
+    if fingerprint is not None:
+        command += ["--fingerprint", fingerprint]
     env = {**os.environ, "PYTHONPATH": str(checker)}
     result = subprocess.run(command, capture_output=True, text=True, env=env)
     if result.returncode != 0:
@@ -137,6 +146,14 @@ def verify_chain(
         return json.loads(result.stdout)
     except ValueError as exc:
         raise GateError(f"the checker printed no JSON: {exc}") from exc
+
+
+def verify_authority(root: Path, fingerprint: str) -> dict:
+    """Verify the maintainer's enrollment of the key at ``root``."""
+    try:
+        return authority.verify(root, fingerprint=fingerprint)
+    except authority.AuthorityError as exc:
+        raise GateError(f"the authorization is not independent of the candidate: {exc}")
 
 
 def _artifact(candidate: Path, path: Path) -> dict:
@@ -217,6 +234,7 @@ def merge(
     checker: Path | None = None,
     claim: str = "constitution-check",
     issuer: str = "reviewer",
+    maintainer_fingerprint: str = authority.MAINTAINER_FINGERPRINT,
 ) -> dict:
     base = base.resolve()
     candidate = candidate.resolve()
@@ -230,6 +248,8 @@ def merge(
     if not trust.is_file():
         raise GateError(f"{TRUST} is at neither the base nor the candidate")
     checks: list[str] = []
+    enrollment = verify_authority(trust_root, maintainer_fingerprint)
+    checks.append("authority-enrollment")
 
     changed = changed_paths(candidate, base_sha, head_sha)
     chain = None
@@ -245,6 +265,7 @@ def merge(
             repository,
             base_sha,
             head_sha,
+            fingerprint=maintainer_fingerprint if bootstrap else None,
         )
         checks.append("maintainer-chain")
 
@@ -279,6 +300,7 @@ def merge(
         "subject": subject,
         "checks": checks,
         "artifact": verified,
+        "authority": enrollment,
     }
     if chain is not None:
         report["maintainer"] = {
@@ -348,6 +370,11 @@ def build_parser() -> argparse.ArgumentParser:
     merge_args.add_argument("--checker", help="the checkout whose checker runs")
     merge_args.add_argument("--claim", default="constitution-check")
     merge_args.add_argument("--issuer", default="reviewer")
+    merge_args.add_argument(
+        "--maintainer-fingerprint",
+        default=authority.MAINTAINER_FINGERPRINT,
+        help="the pinned maintainer fingerprint the workflow supplies",
+    )
     merge_args.set_defaults(func=_merge_command)
 
     release_args = sub.add_parser("release", help="judge a tagged tree")
@@ -377,6 +404,7 @@ def _merge_command(args: argparse.Namespace) -> int:
             checker=Path(args.checker) if args.checker else None,
             claim=args.claim,
             issuer=args.issuer,
+            maintainer_fingerprint=args.maintainer_fingerprint,
         )
     except GateError as exc:
         _report({"status": "fail", "error": str(exc)})

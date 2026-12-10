@@ -175,6 +175,7 @@ def verify_chain(
     allowed_signers: Path,
     *,
     identity: str = MAINTAINER_IDENTITY,
+    expected_fingerprint: str | None = None,
 ) -> dict[str, Any]:
     """Verify every signed step from the base text to the candidate text.
 
@@ -213,6 +214,14 @@ def verify_chain(
         except SignatureError:
             proof = None
         if proof is not None:
+            if (
+                expected_fingerprint is not None
+                and proof["fingerprint"] != expected_fingerprint
+            ):
+                raise SignatureError(
+                    f"the transition is signed by {proof['fingerprint']}, not by "
+                    f"the pinned maintainer {expected_fingerprint}"
+                )
             transitions = links + [
                 {
                     **proof,
@@ -241,6 +250,11 @@ def verify_chain(
                     identity=identity,
                 )
             except SignatureError:
+                continue
+            if (
+                expected_fingerprint is not None
+                and step["fingerprint"] != expected_fingerprint
+            ):
                 continue
             seen.add(claimed)
             queue.append(

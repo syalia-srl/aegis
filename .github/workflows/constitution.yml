@@ -18,8 +18,11 @@ name: constitution
 #
 # Bootstrap: on the pull request that first brings the gate to main, the base
 # revision has no .constitution/trust/aegis.pub. That run reads the trust root,
-# the checker and the aegis code from the candidate, and still requires the
-# signature, the subject and the reviewer.
+# the checker and the aegis code from the candidate, and requires the maintainer's
+# signed enrollment of the candidate's key under the fingerprint pinned here and
+# in docs/constitution.md, plus the signed transition chain under that same
+# fingerprint, the subject and the reviewer. From the next pull request the base
+# carries the key and its enrollment, and the gate trusts those.
 on:
   pull_request_target:
     branches:
@@ -31,6 +34,13 @@ permissions:
 concurrency:
   group: constitution-${{ github.event.pull_request.number }}
   cancel-in-progress: true
+
+# The maintainer's pinned key. The workflow comes from the base branch on every
+# pull request after the founding one; on the founding pull request it comes
+# from the candidate, so the same fingerprint is written in docs/constitution.md
+# for the independent reviewer to compare.
+env:
+  MAINTAINER_FINGERPRINT: "SHA256:5Z52zZT/q6oQi/vesjHIGUNfrqkbakpVNjQh39EINpM"
 
 jobs:
   gate:
@@ -86,6 +96,7 @@ jobs:
             --pull-request "${{ github.event.pull_request.number }}" \
             --head "${{ github.event.pull_request.head.sha }}" \
             --checker "$GITHUB_WORKSPACE/$ROOT" \
+            --maintainer-fingerprint "$MAINTAINER_FINGERPRINT" \
             --aegis "uv run --project $GITHUB_WORKSPACE/$ROOT aegis" \
             | tee "$GITHUB_WORKSPACE/gate.json"
       - name: Write the report on the run

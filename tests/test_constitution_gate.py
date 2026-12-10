@@ -18,11 +18,23 @@ sys.path.insert(0, str(ROOT))
 
 from aegis import attest  # noqa: E402
 
-from scripts.constitution import gate, signatures  # noqa: E402
+from scripts.constitution import authority, gate, signatures  # noqa: E402
 
 REPOSITORY = "syalia-srl/aegis"
 PRINCIPAL = "aegis@vps"
 AEGIS = [sys.executable, "-m", "aegis"]
+
+MAINTAINER_KEY: Path | None = None
+PIN = ""
+
+
+@pytest.fixture(autouse=True)
+def maintainer(tmp_path: Path) -> Path:
+    """A throwaway maintainer key, and the fingerprint the gate pins in tests."""
+    global MAINTAINER_KEY, PIN
+    MAINTAINER_KEY = keypair(tmp_path / "maintainer-key")
+    PIN = fingerprint_of(MAINTAINER_KEY)
+    return MAINTAINER_KEY
 
 
 def run(*args: str, cwd: Path | None = None) -> str:
@@ -68,16 +80,42 @@ def public_key(key: Path) -> str:
     return f"{fields[0]} {fields[1]}"
 
 
+def fingerprint_of(key: Path) -> str:
+    return run("ssh-keygen", "-lf", f"{key}.pub").split()[1]
+
+
 def write_trust(repo: Path, key: Path) -> None:
+    """Write the aegis key and the maintainer's enrollment of its exact bytes."""
     path = repo / gate.TRUST
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(attest.public_line(key, PRINCIPAL) + "\n")
+    assert MAINTAINER_KEY is not None
+    write_signers(repo, MAINTAINER_KEY)
+    write_authority(repo, MAINTAINER_KEY)
+    enroll(repo, MAINTAINER_KEY)
 
 
 def write_signers(repo: Path, key: Path, identity: str = "maintainer") -> None:
     path = repo / gate.SIGNERS
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"{identity} {public_key(key)}\n")
+
+
+def write_authority(repo: Path, key: Path) -> None:
+    path = repo / authority.SIGNERS
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"{authority.PRINCIPAL} {public_key(key)}\n")
+
+
+def enroll(repo: Path, key: Path) -> Path:
+    """Sign the exact bytes of the key file, as the maintainer does."""
+    data = (repo / gate.TRUST).read_bytes()
+    return signatures.sign(
+        data,
+        key,
+        repo / authority.SIGNATURE,
+        namespace=authority.NAMESPACE,
+    )
 
 
 def write_artifact(
@@ -138,6 +176,7 @@ def base_at(repo: Path, sha: str, path: Path) -> Path:
 
 
 def merge(base: Path, candidate: Path, head: str, **kwargs) -> dict:
+    kwargs.setdefault("maintainer_fingerprint", PIN)
     return gate.merge(
         base=base,
         candidate=candidate,
@@ -288,7 +327,110 @@ def test_bootstrap_passes_with_a_valid_artifact(tmp_path: Path, key: Path) -> No
 
     assert report["status"] == "pass"
     assert report["bootstrap"] is True
+    assert "authority-enrollment" in report["checks"]
     assert "subject-parent" in report["checks"]
+
+
+def test_a_valid_enrollment_passes(tmp_path: Path, key: Path) -> None:
+    repo = new_repo(tmp_path / "repo")
+    (repo / "code.txt").write_text("one\n")
+    write_trust(repo, key)
+    base = base_at(repo, commit(repo, "base"), tmp_path / "base")
+    (repo / "code.txt").write_text("two\n")
+    parent = commit(repo, "change")
+    write_artifact(repo, parent, key)
+    head = commit(repo, "artifact")
+
+    report = merge(base, repo, head)
+
+    assert "authority-enrollment" in report["checks"]
+    assert report["authority"]["fingerprint"] == PIN
+
+
+def test_missing_enrollment_fails(tmp_path: Path, key: Path) -> None:
+    repo = new_repo(tmp_path / "repo")
+    (repo / "code.txt").write_text("one\n")
+    write_trust(repo, key)
+    (repo / authority.SIGNATURE).unlink()
+    base = base_at(repo, commit(repo, "base"), tmp_path / "base")
+    (repo / "code.txt").write_text("two\n")
+    parent = commit(repo, "change")
+    write_artifact(repo, parent, key)
+    head = commit(repo, "artifact")
+
+    with pytest.raises(gate.GateError, match="no signature at"):
+        merge(base, repo, head)
+
+
+def test_enrollment_by_another_key_fails(tmp_path: Path, key: Path) -> None:
+    repo = new_repo(tmp_path / "repo")
+    (repo / "code.txt").write_text("one\n")
+    write_trust(repo, key)
+    enroll(repo, keypair(tmp_path / "forger"))
+    base = base_at(repo, commit(repo, "base"), tmp_path / "base")
+    (repo / "code.txt").write_text("two\n")
+    parent = commit(repo, "change")
+    write_artifact(repo, parent, key)
+    head = commit(repo, "artifact")
+
+    with pytest.raises(gate.GateError, match="does not verify"):
+        merge(base, repo, head)
+
+
+def test_enrollment_of_a_different_key_line_fails(tmp_path: Path, key: Path) -> None:
+    repo = new_repo(tmp_path / "repo")
+    (repo / "code.txt").write_text("one\n")
+    write_trust(repo, key)
+    # The signature covers one line; replace the file with another key's line.
+    (repo / gate.TRUST).write_text(
+        attest.public_line(keypair(tmp_path / "other"), PRINCIPAL) + "\n"
+    )
+    base = base_at(repo, commit(repo, "base"), tmp_path / "base")
+    (repo / "code.txt").write_text("two\n")
+    parent = commit(repo, "change")
+    write_artifact(repo, parent, key)
+    head = commit(repo, "artifact")
+
+    with pytest.raises(gate.GateError, match="does not verify"):
+        merge(base, repo, head)
+
+
+def test_bootstrap_requires_the_enrollment(tmp_path: Path, key: Path) -> None:
+    repo = new_repo(tmp_path / "repo")
+    (repo / "code.txt").write_text("one\n")
+    base = base_at(repo, commit(repo, "base"), tmp_path / "base")
+    (repo / "code.txt").write_text("two\n")
+    write_trust(repo, key)
+    (repo / authority.SIGNATURE).unlink()
+    parent = commit(repo, "change")
+    write_artifact(repo, parent, key)
+    head = commit(repo, "artifact")
+
+    with pytest.raises(gate.GateError, match="no signature at"):
+        merge(base, repo, head)
+
+
+def test_bootstrap_requires_the_pinned_transition(tmp_path: Path, key: Path) -> None:
+    attacker = keypair(tmp_path / "attacker")
+    repo = new_repo(tmp_path / "repo")
+    (repo / "code.txt").write_text("one\n")
+    base = base_at(repo, commit(repo, "base"), tmp_path / "base")
+    text = b"# Constitution\n\nAUTH-1. A test.\n"
+    (repo / "CONSTITUTION.md").write_bytes(text)
+    write_trust(repo, key)
+    # The enrollment is the maintainer's, but the transition is the attacker's.
+    write_signers(repo, attacker)
+    signatures.sign(
+        signatures.payload(REPOSITORY, None, text),
+        attacker,
+        repo / ".constitution" / "approval.sig",
+    )
+    parent = commit(repo, "constitution")
+    write_artifact(repo, parent, key)
+    head = commit(repo, "artifact")
+
+    with pytest.raises(gate.GateError, match="pinned maintainer"):
+        merge(base, repo, head)
 
 
 def test_release_passes_at_a_tag(tmp_path: Path, key: Path) -> None:
