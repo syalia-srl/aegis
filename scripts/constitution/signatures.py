@@ -1,10 +1,11 @@
-"""OpenSSH signatures, the transition payload, and the enrolled identity.
+"""The maintainer's signed transition of ``CONSTITUTION.md``.
 
 The maintainer signs a three-line payload: repository identity, ``old=<digest>``
 and ``new=<digest>``. The digest is lowercase SHA-256 over the exact document
 bytes, or the literal ``absent``. The namespace is ``constitution`` and the
 principal is ``maintainer``. Nothing here invents a key: verification takes an
-allowed-signers file the caller obtained independently of the candidate.
+allowed-signers file the caller obtained independently of the candidate, which
+the gate reads from the base revision.
 """
 
 from __future__ import annotations
@@ -18,16 +19,8 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
-# The fingerprint of the key enrolled in .constitution/authority/allowed_signers
-# at initial adoption. A verifier materialized outside the candidate carries its
-# own copy; this constant lets a local run detect a swapped signer even when it
-# falls back to the enrolled file.
-INITIAL_FINGERPRINT = "SHA256:5Z52zZT/q6oQi/vesjHIGUNfrqkbakpVNjQh39EINpM"
-
 MAINTAINER_IDENTITY = "maintainer"
 CONSTITUTION_NAMESPACE = "constitution"
-VERDICT_NAMESPACE = "constitution-verdict"
-CERTIFICATE_NAMESPACE = "constitution-certificate"
 ABSENT = "absent"
 
 
@@ -57,61 +50,6 @@ def payload(repository: str, old: bytes | None, new: bytes | None) -> bytes:
     old_value = ABSENT if old is None else sha256(old)
     new_value = ABSENT if new is None else sha256(new)
     return payload_from_digests(repository, old_value, new_value)
-
-
-def key_fingerprint(key: str) -> str:
-    """The SHA256 fingerprint of one OpenSSH public key line."""
-    fields = key.split()
-    if len(fields) < 2:
-        raise SignatureError("not an OpenSSH public key line")
-    with tempfile.NamedTemporaryFile("w", suffix=".pub", delete=False) as handle:
-        handle.write(" ".join(fields[:2]) + "\n")
-        path = Path(handle.name)
-    try:
-        result = subprocess.run(
-            ["ssh-keygen", "-lf", str(path)],
-            capture_output=True,
-            text=True,
-        )
-    finally:
-        path.unlink(missing_ok=True)
-    if result.returncode != 0:
-        raise SignatureError(result.stderr.strip() or "ssh-keygen -lf failed")
-    match = re.search(r"\b(SHA256:[A-Za-z0-9+/=]+)", result.stdout)
-    if not match:
-        raise SignatureError("ssh-keygen printed no SHA256 fingerprint")
-    return match.group(1)
-
-
-def allowed_signer_keys(path: Path, identity: str | None = None) -> list[str]:
-    """Public keys in an allowed-signers file, optionally only one principal's."""
-    keys: list[str] = []
-    for raw in path.read_text().splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        fields = line.split()
-        if len(fields) < 3:
-            continue
-        if identity is not None and fields[0] != identity:
-            continue
-        # The key begins at the first field that looks like a key type.
-        for index, field in enumerate(fields):
-            if field.startswith(("ssh-", "ecdsa-", "sk-")):
-                keys.append(" ".join(fields[index : index + 2]))
-                break
-    return keys
-
-
-def fingerprint_of_allowed_signers(
-    path: Path, identity: str = MAINTAINER_IDENTITY
-) -> str:
-    keys = allowed_signer_keys(path, identity)
-    if len(keys) != 1:
-        raise SignatureError(
-            f"{path} carries {len(keys)} keys for {identity!r}; admission needs exactly one"
-        )
-    return key_fingerprint(keys[0])
 
 
 def verify(
@@ -162,7 +100,7 @@ def sign(
     *,
     namespace: str = CONSTITUTION_NAMESPACE,
 ) -> Path:
-    """Sign bytes with a private key. Only the maintainer or verifier runs this."""
+    """Sign bytes with a private key. Only the maintainer runs this."""
     if shutil.which("ssh-keygen") is None:
         raise SignatureError("ssh-keygen is not installed")
     if not key.is_file():
@@ -200,31 +138,6 @@ def sign(
     return output
 
 
-def constitution_bytes(root: Path) -> bytes | None:
-    path = root / "CONSTITUTION.md"
-    return path.read_bytes() if path.is_file() else None
-
-
-def _verify_pinned(
-    payload_bytes: bytes,
-    signature: Path,
-    allowed_signers: Path,
-    *,
-    expected_fingerprint: str | None,
-    identity: str,
-) -> str:
-    printed = fingerprint_of_allowed_signers(allowed_signers, identity)
-    expected = expected_fingerprint or INITIAL_FINGERPRINT
-    if printed != expected:
-        raise SignatureError(
-            f"trusted signer fingerprint {printed} does not match the pinned {expected}"
-        )
-    actual = verify(payload_bytes, signature, allowed_signers, identity=identity)
-    if actual != expected:
-        raise SignatureError(f"signature came from {actual}, not the pinned {expected}")
-    return actual
-
-
 def verify_transition_digests(
     repository: str,
     old: str,
@@ -232,40 +145,16 @@ def verify_transition_digests(
     signature: Path,
     allowed_signers: Path,
     *,
-    expected_fingerprint: str | None = None,
     identity: str = MAINTAINER_IDENTITY,
 ) -> dict[str, str]:
     """Check one signed transition when only its digests are known."""
-    actual = _verify_pinned(
+    actual = verify(
         payload_from_digests(repository, old, new),
         signature,
         allowed_signers,
-        expected_fingerprint=expected_fingerprint,
         identity=identity,
     )
     return {"signer": identity, "fingerprint": actual, "old": old, "new": new}
-
-
-def verify_transition(
-    repository: str,
-    old: bytes | None,
-    new: bytes | None,
-    signature: Path,
-    allowed_signers: Path,
-    *,
-    expected_fingerprint: str | None = None,
-    identity: str = MAINTAINER_IDENTITY,
-) -> dict[str, str]:
-    """Check a signed constitutional transition under one trusted signer."""
-    return verify_transition_digests(
-        repository,
-        ABSENT if old is None else sha256(old),
-        ABSENT if new is None else sha256(new),
-        signature,
-        allowed_signers,
-        expected_fingerprint=expected_fingerprint,
-        identity=identity,
-    )
 
 
 DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -285,7 +174,6 @@ def verify_chain(
     root: Path,
     allowed_signers: Path,
     *,
-    expected_fingerprint: str | None = None,
     identity: str = MAINTAINER_IDENTITY,
 ) -> dict[str, Any]:
     """Verify every signed step from the base text to the candidate text.
@@ -320,7 +208,6 @@ def verify_chain(
                 end,
                 approval,
                 allowed_signers,
-                expected_fingerprint=expected_fingerprint,
                 identity=identity,
             )
         except SignatureError:
@@ -351,7 +238,6 @@ def verify_chain(
                     claimed,
                     path,
                     allowed_signers,
-                    expected_fingerprint=expected_fingerprint,
                     identity=identity,
                 )
             except SignatureError:

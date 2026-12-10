@@ -12,8 +12,8 @@ exercise the actual dispatch, not the names of the functions that decide it:
 * a usage limit on a model whose pool is provable may retry another model in
   that same pool.
 
-``scripts/constitution/checks.py:check_scope2`` runs this file as its
-behavioral evidence.
+This file is the executable statement of SCOPE-2: no quota may continue a
+turn on another pool.
 """
 
 import asyncio

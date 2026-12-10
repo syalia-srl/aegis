@@ -1,19 +1,11 @@
-"""Constitutional admission and publication verification for aegis.
+"""The maintainer's signed transitions and the merge and release gate.
 
-The package reads ``CONSTITUTION.md`` as data, verifies the maintainer's signed
-transition, evaluates each applicable article, authenticates independent review
-certificates, and binds a publisher to the exact artifact bytes. It is tooling,
-not an agent capability: no tool is registered from here.
+The constitution keeps its text and its maintainer signatures; admission and
+publication are one reviewer attestation each, verified by
+``scripts.constitution.gate``. It is tooling, not an agent capability: no tool
+is registered from here.
 """
 
-from . import admission, articles, checks, publishing, rehearsal, signatures, verdicts
+from . import gate, signatures
 
-__all__ = [
-    "admission",
-    "articles",
-    "checks",
-    "publishing",
-    "rehearsal",
-    "signatures",
-    "verdicts",
-]
+__all__ = ["gate", "signatures"]
