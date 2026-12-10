@@ -1,0 +1,31 @@
+name: Canvas keyboard browser evidence
+on:
+  push:
+    branches: [verify/canvas-keyboard-1235]
+jobs:
+  canvas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 532785b0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - uses: ./.github/actions/chromium
+      - name: Canvas browser regressions
+        env:
+          AEGIS_CANVAS_SCREENSHOTS: /tmp/canvas-shots
+        run: |
+          mkdir -p "$AEGIS_CANVAS_SCREENSHOTS"
+          uv run pytest -o addopts= -v tests/test_canvas_document_browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: canvas-browser-shots
+          path: /tmp/canvas-shots
