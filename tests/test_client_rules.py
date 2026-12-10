@@ -24,12 +24,12 @@ def test_only_keys_js_listens_for_keys_on_the_page():
     list and the command palette show it (#248). A widget may answer keys in
     its own field, as the command menu and the palette do, but a listener on
     the document or the window anywhere else is a key nobody can find.
-    pagepoint.js and canvas-page.js run inside sandboxed pages. Their
-    listeners only propose UI actions to the host."""
+    pagepoint.js runs inside a sandboxed page, not this one: its Esc only
+    closes the menu the host drew over that page (#479)."""
     found = [
         f"{p.name}:{n}"
         for p in JS.rglob("*.js")
-        if p.name not in ("keys.js", "pagepoint.js", "canvas-page.js")
+        if p.name not in ("keys.js", "pagepoint.js")
         for n, line in enumerate(p.read_text().splitlines(), 1)
         if re.search(
             r"""(document|window|self)\.addEventListener\(\s*["']key(down|up|press)""",

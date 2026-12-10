@@ -212,7 +212,6 @@ class Fold:
         # that text, while the pending entry shows what the person typed.
         self._said: dict[str, str] = {}
         self._inbox_parts: dict[str, list[str]] = {}
-        self.canvas_receipts: set[str] = set()
         self.realtime_receipts: set[str] = set()
         self._calls: dict[str, ToolCall] = {}
         # Whether the last shell command failed: a test or a read after it is
@@ -659,8 +658,6 @@ class Fold:
         if kind == "realtime_held":
             return self._upsert(self._voice_row(rec["realtime"], ts, "held"))
         if kind == "send":
-            if nonce := rec.get("canvas_nonce"):
-                self.canvas_receipts.add(nonce)
             clock = self.standing["clock"]
             self._slash_idle = (
                 str(rec.get("text") or "").startswith("/")
@@ -1113,7 +1110,6 @@ class Fold:
                 file_id=rec.get("file_id"),
                 url=files.url(str(rec.get("file_id")), str(rec.get("name"))),
                 started=rec.get("started"),
-                canvas_version=rec.get("canvas_version") or 0,
             )
             status = old["status"] if old else "live"
             return self._upsert(
@@ -1131,7 +1127,6 @@ class Fold:
             )
         if kind in (
             "artifact_state",
-            "artifact_canvas",
             "artifact_event",
             "artifact_submit",
             "artifact_close",
@@ -1147,8 +1142,6 @@ class Fold:
                     rec.get("by") or "page",
                     i,
                 )
-            elif kind == "artifact_canvas":
-                det["canvas_revision"] = rec["revision"]
             elif kind == "artifact_event":
                 det["events"] = (
                     det["events"]

@@ -18,7 +18,7 @@
 
 import { annotatable, annotate } from "./annotations.js";
 import { Tray } from "./comments.js";
-import { artifactStage, dockButton, fileActions, fileUrl, fillWorkflow, hold, markdown, phoneButton, popButton, preview, swipe, patchCanvasFrame } from "./entries.js";
+import { artifactStage, dockButton, fileActions, fileUrl, fillWorkflow, hold, markdown, phoneButton, popButton, preview, swipe } from "./entries.js";
 import { entryIcon, icon } from "./glyphs.js";
 import { colour, langOfPath, paint } from "./highlight.js";
 import { filesHash } from "./files.js";
@@ -443,7 +443,6 @@ export class Viewer {
     const item = this.isOpen ? this.items.get(this.key) : null;
     if (item?.artifact !== e.id) return;
     const frame = this.root.querySelector("iframe[data-artifact]");
-    if (patchCanvasFrame(frame, e, this.base ?? undefined)) return;
     if (frame && frame.dataset.status === e.status && frame.getAttribute("src") === fileUrl(e.detail?.url, this.base ?? undefined)) return;
     this.render(e);
   }
