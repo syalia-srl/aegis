@@ -110,9 +110,15 @@ def inject_point(body: bytes) -> bytes:
     return body[:at] + POINT_TAG + body[at:]
 
 
-CANVAS_SHORTCUT = (
-    b"<script>" + (CLIENT_DIR / "js" / "canvas-shortcut.js").read_bytes() + b"</script>"
-)
+def _canvas_shortcut() -> bytes:
+    return (
+        b"<script>"
+        + (CLIENT_DIR / "js" / "canvas-shortcut.js").read_bytes()
+        + b"</script>"
+    )
+
+
+CANVAS_SHORTCUT = _canvas_shortcut()
 
 
 def _html_preview(body: bytes, headers: dict, canvas: bool = False) -> Response:

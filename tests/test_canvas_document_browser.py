@@ -321,18 +321,12 @@ def test_reconnect_retries_a_captured_send_once(server, page):  # noqa: F811
 def test_chart_filter_and_caption_send_from_focused_component(server, page):  # noqa: F811
     sends = []
 
-    def route(ws):
-        upstream = ws.connect_to_server()
+    def request(raw):
+        message = json.loads(raw)
+        if message.get("op") == "canvas.send":
+            sends.append(message["params"])
 
-        def request(raw):
-            message = json.loads(raw)
-            if message.get("op") == "canvas.send":
-                sends.append(message["params"])
-            upstream.send(raw)
-
-        ws.on_message(request)
-
-    page.route_web_socket("**/ws", route)
+    page.on("websocket", lambda ws: ws.on("framesent", request))
     page.goto(server.url)
     page.wait_for_selector("#a2[data-view=fleet]")
     spawn(page)
