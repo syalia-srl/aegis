@@ -2787,6 +2787,26 @@
 .a2 .mdl-session-rule{font-size:11px;color:var(--muted);overflow-wrap:anywhere;margin:8px 0}.a2 .mdl-session-rule summary{cursor:pointer;color:var(--accent)}
 
 .a2 .models-page .pick{display:block;width:100%}.a2 .models-page .pick>input{width:100%;padding-right:24px}.a2 .mdl-model code{background:none;padding:0}
+
+/* Canvas controls live outside the component's sandbox. */
+.a2 .stage.canvas-stage{display:block;height:auto;min-width:0}
+.a2 .canvas-controls{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;background:var(--raised);border-bottom:1px solid var(--rule)}
+.a2 .canvas-block{padding:10px 12px;border-bottom:1px solid var(--rule)}
+.a2 .canvas-stage textarea{display:block;box-sizing:border-box;width:100%;padding:8px;background:var(--surface);color:var(--ink);border:1px solid var(--rule);border-radius:var(--r);font:inherit;resize:vertical}
+.a2 .canvas-stage [hidden]{display:none}
+.a2 .canvas-preview{overflow-wrap:anywhere}
+.a2 .canvas-component{position:relative}
+.a2 .canvas-stage .canvas-component iframe{display:block;width:100%;height:280px;border:0;background:var(--bg)}
+.a2 .canvas-stage.phone .canvas-component iframe{width:390px;max-width:100%;margin-inline:auto}
+.a2 .canvas-annotation{position:absolute;inset:0;width:100%;border:2px solid var(--accent);background:var(--accent-soft);color:var(--ink);cursor:crosshair}
+.a2 .canvas-comments{display:flex;flex-wrap:wrap;gap:8px;padding-inline:12px}
+@media (pointer:coarse){.a2 .canvas-stage .btn{min-height:44px}}
+.a2 .canvas-markers{position:absolute;inset:0;pointer-events:none}
+.a2 .canvas-pin{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;background:var(--raised);border:1px solid var(--accent)}
+.a2 .canvas-annotation{touch-action:none}
+.a2 .canvas-comment-row{flex:1 1 16rem;min-width:0;overflow-wrap:anywhere}
+.a2 .canvas-stage.phone .canvas-component{width:min(390px,100%);margin-inline:auto}
+.a2 .acard:has(>.canvas-stage){overflow:clip}
 /* Aizome: indigo-dyed cloth; cotton-white sashiko stitches for the thread and rules, seigaiha waves in the panel. */
 .a2[data-theme=aizome]{
   --bg:#15213f;--chrome:#0f1832;--side:#121d39;--surface:#1b2a4f;--raised:#22335d;--rule:#33477a;
