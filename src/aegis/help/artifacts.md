@@ -1,7 +1,7 @@
 ---
 title: Artifacts
 kind: howto
-when: sharing a collaborative document or delivering an interactive presentation
+when: showing the person a page they can click, tune or answer, editing together in Canvas, keeping a page in view, or sending a screenshot or final presentation
 hints:
   - Ask an agent to send a table with table_send, then add notes in Canvas.
   - Use Send to Agent or Alt+Enter in the Canvas editor to send your changes.
@@ -244,8 +244,8 @@ opens the browser's own menu inside the page.
 
 ## Send a file instead
 
-To send the person something they only need to look at, such as a screenshot, a
-rendered PDF or a draft, `file_send` is enough. Pass `paths` (1 to 20
+To send the person a screenshot, rendered PDF, draft or final interactive
+HTML presentation, use `file_send`. Pass `paths` (1 to 20
 absolute paths, shown as one card that pages through them with ‹ › or a
 sideways swipe on a touch screen, going round from the last to the first) and an optional
 `caption`. The files are copied, so later edits are not seen until you send
@@ -261,8 +261,7 @@ while the set is open in the viewer.
 
 ## Pages that stay in view
 
-A card scrolls away as the transcript grows. To keep a page or a file on
-screen beside the transcript, dock it: pass `dock` to `artifact_send` or
+To keep a page in view beside the transcript as it grows, dock it: pass `dock` to `artifact_send` or
 `file_send`, or to `workflow_arm` for a workflow's card. The person can dock any card too, and move, resize and undock
 what you docked. `dock` takes one of:
 

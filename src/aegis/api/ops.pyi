@@ -176,7 +176,7 @@ class _artifact:
     async def create(
         self, *, title: str, caption: str | None = ..., state: Any = ...
     ) -> Any:
-        """Start an interactive page for the person: a decision to make, values to tune, a form, a visualization to play with. Writes a working skeleton and returns its path and text; edit that file with your Edit tool, then artifact_send. The page talks to aegis through `window.aegis`: `aegis.ready((state, theme) => ...)` runs once the host has handed over the state and the theme's CSS variables; `aegis.state(obj)` keeps state silently for you to artifact_read; `aegis.emit(name, obj)` wakes you and leaves the page live; `aegis.submit(obj, label)` wakes you with the answer and closes the page, the card collapsing to `label`; `aegis.onState(fn)` hears your artifact_update; `aegis.onStatus(fn)` hears `{status, refused}`, where `refused` is `{code, message}` when the server refused the last submit (the card shows the person the message), also on `<html data-refused>`; `aegis.dictate(field, fn)` inside a click dictates into a textarea, `fn` hearing loading, listening, finishing and idle; `aegis.upload(file, onProgress)` puts a file of up to 100 MB in your inbox, wakes you with its path and resolves to `{name, path, mime, size}` (help_read artifacts, "Take dictation or a file"). Answers reach you as a user turn headed `> from artifact:<id> · submit|<event>|upload|error · …` with the JSON in a code block. Rules the checks cannot catch: an event name is one word, `[a-z][a-z0-9_-]{0,31}`, never `submit`, `error`, `close` or `upload`; state, event data and the submit's data are at most 64 KB each; at most 20 emits a minute; a submit's label is one line of at most 140 characters. Keep the skeleton's script tag and stylesheet link, or drop the stylesheet for your own look."""
+        """Create a draft HTML component for a collaborative Canvas. Writes a working skeleton and returns its path and text. Edit the file, then call artifact_send. The host provides Markdown, annotations and Send to Agent. Use window.aegis.ready(fn) to receive component state and theme, aegis.state(value) to persist controls silently, and aegis.onState(fn) to receive updates. The host sends human messages after a deliberate gesture. Use file_send for final presentations."""
     async def emit(
         self,
         *,
@@ -204,11 +204,11 @@ class _artifact:
     async def read(
         self, *, id: str, since: int = ..., through: int | None = ...
     ) -> Any:
-        """The page's status (draft, live, submitted, closed), its latest state, its last 20 events, the submit's data and label, and `errors`: how many script errors aegis heard after the first, which woke you and was the only one to (a browser forwards a frame's first error only, so a loop in one frame counts once at most). Wakes nobody."""
+        """Read an artifact and its Canvas document, revision, component state and attributed edits. Pass since for operations after a known revision and through for the snapshot at a captured revision. Historical artifacts return their original state and events."""
     async def send(
         self, *, id: str, markdown: str = ..., dock: str | None = ...
     ) -> Any:
-        """Land the draft in your transcript. The page is checked and, when the person's browser has this transcript open, run hidden there first: a page that throws is refused with `page_error` and the message, and nothing is shown, so edit the draft and send again. `started` is true when the page ran, null when it landed untried (a script error then reaches your inbox when someone opens it). `watching` says why: false when no browser had your transcript on screen (the person will see the card when they open your tab), true when one had it but did not answer within 3 s. Only then write your message, which may refer to the card above it, and end the turn with turn_end(needs_you) when the page asks something. With dock, the page also opens beside the transcript."""
+        """Open a collaborative Canvas in the transcript. Pass markdown to seed the document, and dock to place it beside the transcript. A watching browser probes the sandboxed component before it lands. A page that throws is refused with page_error. A result with started null landed without a completed probe."""
     async def state(self, *, log_id: str, artifact_id: str, state: Any = ...) -> Any:
         """artifact.state"""
     async def submit(
@@ -231,7 +231,7 @@ class _artifact:
         caption: str | None = ...,
         resend: bool = ...,
     ) -> Any:
-        """Change a live page: push `state` into it, change its caption, or with `resend` snapshot the edited draft again and swap the page (the state carries over unless `state` is also given)."""
+        """Apply a scoped edit to a Canvas at a known revision. Text offsets are Unicode code points. A stale overlapping change reports a conflict. Component state accepts an optional path into the value. A caption change or renderer resend keeps the Canvas document."""
     async def upload(self, *, log_id: str, artifact_id: str, upload_id: str) -> Any:
         """Move a file the page uploaded (attachment.begin and .put) into the session's inbox and wake the agent with its path. It counts as an event, and the count comes first, so a refused file stays staged and reaches nobody. The page gets the record, for the person to see."""
 
@@ -1148,7 +1148,7 @@ class _table:
         dock: str | None = ...,
         submit_label: str = ...,
     ) -> Any:
-        """Land a built-in interactive table for the person. Pass columns and rows, or a Markdown/HTML table; they get filter, search and sort. Omit edit (or pass false) for a view-only table; pass true or an object to let them edit cells and/or add or remove rows and columns as you allow. Done submits {columns, rows} and collapses the card. Returns the same shape as artifact_send (id, url, started, watching); use artifact_read / artifact_update / artifact_close on the id. With dock, the page also opens beside the transcript."""
+        """Land a built-in interactive table for the person. Pass columns and rows, or a Markdown/HTML table; they get filter, search and sort. Omit edit (or pass false) for a view-only table; pass true or an object to let them edit cells and/or add or remove rows and columns as you allow. The Canvas toolbar sends Markdown and table changes. Returns the same shape as artifact_send (id, url, started, watching); use artifact_read / artifact_update / artifact_close on the id. With dock, the page also opens beside the transcript."""
 
 class _task:
     async def cancel(self, *, task_id: str) -> Any:
