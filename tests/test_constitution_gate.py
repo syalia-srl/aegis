@@ -89,6 +89,7 @@ def write_artifact(
     verdict: str = "pass",
     issuer: str = "reviewer",
     claim: str = "constitution-check",
+    exit_code: int = 0,
 ) -> Path:
     issued, expires = attest.now_stamp(72)
     body = {
@@ -112,7 +113,11 @@ def write_artifact(
         "issuer": {"agent": issuer, "session": "ses_reviewer"},
         "verdict": verdict,
         "note": "A test signed this document.",
-        "result": {"exit": 0, "duration_ms": 1, "output_sha256": "0" * 64},
+        "result": {
+            "exit": exit_code,
+            "duration_ms": 1,
+            "output_sha256": "0" * 64,
+        },
         "evidence": [],
         "schema": None,
         "checks": ["subject-resolved", "agent-allowed"],
@@ -179,6 +184,20 @@ def test_forged_artifact_fails(tmp_path: Path, key: Path) -> None:
     head = commit(repo, "artifact")
 
     with pytest.raises(gate.GateError, match="does not verify"):
+        merge(base, repo, head)
+
+
+def test_a_failed_command_cannot_pass(tmp_path: Path, key: Path) -> None:
+    repo = new_repo(tmp_path / "repo")
+    (repo / "code.txt").write_text("one\n")
+    write_trust(repo, key)
+    base = base_at(repo, commit(repo, "base"), tmp_path / "base")
+    (repo / "code.txt").write_text("two\n")
+    parent = commit(repo, "change")
+    write_artifact(repo, parent, key, exit_code=1)
+    head = commit(repo, "artifact")
+
+    with pytest.raises(gate.GateError, match="result.exit"):
         merge(base, repo, head)
 
 
@@ -287,7 +306,19 @@ def test_release_passes_at_a_tag(tmp_path: Path, key: Path) -> None:
         repo / ".constitution" / "release.json.sig"
     )
     head = commit(repo, "artifact")
-    git(repo, "tag", "-a", "v2.23.0", "-m", "v2.23.0", head)
+    git(
+        repo,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "tag",
+        "-a",
+        "v2.23.0",
+        "-m",
+        "v2.23.0",
+        head,
+    )
 
     report = gate.release(
         candidate=repo,

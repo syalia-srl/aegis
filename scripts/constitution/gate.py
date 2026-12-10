@@ -262,6 +262,7 @@ def merge(
             "verdict": "pass",
             "commit": subject,
             "issuer.agent": issuer,
+            "result.exit": "0",
         },
     )
     checks.append("artifact")
@@ -317,6 +318,7 @@ def release(
             "verdict": "pass",
             "commit": subject,
             "issuer.agent": issuer,
+            "result.exit": "0",
         },
     )
     bound = subject_rule(candidate, head_sha, subject)

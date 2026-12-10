@@ -73,6 +73,7 @@ running the reviewer's alias at one fixed commit. The gate checks:
 | `subject.repository` | this repository |
 | `subject.pull_request` | this pull request |
 | `verdict` | `pass` |
+| `result.exit` | `0` |
 | `issuer.agent` | `reviewer` |
 | `issued_at` / `expires_at` | unexpired |
 | `subject.commit` | the head, or its parent under the artifact rule |
