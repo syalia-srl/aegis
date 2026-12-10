@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -41,6 +42,7 @@ def test_table_canvas_saves_markdown_on_phone_and_sends_from_the_host(server, pa
     outro.fill(code)
     expect(stage.locator(".canvas-preview h1")).to_have_text("Scores")
     expect(stage.locator(".canvas-preview pre")).to_contain_text("print(12)")
+    expect(stage.get_by_role("button", name="Send to Agent")).to_be_in_viewport()
     capture(page, "canvas-phone")
     outro.press("Alt+Enter")
     expect(stage.get_by_role("status")).to_have_text("Accepted")
@@ -85,17 +87,36 @@ def test_forged_iframe_send_cannot_start_a_human_turn(server, page):  # noqa: F8
 
 
 def test_remote_insert_keeps_the_later_selection_and_focus(server, page, browser):  # noqa: F811
+    dropped = []
+
+    def route(ws):
+        upstream = ws.connect_to_server()
+
+        def reply(raw):
+            message = json.loads(raw)
+            if (
+                not dropped
+                and message.get("t") == "patch"
+                and '"canvas_revision": 2' in json.dumps(message.get("ops"))
+            ):
+                dropped.append(True)
+            else:
+                ws.send(raw)
+
+        upstream.on_message(reply)
+
+    page.route_web_socket("**/ws", route)
     page.goto(server.url)
     page.wait_for_selector("#a2[data-view=fleet]")
-    sid = spawn(page)
+    spawn(page)
     aid, _ = _artifact(page, server, ("<div>Component</div>", ""), 0)
     outro = page.get_by_role("textbox", name="Markdown block outro")
     outro.fill("alpha beta gamma")
-    other = browser.new_page()
+    other = browser.new_page(storage_state=page.context.storage_state())
     try:
-        other.goto(f"{server.url}#s={sid}")
+        other.goto(page.url)
         expect(other.get_by_role("textbox", name="Markdown block outro")).to_have_value(
-            "alpha beta gamma"
+            "alpha beta gamma", timeout=15000
         )
         outro.focus()
         outro.evaluate("el => el.setSelectionRange(6, 10)")
@@ -111,12 +132,54 @@ def test_remote_insert_keeps_the_later_selection_and_focus(server, page, browser
         other.locator("#input").fill(f"/mcp artifact_update {json.dumps(args)}")
         other.locator("#input").press("Enter")
         expect(page.locator(".canvas-preview pre")).to_contain_text("print(12)")
+        assert dropped, "the revision notification was intercepted"
         assert outro.evaluate("el => document.activeElement === el")
         assert outro.evaluate("el => [el.selectionStart, el.selectionEnd]") == [6, 10]
         outro.press("X")
         expect(outro).to_have_value("alpha X gamma")
         expect(other.get_by_role("textbox", name="Markdown block outro")).to_have_value(
             "alpha X gamma"
+        )
+        page.bring_to_front()
+        outro.focus()
+        outro.evaluate("el => el.setSelectionRange(el.value.length, el.value.length)")
+        input_protocol = page.context.new_cdp_session(page)
+        input_protocol.send(
+            "Input.imeSetComposition",
+            {"text": "日", "selectionStart": 1, "selectionEnd": 1},
+        )
+        expect(outro).to_have_value("alpha X gamma日")
+        args = {
+            "id": aid,
+            "revision": 3,
+            "edit": {
+                "kind": "text",
+                "block": "outro",
+                "start": 0,
+                "end": 5,
+                "text": "beta",
+            },
+        }
+        # Dispatch on the background tab without transferring the browser's
+        # active focus away from the real IME composition.
+        other.locator("#input").evaluate(
+            """(element, prompt) => {
+              element.value = prompt;
+              element.dispatchEvent(new Event("input", {bubbles: true}));
+              element.dispatchEvent(new KeyboardEvent("keydown", {
+                key: "Enter", bubbles: true, cancelable: true,
+              }));
+            }""",
+            f"/mcp artifact_update {json.dumps(args)}",
+        )
+        expect(other.get_by_role("textbox", name="Markdown block outro")).to_have_value(
+            "beta X gamma"
+        )
+        expect(outro).to_have_value("alpha X gamma日")
+        input_protocol.send("Input.insertText", {"text": "日"})
+        expect(outro).to_have_value("beta X gamma日")
+        expect(other.get_by_role("textbox", name="Markdown block outro")).to_have_value(
+            "beta X gamma日"
         )
     finally:
         other.close()
@@ -138,3 +201,120 @@ def test_file_send_keeps_html_presentation_controls(server, page):  # noqa: F811
     frame.get_by_role("button", name="First slide").click()
     expect(frame.get_by_role("button", name="Next slide")).to_be_visible()
     assert page.get_by_role("button", name="Send to Agent").count() == 0
+
+
+def test_reconnect_retries_a_captured_send_once(server, page):  # noqa: F811
+    first = {}
+    retries = []
+
+    def route(ws):
+        upstream = ws.connect_to_server()
+
+        def request(raw):
+            message = json.loads(raw)
+            if message.get("op") == "canvas.send":
+                params = message["params"]
+                if not first:
+                    first.update(id=message["id"], params=params, socket=ws)
+                else:
+                    retries.append(params)
+            upstream.send(raw)
+
+        def reply(raw):
+            message = json.loads(raw)
+            if (
+                first.get("socket") is ws
+                and message.get("t") == "reply"
+                and message.get("id") == first.get("id")
+            ):
+                first["dropped"] = True
+                return
+            ws.send(raw)
+
+        ws.on_message(request)
+        upstream.on_message(reply)
+
+    page.route_web_socket("**/ws", route)
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    spawn(page)
+    aid, _ = _artifact(page, server, ("<div>Component</div>", ""), 0)
+    outro = page.get_by_role("textbox", name="Markdown block outro")
+    outro.fill("Send this revision")
+    stage = page.locator(".canvas-stage")
+    stage.get_by_role("button", name="Send to Agent").click()
+    message = page.locator(".row.user", has_text=f"Canvas {aid}, revision")
+    expect(message).to_have_count(1)
+    outro.fill("Later typing stays pending")
+    assert first["dropped"]
+    first["socket"].close(code=1011)
+    expect(stage.get_by_role("status")).to_have_text("Accepted", timeout=15000)
+    assert retries and retries[0] == first["params"]
+    expect(message).to_have_count(1)
+    expect(message).to_contain_text("Send this revision")
+    expect(message).not_to_contain_text("Later typing")
+    page.reload()
+    expect(outro).to_have_value("Later typing stays pending")
+    expect(message).to_have_count(1)
+
+
+def test_chart_filter_and_caption_are_silent_until_host_send(server, page):  # noqa: F811
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    spawn(page)
+    aid, _ = _artifact(
+        page,
+        server,
+        (
+            '<figure><figcaption id="caption">Initial caption</figcaption>'
+            '<select id="filter"><option>All</option><option>First</option>'
+            '<option>Last</option></select><button id="bar">Bar A</button></figure>',
+            """filter.onchange = () => aegis.state({filter: filter.value});
+               aegis.onState((state) => { filter.value = state.filter || "All"; });""",
+        ),
+        0,
+    )
+    frame = page.frame_locator(f"iframe[data-artifact={aid}]")
+    stage = page.locator(".canvas-stage")
+    frame.locator("#filter").select_option("First")
+    frame.locator("#filter").select_option("Last")
+    stage.get_by_role("textbox", name="Markdown block caption").fill("Revised caption")
+    expect(frame.locator("#caption")).to_have_text("Revised caption")
+    caption_block = stage.get_by_role(
+        "textbox",
+        name="Markdown block caption",
+    ).locator("xpath=..")
+    caption_block.get_by_role("button", name="Insert Markdown below").click()
+    inserted = caption_block.locator("xpath=following-sibling::section[1]").locator(
+        "textarea"
+    )
+    inserted.fill("**Between caption and chart**")
+    expect(frame.locator("#caption + div strong")).to_have_text(
+        "Between caption and chart"
+    )
+    frame.locator("#bar").press("Alt+Enter")
+    expect(stage.get_by_role("status")).to_contain_text("Focus the Canvas editor")
+    stage.get_by_role("button", name="Annotate component").click()
+    stage.get_by_role("button", name="Mark a region of the component").press("Enter")
+    note = stage.get_by_role("textbox", name="Anchored comment in Markdown")
+    note.fill("What explains **Bar A**?")
+    message = page.locator(".row.user", has_text=f"Canvas {aid}, revision")
+    expect(message).to_have_count(0)
+    note.press("Alt+Enter")
+    expect(stage.get_by_role("status")).to_have_text("Accepted")
+    expect(message).to_have_count(1)
+    expect(message).to_contain_text("Last")
+    expect(message).not_to_contain_text("First")
+    expect(message).to_contain_text("Revised caption")
+    expect(message).to_contain_text("Bar A")
+
+    created = page.locator(".row.prose .md", has_text='"path"').first.text_content()
+    draft = Path(re.search(r'"path": "([^"]+)"', created)[1])
+    draft.write_text(
+        draft.read_text().replace('<button id="bar">Bar A</button>', "New plot")
+    )
+    update = json.dumps({"id": aid, "resend": True})
+    page.locator("#input").fill(f"/mcp artifact_update {update}")
+    page.locator("#input").press("Enter")
+    expect(frame.get_by_text("New plot")).to_be_visible(timeout=15000)
+    expect(stage.locator(".canvas-comment-row")).to_contain_text("What explains Bar A")

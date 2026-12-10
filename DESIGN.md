@@ -1766,8 +1766,8 @@ the probe's answer is the fifth operation and names no artifact. Every payload
 is capped (state and data by size, a label by length, an error by truncation
 on both the wake and the probe) and emits are rate-limited, because the page
 is agent-written code whose answers land in the agent's context and on disk.
-A page's answer reaches the agent through the inbox like a monitor's wake, so
-a click mid-turn is held. A page lands only after the static checks and, when
+A historical artifact's answer reaches the agent through the inbox like a
+monitor's wake, so that submission is held mid-turn. A page lands only after the static checks and, when
 a browser has the transcript open, a hidden run there (`Board.probe`): a page
 that throws is a tool error, not a card; with no browser open it lands with
 `started` unset, and the first browser to mount it reports an error to the
@@ -1784,11 +1784,16 @@ edits the policy allows) do not need a hand-rolled artifact.
 
 **New artifacts open a collaborative Canvas.** The artifact record versions the
 experience, so records without a Canvas version still use the original bridge.
-Canvas stores attributed, revisioned edits in a per-artifact document. Human
-sends capture a revision and a nonce and use the same path as a chat message.
-The host owns the editor, region overlay and Send action. The component runs
-in the existing HTML sandbox and may propose state and targets through the
-bridge. Its messages cannot authorize a human send.
+Canvas stores attributed, revisioned edits in a per-artifact document.
+Transcript notifications carry the revision, and mounted editors use it to
+read ordered operations. Text ranges rebase against intervening edits. The
+editor keeps a send and any later edits in order during a disconnect.
+Human sends capture a revision and a nonce and use the same path as a chat
+message. The send record carries the nonce across a restart. The host owns the
+editor, region overlay and Send action. The component runs in the existing HTML
+sandbox and may propose state and targets through the bridge. Its messages
+cannot authorize a human send. Replacing the component URL leaves the mounted
+editor in place.
 
 **A secret crosses between an agent and a person without a transcript holding
 it.** `secret.send` reads the agent's file on the server, keeps a random pad of

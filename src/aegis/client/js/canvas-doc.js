@@ -6,11 +6,13 @@ const editors = new WeakMap();
 let invoke;
 let currentKey;
 let online;
+let confirmVersion;
 
-export function setupCanvas(call, key, waitOnline) {
+export function setupCanvas(call, key, waitOnline, confirm) {
   invoke = call;
   currentKey = key;
   online = waitOnline;
+  confirmVersion = confirm;
 }
 
 function element(tag, label, cls) {
@@ -41,10 +43,10 @@ function difference(before, after) {
   return { start, end, text: right.slice(start, tail).join("") };
 }
 
-function patchField(field, text) {
+function patchField(field, text, operation) {
   const previous = field.value;
   if (previous === text) return;
-  const { start, end, text: inserted } = difference(previous, text);
+  const { start, end, text: inserted } = operation || difference(previous, text);
   const chars = Array.from(previous);
   const from = chars.slice(0, start).join("").length;
   const to = chars.slice(0, end).join("").length;
@@ -94,12 +96,16 @@ export function mountCanvas(stage, frame, entry, markdown) {
   stage.append(comment, comments);
   const fields = new Map();
   let snapshot;
+  let renderedRevision = 0;
   let working = false;
   let composing = 0;
   let anchor;
   let suggestedTarget;
   let lastState;
   let lastComments;
+  let renderer = entry.detail.file_id;
+  let componentProjection;
+  const pinNodes = new Map();
   let commentId;
   let dragStart;
   let attachment;
@@ -127,15 +133,15 @@ export function mountCanvas(stage, frame, entry, markdown) {
     const wrapper = element("section", "", "canvas-block");
     const field = element("textarea");
     const preview = element("div", "", "canvas-preview md");
-    const model = { ...block };
+    const model = { ...block, renderedText: block.text };
     field.setAttribute("aria-label", "Markdown block " + (block.target || block.id));
     field.rows = 3;
     field.value = model.text;
-    field.oncompositionstart = () => composing++;
-    field.oncompositionend = () => {
+    field.addEventListener("compositionstart", () => { composing++; });
+    field.addEventListener("compositionend", () => {
       composing--;
       flush(field, model);
-    };
+    });
     field.oninput = (event) => {
       if (!event.isComposing) flush(field, model);
       preview.replaceChildren(markdown(field.value));
@@ -155,8 +161,18 @@ export function mountCanvas(stage, frame, entry, markdown) {
       if (block.kind === "text") {
         if (!fields.has(block.id)) fields.set(block.id, editor(block));
         const { wrapper, field, model, preview } = fields.get(block.id);
+        if (field.value === model.renderedText) {
+          for (const op of next.operations) {
+            if (op.kind !== "text" || op.block !== block.id || op.revision <= renderedRevision) continue;
+            const source = Array.from(field.value);
+            if (source.slice(op.start, op.end).join("") !== op.before) break;
+            const value = source.slice(0, op.start).join("") + op.text + source.slice(op.end).join("");
+            patchField(field, value, op);
+          }
+        }
         model.text = block.text;
-        if (field.value !== block.text || !preview.firstChild) {
+        model.renderedText = block.text;
+        if (field.value !== block.text || !preview.firstChild || next.revision !== renderedRevision) {
           patchField(field, block.text);
           preview.replaceChildren(markdown(block.text));
         }
@@ -185,11 +201,13 @@ export function mountCanvas(stage, frame, entry, markdown) {
       lastState = state;
       frame.contentWindow?.postMessage({ jsonrpc: "2.0", method: "aegis/state", params: { state: next.state } }, "*");
     }
+    renderedRevision = next.revision;
     const serializedComments = JSON.stringify(next.comments);
     if (serializedComments === lastComments) return;
     lastComments = serializedComments;
     const rows = [];
     const pins = [];
+    pinNodes.clear();
     for (const [id, item] of Object.entries(next.comments)) {
       const label = item.anchor?.quote || item.anchor?.target || "Component region";
       const open = () => {
@@ -206,6 +224,7 @@ export function mountCanvas(stage, frame, entry, markdown) {
         const pin = button(String(rows.length), open);
         pin.classList.add("canvas-pin");
         pin.setAttribute("aria-label", "Edit comment · " + label);
+        pinNodes.set(id, pin);
         pin.style.left = `${100 * item.anchor.x}%`;
         pin.style.top = `${100 * item.anchor.y}%`;
         pins.push(pin);
@@ -213,6 +232,7 @@ export function mountCanvas(stage, frame, entry, markdown) {
     }
     comments.replaceChildren(...rows);
     markers.replaceChildren(...pins);
+    updateAnchors();
   }
 
   async function sync() {
@@ -229,10 +249,19 @@ export function mountCanvas(stage, frame, entry, markdown) {
         if (item.send) {
           item.revision ??= snapshot.revision;
           persist();
-          const receipt = await call("canvas.send", {
+          const params = {
             nonce: item.nonce, revision: item.revision, attachments: item.attachments,
-          });
-          status.textContent = receipt.accepted ? "Accepted" : "No new changes";
+          };
+          let receipt;
+          try {
+            receipt = await call("canvas.send", params);
+          } catch (error) {
+            if (error.code !== "harness_untested" || !error.data || !confirmVersion) throw error;
+            const untested = await confirmVersion(error.data);
+            if (untested) receipt = await call("canvas.send", { ...params, untested });
+            else if (!attachment) attachment = item.attachments[0];
+          }
+          status.textContent = receipt?.accepted ? "Accepted" : receipt ? "No new changes" : "Draft saved";
         } else {
           if (item.since === undefined) {
             if (item.baseText !== undefined) {
@@ -256,7 +285,7 @@ export function mountCanvas(stage, frame, entry, markdown) {
         queue.shift();
         persist();
       }
-      const next = await call("canvas.read", { since: snapshot.revision });
+      const next = await call("canvas.read", { since: renderedRevision });
       if (!queue.length && !composing) draw(next);
     } catch (error) {
       status.textContent = error.code === "offline"
@@ -299,6 +328,7 @@ export function mountCanvas(stage, frame, entry, markdown) {
   controls.append(file, button("Attach file", () => file.click()));
   controls.append(button("Send to Agent", send), button("Annotate component", () => {
     overlay.hidden = !overlay.hidden;
+    frame.inert = !overlay.hidden;
     if (!overlay.hidden) overlay.focus();
   }), status);
   stage.addEventListener("keydown", (event) => {
@@ -320,6 +350,7 @@ export function mountCanvas(stage, frame, entry, markdown) {
     const start = event.detail && dragStart ? dragStart : point;
     anchor = {
       revision: snapshot?.revision,
+      renderer,
       viewport: { width: rect.width, height: rect.height },
       x: Math.min(start.x, point.x),
       y: Math.min(start.y, point.y),
@@ -330,19 +361,63 @@ export function mountCanvas(stage, frame, entry, markdown) {
     suggestedTarget = null;
     dragStart = null;
     commentId = crypto.randomUUID();
+    frame.contentWindow?.postMessage({
+      method: "canvas/inspect",
+      params: { id: commentId, x: anchor.x, y: anchor.y },
+    }, "*");
     comment.value = "";
     comment.hidden = false;
     overlay.hidden = true;
+    frame.inert = false;
     comment.focus();
   };
   comment.oninput = () => enqueue({ kind: "comment", block: commentId, text: comment.value, value: anchor });
   function updateProse() {
-    const edits = snapshot?.blocks.filter((block) => block.target);
+    const projection = renderer + ":" + snapshot?.revision;
+    if (componentProjection === projection) return;
+    componentProjection = projection;
+    const edits = snapshot?.blocks.filter((block) => block.target || block.after).map((block) => {
+      if (!block.after && block.text === block.initial_markdown) return block;
+      const preview = markdown(block.text);
+      const html = !block.after && preview.children.length === 1 && preview.firstElementChild.tagName === "P"
+        ? preview.firstElementChild.innerHTML
+        : preview.innerHTML;
+      return { ...block, html };
+    });
     if (edits?.length) frame.contentWindow?.postMessage({ method: "canvas/prose", params: edits }, "*");
   }
-  frame.addEventListener("load", updateProse);
+  function updateAnchors() {
+    const anchors = Object.entries(snapshot?.comments || {}).map(([id, note]) => [id, note.anchor]);
+    frame.contentWindow?.postMessage({ method: "canvas/anchors", params: anchors }, "*");
+  }
+  frame.addEventListener("load", () => {
+    componentProjection = null;
+    updateProse();
+    updateAnchors();
+  });
   editors.set(frame, {
     refresh: sync,
+    replaceComponent(url, fileId) {
+      renderer = fileId;
+      delete frame.dataset.errored;
+      frame.src = url;
+    },
+    anchorPositions(positions) {
+      if (!Array.isArray(positions)) return;
+      for (const point of positions.slice(0, 100)) {
+        const pin = pinNodes.get(point?.id);
+        if (!pin) continue;
+        if (Number.isFinite(point.x) && Number.isFinite(point.y)) {
+          pin.style.left = `${100 * Math.max(0, Math.min(1, point.x))}%`;
+          pin.style.top = `${100 * Math.max(0, Math.min(1, point.y))}%`;
+        } else {
+          const saved = snapshot?.comments[point.id]?.anchor;
+          if (!saved) continue;
+          pin.style.left = `${100 * saved.x}%`;
+          pin.style.top = `${100 * saved.y}%`;
+        }
+      }
+    },
     shortcut() {
       status.textContent = "Focus the Canvas editor or toolbar to use Alt+Enter.";
     },
@@ -363,6 +438,15 @@ export function mountCanvas(stage, frame, entry, markdown) {
       } else {
         enqueue({ kind: "state", block: "component", value });
       }
+    },
+    inspected(value) {
+      if (!anchor || value.id !== commentId) return;
+      anchor = {
+        ...anchor,
+        target: anchor.target || String(value.target || "").slice(0, 300),
+        quote: anchor.quote || String(value.quote || "").slice(0, 1000),
+      };
+      if (comment.value) enqueue({ kind: "comment", block: commentId, text: comment.value, value: anchor });
     },
     target(value) {
       const loc = value.locator || {};

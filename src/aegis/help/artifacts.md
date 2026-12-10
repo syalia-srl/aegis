@@ -27,7 +27,7 @@ a Markdown comment. Comments retain their captured revision and location even
 if the component changes. A page may suggest a text anchor when you select
 text. Use the comment's button to edit it again.
 
-Draft edits save without starting an agent turn. **Send to Agent** sends the
+Use **Attach file** to stage a file for the next send. Draft edits save without starting an agent turn. **Send to Agent** sends the
 person's changes via the ordinary session composer path. Alt+Enter works
 while focus is in Canvas's host editor, toolbar or annotation controls. To
 use the shortcut after interacting with an embedded page, move focus to
@@ -36,14 +36,16 @@ the host toolbar or editor. A sandboxed page cannot authorize a send.
 ## Read and update
 
 Use `artifact_read` for the document revision, blocks, component state and
-changes. Set `since` to read operations after a known revision. Use
+changes. Set `since` to read operations after a known revision and `through` to
+read a captured snapshot. Use
 `artifact_update` with that revision and an `edit` object:
 
 - Replace a text range with `kind: "text"`, `block`, `start`, `end`
   and `text`. Offsets count Unicode code points.
 - Insert Markdown after a block with `kind: "insert"`, `block` and `text`.
 - Update component state with `kind: "state"`, `block: "component"` and
-  `value`, or supply `state` and `revision` to the tool.
+  `value`. Set `path` to scope the edit to keys or array indices within the
+  state. You can also supply `state` and `revision` to replace the whole value.
 
 Independent edits can merge. When a range overlaps a newer edit, read the
 current revision before trying again. A renderer replacement with `resend`

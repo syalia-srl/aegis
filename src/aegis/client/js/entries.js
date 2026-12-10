@@ -2561,6 +2561,15 @@ export function artifactStage(e, { base = fileBase } = {}) {
   return stage;
 }
 
+export function patchCanvasFrame(frame, entry, base = fileBase) {
+  const editor = frame && entry.status === "live" && canvasOf(frame);
+  if (!editor) return false;
+  const url = fileUrl(entry.detail.url, base);
+  if (frame.getAttribute("src") !== url) editor.replaceComponent(url, entry.detail.file_id);
+  editor.refresh();
+  return true;
+}
+
 // A row updated in place, so a live frame is not reloaded by every patch.
 // True when the node now shows the entry; false when it must be remounted.
 const UPDATERS = {
@@ -2601,10 +2610,10 @@ const UPDATERS = {
       card.dataset.md = e.md || "";
     }
     if (node.querySelector(".fbar .fn")?.textContent !== e.title) return false;
+    if (patchCanvasFrame(frame, e, base)) return true;
     if (frame && frame.getAttribute("src") !== fileUrl(e.detail?.url, base)) return false;
     // Only a state the agent set since the frame last had one: every page
     // record patches this entry, and an emit must not echo the state back.
-    if (frame && e.detail?.canvas_revision !== prev?.detail?.canvas_revision) canvasOf(frame)?.refresh();
     const rev = String(e.detail?.state_rev);
     if (frame && e.detail?.state_by === "agent" && rev !== frame.dataset.stateRev) {
       frame.dataset.stateRev = rev;

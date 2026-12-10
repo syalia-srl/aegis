@@ -2773,3 +2773,5 @@
 .aegis .canvas-pin{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;background:var(--raised);border:1px solid var(--accent)}
 .aegis .canvas-annotation{touch-action:none}
 .aegis .canvas-comment-row{flex:1 1 16rem;min-width:0;overflow-wrap:anywhere}
+.aegis .canvas-stage.phone .canvas-component{width:min(390px,100%);margin-inline:auto}
+.aegis .acard:has(>.canvas-stage){overflow:clip}

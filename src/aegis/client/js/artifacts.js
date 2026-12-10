@@ -58,7 +58,7 @@ export function setup(opts) {
   call = opts.call; // (op, params, key) -> Promise; key names the session
   entryOf = opts.entry;
   keyNow = opts.key;
-  setupCanvas(call, keyNow, waitOnline);
+  setupCanvas(call, keyNow, waitOnline, opts.confirmVersion);
   point = opts.point ?? point;
 }
 
@@ -236,6 +236,8 @@ window.addEventListener("message", async (ev) => {
   const e = entryOf(id);
   const editor = canvasOf(frame);
   if (editor && m.method === "canvas/shortcut") return editor.shortcut();
+  if (editor && m.method === "canvas/target") return editor.inspected(m.params || {});
+  if (editor && m.method === "canvas/positions") return editor.anchorPositions(m.params);
   const key = keyNow(); // captured now: a tab switch while the call waits must not reroute it
   const status = frame.dataset.status || e?.status || "live";
   if (m.method === "ui/initialize") {

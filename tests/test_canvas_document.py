@@ -34,10 +34,10 @@ def test_send_boundary_excludes_agent_changes_and_intermediate_state(tmp_path):
             canvas.Edit(kind="state", block="component", value={"filter": value}),
         )
     (edit,) = canvas.human_changes(canvas.load(path), 3)
-    assert edit["before"] == {"filter": 0}
-    assert edit["value"] == {"filter": 2}
+    assert edit["before"] == 0
+    assert edit["value"] == 2
     (edit,) = canvas.human_changes(canvas.load(path), 1)
-    assert edit["value"] == {"filter": 1}
+    assert edit["value"] == 1
 
 
 def test_revision_snapshot_and_person_priority(tmp_path):
@@ -62,3 +62,17 @@ def test_revision_snapshot_and_person_priority(tmp_path):
     old = canvas.snapshot(canvas.load(path), through=1)
     assert old["blocks"][0]["text"] == "Keep the old text"
     assert old["revision"] == 1
+
+
+def test_html_import_preserves_links_and_inline_formatting(tmp_path):
+    path = tmp_path / "doc.json"
+    canvas.initialize(
+        path,
+        "",
+        None,
+        '<p id="caption">Read <a href="https://example.com">the <em>draft</em></a>.</p>',
+    )
+    caption = canvas.load(path)["blocks"][1]
+    assert caption["target"] == "caption"
+    assert caption["original"] == "Read the draft."
+    assert caption["text"] == "Read [the *draft*](https://example.com)."

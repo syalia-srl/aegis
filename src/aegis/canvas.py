@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from copy import deepcopy
 from difflib import SequenceMatcher
 from html.parser import HTMLParser
 from pathlib import Path
@@ -48,36 +49,64 @@ def save(path: Path, doc: dict) -> None:
 class Prose(HTMLParser):
     """Import leaf prose that can be patched without removing page controls."""
 
-    tags = {"h1", "h2", "h3", "h4", "h5", "h6", "p", "figcaption"}
+    tags = {"h1", "h2", "h3", "h4", "h5", "h6", "p", "figcaption", "li"}
+    markers = {"b": "**", "strong": "**", "i": "*", "em": "*", "code": "`", "span": ""}
 
     def __init__(self) -> None:
         super().__init__()
         self.blocks: list[dict] = []
-        self.pending: tuple[str, str, list[str]] | None = None
+        self.pending: tuple[str, str] | None = None
+        self.inline: list[tuple[str, str]] = []
+        self.plain: list[str] = []
+        self.markdown: list[str] = []
         self.index = 0
 
     def handle_starttag(self, tag, attrs):
-        self.pending = None
         if tag in self.tags:
             target = dict(attrs).get("id") or f"@{self.index}"
             self.index += 1
-            self.pending = (tag, target, [])
+            self.pending = (tag, target)
+            self.inline.clear()
+            self.plain.clear()
+            self.markdown.clear()
+        elif self.pending and tag in self.markers:
+            marker = self.markers[tag]
+            self.markdown.append(marker)
+            self.inline.append((tag, marker))
+        elif self.pending and tag == "a":
+            href = (
+                (dict(attrs).get("href") or "").replace(" ", "%20").replace(")", "%29")
+            )
+            self.markdown.append("[")
+            self.inline.append((tag, f"]({href})"))
+        elif self.pending and tag == "br":
+            self.markdown.append("  \n")
+        else:
+            self.pending = None
 
     def handle_data(self, data):
         if self.pending:
-            self.pending[2].append(data)
+            self.plain.append(data)
+            self.markdown.append(data)
 
     def handle_endtag(self, tag):
-        if self.pending and self.pending[0] == tag:
-            _, target, parts = self.pending
-            text = "".join(parts).strip()
+        if not self.pending:
+            return
+        if self.inline and self.inline[-1][0] == tag:
+            self.markdown.append(self.inline.pop()[1])
+            return
+        if self.pending[0] == tag and not self.inline:
+            _, target = self.pending
+            plain = "".join(self.plain).strip()
+            text = "".join(self.markdown).strip()
             if text and len(text) <= 65536:
                 self.blocks.append(
                     {
                         "id": f"html-{self.index}",
                         "kind": "text",
                         "target": target,
-                        "original": text,
+                        "original": plain,
+                        "initial_markdown": text,
                         "text": text,
                     }
                 )
@@ -128,7 +157,7 @@ def snapshot(doc: dict, since: int = 0, through: int | None = None) -> dict:
                     + block["text"][at + len(op["text"]) :]
                 )
             elif op["kind"] == "state":
-                rollback = op | {"value": op["before"]}
+                rollback = op | {"value": deepcopy(op["before"])}
                 doc["state"] = state
                 _state_edit(doc, rollback)
                 state = doc["state"]
@@ -232,9 +261,11 @@ def apply(path: Path, revision: int, nonce: str, by: str, edit: Edit) -> dict:
         if position is None:
             raise OpError("bad_block", "The insertion anchor does not exist")
         op["inserted"] = nonce
-        doc["blocks"].insert(
-            position + 1, {"id": nonce, "kind": "text", "text": edit.text}
-        )
+        inserted = {"id": nonce, "kind": "text", "text": edit.text}
+        anchor = doc["blocks"][position]
+        if "target" in anchor or "after" in anchor:
+            inserted["after"] = anchor["id"]
+        doc["blocks"].insert(position + 1, inserted)
     elif edit.kind == "state":
         _state_edit(doc, op)
     else:
@@ -251,7 +282,7 @@ def apply(path: Path, revision: int, nonce: str, by: str, edit: Edit) -> dict:
 def human_changes(doc: dict, revision: int) -> list[dict]:
     """The attributed edits in this send, keeping only the final control value."""
     result = []
-    latest: dict[tuple, dict] = {}
+    latest: dict[str, dict] = {}
     text = {
         block["id"]: block["text"] for block in doc["blocks"] if block["kind"] == "text"
     }
@@ -282,9 +313,44 @@ def human_changes(doc: dict, revision: int) -> list[dict]:
                         "before": before[start:end],
                         "text": after[first:last],
                         "context": before[max(0, start - 80) : end + 80],
+                        "after_context": after[max(0, first - 80) : last + 80],
                         "revision": rev,
                     }
                 )
+
+    state_doc = {"state": snapshot(deepcopy(doc), through=doc["sent"])["state"]}
+    state_base = None
+    state_revision = 0
+
+    def flush_state() -> None:
+        nonlocal state_revision
+        if not state_revision:
+            return
+
+        def diff(before: Any, after: Any, path: list) -> None:
+            if before == after:
+                return
+            if (
+                isinstance(before, dict)
+                and isinstance(after, dict)
+                and before.keys() <= after.keys()
+            ):
+                for key, value in after.items():
+                    diff(before.get(key), value, [*path, key])
+            else:
+                result.append(
+                    {
+                        "kind": "state",
+                        "block": "component",
+                        "path": path,
+                        "before": before,
+                        "value": deepcopy(after),
+                        "revision": state_revision,
+                    }
+                )
+
+        diff(state_base, state_doc["state"], [])
+        state_revision = 0
 
     for op in scope:
         block = op["block"]
@@ -295,21 +361,26 @@ def human_changes(doc: dict, revision: int) -> list[dict]:
             elif block in pending:
                 flush(block)
             text[block] = source[: op["start"]] + op["text"] + source[op["end"] :]
+        elif op["kind"] == "state":
+            if op["by"] == "person":
+                if not state_revision:
+                    state_base = deepcopy(state_doc["state"])
+                state_revision = op["revision"]
+            else:
+                flush_state()
+            _state_edit(state_doc, deepcopy(op))
         elif op["by"] == "person":
-            if op["kind"] in {"state", "comment"}:
-                key = (op["kind"], block, *op["path"])
-                before = latest[key]["before"] if key in latest else op.get("before")
-                latest[key] = op | {"before": before}
+            if op["kind"] == "comment":
+                before = (
+                    latest[block]["before"] if block in latest else op.get("before")
+                )
+                latest[block] = op | {"before": before}
             elif op["text"]:
                 result.append(op)
+    flush_state()
     for block in list(pending):
         flush(block)
-    net = [
-        op
-        for op in latest.values()
-        if op["kind"] != "state" or op["before"] != op["value"]
-    ]
-    return sorted(result + net, key=lambda op: op["revision"])
+    return sorted(result + list(latest.values()), key=lambda op: op["revision"])
 
 
 def install_bridge(path: Path, source: str) -> None:
