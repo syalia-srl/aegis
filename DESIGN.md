@@ -1782,6 +1782,14 @@ agent passes columns and rows (or Markdown/HTML) and an optional edit policy;
 aegis writes the draft and lands it in one call, so filter/search/sort (and
 edits the policy allows) do not need a hand-rolled artifact.
 
+**New artifacts open a collaborative Canvas.** The artifact record versions the
+experience, so records without a Canvas version still use the original bridge.
+Canvas stores attributed, revisioned edits in a per-artifact document. Human
+sends capture a revision and a nonce and use the same path as a chat message.
+The host owns the editor, region overlay and Send action. The component runs
+in the existing HTML sandbox and may propose state and targets through the
+bridge. Its messages cannot authorize a human send.
+
 **A secret crosses between an agent and a person without a transcript holding
 it.** `secret.send` reads the agent's file on the server, keeps a random pad of
 the same length in memory only (`secret_store.py`) and records the XOR on the

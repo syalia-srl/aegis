@@ -39,6 +39,8 @@ class Ops:
     @property
     def btw(self) -> _btw: ...
     @property
+    def canvas(self) -> _canvas: ...
+    @property
     def chrome(self) -> _chrome: ...
     @property
     def claude(self) -> _claude: ...
@@ -199,9 +201,13 @@ class _artifact:
         stack: str = ...,
     ) -> Any:
         """artifact.probed"""
-    async def read(self, *, id: str) -> Any:
+    async def read(
+        self, *, id: str, since: int = ..., through: int | None = ...
+    ) -> Any:
         """The page's status (draft, live, submitted, closed), its latest state, its last 20 events, the submit's data and label, and `errors`: how many script errors aegis heard after the first, which woke you and was the only one to (a browser forwards a frame's first error only, so a loop in one frame counts once at most). Wakes nobody."""
-    async def send(self, *, id: str, dock: str | None = ...) -> Any:
+    async def send(
+        self, *, id: str, markdown: str = ..., dock: str | None = ...
+    ) -> Any:
         """Land the draft in your transcript. The page is checked and, when the person's browser has this transcript open, run hidden there first: a page that throws is refused with `page_error` and the message, and nothing is shown, so edit the draft and send again. `started` is true when the page ran, null when it landed untried (a script error then reaches your inbox when someone opens it). `watching` says why: false when no browser had your transcript on screen (the person will see the card when they open your tab), true when one had it but did not answer within 3 s. Only then write your message, which may refer to the card above it, and end the turn with turn_end(needs_you) when the page asks something. With dock, the page also opens beside the transcript."""
     async def state(self, *, log_id: str, artifact_id: str, state: Any = ...) -> Any:
         """artifact.state"""
@@ -219,6 +225,8 @@ class _artifact:
         self,
         *,
         id: str,
+        revision: int | None = ...,
+        edit: dict[str, Any] | None = ...,
         state: Any = ...,
         caption: str | None = ...,
         resend: bool = ...,
@@ -328,6 +336,32 @@ class _browser:
 class _btw:
     async def cancel(self, *, log_id: str, id: str) -> Any:
         """Cancel a running side note; its block keeps the question, folded."""
+
+class _canvas:
+    async def edit(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        since: int = ...,
+        nonce: str,
+        edit: dict[str, Any],
+    ) -> Any:
+        """canvas.edit"""
+    async def read(self, *, log_id: str, artifact_id: str, since: int = ...) -> Any:
+        """canvas.read"""
+    async def send(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        since: int = ...,
+        nonce: str,
+        revision: int,
+        attachments: builtins.list[str] = ...,
+        untested: Literal["once", "always"] | None = ...,
+    ) -> Any:
+        """canvas.send"""
 
 class _chrome:
     async def answer(self, *, request: str, give: bool) -> Any:
@@ -1012,6 +1046,7 @@ class _session:
         untested: Literal["once", "always"] | None = ...,
         dictated: bool = ...,
         realtime: dict[str, Any] | None = ...,
+        canvas: bool = ...,
     ) -> Any:
         """session.send"""
     async def spawn(
