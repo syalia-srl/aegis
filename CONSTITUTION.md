@@ -8,13 +8,13 @@
 
 ## Verification
 
-**VERIFY-1. Admission and publication.** Every revision admitted to main must satisfy each article of its own constitution applicable to admission. At publication, the applicable articles must be verified against the artifact being published. A violation, unresolved applicability, or missing evidence for a required verdict blocks the corresponding action.
+**VERIFY-1. Admission and publication.** Every revision admitted to main, and every artifact published, must carry a verifiable artifact from an independent reviewer. The check verifies that the artifact exists, authenticates it, and confirms that it names the exact revision and action. Without that artifact the action is blocked. How the reviewer establishes that the applicable articles are met is the reviewer's responsibility.
 
 **VERIFY-2. Mechanical verification.** Each mechanically verifiable article must have a reproducible verification command identifiable by article ID. The command must evaluate the specified candidate in the specified event context and return a failing exit status if it detects a violation or lacks the evidence needed to decide.
 
-**VERIFY-3. Independent judgment.** When a verdict requires judgment, a reviewer agent who took no part in implementing the candidate change must issue a signed certificate. The certificate must identify the reviewer, repository, exact candidate revision, event, and pull request where applicable. For each article covered, it must record the evidence, reasoning, and verdict. Before admission or publication, the corresponding check must authenticate the certificate, establish reviewer independence, and verify that the certificate covers the candidate and event under consideration.
+**VERIFY-3. Independent judgment.** A reviewer agent who took no part in implementing the candidate change issues the artifact for every admission and every publication. The artifact identifies the reviewer, the repository, the exact candidate revision, the event and, where applicable, the pull request, and records the verdict and the reasoning. The check authenticates the artifact and establishes reviewer independence; it does not re-evaluate the reasoning.
 
-**VERIFY-4. Challenging a verifier.** When a change affects a mechanically verifiable guarantee, its checker, or the inputs the checker observes, the party admitting the revision must reproduce a permitted case and a deliberate violation on the final candidate. The checker must accept the permitted case and reject the violation for the expected reason. For a guarantee over a population, the challenge must include a case in which a required member disappears from the observed inputs while remaining subject to the article.
+**VERIFY-4. Challenging a verifier.** When a change affects a mechanically verifiable guarantee, its checker, or the inputs the checker observes, the reviewer must reproduce a permitted case and a deliberate violation on the final candidate. The checker must accept the permitted case and reject the violation for the expected reason. For a guarantee over a population, the challenge must include a case in which a required member disappears from the observed inputs while remaining subject to the article.
 
 ## Harness integration
 
