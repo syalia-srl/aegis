@@ -80,6 +80,7 @@
       d.fn?.(d.state);
     } else if (m.id !== undefined && m.result && m.result.artifact !== undefined) {
       setStatus(m.result.status === "probe" ? "live" : m.result.status);
+      document.documentElement.toggleAttribute("data-canvas", Boolean(m.result.canvas));
       fire(m.result.state ?? {}, m.result.theme || {});
     } else if (m.id !== undefined && m.error) {
       console.warn(`aegis: ${m.error.code || ""} ${m.error.message || ""}`.trim());
