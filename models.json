@@ -2,7 +2,7 @@
   "source": "Artificial Analysis",
   "url": "https://artificialanalysis.ai",
   "refreshed": "2026-12-10",
-  "catalog_refreshed": "2026-12-10T19:43:10.613183+00:00",
+  "catalog_refreshed": "2026-12-10T22:34:52.489000+00:00",
   "catalog_source_url": "https://models.dev/api.json",
   "offers": {
     "submodel/openai/gpt-oss-120b": {
