@@ -19,28 +19,27 @@ false by a commit that adds a module, a tool or a test.
 
 ## Constitutional verification
 
-Read the root `CONSTITUTION.md` before planning a change. For admission,
-evaluate the exact final merge candidate under its own constitution. For
-publication, evaluate the exact artifact and publication event. Hold the
-operation if any required verdict or applicability decision is unresolved.
+Read the root `CONSTITUTION.md` before planning a change. Three signed acts hold
+it, and nothing else: the maintainer signs a change to the constitution text, a
+reviewer signs every merge, and a reviewer signs every release.
 
-In the PR, list affected article IDs and explain their relevance, including
-changes to discovery, checker inputs, packaging, event detection, or the
-checker itself. Explain an empty list. For each relevant mechanical guarantee,
-record the permitted case, deliberate violation, command, expected rejection,
-and evidence required by VERIFY-4. The admitting reviewer independently
-checks relevance and reproduces the cases against the final candidate.
-Refresh evidence when its bound revision, event, or artifact changes.
+- **The text changes only with the maintainer's signature.** An amendment
+  commits the new text with `.constitution/approval.sig` over the transition from
+  the base text and one receipt under `.constitution/history/` per earlier step.
+  The gate verifies the chain from the base revision with the base's checker and
+  its `maintainer.allowed_signers`, so a candidate cannot enroll its own key.
+- **Every merge carries one reviewer artifact.** `.constitution/review.json` and
+  its `.sig` are an `aegis attest` document naming this repository, this pull
+  request, the verdict `pass`, the `reviewer` issuer and one commit: the head, or
+  the head's parent when the last commit adds only the artifact and its
+  signature. Produce it with the `constitution-check` alias. The gate never runs
+  the reviewer and never reads the note.
+- **Every release carries one more.** `.constitution/release.json` and its
+  `.sig` in the tagged tree, claim `constitution-release`, the same signature,
+  subject and issuer rules, verified before anything is published.
 
-The commands, the evidence each article records, the certificate shape and the
-host controls still missing are in `docs/constitution.md`.
-
-For judgment-based verdicts, obtain the signed independent review specified
-in VERIFY-3. For constitutional edits, show the exact old and new text and
-what the change would permit. Validate the maintainer signature under the
-previously trusted authority, including for deletion or restoration. The
-committed public enrollment documents the signer. Admission requires an
-independent trust anchor and enforcement outside the candidate's control.
+The commands, the artifact commit rule and the bootstrap path are in
+`docs/constitution.md`.
 
 ## What done means
 
