@@ -20,7 +20,7 @@ from .test_browser import (  # noqa: F401
     dict_server,
     mic_page,
     page,
-    server,
+    historical_server as server,
     spawn,
     turns_done,
 )

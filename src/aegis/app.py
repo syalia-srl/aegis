@@ -294,6 +294,7 @@ class SendParams(_Strict):
     # with dictation.NOTE after it (#579).
     dictated: bool = False
     realtime: RealtimeInput | None = None
+    canvas: bool = False
 
     @model_validator(mode="after")
     def _says_something(self) -> "SendParams":
@@ -3350,6 +3351,13 @@ class App:
             s = reg.open(p.log_id)
             s.check_lock()  # before a / command or an upload acts on it
             s.check_handed_off()
+            if p.canvas:
+                if caller.is_agent or p.nonce is None or p.realtime is not None:
+                    raise OpError(
+                        "bad_params", "Canvas delivery requires a person and a nonce"
+                    )
+                if p.nonce in s.fold().canvas_receipts:
+                    return
             if p.realtime is not None:
                 if caller.is_agent:
                     raise OpError(
@@ -3468,6 +3476,7 @@ class App:
                     typed=text,
                     attached=sent,
                     by_person=not caller.is_agent,
+                    canvas_nonce=p.nonce if p.canvas else None,
                 )
                 self.mentions.carried(s, carried)
                 if not_saved:
