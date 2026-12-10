@@ -78,7 +78,10 @@ running the reviewer's alias at one fixed commit. The gate checks:
 | `issued_at` / `expires_at` | unexpired |
 | `subject.commit` | the head, or its parent under the artifact rule |
 
-The gate never runs the reviewer and never reads the note. How the reviewer
+The gate never runs the reviewer and never reads the note. It runs on
+`pull_request_target`, so the workflow that judges a pull request comes from
+the base branch; a `pull_request` workflow would come from the merge ref, where
+the candidate can change it. How the reviewer
 establishes that the applicable articles are met is the reviewer's job: it reads
 the diff, `CONSTITUTION.md` and the provider terms, runs the `constitution-check`
 alias, and signs its verdict.

@@ -1,7 +1,11 @@
 name: constitution
 
-# The merge gate. It runs on pull_request, from the workflow on the base branch,
-# so a pull request cannot replace the gate that judges it.
+# The merge gate. It runs on pull_request_target: GitHub takes that workflow
+# from the base branch, so a pull request cannot replace the gate that judges
+# it. A pull_request workflow comes from the pull request's merge ref, where
+# the candidate can change it. Nothing from the candidate is executed here:
+# the gate, the checker and the aegis verifier are the base's code, and the
+# candidate checkout is read as data.
 #
 # Two things are required. If the pull request changes the constitution text,
 # its signatures or its history, the maintainer's signed chain must run from the
@@ -17,7 +21,7 @@ name: constitution
 # the checker and the aegis code from the candidate, and still requires the
 # signature, the subject and the reviewer.
 on:
-  pull_request:
+  pull_request_target:
     branches:
       - main
 
@@ -43,6 +47,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
           ref: ${{ github.event.pull_request.head.sha }}
           path: candidate
           fetch-depth: 0
