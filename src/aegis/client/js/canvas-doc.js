@@ -69,7 +69,18 @@ function patchField(field, text, operation) {
   field.scrollLeft = left;
 }
 
+// Only these preview routes have the parser-first keyboard bootstrap.
+function keyboardPreview(url) {
+  if (!/^(?:\/via\/[^/?#]+)?\/files\/[A-Za-z0-9_-]+\/[^/?#]+$/.test(url)) return null;
+  if (new URL(url, location.origin).pathname !== url) return null;
+  return url + "?canvas_keyboard=1";
+}
+
 export function mountCanvas(stage, frame, entry, markdown) {
+  let componentUrl = frame.getAttribute("src");
+  let keyboard = keyboardPreview(componentUrl);
+  let capability;
+  if (keyboard) frame.src = keyboard;
   const key = currentKey();
   const id = entry.id;
   const call = (op, params) => invoke(op, { ...params, artifact_id: id }, key);
@@ -296,9 +307,14 @@ export function mountCanvas(stage, frame, entry, markdown) {
     }
   }
 
-  function send(event) {
-    if (!event.isTrusted || !snapshot || composing || uploading) return;
+  function sendFromHost(event) {
+    if (!event.isTrusted) return;
     event.preventDefault();
+    send();
+  }
+
+  function send() {
+    if (!snapshot || composing || uploading) return;
     queue.push({ nonce: crypto.randomUUID(), send: true, attachments: attachment ? [attachment] : [] });
     attachment = null;
     file.value = "";
@@ -326,13 +342,13 @@ export function mountCanvas(stage, frame, entry, markdown) {
     }
   };
   controls.append(file, button("Attach file", () => file.click()));
-  controls.append(button("Send to Agent", send), button("Annotate component", () => {
+  controls.append(button("Send to Agent", sendFromHost), button("Annotate component", () => {
     overlay.hidden = !overlay.hidden;
     frame.inert = !overlay.hidden;
     if (!overlay.hidden) overlay.focus();
   }), status);
   stage.addEventListener("keydown", (event) => {
-    if (event.altKey && event.key === "Enter" && !event.repeat) send(event);
+    if (event.altKey && event.key === "Enter" && !event.repeat) sendFromHost(event);
   });
   function relative(event, rect) {
     return {
@@ -390,17 +406,29 @@ export function mountCanvas(stage, frame, entry, markdown) {
     const anchors = Object.entries(snapshot?.comments || {}).map(([id, note]) => [id, note.anchor]);
     frame.contentWindow?.postMessage({ method: "canvas/anchors", params: anchors }, "*");
   }
-  frame.addEventListener("load", () => {
+  function componentLoaded() {
     componentProjection = null;
     updateProse();
     updateAnchors();
-  });
-  editors.set(frame, {
+  }
+  const mounted = {
     refresh: sync,
     replaceComponent(url, fileId) {
+      if (url === componentUrl) return;
+      componentUrl = url;
       renderer = fileId;
-      delete frame.dataset.errored;
-      frame.src = url;
+      keyboard = keyboardPreview(url);
+      capability = undefined;
+      // A host replacement gets a fresh WindowProxy. Reusing the old one
+      // would let the outgoing author document race the new bootstrap.
+      const next = frame.cloneNode(false);
+      delete next.dataset.errored;
+      next.src = keyboard || url;
+      next.addEventListener("load", componentLoaded);
+      editors.delete(frame);
+      editors.set(next, mounted);
+      frame.replaceWith(next);
+      frame = next;
     },
     anchorPositions(positions) {
       if (!Array.isArray(positions)) return;
@@ -418,8 +446,13 @@ export function mountCanvas(stage, frame, entry, markdown) {
         }
       }
     },
-    shortcut() {
-      status.textContent = "Focus the Canvas editor or toolbar to use Alt+Enter.";
+    keyboardReady(value) {
+      if (keyboard && capability === undefined && typeof value === "string" && /^[a-f0-9]{48}$/.test(value)) {
+        capability = value;
+      }
+    },
+    keyboardSend(value) {
+      if (capability !== undefined && value === capability && document.activeElement === frame) send();
     },
     state: () => snapshot?.state,
     componentState(value) {
@@ -457,7 +490,9 @@ export function mountCanvas(stage, frame, entry, markdown) {
           [key, String(loc[key] || "").slice(0, 300)])),
       };
     },
-  });
+  };
+  frame.addEventListener("load", componentLoaded);
+  editors.set(frame, mounted);
   queueMicrotask(() => {
     void sync();
     const timer = setInterval(() => {

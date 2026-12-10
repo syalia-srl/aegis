@@ -96,9 +96,4 @@
       }
     }
   });
-  document.addEventListener("keydown", (event) => {
-    if (event.isTrusted && event.altKey && event.key === "Enter") {
-      parent.postMessage({ jsonrpc: "2.0", method: "canvas/shortcut" }, "*");
-    }
-  }, true);
 })();

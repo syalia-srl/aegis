@@ -1791,9 +1791,18 @@ editor keeps a send and any later edits in order during a disconnect.
 Human sends capture a revision and a nonce and use the same path as a chat
 message. The send record carries the nonce across a restart. The host owns the
 editor, region overlay and Send action. The component runs in the existing HTML
-sandbox and may propose state and targets through the bridge. Its messages
-cannot authorize a human send. Replacing the component URL leaves the mounted
-editor in place.
+sandbox and may propose state and targets through the bridge. For Alt+Enter
+in that sandbox, the Canvas preview response runs a capture listener before
+author scripts. It binds native methods before author code can change them
+and keeps a random capability in its closure. The host pins the first
+capability from the fresh preview window, and checks it and frame focus
+before it calls the same send function as the host controls. Shortcut and
+state messages use the same posted-message queue, so preceding state
+proposals enter the document edit queue first. Replacing a component mounts
+a fresh preview window and preserves the editor. The original component's
+listener cannot observe keys in a nested document, and component-initiated
+navigation cannot replace the mounted window's capability. Ordinary HTML
+file previews keep their existing bridge and sandbox.
 
 **A secret crosses between an agent and a person without a transcript holding
 it.** `secret.send` reads the agent's file on the server, keeps a random pad of

@@ -61,20 +61,80 @@ def test_forged_iframe_send_cannot_start_a_human_turn(server, page):  # noqa: F8
         page,
         server,
         (
-            '<button id="forge">Forge</button><iframe srcdoc="<p>Nested</p>"></iframe>',
+            '<button id="forge">Forge</button>'
+            '<iframe sandbox="allow-scripts" srcdoc="<input aria-label=Nested>"></iframe>',
             """forge.onclick = () => {
                 aegis.emit("fake", {filter: "forged"});
                 parent.postMessage({jsonrpc: "2.0", method: "canvas/send"}, "*");
                 parent.postMessage({jsonrpc: "2.0", method: "canvas/shortcut"}, "*");
+                const capability = "a".repeat(48);
+                for (const method of ["canvas/keyboard-ready", "canvas/keyboard"]) {
+                    parent.postMessage({jsonrpc: "2.0", method, capability}, "*");
+                }
+                forge.dispatchEvent(new KeyboardEvent("keydown", {
+                    key: "Enter", altKey: true, bubbles: true,
+                }));
+                parent.postMessage("forgery delivered", "*");
             };""",
         ),
         0,
     )
     frame = page.frame_locator(f"iframe[data-artifact={aid}]")
+    page.evaluate("""() => window.addEventListener("message", event => {
+        if (typeof event.data === "string" && event.data.endsWith("forgery delivered")) {
+            document.body.dataset.forgery = event.data;
+        }
+    })""")
     frame.locator("#forge").click()
     stage = page.locator(".canvas-stage")
-    expect(stage.get_by_role("status")).to_contain_text("Focus the Canvas editor")
-    assert page.locator(".row").filter(has_text=f"Canvas {aid}, revision").count() == 0
+    expect(page.locator("body")).to_have_attribute("data-forgery", "forgery delivered")
+    nested = frame.frame_locator("iframe").get_by_role("textbox", name="Nested")
+    nested.click()
+    expect(nested).to_be_focused()
+    expect(frame.locator("iframe")).to_be_focused()
+    # The nested keyboard event does not reach either ancestor document.
+    nested.evaluate("""node => node.addEventListener("keydown", event => {
+        if (event.altKey && event.key === "Enter") node.value = String(event.isTrusted);
+    })""")
+    frame.locator(
+        "body"
+    ).evaluate("""body => window.addEventListener("keydown", event => {
+        if (event.altKey && event.key === "Enter") body.dataset.chord = "seen";
+    })""")
+    page.evaluate("""() => {
+        const button = document.createElement("button");
+        button.accessKey = "Enter";
+        button.onclick = () => { document.body.dataset.accessKey = "seen"; };
+        document.body.append(button);
+        window.addEventListener("keydown", event => {
+            if (event.altKey && event.key === "Enter") document.body.dataset.chord = "seen";
+        }, true);
+    }""")
+    page.keyboard.press("Alt+Enter")
+    expect(nested).to_have_value("true")
+    assert page.locator("body").get_attribute("data-access-key") is None
+    assert page.locator("body").get_attribute("data-chord") is None
+    assert frame.locator("iframe").evaluate("node => node.contentDocument === null")
+    assert frame.locator("body").get_attribute("data-chord") is None
+    message = page.locator(".row.user", has_text=f"Canvas {aid}, revision")
+    expect(message).to_have_count(0)
+    frame.locator("body").evaluate("""() => {
+        const html = `<button id="again">Try again</button><script>
+            again.onclick = () => {
+                const capability = "b".repeat(48);
+                for (const method of ["canvas/keyboard-ready", "canvas/keyboard"]) {
+                    parent.postMessage({jsonrpc: "2.0", method, capability}, "*");
+                }
+                parent.postMessage("navigation forgery delivered", "*");
+            };
+        </script>`;
+        location.href = "data:text/html," + encodeURIComponent(html);
+    }""")
+    frame.locator("#again").click()
+    expect(page.locator("body")).to_have_attribute(
+        "data-forgery", "navigation forgery delivered"
+    )
+    expect(message).to_have_count(0)
     stage.get_by_role("button", name="Annotate component").click()
     stage.get_by_role("button", name="Mark a region of the component").press("Enter")
     stage.get_by_role("textbox", name="Anchored comment in Markdown").fill(
@@ -258,7 +318,21 @@ def test_reconnect_retries_a_captured_send_once(server, page):  # noqa: F811
     expect(message).to_have_count(1)
 
 
-def test_chart_filter_and_caption_are_silent_until_host_send(server, page):  # noqa: F811
+def test_chart_filter_and_caption_send_from_focused_component(server, page):  # noqa: F811
+    sends = []
+
+    def route(ws):
+        upstream = ws.connect_to_server()
+
+        def request(raw):
+            message = json.loads(raw)
+            if message.get("op") == "canvas.send":
+                sends.append(message["params"])
+            upstream.send(raw)
+
+        ws.on_message(request)
+
+    page.route_web_socket("**/ws", route)
     page.goto(server.url)
     page.wait_for_selector("#a2[data-view=fleet]")
     spawn(page)
@@ -266,6 +340,9 @@ def test_chart_filter_and_caption_are_silent_until_host_send(server, page):  # n
         page,
         server,
         (
+            '<script>window.addEventListener("keydown", event => {'
+            'if (event.altKey && event.key === "Enter") event.stopImmediatePropagation();'
+            "}, true);</script>"
             '<figure><figcaption id="caption">Initial caption</figcaption>'
             '<select id="filter"><option>All</option><option>First</option>'
             '<option>Last</option></select><button id="bar">Bar A</button></figure>',
@@ -277,7 +354,6 @@ def test_chart_filter_and_caption_are_silent_until_host_send(server, page):  # n
     frame = page.frame_locator(f"iframe[data-artifact={aid}]")
     stage = page.locator(".canvas-stage")
     frame.locator("#filter").select_option("First")
-    frame.locator("#filter").select_option("Last")
     stage.get_by_role("textbox", name="Markdown block caption").fill("Revised caption")
     expect(frame.locator("#caption")).to_have_text("Revised caption")
     caption_block = stage.get_by_role(
@@ -292,21 +368,37 @@ def test_chart_filter_and_caption_are_silent_until_host_send(server, page):  # n
     expect(frame.locator("#caption + div strong")).to_have_text(
         "Between caption and chart"
     )
-    frame.locator("#bar").press("Alt+Enter")
-    expect(stage.get_by_role("status")).to_contain_text("Focus the Canvas editor")
     stage.get_by_role("button", name="Annotate component").click()
     stage.get_by_role("button", name="Mark a region of the component").press("Enter")
     note = stage.get_by_role("textbox", name="Anchored comment in Markdown")
     note.fill("What explains **Bar A**?")
     message = page.locator(".row.user", has_text=f"Canvas {aid}, revision")
     expect(message).to_have_count(0)
-    note.press("Alt+Enter")
+    control = frame.locator("#filter")
+    control.focus()
+    expect(control).to_be_focused()
+    expect(page.locator(f"iframe[data-artifact={aid}]")).to_be_focused()
+    page.keyboard.press("End")  # Native select change immediately before the chord.
+    page.keyboard.down("Alt")
+    page.keyboard.down("Enter")
+    page.keyboard.down("Enter")  # Chromium marks the second keydown as a repeat.
+    page.keyboard.up("Enter")
+    page.keyboard.up("Alt")
     expect(stage.get_by_role("status")).to_have_text("Accepted")
+    expect(control).to_be_focused()
+    capture(page, "canvas-focused-shortcut-desktop")
     expect(message).to_have_count(1)
     expect(message).to_contain_text("Last")
     expect(message).not_to_contain_text("First")
     expect(message).to_contain_text("Revised caption")
     expect(message).to_contain_text("Bar A")
+    turns_done(page, 3)
+    assert len(sends) == 1
+    frame.locator("#filter").select_option("First")
+    note.fill("A later edit")
+    expect(stage.locator(".canvas-comment-row")).to_contain_text("A later edit")
+    expect(message).not_to_contain_text("A later edit")
+    expect(message).to_have_count(1)
 
     created = page.locator(".row.prose .md", has_text='"path"').first.text_content()
     draft = Path(re.search(r'"path": "([^"]+)"', created)[1])
@@ -317,4 +409,12 @@ def test_chart_filter_and_caption_are_silent_until_host_send(server, page):  # n
     page.locator("#input").fill(f"/mcp artifact_update {update}")
     page.locator("#input").press("Enter")
     expect(frame.get_by_text("New plot")).to_be_visible(timeout=15000)
-    expect(stage.locator(".canvas-comment-row")).to_contain_text("What explains Bar A")
+    expect(stage.locator(".canvas-comment-row")).to_contain_text("A later edit")
+    page.set_viewport_size({"width": 390, "height": 844})
+    frame.locator("#filter").focus()
+    page.keyboard.press("Alt+Enter")
+    expect(message).to_have_count(2)
+    expect(stage.get_by_role("status")).to_have_text("Accepted")
+    expect(control).to_be_focused()
+    capture(page, "canvas-focused-shortcut-phone")
+    assert len(sends) == 2

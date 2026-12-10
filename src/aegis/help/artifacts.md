@@ -4,7 +4,7 @@ kind: howto
 when: showing the person a page they can click, tune or answer, editing together in Canvas, keeping a page in view, or sending a screenshot or final presentation
 hints:
   - Ask an agent to send a table with table_send, then add notes in Canvas.
-  - Use Send to Agent or Alt+Enter in the Canvas editor to send your changes.
+  - Use Send to Agent or Alt+Enter in Canvas to send your changes.
 ---
 
 
@@ -28,10 +28,11 @@ if the component changes. A page may suggest a text anchor when you select
 text. Use the comment's button to edit it again.
 
 Use **Attach file** to stage a file for the next send. Draft edits save without starting an agent turn. **Send to Agent** sends the
-person's changes via the ordinary session composer path. Alt+Enter works
-while focus is in Canvas's host editor, toolbar or annotation controls. To
-use the shortcut after interacting with an embedded page, move focus to
-the host toolbar or editor. A sandboxed page cannot authorize a send.
+person's changes via the ordinary session composer path. Alt+Enter also sends
+while you are using the Canvas editor, toolbar, annotation controls, or a
+control in the component's own page. You can keep editing after the send.
+If a component opens a nested frame or navigates to another page, use
+**Send to Agent** while interacting with that separate document.
 
 ## Read and update
 

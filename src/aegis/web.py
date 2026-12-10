@@ -110,6 +110,27 @@ def inject_point(body: bytes) -> bytes:
     return body[:at] + POINT_TAG + body[at:]
 
 
+CANVAS_SHORTCUT = (
+    b"<script>" + (CLIENT_DIR / "js" / "canvas-shortcut.js").read_bytes() + b"</script>"
+)
+
+
+def _html_preview(body: bytes, headers: dict, canvas: bool = False) -> Response:
+    if canvas:
+        # The host accepts a bootstrap only from the first document in a fresh
+        # Canvas frame. Its trusted script must execute before any author bytes.
+        # A leading doctype stays first for standards mode. Keep a UTF-8 BOM, too.
+        opening = body.removeprefix(b"\xef\xbb\xbf").lstrip()
+        index = 3 if body.startswith(b"\xef\xbb\xbf") else 0
+        if opening.lower().startswith(b"<!doctype") and b">" in opening:
+            index = body.index(b">") + 1
+        body = body[:index] + CANVAS_SHORTCUT + body[index:]
+        headers["Cache-Control"] = "no-store"
+    return Response(
+        inject_point(body), media_type=headers.pop("Content-Type"), headers=headers
+    )
+
+
 class _FdStream(StreamingResponse):
     """A StreamingResponse that closes its descriptor when the response ends,
     however it ends: a generator that never started has no finally to run."""
@@ -125,16 +146,15 @@ class _FdStream(StreamingResponse):
             os.close(self.fd)
 
 
-def _file_response(path: Path, download: bool, extra: dict | None = None):
+def _file_response(
+    path: Path, download: bool, extra: dict | None = None, *, canvas: bool = False
+):
     """A sent or a Files file: its bytes, under the headers files.py decides.
     An HTML preview gets the pointing script; a download is the file as it is."""
     headers = {**files.headers(path, download), **(extra or {})}
-    media = headers.pop("Content-Type")
     if not download and files.classify(path)[1] == "html":
-        return Response(
-            inject_point(path.read_bytes()), media_type=media, headers=headers
-        )
-    return FileResponse(path, media_type=media, headers=headers)
+        return _html_preview(path.read_bytes(), headers, canvas)
+    return FileResponse(path, media_type=headers.pop("Content-Type"), headers=headers)
 
 
 def ws_protocol():
@@ -566,7 +586,11 @@ def build_web(
         )
         if path is None or not await may_read_file(request, p["file_id"]):
             return PlainTextResponse("Not Found", status_code=404)
-        return _file_response(path, request.query_params.get("download") == "1")
+        return _file_response(
+            path,
+            request.query_params.get("download") == "1",
+            canvas=request.query_params.get("canvas_keyboard") == "1",
+        )
 
     async def fs_file(request):
         """A file under the root, through a ticket fs.ticket or fs.read issued
@@ -690,10 +714,8 @@ def build_web(
         if not download and files.classify_name(p["name"])[1] == "html":
             # The script here too, once: a far server older than it sends none.
             page = b"".join([chunk async for chunk in body()])
-            return Response(
-                inject_point(page),
-                media_type=headers.pop("Content-Type"),
-                headers=headers,
+            return _html_preview(
+                page, headers, request.query_params.get("canvas_keyboard") == "1"
             )
         return StreamingResponse(body(), headers=headers)
 

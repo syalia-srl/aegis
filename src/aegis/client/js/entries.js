@@ -2565,7 +2565,7 @@ export function patchCanvasFrame(frame, entry, base = fileBase) {
   const editor = frame && entry.status === "live" && canvasOf(frame);
   if (!editor) return false;
   const url = fileUrl(entry.detail.url, base);
-  if (frame.getAttribute("src") !== url) editor.replaceComponent(url, entry.detail.file_id);
+  editor.replaceComponent(url, entry.detail.file_id);
   editor.refresh();
   return true;
 }

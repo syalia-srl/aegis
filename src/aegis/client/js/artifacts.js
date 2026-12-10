@@ -235,7 +235,10 @@ window.addEventListener("message", async (ev) => {
   const id = frame.dataset.artifact;
   const e = entryOf(id);
   const editor = canvasOf(frame);
-  if (editor && m.method === "canvas/shortcut") return editor.shortcut();
+  if (editor && ev.isTrusted && ev.origin === "null") {
+    if (m.method === "canvas/keyboard-ready") return editor.keyboardReady(m.capability);
+    if (m.method === "canvas/keyboard") return editor.keyboardSend(m.capability);
+  }
   if (editor && m.method === "canvas/target") return editor.inspected(m.params || {});
   if (editor && m.method === "canvas/positions") return editor.anchorPositions(m.params);
   const key = keyNow(); // captured now: a tab switch while the call waits must not reroute it
