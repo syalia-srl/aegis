@@ -98,6 +98,11 @@ def cmd_verify_article(args: argparse.Namespace) -> int:
         revision=revision,
         base=args.base or None,
         fingerprint=args.fingerprint,
+        compatibility_evidence=(
+            Path(args.compatibility_evidence).resolve()
+            if args.compatibility_evidence
+            else None
+        ),
         allowed_signers=(
             Path(args.allowed_signers).resolve() if args.allowed_signers else None
         ),
@@ -158,6 +163,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="pin the maintainer's fingerprint (defaults to the constant for AUTH-2)",
     )
     article.add_argument("--allowed-signers")
+    article.add_argument(
+        "--compatibility-evidence", help="release evidence for HARNESS-4"
+    )
     article.set_defaults(func=cmd_verify_article)
     return parser
 
