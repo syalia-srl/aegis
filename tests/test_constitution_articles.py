@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from scripts.constitution import checks
+
 ROOT = Path(__file__).resolve().parents[1]
 ENV = {**os.environ, "PYTHONPATH": str(ROOT)}
 
@@ -171,7 +173,7 @@ def test_a_judgment_article_has_no_mechanical_command() -> None:
     ],
 )
 def test_harness4_release_evidence(
-    tmp_path: Path, case: str, reason: str | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, reason: str | None
 ) -> None:
     revision = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
@@ -179,8 +181,6 @@ def test_harness4_release_evidence(
     ranges = tomllib.loads((ROOT / "src/aegis/data/tested-harnesses.toml").read_text())
     entries = {
         name: {
-            "stable": config["max"],
-            "stable_source": "https://example.test/official-stable",
             **{
                 bound: {
                     "version": config[bound],
@@ -192,10 +192,18 @@ def test_harness4_release_evidence(
         }
         for name, config in ranges.items()
     }
+
+    def official(harness: str) -> tuple[str, str]:
+        version = (
+            "99.0.0"
+            if case == "stale-max" and harness == "opencode"
+            else ranges[harness]["max"]
+        )
+        return version, "https://registry.npmjs.org/"
+
+    monkeypatch.setattr(checks, "stable_harness_version", official)
     if case == "other-revision":
         revision = "0" * 40
-    elif case == "stale-max":
-        entries["opencode"]["stable"] = "99.0.0"
     elif case == "missing-cursor":
         del entries["cursor"]
     elif case == "failed-min":
@@ -203,22 +211,20 @@ def test_harness4_release_evidence(
     evidence = tmp_path / "evidence.json"
     evidence.write_text(json.dumps({"revision": revision, "harnesses": entries}))
 
-    process = run(
-        "verify-article",
-        "HARNESS-4",
-        "--root",
-        str(ROOT),
-        "--repository",
-        "syalia-srl/aegis",
-        "--compatibility-evidence",
-        str(evidence),
+    ctx = checks.Context(
+        root=ROOT,
+        repository="syalia-srl/aegis",
+        revision=checks.head_revision(ROOT),
+        base=None,
+        compatibility_evidence=evidence,
     )
+    result = checks.check_harness4(ctx)
 
     if reason is None:
-        assert process.returncode == 0, process.stderr or process.stdout
+        assert result.status == "pass", result.reason
     else:
-        assert process.returncode == 1
-        assert reason in payload(process)["reason"]
+        assert result.status == "fail"
+        assert reason in result.reason
 
 
 def test_harness4_without_evidence_is_unresolved() -> None:

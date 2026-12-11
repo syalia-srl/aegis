@@ -19,7 +19,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, cast
-from urllib.parse import urlsplit
+from urllib.parse import quote
+from urllib.request import urlopen
 
 from . import articles, authority, signatures
 
@@ -656,6 +657,36 @@ def check_harness2(ctx: Context) -> Result:
 # from the manifest cannot also remove it from this check's population.
 VERSIONED_HARNESSES = {"claude-code", "codex", "cursor", "opencode", "pi"}
 HARNESS_RANGE_PATH = "src/aegis/data/tested-harnesses.toml"
+OFFICIAL_PACKAGES = {
+    "claude-code": "@anthropic-ai/claude-code",
+    "codex": "@openai/codex",
+    "opencode": "@opencode/cli",
+    "pi": "@earendil-works/pi-coding-agent",
+}
+CURSOR_INSTALLER = "https://cursor.com/install"
+
+
+def stable_harness_version(harness: str) -> tuple[str, str]:
+    if harness == "cursor":
+        with urlopen(CURSOR_INSTALLER, timeout=15) as response:
+            installer = response.read().decode()
+        match = re.search(r"https://downloads\.cursor\.com/lab/([^/]+)/", installer)
+        if match is None:
+            raise ValueError("the official Cursor installer names no version")
+        return match[1], CURSOR_INSTALLER
+
+    package = OFFICIAL_PACKAGES.get(harness)
+    if package is None:
+        raise ValueError("no official distribution lookup is configured")
+    source = f"https://registry.npmjs.org/{quote(package, safe='@')}/latest"
+    with urlopen(source, timeout=15) as response:
+        metadata = json.load(response)
+    if not isinstance(metadata, dict) or metadata.get("name") != package:
+        raise ValueError("registry metadata names a different package")
+    version = metadata.get("version")
+    if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ValueError("registry did not return a stable version")
+    return version, source
 
 
 def check_harness4(ctx: Context) -> Result:
@@ -691,19 +722,17 @@ def check_harness4(ctx: Context) -> Result:
         entry = entries.get(harness)
         if not isinstance(entry, dict):
             return fail(f"{harness}: release evidence is missing")
-        source = entry.get("stable_source")
-        if not isinstance(source, str) or not source.startswith("https://"):
-            return fail(f"{harness}: official stable-version source is missing")
-        try:
-            if not urlsplit(source).hostname:
-                return fail(f"{harness}: official stable-version source is missing")
-        except ValueError:
-            return fail(f"{harness}: invalid stable-version source")
         minimum, maximum = bounds.get("min"), bounds.get("max")
         if not all(isinstance(v, str) and v for v in (minimum, maximum)):
             return fail(f"{harness}: declared compatibility range is incomplete")
-        if entry.get("stable") != maximum:
-            return fail(f"{harness}: declared maximum differs from the observed stable")
+        try:
+            stable, source = stable_harness_version(harness)
+        except (OSError, ValueError) as exc:
+            return fail(f"{harness}: cannot resolve official stable version: {exc}")
+        if stable != maximum:
+            return fail(
+                f"{harness}: declared maximum differs from the official stable {stable} at {source}"
+            )
         for bound, version in (("min", minimum), ("max", maximum)):
             run = entry.get(bound)
             if (

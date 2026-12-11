@@ -250,9 +250,9 @@ chose.
 Run `verify-article HARNESS-4 --compatibility-evidence <file>` on the release
 candidate. The file is JSON with the full candidate SHA in `revision` and
 one entry per versioned harness under `harnesses`. Each entry supplies
-`stable` and `stable_source` from the official release channel plus `min`
-and `max` objects. Each bound supplies the tested `version`, its `status`
-and a `report` reference.
+`min` and `max` objects with the tested `version`, its `status` and a
+`report` reference. The verifier resolves each stable version independently
+from the official distribution channel.
 
 The command checks completeness and agreement with the candidate's declared
 range. The release reviewer checks the referenced reports against the exact
