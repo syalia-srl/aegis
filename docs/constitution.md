@@ -227,6 +227,7 @@ The articles with a mechanical command:
 | `VERIFY-2` | every mechanical article has a command and every other has its reason |
 | `HARNESS-1` | every public provider value names its source, and the adapter tests pass |
 | `HARNESS-2` | aegis implements no provider authorization endpoint, secret or code grant |
+| `HARNESS-4` | candidate-bound evidence covers both declared bounds for every versioned harness, and each maximum matches the observed stable |
 | `SCOPE-1` | no user model, identity assignment or member registry ships |
 | `SCOPE-2` | the quota and cascade tests pass, including the failure paths |
 
@@ -243,6 +244,23 @@ so instead of pretending:
 cascade and workflow files; both execute the candidate's tests in a clean
 environment, which is why only a reviewer runs them and only on a candidate it
 chose.
+
+### Release compatibility evidence
+
+Run `verify-article HARNESS-4 --compatibility-evidence <file>` on the release
+candidate. The file is JSON with the full candidate SHA in `revision` and
+one entry per versioned harness under `harnesses`. Each entry supplies
+`stable` and `stable_source` from the official release channel plus `min`
+and `max` objects. Each bound supplies the tested `version`, its `status`
+and a `report` reference.
+
+The command checks completeness and agreement with the candidate's declared
+range. The release reviewer checks the referenced reports against the exact
+candidate and confirms by reading the official sources that the observed
+stable versions are current before signing. An unavailable source or missing
+test report leaves the release without sufficient evidence. For a merge that
+does not publish an artifact, exercise the verifier with a permitted case and
+deliberate violations.
 
 ## Independence
 

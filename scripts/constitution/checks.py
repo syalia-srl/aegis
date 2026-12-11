@@ -15,9 +15,11 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, cast
+from urllib.parse import urlsplit
 
 from . import articles, authority, signatures
 
@@ -34,6 +36,7 @@ class Context:
     base: str | None
     fingerprint: str | None = None
     allowed_signers: Path | None = None
+    compatibility_evidence: Path | None = None
 
     @property
     def signers(self) -> Path:
@@ -241,6 +244,11 @@ def check_auth2(ctx: Context) -> Result:
 
 
 def check_verify2(ctx: Context) -> Result:
+    inventory = articles.read_inventory(ctx.root / "CONSTITUTION.md")
+    if inventory.errors:
+        return Result(
+            "VERIFY-2", "fail", "; ".join(inventory.errors), _command("VERIFY-2")
+        )
     registered = set(CHECKS)
     missing = set(articles.MECHANICAL_ARTICLES) - registered
     unexplained = (
@@ -636,6 +644,78 @@ def check_harness2(ctx: Context) -> Result:
     )
 
 
+# Independently enumerate the supported versioned runtimes so removing one
+# from the manifest cannot also remove it from this check's population.
+VERSIONED_HARNESSES = {"claude-code", "codex", "cursor", "opencode", "pi"}
+HARNESS_RANGE_PATH = "src/aegis/data/tested-harnesses.toml"
+
+
+def check_harness4(ctx: Context) -> Result:
+    command = _command("HARNESS-4") + " --compatibility-evidence <file>"
+    if ctx.compatibility_evidence is None:
+        return Result(
+            "HARNESS-4", "unresolved", "release evidence is required", command
+        )
+
+    manifest = git_blob(ctx.root, ctx.revision, HARNESS_RANGE_PATH)
+    if manifest is None:
+        return Result(
+            "HARNESS-4", "fail", "tested harness manifest is missing", command
+        )
+    try:
+        ranges = tomllib.loads(manifest.decode())
+        evidence = json.loads(ctx.compatibility_evidence.read_text())
+    except (OSError, ValueError) as exc:
+        return Result("HARNESS-4", "fail", f"invalid release evidence: {exc}", command)
+
+    def fail(reason: str) -> Result:
+        return Result("HARNESS-4", "fail", reason, command)
+
+    if not isinstance(evidence, dict) or evidence.get("revision") != ctx.revision:
+        return fail("release evidence is for a different candidate revision")
+    entries = evidence.get("harnesses")
+    if not isinstance(entries, dict):
+        return fail("release evidence has no harness inventory")
+    for harness in sorted(VERSIONED_HARNESSES | ranges.keys()):
+        bounds = ranges.get(harness)
+        if not isinstance(bounds, dict):
+            return fail(f"{harness}: declared compatibility range is missing")
+        entry = entries.get(harness)
+        if not isinstance(entry, dict):
+            return fail(f"{harness}: release evidence is missing")
+        source = entry.get("stable_source")
+        if not isinstance(source, str) or not source.startswith("https://"):
+            return fail(f"{harness}: official stable-version source is missing")
+        try:
+            if not urlsplit(source).hostname:
+                return fail(f"{harness}: official stable-version source is missing")
+        except ValueError:
+            return fail(f"{harness}: invalid stable-version source")
+        minimum, maximum = bounds.get("min"), bounds.get("max")
+        if not all(isinstance(v, str) and v for v in (minimum, maximum)):
+            return fail(f"{harness}: declared compatibility range is incomplete")
+        if entry.get("stable") != maximum:
+            return fail(f"{harness}: declared maximum differs from the observed stable")
+        for bound, version in (("min", minimum), ("max", maximum)):
+            run = entry.get(bound)
+            if (
+                not isinstance(run, dict)
+                or run.get("version") != version
+                or run.get("status") != "pass"
+                or not isinstance(run.get("report"), str)
+                or not run["report"].strip()
+            ):
+                return fail(
+                    f"{harness}: passing {bound} compatibility report is missing"
+                )
+    return Result(
+        "HARNESS-4",
+        "pass",
+        "candidate evidence covers the declared bounds and current stable",
+        command,
+    )
+
+
 SCOPE2_TESTS: tuple[str, ...] = (
     "tests/test_scope2_cascade.py",
     "tests/test_scope2_workflow.py",
@@ -664,6 +744,7 @@ CHECKS: dict[str, Callable[[Context], Result]] = {
     "VERIFY-2": check_verify2,
     "HARNESS-1": check_harness1,
     "HARNESS-2": check_harness2,
+    "HARNESS-4": check_harness4,
     "SCOPE-1": check_scope1,
     "SCOPE-2": check_scope2,
 }

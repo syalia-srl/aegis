@@ -12,7 +12,10 @@ import json
 import os
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV = {**os.environ, "PYTHONPATH": str(ROOT)}
@@ -155,3 +158,84 @@ def test_a_judgment_article_has_no_mechanical_command() -> None:
 
     assert process.returncode == 1
     assert "no mechanical command" in process.stdout
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("valid", None),
+        ("other-revision", "different candidate revision"),
+        ("stale-max", "maximum differs"),
+        ("missing-cursor", "cursor: release evidence is missing"),
+        ("failed-min", "passing min compatibility report is missing"),
+    ],
+)
+def test_harness4_release_evidence(
+    tmp_path: Path, case: str, reason: str | None
+) -> None:
+    revision = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+    ).strip()
+    ranges = tomllib.loads((ROOT / "src/aegis/data/tested-harnesses.toml").read_text())
+    entries = {
+        name: {
+            "stable": config["max"],
+            "stable_source": "https://example.test/official-stable",
+            **{
+                bound: {
+                    "version": config[bound],
+                    "status": "pass",
+                    "report": f"test-report-{name}-{bound}",
+                }
+                for bound in ("min", "max")
+            },
+        }
+        for name, config in ranges.items()
+    }
+    if case == "other-revision":
+        revision = "0" * 40
+    elif case == "stale-max":
+        entries["opencode"]["stable"] = "99.0.0"
+    elif case == "missing-cursor":
+        del entries["cursor"]
+    elif case == "failed-min":
+        entries["pi"]["min"]["status"] = "fail"
+    evidence = tmp_path / "evidence.json"
+    evidence.write_text(json.dumps({"revision": revision, "harnesses": entries}))
+
+    process = run(
+        "verify-article",
+        "HARNESS-4",
+        "--root",
+        str(ROOT),
+        "--repository",
+        "syalia-srl/aegis",
+        "--compatibility-evidence",
+        str(evidence),
+    )
+
+    if reason is None:
+        assert process.returncode == 0, process.stderr or process.stdout
+    else:
+        assert process.returncode == 1
+        assert reason in payload(process)["reason"]
+
+
+def test_harness4_without_evidence_is_unresolved() -> None:
+    process = article("HARNESS-4", ROOT)
+
+    assert process.returncode == 1
+    assert payload(process)["status"] == "unresolved"
+
+
+def test_verify2_rejects_an_unregistered_article(tmp_path: Path) -> None:
+    candidate = repo(tmp_path / "repo")
+    text = (ROOT / "CONSTITUTION.md").read_text()
+    (candidate / "CONSTITUTION.md").write_text(
+        text + "\n**HARNESS-99. Unknown duty.** Some new obligation.\n"
+    )
+
+    process = article("VERIFY-2", candidate)
+
+    assert process.returncode == 1
+    assert "HARNESS-99" in payload(process)["reason"]
