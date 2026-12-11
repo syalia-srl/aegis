@@ -848,6 +848,21 @@ def test_the_last_turn_end_of_a_turn_wins():
     assert f.standing["report"]["line"] == "second"
 
 
+def test_completed_claude_turn_with_a_denied_action_reports_the_reason():
+    rec = Rec()
+    rec.claude(
+        {
+            "type": "result",
+            "subtype": "success",
+            "is_error": True,
+            "result": "Here is the final answer",
+            "errors": ["Bash did not run"],
+        }
+    )
+    f, _ = run(rec)
+    assert f.standing["turn_error"] == "turn failed (Bash did not run)"
+
+
 def test_failures_set_turn_error_and_a_persons_interrupt_does_not():
     rec = Rec()
     rec.own("send", text="go")

@@ -1869,10 +1869,13 @@ class Fold:
                 report = None  # made in an earlier turn; this one ended without one
             error = ""
             if ev.is_error and not interrupted:
+                reason = ev.subtype
+                if reason == "success":
+                    reason = ev.error_text
                 error = (
                     "Sign-in failed"
                     if ev.auth_failed
-                    else f"turn failed ({ev.subtype or 'error'})"
+                    else f"turn failed ({reason or 'error'})"
                 )
             self._stand(report=report, turn_error=error)
             # A turn that handed back to the person starts idle; one that ended
