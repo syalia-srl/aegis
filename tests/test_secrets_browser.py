@@ -85,6 +85,25 @@ def test_a_secret_is_revealed_once_and_a_request_writes_its_file(server, page, b
     assert page.errors == []
 
 
+def test_a_secret_card_keeps_reveal_when_the_device_clock_is_ahead(server, page):  # noqa: F811
+    """#1088: the card decided expiry on the device's clock, so a phone two
+    hours fast marked a fresh one-hour secret expired and never offered
+    Reveal. Expiry is measured on the server's clock from the welcome."""
+    page.add_init_script("const real = Date.now; Date.now = () => real() + 7_200_000;")
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    spawn(page)
+    value = secrets.token_urlsafe(24)
+    (server.root / "pw").write_text(value)
+    mcp(page, 1, "secret_send", {"path": str(server.root / "pw"), "ttl": "1h"})
+    page.wait_for_selector(CARD)
+    assert page.locator(f"{CARD} button:has-text('Reveal')").count() == 1, page.inner_text(CARD)
+    page.click(f"{CARD} button:has-text('Reveal')")
+    page.wait_for_selector(f"{CARD} .sbody.val")
+    assert page.inner_text(f"{CARD} .sbody.val").startswith(value)
+    assert page.errors == []
+
+
 @pytest.mark.quarantine("#571")
 def test_secret_cards_work_on_a_linked_servers_session(linked, browser, page):  # noqa: F811
     lid = beta_session(linked, browser)
