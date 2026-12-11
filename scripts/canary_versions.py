@@ -22,7 +22,7 @@ MODES = ("latest", "min", "max")
 # The harnesses the canary installs from npm. Cursor has a range too, but its
 # cursor-agent comes from Cursor's installer, and the npm package of that name
 # is unrelated: asking npm for the range's version is a 404.
-CANARY = ("claude-code", "codex", "opencode")
+CANARY = ("claude-code", "codex", "opencode", "pi")
 
 
 def specs(mode: str) -> list[str]:

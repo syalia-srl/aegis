@@ -225,7 +225,13 @@ def _chat(body: dict) -> Convo:
     idx, person = -1, ""
     for i, m in enumerate(msgs):
         if m.get("role") == "user":
-            idx, person = i, "\n".join(_texts(m.get("content")))
+            text = "\n".join(_texts(m.get("content")))
+            # OpenCode 2.5 sends an in-turn steer as a separate user message.
+            # Continue the active script and count its earlier tool calls.
+            if idx >= 0 and text.startswith("> from aegis:notice"):
+                person += "\n" + text
+            else:
+                idx, person = i, text
     called, results = [], []
     for m in msgs[idx + 1 :]:
         for tc in m.get("tool_calls") or []:

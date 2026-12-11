@@ -47,6 +47,7 @@ version() {
   echo "versions: $mode"
   version claude-code "$AEGIS_CANARY_BIN/claude"
   version codex "$AEGIS_CANARY_BIN/codex"
+  version pi "$AEGIS_CANARY_BIN/pi"
   version opencode "$AEGIS_CANARY_BIN/opencode"
   echo "opencode-1 $("$AEGIS_CANARY_OPENCODE1/opencode" --version)"
 } | tee "$AEGIS_CANARY_REPORT/versions.txt"
