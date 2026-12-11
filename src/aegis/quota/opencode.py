@@ -19,6 +19,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .. import launch
 from .core import (
     account_hash,
     boot_clock,
@@ -209,13 +210,12 @@ def fetch_usage(
 
 def fetch_limits(binary: str) -> QuotaSnapshot:
     try:
-        run = subprocess.run(
+        run = launch.run(
             [binary, "api", "get", "/api/experimental/usage/limits"],
-            capture_output=True,
             timeout=20,
-            check=True,
-            stdin=subprocess.DEVNULL,
+            input=b"",
         )
+        run.check_returncode()
         data = json.loads(run.stdout).get("data")
         if isinstance(data, dict):
             snap = parse_usage({"usage": data.get("go")}, now=boot_clock())

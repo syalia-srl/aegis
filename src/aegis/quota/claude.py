@@ -13,6 +13,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .. import launch
 from .core import (
     QuotaError,
     QuotaProvider,
@@ -97,7 +98,7 @@ def fetch_limits(binary: str) -> QuotaSnapshot:
         "request": {"subtype": "get_usage", "skip_behaviors": True},
     }
     try:
-        run = subprocess.run(
+        run = launch.run(
             [
                 binary,
                 "-p",
@@ -113,11 +114,10 @@ def fetch_limits(binary: str) -> QuotaSnapshot:
                 "--verbose",
             ],
             input=json.dumps(request) + "\n",
-            capture_output=True,
             text=True,
             timeout=15,
-            check=True,
         )
+        run.check_returncode()
         for line in run.stdout.splitlines():
             event = json.loads(line)
             if event.get("type") != "control_response":
