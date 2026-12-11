@@ -40,7 +40,7 @@ A reused workflow node needs no test of its own: reuse starts no process, so its
 **Interfaces:**
 - Produces: `harness.LINEAGE_VARS: tuple[str, ...]` = `("AEGIS_CONTINUES", "AEGIS_SPAWNED_BY", "AEGIS_SPAWNED_FROM", "AEGIS_QUEUE_TASK", "AEGIS_WORKFLOW_RUN", "AEGIS_SCHEDULE_RUN")`, one constant per name beside `SESSION_VAR` (`CONTINUES_VAR`, `SPAWNED_BY_VAR`, `SPAWNED_FROM_VAR`, `QUEUE_TASK_VAR`, `WORKFLOW_RUN_VAR`, `SCHEDULE_RUN_VAR`); `Launch.lineage: Mapping[str, str] = field(default_factory=dict)`.
 
-- [ ] **Step 1: Write the failing unit tests** in `tests/test_lineage_env.py`, building a `Launch` the way an existing test does (copy the minimal construction from `tests/test_session_codex.py` or give every required field a dummy):
+- [x] **Step 1: Write the failing unit tests** in `tests/test_lineage_env.py`, building a `Launch` the way an existing test does (copy the minimal construction from `tests/test_session_codex.py` or give every required field a dummy):
 
 ```python
 def test_lineage_is_set_and_the_inherited_one_is_stripped():
@@ -67,19 +67,19 @@ def test_a_probe_launch_is_stripped_too(monkeypatch):
     assert env is not None and "AEGIS_SCHEDULE_RUN" not in env
 ```
 
-- [ ] **Step 2: Run them to see them fail**
+- [x] **Step 2: Run them to see them fail**
 
 Run: `uv run pytest tests/test_lineage_env.py -q`
 Expected: FAIL (`ImportError: LINEAGE_VARS` / unexpected keyword `lineage`).
 
-- [ ] **Step 3: Implement** the constants, `Launch.lineage`, and `session_env(launch, base=None) -> dict[str, str] | None`: source = `os.environ` when `base` is None; without a log id return None when `base` is None and no lineage name is in `os.environ`, else the source minus the six; with a log id, `{**source minus six, **launch.env minus six, **launch.lineage, SESSION_VAR: log_id}` then the MCP pair as today. Update the docstring and the `log_id` field comment to say the lineage rides with it.
+- [x] **Step 3: Implement** the constants, `Launch.lineage`, and `session_env(launch, base=None) -> dict[str, str] | None`: source = `os.environ` when `base` is None; without a log id return None when `base` is None and no lineage name is in `os.environ`, else the source minus the six; with a log id, `{**source minus six, **launch.env minus six, **launch.lineage, SESSION_VAR: log_id}` then the MCP pair as today. Update the docstring and the `log_id` field comment to say the lineage rides with it.
 
-- [ ] **Step 4: Run the tests and the harness neighbours**
+- [x] **Step 4: Run the tests and the harness neighbours**
 
 Run: `uv run pytest tests/test_lineage_env.py tests/test_harness.py tests/test_session_codex.py tests/test_pi_process.py tests/test_web_process.py tests/test_opencode_sweep.py -q`
 Expected: all pass.
 
-- [ ] **Step 5: Commit** `src/aegis/harness.py tests/test_lineage_env.py` as `feat(harness): session_env carries and strips the session lineage (#2)`.
+- [x] **Step 5: Commit** `src/aegis/harness.py tests/test_lineage_env.py` as `feat(harness): session_env carries and strips the session lineage (#2)`.
 
 ### Task 2: a session computes its lineage at every start
 
