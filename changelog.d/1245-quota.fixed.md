@@ -1,0 +1,1 @@
+- Fleet and session gauges read OpenCode Go limits from the CLI or the documented Go usage API. Claude Code can report subscription usage before a model turn.
