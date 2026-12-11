@@ -163,7 +163,7 @@ pre{font-family:var(--font-mono);font-size:12px;line-height:1.55;background:var(
 </div>
 
 <h2 id="why"><span class="n">02</span>Why</h2>
-<p>delfoss attributes each session's token spend to the task it worked on, and tells a person's first order from an agent's. Today it reads <code>&lt;state&gt;/sessions/&lt;log_id&gt;.json</code> (<code>continues</code>, <code>worker.task_id</code>, <code>workflow.run</code>) defensively: when a release reshapes a field, the spend goes unattributed instead of failing (UDLDavid/delfoss#58, #60). Its #67 also needs to know that a session's first message came from an agent, a schedule or another server, not from the person. One documented channel removes the coupling in every place.</p>
+<p>A tool that sits beside aegis attributes each session's token spend to the task it worked on, and tells a person's first order from an agent's. Today it reads <code>&lt;state&gt;/sessions/&lt;log_id&gt;.json</code> (<code>continues</code>, <code>worker.task_id</code>, <code>workflow.run</code>) defensively: when a release reshapes a field, the spend goes unattributed instead of failing. It also needs to know that a session's first message came from an agent, a schedule or another server, not from the person. One documented channel removes the coupling in every place.</p>
 <p><b>Success:</b> a hook in a continuing session, a queue worker, a workflow node, a session an agent spawned (here or from a linked server) and a scheduled session each reads its facts from the environment, and tests cover a session of each kind.</p>
 
 <h2 id="vars"><span class="n">03</span>The variables</h2>
@@ -185,12 +185,12 @@ pre{font-family:var(--font-mono);font-size:12px;line-height:1.55;background:var(
   <thead><tr><th>Decision</th><th>Why</th><th>By</th></tr></thead>
   <tbody>
     <tr><td>No variable for the workflow node, only the run</td><td>A workflow reuses a node's session for a later node of the same run (<code>workflows.py</code> <code>_reuse</code>); a running process's environment cannot change, so a node variable would name the first node. The node is in the <code>&gt; from workflow:… · node …</code> header of each message that starts a step, which follows reuse.</td><td>David</td></tr>
-    <tr><td>Add <code>AEGIS_SPAWNED_BY</code></td><td>delfoss#67: an agent-spawned session's first order is not the person's.</td><td>David</td></tr>
+    <tr><td>Add <code>AEGIS_SPAWNED_BY</code></td><td>A tool that attributes work needs to know that an agent-spawned session's first order is not the person's.</td><td>David</td></tr>
     <tr><td>Add <code>AEGIS_SCHEDULE_RUN</code> and <code>AEGIS_SPAWNED_FROM</code></td><td>The two other starts whose first message is not the person's and which <code>spawned_by</code> misses. Queue workers, workflow nodes and continuations already have their own variable.</td><td>David</td></tr>
     <tr><td>Log ids, never handles</td><td>A handle can be renamed; the log id is the key every aegis record uses.</td><td>proposed</td></tr>
     <tr><td>Absent when not applicable, never empty</td><td>One test (<code>"X" in env</code>) for a hook. aegis removes all six from the environment it passes on before it sets the ones that apply, so a server that itself runs inside a session (<code>bin/aegis-dev</code>) does not leak its own lineage into its sessions. That holds for a <code>Launch</code> without a log id too (quota and catalog probes), which today gets the base unchanged (<code>harness.py:138</code>): <code>session_env</code> strips the six there as well, and may still return None (inherit) when none of them is in the environment.</td><td>proposed</td></tr>
     <tr><td>Read at every process start</td><td>The values come from the session's state at each start (first start, resume, restart), like <code>AEGIS_SESSION</code>. After a parent hands off, aegis re-parents its children (<code>registry.py:318</code>), so a child's next start names the new parent; until then it names the old one. Documented as "as of the process's last start".</td><td>proposed</td></tr>
-    <tr><td>Every Claude Code session id a session used: not exposed</td><td>The upstream issue mentions it; delfoss pairs the aegis log id with the Claude Code id itself from its <code>session-start</code> hook (<code>AEGIS_SESSION</code> plus the hook's <code>session_id</code>), so it is not needed.</td><td>proposed</td></tr>
+    <tr><td>Every Claude Code session id a session used: not exposed</td><td>The upstream issue mentions it; a consumer can pair the aegis log id with the Claude Code id itself from its <code>session-start</code> hook (<code>AEGIS_SESSION</code> plus the hook's <code>session_id</code>), so it is not needed.</td><td>proposed</td></tr>
   </tbody>
 </table>
 
