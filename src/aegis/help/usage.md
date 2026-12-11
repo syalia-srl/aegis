@@ -88,18 +88,33 @@ The older views still work: `--sessions` lists the costliest sessions,
 `--tools` the cost and calls by activity, `--session <handle>` one session and
 `--model <id>` one model.
 
+## Where a quota reading comes from
+
+Claude Code supplies its five-hour and weekly windows on turns and through
+its own usage command. Aegis asks for usage without sending a model prompt.
+If the client supplies no windows, the card shows the last observation as stale,
+or unknown until one arrives. Cursor shows unknown until it supplies a reading.
+
+OpenCode Go shows five-hour, weekly and monthly usage. Aegis first asks the
+installed CLI for the selected Console workspace. When that supplies no Go
+reading, it asks the [documented Go usage API](https://opencode.ai/docs/console/go#usage)
+with the existing Go key. Hover over a window to see the source and observation time.
+
 ## ChatGPT quota through Codex
 
 A Codex login backed by ChatGPT shows a **ChatGPT** quota gauge in the Fleet
-and beside Codex sessions. aegis asks Codex's own `account/rateLimits/read`
-through a short app-server probe, without opening a thread or calling a
-model. It refreshes every minute and after turns, at most once per 30 seconds.
-Codex owns authentication and token refresh; aegis does not copy its OAuth
-token. API-key-only logins have no subscription gauge.
+and beside Codex sessions. aegis asks Codex's own app-server for
+`account/read` (without refreshing the token) and
+`account/rateLimits/read` through a short probe, without opening a thread or
+calling a model. It refreshes every minute and after turns, at most once per
+30 seconds. Codex owns authentication, token refresh and the account file;
+aegis reads no credential or login file. API-key-only logins have no
+subscription gauge.
 
-The probe uses the file-backed ChatGPT login in `CODEX_HOME/auth.json`
-(default `~/.codex/auth.json`); `CODEX_AUTH` overrides the metadata file for
-diagnostics. Logins kept only in a system keyring are not detected yet.
+The account that identifies a reading is the email Codex reports for a
+ChatGPT login, hashed before it reaches the screen or the shared cache. When
+Codex reports no email, the reading is still shown but its account stays
+unknown, and a cached reading from another login is never reused for it.
 The allowance's actual duration determines whether it is the five-hour or
 weekly window: some plans return the week as the primary window. Other
 lengths keep the primary or secondary label and their own reset and span.

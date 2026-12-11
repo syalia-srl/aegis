@@ -134,6 +134,7 @@ def build_argv(
     disallowed: tuple[str, ...] = (),
     mcp_names: tuple[str, ...] = (),
     own_tools: bool = True,
+    pin_hook: str | None = None,
 ) -> list[str]:
     argv = [
         claude_bin,
@@ -154,6 +155,12 @@ def build_argv(
         "--settings",
         allow_mcp(mcp_names),
     ]
+    if pin_hook:
+        settings = json.loads(allow_mcp(mcp_names))
+        settings["hooks"]["PreToolUse"].append(
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": pin_hook}]}
+        )
+        argv[argv.index("--settings") + 1] = json.dumps(settings)
     for folder in add_dirs:
         # Read access outside the cwd under every permission mode: the inbox.
         argv += ["--add-dir", str(folder)]

@@ -180,7 +180,7 @@ class Result:
     # A failed turn's own words, which a cascade classifies (cascade.py):
     # Claude Code's result text, OpenCode's "<type>: <message>".
     error_text: str | None = None
-    # The turn failed because the harness could not sign in (claude/login.py).
+    # The turn failed because the harness could not sign in (signin/core.py).
     auth_failed: bool = False
 
 
@@ -377,10 +377,18 @@ def _parse(obj: dict) -> list[Event]:
         cost = obj.get("total_cost_usd")
         dur = obj.get("duration_ms")
         is_error = bool(obj.get("is_error", False))
+        subtype = str(obj.get("subtype") or "")
+        error_text = _str(obj.get("result")) if is_error else None
+        if is_error and subtype == "success":
+            # 2.1.341 can finish the conversation but deny an action. Its
+            # result is the assistant's final prose; errors names the failure.
+            errors = obj.get("errors")
+            if isinstance(errors, list):
+                error_text = next((e for e in errors if isinstance(e, str) and e), None)
         return [
             Result(
                 is_error=is_error,
-                subtype=str(obj.get("subtype") or ""),
+                subtype=subtype,
                 duration_ms=dur if isinstance(dur, int) else None,
                 cost_usd=float(cost) if isinstance(cost, (int, float)) else None,
                 stop_reason=_str(obj.get("stop_reason")),
@@ -388,7 +396,7 @@ def _parse(obj: dict) -> list[Event]:
                 turns=obj["num_turns"]
                 if isinstance(obj.get("num_turns"), int)
                 else None,
-                error_text=_str(obj.get("result")) if is_error else None,
+                error_text=error_text,
                 auth_failed=is_error and _sign_in_failed(obj),
             )
         ]

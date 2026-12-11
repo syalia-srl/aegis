@@ -23,16 +23,17 @@ from typing import Any
 TOOLS = frozenset(
     """
     agents_list artifact_close artifact_create artifact_read artifact_send
-    artifact_update browser_click browser_close browser_eval browser_events
+    artifact_update attest browser_click browser_close browser_eval browser_events
     browser_goto browser_handover browser_list browser_open browser_press
     browser_request browser_resize browser_screenshot browser_snapshot
     browser_type config_doctor config_suggest feed_cancel feed_list feed_pause
     feed_resume feed_start file_send gc_propose gc_read help_read help_search journal_note
-    journal_search knowledge_import knowledge_stats layout_read layout_set
-    memory_delete memory_read memory_save memory_search mention_reply meta
+    journal_search knowledge_catalog knowledge_import knowledge_stats knowledge_synthesize knowledge_write
+    layout_read layout_set
+    memory_delete memory_read memory_remind memory_save memory_search mention_reply meta
     models_list models_catalog models_preview
     monitor_cancel monitor_list monitor_sessions monitor_start notice_announce
-    peer_handoff peer_read plan_update queue_enqueue queues_list quota_read schedule_create
+    peer_handoff peer_read plan_update queue_enqueue queues_list quota_read run schedule_create
     schedule_delete schedule_fire schedule_list schedule_pause schedule_resume
     schedule_runs schedule_test schedule_update secret_request secret_send
     session_close session_group session_handoff session_list session_quiet

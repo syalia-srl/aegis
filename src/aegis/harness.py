@@ -96,6 +96,8 @@ class Launch:
     # An isolated session's own config directory (isolated_dirs); None reads
     # the person's, as every other session does.
     home: Path | None = None
+    pin_hook: str | None = None
+    pin_plugin: str | None = None
     # The host's private, session-bound browser bridge, for a web harness.
     web: Callable[[str, dict], Awaitable[dict]] | None = None
 
@@ -189,6 +191,15 @@ class Harness(Protocol):
 
     def process(self, launch: Launch) -> Process: ...
     async def probe(self, spec: SpawnSpec, stderr_path: Path) -> Catalog: ...
+
+
+def terms_refusal(name: str) -> str | None:
+    """Why this consumer web adapter may not start, or None for any other."""
+    from .web_agent.providers import PROVIDERS
+
+    if (provider := PROVIDERS.get(name)) is None:
+        return None
+    return provider.assessment.refusal(provider.label)
 
 
 def harness_for(

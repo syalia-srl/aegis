@@ -4,36 +4,33 @@
 [claude-code]
 package = "@anthropic-ai/claude-code"
 min = "2.1.296"
-max = "2.1.316"
+max = "2.1.341"
 
 [codex]
 package = "@openai/codex"
 min = "0.163.0"
-max = "0.164.0"
+max = "0.177.1"
 
 [opencode]
 package = "@opencode/cli"
-min = "2.0.31"
-max = "2.1.2"
+min = "2.4.2"
+max = "2.5.1"
 hint = "aegis drives OpenCode 2, published as @opencode/cli."
 
 [cursor]
 # Not an npm package: the official install is Cursor's own script, and the
 # `cursor-agent` name on npm is an unrelated package (measured, 2026-10).
-# The canary does not cover it (cursor-agent needs a real Cursor login); the
-# session tests run it behind tests/fake_cursor.py, and min was exercised by
-# hand against cursor-agent 2026.10.14-0f9edde, which reads as a pre-release
-# and so asks once to be accepted (harness_versions.accepted).
+# The canary negotiates ACP with the published binary in a signed-out home.
 package = "cursor-agent"
-min = "2026.10.14"
-max = "2026.10.14"
+min = "2026.10.14-0f9edde"
+max = "2026.12.10-bbb5732"
 hint = "cursor-agent comes from Cursor's installer, not npm."
 
 [pi]
 # pi moved from @mariozechner/pi-coding-agent (stale at 0.73.1, no MCP) to
 # this package. min was exercised by hand against pi 1.5.0 (spec
-# 2026-11-05-pi-harness-design.html); the canary does not cover it yet.
+# 2026-11-05-pi-harness-design.html). The release canary runs a full turn at each bound.
 package = "@earendil-works/pi-coding-agent"
 min = "1.5.0"
-max = "1.5.0"
+max = "1.10.0"
 hint = "The @mariozechner/pi-coding-agent package is the stale old name."

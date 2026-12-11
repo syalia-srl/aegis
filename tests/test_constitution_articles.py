@@ -1,0 +1,304 @@
+"""The reviewer's per-article commands.
+
+Each test runs ``python -m scripts.constitution verify-article`` the way the
+independent reviewer does, from a real checkout, and reads its exit status and
+JSON. The deliberate violations live in throwaway git repositories, so the
+suite never touches the candidate's own tree.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import sys
+import tomllib
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from scripts.constitution import checks
+
+ROOT = Path(__file__).resolve().parents[1]
+ENV = {**os.environ, "PYTHONPATH": str(ROOT)}
+
+
+def run(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "scripts.constitution", *args],
+        cwd=cwd or ROOT,
+        env=ENV,
+        capture_output=True,
+        text=True,
+    )
+
+
+def article(
+    article_id: str, root: Path, *, revision: str = "HEAD"
+) -> subprocess.CompletedProcess[str]:
+    return run(
+        "verify-article",
+        article_id,
+        "--root",
+        str(root),
+        "--repository",
+        "syalia-srl/aegis",
+        "--revision",
+        revision,
+    )
+
+
+def payload(process: subprocess.CompletedProcess[str]) -> dict:
+    return json.loads(process.stdout)
+
+
+def repo(path: Path) -> Path:
+    path.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main", str(path)], check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=path, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.com"], cwd=path, check=True
+    )
+    subprocess.run(
+        ["git", "commit", "-q", "--allow-empty", "-m", "base"], cwd=path, check=True
+    )
+    return path
+
+
+def test_harness2_passes_on_this_candidate() -> None:
+    process = article("HARNESS-2", ROOT)
+
+    assert process.returncode == 0, process.stderr or process.stdout
+    assert payload(process)["status"] == "pass"
+
+
+def test_harness2_fails_on_a_provider_auth_flow(tmp_path: Path) -> None:
+    candidate = repo(tmp_path / "repo")
+    source = candidate / "src" / "aegis" / "oauth.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        'AUTHORIZE = "https://provider.example/oauth/authorize"\n'
+        'CLIENT_SECRET = "not-a-real-secret"\n'
+    )
+
+    process = article("HARNESS-2", candidate)
+
+    assert process.returncode == 1
+    reported = payload(process)
+    assert reported["status"] == "fail"
+    assert "provider auth flow" in reported["reason"]
+
+
+def scope2_repo(path: Path, *, violating: bool = False) -> Path:
+    """A candidate with the three protected files and 49 test cases."""
+    candidate = repo(path)
+    counts = {
+        "test_scope2_cascade.py": 17,
+        "test_scope2_workflow.py": 16,
+        "test_cascade.py": 16,
+    }
+    for name, count in counts.items():
+        body = [
+            "import pytest",
+            "",
+            '@pytest.mark.parametrize("case", range(' + str(count) + "))",
+            "def test_case(case):",
+            "    assert case >= 0",
+            "",
+        ]
+        if violating and name == "test_scope2_cascade.py":
+            body += [
+                "def test_quota_failure_switches_model():",
+                "    assert False, 'a quota failure continued on another quota'",
+                "",
+            ]
+        test_file = candidate / "tests" / name
+        test_file.parent.mkdir(parents=True, exist_ok=True)
+        test_file.write_text("\n".join(body))
+    return candidate
+
+
+def test_scope2_passes_on_the_permitted_cases(tmp_path: Path) -> None:
+    candidate = scope2_repo(tmp_path / "repo")
+
+    process = article("SCOPE-2", candidate)
+
+    assert process.returncode == 0, process.stderr or process.stdout
+    assert payload(process)["status"] == "pass"
+
+
+def test_scope2_fails_on_a_deliberate_violation(tmp_path: Path) -> None:
+    candidate = scope2_repo(tmp_path / "repo", violating=True)
+
+    process = article("SCOPE-2", candidate)
+
+    assert process.returncode == 1
+    reported = payload(process)
+    assert reported["status"] == "fail"
+    assert "failed" in reported["reason"]
+
+
+def test_verify2_finds_a_command_for_every_mechanical_article() -> None:
+    process = article("VERIFY-2", ROOT)
+
+    assert process.returncode == 0, process.stderr or process.stdout
+    assert payload(process)["status"] == "pass"
+
+
+def test_a_judgment_article_has_no_mechanical_command() -> None:
+    process = article("VERIFY-3", ROOT)
+
+    assert process.returncode == 1
+    assert "no mechanical command" in process.stdout
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("valid", None),
+        ("other-revision", "different candidate revision"),
+        ("stale-max", "maximum differs"),
+        ("missing-cursor", "cursor: verified min run did not pass"),
+        ("skipped-cursor-handshake", "cursor: verified min run did not pass"),
+        ("missing-cursor-replay", "cursor: verified min run did not pass"),
+        ("missing-cursor-session", "cursor: verified min run did not pass"),
+        ("wrong-min-version", "pi: verified min run did not pass"),
+        ("invented-report", "a GitHub Actions run ID is required"),
+        ("failed-run", "expected a successful canary workflow"),
+    ],
+)
+def test_harness4_release_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, reason: str | None
+) -> None:
+    revision = checks.head_revision(ROOT)
+    ranges = tomllib.loads((ROOT / "src/aegis/data/tested-harnesses.toml").read_text())
+
+    def official(harness: str) -> tuple[str, str]:
+        version = (
+            "99.0.0"
+            if case == "stale-max" and harness == "opencode"
+            else ranges[harness]["max"]
+        )
+        return version, "https://registry.npmjs.org/"
+
+    def actions_data(repository: str, resource: str) -> bytes:
+        assert repository == "syalia-srl/aegis"
+        resource_id = resource.split("/")[1]
+        bound = "min" if resource_id == "101" else "max"
+        if resource.endswith("/artifacts"):
+            return json.dumps(
+                {
+                    "artifacts": [
+                        {
+                            "id": int(resource_id),
+                            "name": f"canary-report-{bound}",
+                            "expired": False,
+                            "size_in_bytes": 1000,
+                        }
+                    ]
+                }
+            ).encode()
+        if resource.endswith("/zip"):
+            data = io.BytesIO()
+            observed = {harness: limits[bound] for harness, limits in ranges.items()}
+            if bound == "min" and case == "wrong-min-version":
+                observed["pi"] = "0.0.1"
+            with zipfile.ZipFile(data, "w") as archive:
+                versions = "".join(f"{h} {v} (in_range)\n" for h, v in observed.items())
+                archive.writestr("versions.txt", f"versions: {bound}\n{versions}")
+                cases = "".join(
+                    f'<testcase classname="tests.canary.test_harnesses" name="test_a_turn_reaches_the_model_and_its_answer_reaches_the_transcript[{h}]"/>'
+                    for h in observed
+                    if h != "cursor"
+                )
+                if case != "missing-cursor":
+                    tag = "<skipped/>" if case == "skipped-cursor-handshake" else ""
+                    cases += (
+                        '<testcase classname="tests.canary.test_cursor" '
+                        f'name="test_cursor_acp_negotiates_and_requests_login">{tag}</testcase>'
+                    )
+                    if case != "missing-cursor-replay":
+                        cases += (
+                            '<testcase classname="tests.test_cursor_stream" '
+                            'name="test_the_recorded_turn_folds_back_into_entries"/>'
+                        )
+                    if case != "missing-cursor-session":
+                        cases += (
+                            '<testcase classname="tests.test_session_cursor" '
+                            'name="test_a_prompt_runs_a_turn_with_the_model_and_the_session"/>'
+                        )
+                archive.writestr("junit-1.xml", f"<testsuite>{cases}</testsuite>")
+            return data.getvalue()
+        return json.dumps(
+            {
+                "head_sha": revision,
+                "path": ".github/workflows/canary.yml",
+                "event": "workflow_dispatch",
+                "status": "completed",
+                "conclusion": "failure" if case == "failed-run" else "success",
+            }
+        ).encode()
+
+    monkeypatch.setattr(checks, "stable_harness_version", official)
+    monkeypatch.setattr(checks, "github_actions_data", actions_data)
+    evidence = tmp_path / "evidence.json"
+    evidence.write_text(
+        json.dumps(
+            {
+                "revision": "0" * 40 if case == "other-revision" else revision,
+                "canary_runs": {
+                    "min": "invented" if case == "invented-report" else 101,
+                    "max": 102,
+                },
+            }
+        )
+    )
+
+    ctx = checks.Context(
+        root=ROOT,
+        repository="syalia-srl/aegis",
+        revision=revision,
+        base=None,
+        compatibility_evidence=evidence,
+    )
+    result = checks.check_harness4(ctx)
+
+    if reason is None:
+        assert result.status == "pass", result.reason
+    else:
+        assert result.status == "fail"
+        assert reason in result.reason
+
+
+def test_harness4_without_evidence_is_unresolved() -> None:
+    process = article("HARNESS-4", ROOT)
+
+    assert process.returncode == 1
+    assert payload(process)["status"] == "unresolved"
+
+
+def test_verify2_uses_the_requested_revision(tmp_path: Path) -> None:
+    candidate = repo(tmp_path / "repo")
+    charter = candidate / "CONSTITUTION.md"
+    charter.write_bytes((ROOT / "CONSTITUTION.md").read_bytes())
+    subprocess.run(["git", "add", "CONSTITUTION.md"], cwd=candidate, check=True)
+    subprocess.run(
+        ["git", "commit", "-qm", "Valid constitution"], cwd=candidate, check=True
+    )
+    charter.write_text(
+        charter.read_text() + "\n**HARNESS-99. Unknown duty.** Some new obligation.\n"
+    )
+
+    clean_revision = article("VERIFY-2", candidate)
+    assert clean_revision.returncode == 0, (
+        clean_revision.stderr or clean_revision.stdout
+    )
+
+    subprocess.run(
+        ["git", "commit", "-qam", "Add unknown article"], cwd=candidate, check=True
+    )
+    invalid_revision = article("VERIFY-2", candidate)
+    assert invalid_revision.returncode == 1
+    assert "HARNESS-99" in payload(invalid_revision)["reason"]

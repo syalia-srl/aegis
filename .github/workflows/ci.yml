@@ -1,10 +1,10 @@
 name: ci
 # A branch runs CI through its pull request, once per head commit. Running on
-# every branch push as well ran the whole workflow twice for each PR commit
-# (#506). A push to main still runs, so main's own state is always known.
+# ordinary branch pushes as well ran the whole workflow twice for each PR commit
+# (#506). main and release branches also run CI on push.
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   pull_request:
   # To run the gate again on one commit, as when measuring a flake.
   workflow_dispatch:
@@ -66,6 +66,11 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
+      - run: sudo apt-get update -q && sudo apt-get install -yq strace
+      - name: workflow file-lock strikes
+        run: |
+          strace -f -qq --kill-on-exit -o /dev/null /bin/true
+          uv run pytest -q -o addopts="" tests/test_workflows_e2e.py -k third_pin_strike
       - run: uv run pytest -q -n auto -m "not slow and not live and not quarantine" --cov=aegis --cov-report=
       - name: coverage summary
         if: always()

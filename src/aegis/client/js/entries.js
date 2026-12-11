@@ -4,6 +4,7 @@
 // decided in Python. These functions only turn it into the markup the themes
 // style; they compute nothing about tools.
 
+import { canvasOf, mountCanvas } from "./canvas-doc.js";
 import markdownit from "../vendor/markdown-it.mjs";
 import { copyButton } from "./copy.js";
 import { speakButton } from "./speak.js";
@@ -16,6 +17,7 @@ import { serverNow } from "./clock.js";
 import { SETTLE } from "./toolverb.js";
 import { labelsFor } from "./labels.js";
 import { pdfViewerSrc } from "./pdfview.js";
+import { watchRecap } from "./wfrecap.js";
 
 // The table a row reads when its caller passes none: the standalone page, until
 // b1/b9 give it a mount of its own. A mount passes its own through render().
@@ -448,11 +450,11 @@ function fillRequest(card, e, t = card._t || en) {
   card.replaceChildren(bar, body);
 }
 
-// The Claude sign-in card (claude/login.py): how to get a setup-token, and a
-// field the server checks it in. The token never enters the transcript.
+// A historical Claude sign-in card (the old claude/login.py): the steps the
+// person followed and where the token went. Read-only: aegis keeps no token
+// now, so the words stay for an older transcript and nothing here submits.
 function fillLogin(card, e, t = card._t || en) {
   const d = e.detail || {};
-  const who = (d.handles || []).join(", ");
   card.classList.toggle("gone", e.status !== "waiting");
   if (e.status !== "waiting") {
     const { bar } = secretBar(e, t("entries.login.renewed"), t("entries.login.renewedMeta"));
@@ -473,31 +475,7 @@ function fillLogin(card, e, t = card._t || en) {
     if (code) li.append(el("code", null, code), after);
     steps.append(li);
   }
-  const form = el("form", "sform");
-  const input = el("input");
-  Object.assign(input, { type: "password", autocomplete: "off", placeholder: "sk-ant-oat01-…", required: true });
-  input.setAttribute("aria-label", t("entries.login.aria"));
-  input.dataset.lpignore = "true";
-  const go = el("button", "btn primary", t("entries.login.save"));
-  go.type = "submit";
-  const hint = el("span", "hint", t("entries.login.waitingHint", { who, path: d.path }));
-  form.onsubmit = async (ev) => {
-    ev.preventDefault();
-    if (!input.value) return;
-    go.disabled = true;
-    hint.classList.remove("err");
-    hint.textContent = t("entries.login.checkingHai");
-    try {
-      await secretCall("claude.token", { id: e.id, secret: input.value });
-      input.value = "";
-    } catch (err) {
-      go.disabled = false;
-      hint.textContent = String(err?.message || err);
-      hint.classList.add("err");
-    }
-  };
-  form.append(input, go);
-  body.append(steps, form, hint);
+  body.append(steps, el("div", "hint", t("entries.login.legacy")));
   card.replaceChildren(bar, body);
 }
 
@@ -558,7 +536,7 @@ function fillSignIn(card, e, t = card._t || en) {
       steps.append(c);
     }
     body.append(steps);
-    if (step === "paste") {
+    if (step === "paste" && d.harness !== "claude-code") {
       steps.append(el("li", null, d.prompt || t("entries.signin.approvePrompt")));
       const form = el("form", "sform");
       const input = el("input");
@@ -614,42 +592,9 @@ function fillSignIn(card, e, t = card._t || en) {
     againRow.append(again);
     body.append(againRow);
   }
-  if (live && d.harness === "claude-code") body.append(pasteToken(e, t));
+  if (d.harness === "claude-code") body.append(el("div", "dim", t("entries.signin.official")));
   body.append(hint);
   card.replaceChildren(bar, body);
-}
-
-// Claude's other way in: a setup-token made elsewhere, pasted whole.
-function pasteToken(e, t = en) {
-  const more = el("details", "more");
-  more.append(el("summary", null, t("entries.login.pasteInstead")));
-  const form = el("form", "sform");
-  const input = el("input");
-  Object.assign(input, { type: "password", autocomplete: "off", placeholder: "sk-ant-oat01-…", required: true });
-  input.setAttribute("aria-label", t("entries.login.aria"));
-  input.dataset.lpignore = "true";
-  const go = el("button", "btn", t("entries.login.save"));
-  go.type = "submit";
-  const hint = el("span", "hint", t("entries.login.pasteHint"));
-  form.onsubmit = async (ev) => {
-    ev.preventDefault();
-    if (!input.value) return;
-    go.disabled = true;
-    const value = input.value;
-    input.value = "";
-    hint.classList.remove("err");
-    hint.textContent = t("entries.login.checkingHai");
-    try {
-      await secretCall("claude.token", { id: e.id, secret: value });
-    } catch (err) {
-      go.disabled = false;
-      hint.textContent = String(err?.message || err);
-      hint.classList.add("err");
-    }
-  };
-  form.append(input, go);
-  more.append(form, hint);
-  return more;
 }
 
 // A config change an agent suggested (config_suggest.py): the diff, and for
@@ -1248,6 +1193,33 @@ function storyLines(w, fs, t = en) {
   return out;
 }
 
+// The run's recap (#1190): a plain paragraph above its steps. The server's
+// text is drawn as text, never markup; a stale or updating label says what
+// the paragraph is, and the live status line above it stays current.
+function recapLine(w, t = en) {
+  const r = w.recap;
+  if (!r?.text) return null;
+  const line = el("p", "wfrecap", r.text);
+  if (r.updating) line.append(el("span", "mark", t("entries.workflow.recapUpdating")));
+  else if (r.stale) line.append(el("span", "mark", t("entries.workflow.recapStale")));
+  if (r.failed) line.title = r.failed;
+  // A person may ask for a fresh reading with the current worker activity. The
+  // old paragraph stays on screen while the server writes the new one.
+  const again = iconButton(
+    el("button", "btn reload"),
+    "again",
+    t("entries.workflow.recapReload"),
+  );
+  again.addEventListener("click", () => {
+    again.disabled = true;
+    workflows.call("workflow.recap.reload", { run: w.run }).catch(() => {}).finally(() => {
+      again.disabled = false;
+    });
+  });
+  line.append(again);
+  return line;
+}
+
 function storyLine(t, mark, mk, text) {
   const line = el("div", "line");
   line.dataset.mark = mark;
@@ -1350,17 +1322,20 @@ export function fillWorkflow(card, t = card._t || en) {
   const id = `wf-${card.dataset.run}`;
   const host = hostOf(card, id);
   if (!w) {
+    card.dataset.expanded = "false";
     card.replaceChildren(el("div", "fbar", t("entries.workflow.notFound")));
     return;
   }
   card.dataset.status = w.status;
   card.dataset.held = docked(id);
+  card.dataset.recap = w.recap?.text ? (w.recap.updating ? "updating" : w.recap.stale ? "stale" : "current") : "";
   const title = [entryIcon("pip"), el("span", "fn", w.title), el("span", "fs", workflowStatus(w, t))];
   if (w.status === "replaced" && !host) {
     // Armed again before approval: the newer card under a later call is the one.
     const v = workflows.summary(w.replaced_by)?.version || w.version + 1;
     const head = el("div", "fbar");
     head.append(...title);
+    card.dataset.expanded = "false";
     card.replaceChildren(head, el("div", "wflede", t("entries.workflow.replacedBy", { version: v })));
     return;
   }
@@ -1379,6 +1354,9 @@ export function fillWorkflow(card, t = card._t || en) {
     head.append(...title, view, dockButton(id));
     const at = docker.docked(id);
     if (at) {
+      // Docked: the transcript row is one line, not an expanded card. The
+      // pane's copy is the one that reads and refreshes the recap.
+      card.dataset.expanded = "false";
       card.replaceChildren(head, heldLine(id, at === true ? DOCKED : inWindow(at), t));
       return;
     }
@@ -1398,6 +1376,8 @@ export function fillWorkflow(card, t = card._t || en) {
     kids.push(box);
   }
   kids.push(headLine(w, t), el("div", "wflede", w.say));
+  const recap = recapLine(w, t);
+  if (recap) kids.push(recap);
   const waits = w.status === "running" ? openLine(w, t) : null;
   if (waits) kids.push(waits);
   const now = nowSection(w, t);
@@ -1496,6 +1476,10 @@ export function fillWorkflow(card, t = card._t || en) {
   const refocus = keepDraft(card);
   card.replaceChildren(...kids);
   refocus();
+  // This is a full card: report it to the server while it intersects a
+  // visible tab, and on every draw ask once whether its run's state moved.
+  card.dataset.expanded = "true";
+  watchRecap(card, (op, params) => workflows.call(op, params));
 }
 
 // What a person typed at a gate, by run and node: a card is redrawn on every
@@ -1989,6 +1973,13 @@ const RENDERERS = {
   user(e, opts = {}) {
     const t = opts.t || en;
     const body = el("div", "body");
+    if (e.detail?.realtime) {
+      const ended = e.detail.capture_state === "ended";
+      if (!ended) body.append(el("div", "voice-text", e.md));
+      body.append(el("div", "dictated", t(ended ? "dictation.realtimeEnded" : "dictation.realtime")));
+      if (!ended) body.append(copyButton("message", t));
+      return row(e, `user ${e.status} ${ended ? "voice-ended" : "voice-block"}`, body);
+    }
     if (e.md) body.append(markdown(e.md, { breaks: true, t }));
     if (e.detail?.files?.length) {
       // What the person attached: one card that pages, as a file_send's.
@@ -2490,7 +2481,7 @@ export function phoneButton(id, t = en) {
     if (on) phoneIds.add(id);
     else phoneIds.delete(id);
     const sel = CSS.escape(id);
-    for (const f of document.querySelectorAll(`#a2 iframe[data-artifact="${sel}"]`)) f.parentElement.classList.toggle("phone", on);
+    for (const f of document.querySelectorAll(`#a2 iframe[data-artifact="${sel}"]`)) (f.closest(".stage") || f.parentElement).classList.toggle("phone", on);
     for (const x of document.querySelectorAll(`#a2 .btn.phone[data-phone="${sel}"]`)) x.setAttribute("aria-pressed", String(on));
   });
   return b;
@@ -2509,7 +2500,17 @@ export function artifactStage(e, { base = fileBase } = {}) {
   f.dataset.status = e.status;
   f.dataset.stateRev = String(e.detail.state_rev); // the state it starts with
   stage.append(f);
+  if (e.detail.canvas_version && e.status === "live") mountCanvas(stage, f, e, markdown);
   return stage;
+}
+
+export function patchCanvasFrame(frame, entry, base = fileBase) {
+  const editor = frame && entry.status === "live" && canvasOf(frame);
+  if (!editor) return false;
+  const url = fileUrl(entry.detail.url, base);
+  editor.replaceComponent(url, entry.detail.file_id);
+  editor.refresh();
+  return true;
 }
 
 // A row updated in place, so a live frame is not reloaded by every patch.
@@ -2541,8 +2542,18 @@ const UPDATERS = {
     if (!card || card.dataset.status !== e.status) return false;
     if (lined ? !card.querySelector(".held") : !frame) return false;
     // A new caption, a new title or a new page (a resend) remounts the card.
-    if (card.dataset.md !== (e.md || "")) return false;
+    if (card.dataset.md !== (e.md || "")) {
+      if (!e.detail?.canvas_version) return false;
+      card.parentElement.querySelector(":scope > .cap")?.remove();
+      if (e.md) {
+        const cap = markdown(e.md);
+        cap.classList.add("cap");
+        card.before(cap);
+      }
+      card.dataset.md = e.md || "";
+    }
     if (node.querySelector(".fbar .fn")?.textContent !== e.title) return false;
+    if (patchCanvasFrame(frame, e, base)) return true;
     if (frame && frame.getAttribute("src") !== fileUrl(e.detail?.url, base)) return false;
     // Only a state the agent set since the frame last had one: every page
     // record patches this entry, and an emit must not echo the state back.

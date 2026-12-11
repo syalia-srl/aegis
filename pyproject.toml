@@ -1,6 +1,6 @@
 [project]
 name = "aegis-harness"
-version = "2.22.0"
+version = "2.23.0"
 description = "A web-native workplace for coding agents: Claude Code sessions in browser tabs, with monitors, queues and handoffs over MCP."
 readme = "README.md"
 authors = [
@@ -31,6 +31,7 @@ dependencies = [
     "typer>=0.24.1",
     "uvicorn>=0.32",
     "websockets>=13.0",
+    "jsonschema>=4.26",
     "pyte>=0.8",
 ]
 

@@ -1,26 +1,29 @@
-"""Live OpenCode Go quota — the rolling, weekly and monthly windows.
+"""Read OpenCode's selected Console workspace, or the documented Go usage API.
 
-OpenCode stores its API keys locally, 2.x in its database and 1.x in
-``auth.json``; the Zen gateway reports the Go plan's current window utilisation
-behind one of them. This module reads the key, asks
-the endpoint, and hands back the same ``QuotaSnapshot`` the Claude provider
-produces, so the service and the gauges stay generic.
-
-The endpoint is undocumented and may change or vanish. Every failure path here
-degrades to a note on the gauges; nothing raises into the caller.
+The API uses the existing Go key as documented for external clients at
+https://opencode.ai/docs/console/go#usage. An independent Console workspace
+reading must never acquire the identity of the locally stored Go key.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import os
+import shutil
 import sqlite3
+import subprocess
 import urllib.error
 import urllib.request
+from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 
+from .. import launch
 from .core import (
+    account_hash,
     boot_clock,
+    installed,
     QuotaError,
     QuotaProvider,
     QuotaSnapshot,
@@ -29,7 +32,7 @@ from .core import (
     _timestamp,
 )
 
-URL = "https://opencode.ai/zen/go/v1/usage"
+URL = "https://opencode.ai/inference/go/v1/usage"
 
 # The endpoint's own window names, in the order they are worth reading. Any
 # other key in ``usage`` is ignored rather than guessed at.
@@ -55,30 +58,36 @@ def auth_path() -> Path:
     return Path(os.environ.get("OPENCODE_AUTH", str(default)))
 
 
-def _read_db_key() -> str | None:
-    """The Go key from OpenCode 2.x's database, which replaced ``auth.json``.
+def _go_key(entry: dict | None) -> str | None:
+    if not isinstance(entry, dict) or entry.get("type") not in ("api", "key"):
+        return None
+    key = entry.get("key")
+    return key if isinstance(key, str) and key else None
 
-    Its ``credential`` table holds one row per stored key, the value the same
-    ``{"type", "key"}`` object ``auth.json`` held. Opened read-only, since
-    OpenCode itself writes this file; any failure is None, like a missing file.
-    """
+
+def _read_db_key() -> tuple[bool, str | None]:
+    """Whether the current credential store exists, and the active Go key."""
     db = _share() / "opencode" / "opencode.db"
     if not db.is_file():
-        return None
+        return False, None
     try:
-        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1.0)
+        conn = sqlite3.connect(
+            f"{db.absolute().as_uri()}?mode=ro", uri=True, timeout=1.0
+        )
         try:
+            if not conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='credential'"
+            ).fetchone():
+                return False, None
             row = conn.execute(
                 "SELECT value FROM credential WHERE integration_id = 'opencode-go'"
-                " AND coalesce(active, 1) = 1 ORDER BY time_updated DESC LIMIT 1"
+                " AND active = 1 ORDER BY time_updated DESC LIMIT 1"
             ).fetchone()
         finally:
             conn.close()
-        entry = json.loads(row[0]) if row else None
+        return True, _go_key(json.loads(row[0])) if row else None
     except (sqlite3.Error, ValueError, TypeError):
-        return None
-    key = entry.get("key") if isinstance(entry, dict) else None
-    return key if isinstance(key, str) and key else None
+        return True, None
 
 
 def read_key(path: Path | None = None) -> str | None:
@@ -92,8 +101,8 @@ def read_key(path: Path | None = None) -> str | None:
     first unless a path or ``OPENCODE_AUTH`` names the file.
     """
     if path is None and "OPENCODE_AUTH" not in os.environ:
-        key = _read_db_key()
-        if key:
+        has_store, key = _read_db_key()
+        if has_store:
             return key
     p = path or auth_path()
     try:
@@ -103,18 +112,14 @@ def read_key(path: Path | None = None) -> str | None:
         return None
     if not isinstance(data, dict):
         return None
-    entry = data.get("opencode-go")
-    if not isinstance(entry, dict):
-        return None
-    key = entry.get("key")
-    return key if isinstance(key, str) and key else None
+    return _go_key(data.get("opencode-go"))
 
 
 def parse_usage(payload: dict, *, now: float) -> QuotaSnapshot:
     """Build a snapshot from the response's ``usage`` object.
 
     Entries that cannot be read are dropped rather than failing the whole
-    snapshot — the shape is not contractual. Every window counts, so unlike the
+    snapshot. Every window counts, so unlike the
     Anthropic payload there is no per-window active flag to honour.
     """
     usage = payload.get("usage")
@@ -127,8 +132,22 @@ def parse_usage(payload: dict, *, now: float) -> QuotaSnapshot:
         if not isinstance(raw, dict):
             continue
         percent = raw.get("percent")
-        if not isinstance(percent, (int, float)) or isinstance(percent, bool):
+        if (
+            not isinstance(percent, (int, float))
+            or isinstance(percent, bool)
+            or not math.isfinite(percent)
+            or not 0 <= percent <= 100
+        ):
             continue
+        reset = raw.get("resetsAt")
+        resets_at = _timestamp(reset)
+        if isinstance(reset, int) and not isinstance(reset, bool):
+            try:
+                resets_at = datetime.fromtimestamp(reset / 1000, timezone.utc)
+            except (ValueError, OverflowError, OSError):
+                pass
+        if resets_at is not None and resets_at.tzinfo is None:
+            resets_at = None
         windows.append(
             QuotaWindow(
                 kind=kind,
@@ -137,11 +156,16 @@ def parse_usage(payload: dict, *, now: float) -> QuotaSnapshot:
                 # severities we render — so this falls through to the percent
                 # thresholds, while still honouring a real severity if one appears.
                 severity=_severity(float(percent), raw.get("status")),
-                resets_at=_timestamp(raw.get("resetsAt")),
+                resets_at=resets_at,
                 is_active=True,
             )
         )
     return QuotaSnapshot(windows=tuple(windows), fetched_at=now)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
 
 
 def fetch_usage(
@@ -149,8 +173,7 @@ def fetch_usage(
 ) -> QuotaSnapshot:
     """Ask the endpoint. Blocking — callers run it off the event loop.
 
-    ``opener`` is the injection seam for tests; it defaults to
-    ``urllib.request.urlopen``.
+    The default opener refuses redirects.
     """
     request = urllib.request.Request(
         URL,
@@ -162,7 +185,8 @@ def fetch_usage(
             "User-Agent": _user_agent(),
         },
     )
-    open_url = opener or urllib.request.urlopen
+    # The Go bearer belongs only to this endpoint. Never forward it on a redirect.
+    open_url = opener or urllib.request.build_opener(_NoRedirect()).open
     try:
         with open_url(request, timeout=timeout) as response:
             payload = json.loads(response.read())
@@ -178,7 +202,34 @@ def fetch_usage(
         raise QuotaError("unreachable") from exc
     if not isinstance(payload, dict):
         raise QuotaError("unreachable")
-    return parse_usage(payload, now=boot_clock() if now is None else now)
+    snapshot = parse_usage(payload, now=boot_clock() if now is None else now)
+    if not snapshot.windows:
+        raise QuotaError("no_reading")
+    return replace(snapshot, source=URL, account=account_hash(key))
+
+
+def fetch_limits(binary: str) -> QuotaSnapshot:
+    try:
+        run = launch.run(
+            [binary, "api", "get", "/api/experimental/usage/limits"],
+            timeout=20,
+            input=b"",
+        )
+        run.check_returncode()
+        data = json.loads(run.stdout).get("data")
+        if isinstance(data, dict):
+            snap = parse_usage({"usage": data.get("go")}, now=boot_clock())
+            if snap.windows:
+                return replace(snap, source="OpenCode CLI · Console workspace")
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        pass
+    key = read_key()
+    if not key:
+        raise QuotaError("no_reading")
+    try:
+        return fetch_usage(key)
+    except QuotaError as exc:
+        raise QuotaError(exc.kind, account=account_hash(key)) from None
 
 
 PROVIDER = QuotaProvider(
@@ -186,9 +237,10 @@ PROVIDER = QuotaProvider(
     label="OpenCode Go",
     harness="opencode",
     bar_windows=(("rolling", "5 hours"), ("weekly", "week"), ("monthly", "month")),
-    fetch=fetch_usage,
-    read_token=read_key,
-    account=read_key,  # one key, one account
+    fetch=fetch_limits,
+    read_token=lambda: shutil.which("opencode"),
+    available=installed("opencode"),
+    shared_cache=False,
     # `monthly` is a calendar month, so 30 days is an approximation: on a
     # 31-day month it overstates the elapsed fraction by 3.3% and understates
     # the projection by about the same, which can only change a colour within

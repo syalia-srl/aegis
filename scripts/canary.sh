@@ -22,9 +22,26 @@ mapfile -t specs < <(uv run python scripts/canary_versions.py specs "$mode")
 npm="$home/npm"
 [[ "$mode" == latest ]] || npm="$home/npm-$mode"
 
+# Cursor's official distribution uses dated builds, outside npm.
+cursor_build=$(uv run python scripts/canary_versions.py cursor-build "$mode")
+[[ "$cursor_build" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[a-f0-9]{7,40}$ ]]
+cursor_folder="$home/cursor/$cursor_build"
+export AEGIS_CANARY_CURSOR="$cursor_folder/cursor-agent"
+
 # OpenCode 2 is @opencode/cli; opencode-ai is OpenCode 1, what opencode.ai/install
 # installs, kept apart because both install a binary named opencode.
 if [[ "${AEGIS_CANARY_NO_INSTALL:-}" != 1 ]]; then
+  if [[ ! -x "$AEGIS_CANARY_CURSOR" ]]; then
+    case "$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) exit 2 ;; esac
+    case "$(uname -m)" in x86_64|amd64) arch=x64 ;; arm64|aarch64) arch=arm64 ;; *) exit 2 ;; esac
+    mkdir -p "$home/cursor"
+    staging=$(mktemp -d "$home/cursor/.install-XXXXXXXX")
+    trap 'rm -rf "$staging"' EXIT
+    curl -fsSL "https://downloads.cursor.com/lab/$cursor_build/$os/$arch/agent-cli-package.tar.gz" |
+      tar --strip-components=1 -xz -C "$staging"
+    [[ "$("$staging/cursor-agent" --version)" == "$cursor_build" ]]
+    mv "$staging" "$cursor_folder"
+  fi
   mkdir -p "$npm" "$home/oc1"
   npm install --prefix "$npm" --no-fund --no-audit --silent "${specs[@]}"
   npm install --prefix "$home/oc1" --no-fund --no-audit --silent opencode-ai@latest
@@ -47,12 +64,16 @@ version() {
   echo "versions: $mode"
   version claude-code "$AEGIS_CANARY_BIN/claude"
   version codex "$AEGIS_CANARY_BIN/codex"
+  version cursor "$AEGIS_CANARY_CURSOR"
+  version pi "$AEGIS_CANARY_BIN/pi"
   version opencode "$AEGIS_CANARY_BIN/opencode"
   echo "opencode-1 $("$AEGIS_CANARY_OPENCODE1/opencode" --version)"
 } | tee "$AEGIS_CANARY_REPORT/versions.txt"
 
 # A test named on the command line runs alone; otherwise the whole folder.
-where=(tests/canary)
+where=(tests/canary
+  tests/test_cursor_stream.py::test_the_recorded_turn_folds_back_into_entries
+  tests/test_session_cursor.py::test_a_prompt_runs_a_turn_with_the_model_and_the_session)
 for a in "$@"; do [[ "$a" == tests/* ]] && where=(); done
 
 run() {

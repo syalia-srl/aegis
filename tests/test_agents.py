@@ -94,7 +94,7 @@ class World:
 
 
 @pytest.fixture
-async def world(tmp_path, fake_claude):
+async def world(tmp_path, fake_claude, installed_harnesses):
     (tmp_path / ".aegis.yaml").write_text(CONFIG)
     w = await World(tmp_path, fake_claude).start()
     yield w
@@ -242,11 +242,24 @@ async def test_a_call_acts_as_its_own_session(world):
     assert rows[0]["title"] == "session_list" and rows[0]["glyph"] == "swap"
 
 
-async def test_quota_read_returns_the_snapshot(world):
+async def test_quota_read_returns_the_snapshot(world, installed_harnesses):
+    installed_harnesses()
     a = await world.spawn()
     said = await turn(a, mcp("quota_read"))
-    # conftest leaves no credentials, so no provider has anything to say.
+    # No harness is installed in this world, so no provider has a row at all.
     assert json.loads(said.removeprefix("mcp ok: ")) == {"providers": []}
+
+
+async def test_quota_read_shows_an_installed_silent_harness_as_unknown(
+    world, installed_harnesses
+):
+    installed_harnesses("claude")
+    a = await world.spawn()
+    said = await turn(a, mcp("quota_read"))
+    [row] = json.loads(said.removeprefix("mcp ok: "))["providers"]
+    assert row["name"] == "claude" and row["state"] == "unknown"
+    assert row["account"] is None and row["read_at"] is None
+    assert row["windows"] == [] and row["note"]
 
 
 # -- the inbox ----------------------------------------------------------------------
@@ -501,6 +514,7 @@ async def test_a_monitor_needs_progress_or_an_explicit_null(world):
     assert [m["description"] for m in a.wire()["monitors"]] == ["opted out"]
 
 
+@pytest.mark.slow
 async def test_a_monitor_links_to_the_latest_tool_call_holding_its_source(world):
     """An agent never sees a row's id, so it names the call by what it wrote
     there, and its own monitor_start, which holds the same text, never wins (#870)."""
