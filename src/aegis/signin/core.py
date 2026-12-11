@@ -5,13 +5,16 @@ transcript, or adds the session to the card already open for that harness, and
 starts the harness's login command (recipes.py) in a terminal that stores
 nothing on disk. Every chunk the command prints is read raw into a Screen, to
 know which step it is on, and masked before the terminal's ring and browsers
-see it. What the person types on the card goes to the command's input only.
+see it.
 
-When the screen shows a token, the harness's check runs on it (for Claude:
-one request with it, then the token file); then every waiting session restarts
-and is told to go on. A wrong code, a cancel, a timeout or a screen no rule
-knows ends the card ``failed``, and the sessions keep waiting for the next
-one. A card left open by a server restart is ended ``interrupted``.
+Claude Code's login is the published CLI's own ``claude auth login``: the person
+approves in the browser and types any code into that terminal, and Claude Code
+writes its own credential. aegis neither reads nor keeps it. For OpenCode, what
+the person types on the card goes to the command's input only. When the login
+reports success, every waiting session restarts and is told to go on. A wrong
+code, a cancel, a timeout or a screen no rule knows ends the card ``failed``,
+and the sessions keep waiting for the next one. A card left open by a server
+restart is ended ``interrupted``.
 
 Spec: docs/superpowers/specs/2026-11-05-harness-sign-in-design.html.
 """
@@ -185,17 +188,6 @@ class SignIns:
         card = self._live(card_id)
         await self._fail(card, "cancelled")
 
-    async def provide_token(self, holder: "Session", card_id: str, token: str) -> dict:
-        """The card's paste-a-token field: a token the person got elsewhere.
-        Raises ``ValueError`` with the person's words when it is refused."""
-        card = self.cards.get(card_id)
-        harness = card.harness if card else "claude-code"
-        if why := await self._checks[harness]({"token": token.strip(), "pasted": True}):
-            raise ValueError(why)
-        if card is None:
-            card = self._card_for(harness)
-        return await self._done(card, harness, holder)
-
     def boot(self) -> None:
         """End the cards a server restart left open: their command is gone."""
         for s in list(self._sessions.values()):
@@ -270,6 +262,15 @@ class SignIns:
                 self._fail(card, "the sign-in was refused", self._tail(card, recipe))
             )
             return
+        if rule.step == "done":
+            # The harness's own login already verified and stored the
+            # credential. aegis has nothing to check or keep.
+            if not card.fields.get("done"):
+                card.fields["done"] = True
+                self._spawn(
+                    self._done(card, card.harness, self._sessions.get(card.holder))
+                )
+            return
         if card.fields.get("checking"):
             return
         if rule.step == "checking":
@@ -295,7 +296,8 @@ class SignIns:
 
     async def _check(self, card: Card, token: str | None) -> None:
         self._set(card, "checking")
-        why = await self._checks[card.harness]({"token": token})
+        check = self._checks.get(card.harness)
+        why = None if check is None else await check({"token": token})
         if why:
             await self._fail(card, why)
             return

@@ -40,7 +40,7 @@ import os
 import secrets
 import signal
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -1580,6 +1580,7 @@ class Workflows:
                     wf_ref["node"],
                     why or "its judge stopped",
                     retry=not s.pin_limit,
+                    retry_model=s.spec.model if s.quota_blocked else None,
                 )
             return
         if n is not None and n.status == "running" and n.log_id == s.log_id:
@@ -1587,7 +1588,11 @@ class Workflows:
                 s.turn_failed if s.pin_limit else f"its session exited with code {code}"
             )
             self._fail(
-                st, wf_ref["node"], why or "its session stopped", retry=not s.pin_limit
+                st,
+                wf_ref["node"],
+                why or "its session stopped",
+                retry=not s.pin_limit,
+                retry_model=s.spec.model if s.quota_blocked else None,
             )
 
     # -- the pass ---------------------------------------------------------------
@@ -2069,7 +2074,12 @@ class Workflows:
         if got == "done":
             self._log(st.run, {"ev": "node_done", "node": inst})
         elif got == "failed":
-            self._fail(st, inst, "its turn ended twice with no workflow_result")
+            self._fail(
+                st,
+                inst,
+                "its turn ended twice with no workflow_result",
+                retry_model=s.spec.model if s.quota_blocked else None,
+            )
         return got
 
     def _keep(self, st: RunState, wf: Workflow, node: Node, prefix: str) -> bool:
@@ -2667,7 +2677,9 @@ class Workflows:
                 self._fail(st, inst, f"a reference has no value: {e}", retry=False)
                 return "failed"
             say = self._say(st, wf, node, prefix)
-            s = await self._spawn_node(st, wf, j["agent"], tag, f"Judge: {say}")
+            s = await self._spawn_node(
+                st, wf, j["agent"], tag, f"Judge: {say}", pin=n.retry_model
+            )
             if s is None:
                 self._queuing.add(inst)
                 return "queued"
@@ -2708,7 +2720,12 @@ class Workflows:
         if got == "done":
             return rec
         if got == "failed":
-            self._fail(st, inst, "its judge's turn ended twice with no verdict")
+            self._fail(
+                st,
+                inst,
+                "its judge's turn ended twice with no verdict",
+                retry_model=s.spec.model if s.quota_blocked else None,
+            )
         return got
 
     async def _probe(
@@ -2819,10 +2836,13 @@ class Workflows:
         tag: dict,
         title: str,
         cwd: str | None = None,
+        pin: str | None = None,
     ) -> Session | None:
         """The quiet session an agent node or a judge runs in, spawned with
         the main agent as its parent; None while the pool, the run's limits
-        or the quota gate have no room for it (the caller queues)."""
+        or the quota gate have no room for it (the caller queues). ``pin``
+        forces the model a quota-bound retry must stay on: the same task keeps
+        the same quota (SCOPE-2) instead of the cascade's next model."""
         owner = self.owner(st)
         assert owner is not None  # the caller failed the node already
         # An earlier attempt's session is archived when the next one spawns,
@@ -2851,6 +2871,10 @@ class Workflows:
             owner=owner.spec.owner,
             within=owner.spec.scope,
         )
+        if pin:
+            # One model, this one: start_spec's pick then holds while it cools
+            # instead of falling to a model that draws on another quota.
+            spec = replace(spec, model=pin, cascade=(pin,))
         spec, g = self._app.start_spec(spec)
         if not g.may_start:
             return (
@@ -2910,7 +2934,8 @@ class Workflows:
         tag: dict = {"run": st.run, "node": inst}
         if (tried := (st.nodes.get(inst) or NodeState()).attempts) > 0:
             tag["attempt"] = tried  # adoption after a crash finds this attempt
-        s = await self._spawn_node(st, wf, node.body["agent"], tag, say, cwd)
+        pin = (st.nodes.get(inst) or NodeState()).retry_model
+        s = await self._spawn_node(st, wf, node.body["agent"], tag, say, cwd, pin=pin)
         if s is None:
             return False
         if st.status != "running":  # stopped while it spawned: never prompted
@@ -3154,8 +3179,16 @@ class Workflows:
             wf = self.defs[run]
             if o["kind"] == "failed" and choice == "retry":
                 reset = self._reset_list(st, wf, to)
+                pin = (st.nodes.get(to) or NodeState()).retry_model
                 self._log(
-                    st.run, {"ev": "retried", "node": to, "reset": reset, "text": text}
+                    st.run,
+                    {
+                        "ev": "retried",
+                        "node": to,
+                        "reset": reset,
+                        "text": text,
+                        **({"retry_model": pin} if pin else {}),
+                    },
                 )
                 self.changed()
             elif (
@@ -3401,16 +3434,20 @@ class Workflows:
         retry: bool = True,
         by: str = "",
         tail: str = "",
+        retry_model: str | None = None,
     ) -> None:
         """Fail one node, or send it back to pending while it has retries
         left. ``retry`` False marks a failure a retry would only repeat (a
         reference with no value, a cut command). ``by`` main marks a failure
-        the main agent caused itself, so it is not told of it."""
+        the main agent caused itself, so it is not told of it. ``retry_model``
+        is the model a quota-bound failure must stay on, so no retry continues
+        the same task on another quota (SCOPE-2)."""
         rec = (
             {"ev": "failed", "node": node, "error": why}
             | ({"say": say} if say else {})
             | ({"by": by} if by else {})
             | ({"tail": tail} if tail else {})
+            | ({"retry_model": retry_model} if retry_model else {})
         )
         self._forget_probes(st.run, node)
         wf = self.defs.get(st.run)

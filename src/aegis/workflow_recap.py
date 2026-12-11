@@ -428,7 +428,6 @@ class WorkflowRecaps:
                 self.app.roots.state_root / "oneshot",
                 recap.TIMEOUT_S,
                 oneshot.message(SYSTEM, prompt, cfg["harness"]),
-                harness=cfg["harness"],
             )
         except (oneshot.OneshotError, PermissionError) as e:
             self._failed[run] = (cur, str(e))

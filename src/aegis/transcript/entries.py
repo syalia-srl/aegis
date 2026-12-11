@@ -923,7 +923,12 @@ class Fold:
             return self._upsert(
                 _entry(f"e{i}", "system", "ok", ts, d.SYSTEM_GLYPH, summary="resumed")
             )
-        if kind in ("cascade", "cascade_exhausted", "cascade_stopped"):
+        if kind in (
+            "cascade",
+            "cascade_exhausted",
+            "cascade_stopped",
+            "cascade_blocked",
+        ):
             # A cascade's turn failed and fell to the next model (session.py).
             if kind == "cascade":
                 until = time.strftime("%H:%M", time.localtime(rec.get("until") or ts))
@@ -937,6 +942,8 @@ class Fold:
                     line += f". Continuing on {rec.get('to')}."
             elif kind == "cascade_exhausted":
                 line = f"cascade exhausted: {rec.get('error')}"
+            elif kind == "cascade_blocked":
+                line = f"cascade held: {rec.get('why')} ({rec.get('error')})"
             else:
                 by = "stopped" if rec.get("by") == "stop" else "interrupted"
                 line = f"cascade: {by} before continuing on {rec.get('to')}"
@@ -1241,8 +1248,9 @@ class Fold:
                 {**e, "status": status, "summary": status, "detail": det}
             )
         if kind == "claude_login":
-            # The Claude sign-in card (claude/login.py): a later record with the
-            # same id adds the sessions that failed since.
+            # The old Claude sign-in card, kept so older transcripts still
+            # draw: a later record with the same id adds the sessions that
+            # failed since. aegis keeps no token now (signin/core.py).
             cid = str(rec.get("card_id"))
             prev = self._entries.get(cid)
             det = {

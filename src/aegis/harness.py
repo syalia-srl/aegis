@@ -193,6 +193,15 @@ class Harness(Protocol):
     async def probe(self, spec: SpawnSpec, stderr_path: Path) -> Catalog: ...
 
 
+def terms_refusal(name: str) -> str | None:
+    """Why this consumer web adapter may not start, or None for any other."""
+    from .web_agent.providers import PROVIDERS
+
+    if (provider := PROVIDERS.get(name)) is None:
+        return None
+    return provider.assessment.refusal(provider.label)
+
+
 def harness_for(
     name: str,
     claude_bin: str,

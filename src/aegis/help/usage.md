@@ -88,18 +88,31 @@ The older views still work: `--sessions` lists the costliest sessions,
 `--tools` the cost and calls by activity, `--session <handle>` one session and
 `--model <id>` one model.
 
+## Where a quota reading comes from
+
+A gauge shows only what the installed harness reports. Claude Code reports the
+five-hour, weekly and Opus windows on each turn, so the Claude gauge appears
+after the first turn that carries them and keeps its last reading while no
+turn runs. Cursor and OpenCode Go report no quota through their harnesses and
+offer no official command for it: their gauges say the reading is unknown.
+Aegis reads no provider token and calls no provider account endpoint. Codex is
+the one provider whose own app-server answers, as the next section describes.
+
 ## ChatGPT quota through Codex
 
 A Codex login backed by ChatGPT shows a **ChatGPT** quota gauge in the Fleet
-and beside Codex sessions. aegis asks Codex's own `account/rateLimits/read`
-through a short app-server probe, without opening a thread or calling a
-model. It refreshes every minute and after turns, at most once per 30 seconds.
-Codex owns authentication and token refresh; aegis does not copy its OAuth
-token. API-key-only logins have no subscription gauge.
+and beside Codex sessions. aegis asks Codex's own app-server for
+`account/read` (without refreshing the token) and
+`account/rateLimits/read` through a short probe, without opening a thread or
+calling a model. It refreshes every minute and after turns, at most once per
+30 seconds. Codex owns authentication, token refresh and the account file;
+aegis reads no credential or login file. API-key-only logins have no
+subscription gauge.
 
-The probe uses the file-backed ChatGPT login in `CODEX_HOME/auth.json`
-(default `~/.codex/auth.json`); `CODEX_AUTH` overrides the metadata file for
-diagnostics. Logins kept only in a system keyring are not detected yet.
+The account that identifies a reading is the email Codex reports for a
+ChatGPT login, hashed before it reaches the screen or the shared cache. When
+Codex reports no email, the reading is still shown but its account stays
+unknown, and a cached reading from another login is never reused for it.
 The allowance's actual duration determines whether it is the five-hour or
 weekly window: some plans return the week as the primary window. Other
 lengths keep the primary or secondary label and their own reset and span.

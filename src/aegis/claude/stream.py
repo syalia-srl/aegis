@@ -180,7 +180,7 @@ class Result:
     # A failed turn's own words, which a cascade classifies (cascade.py):
     # Claude Code's result text, OpenCode's "<type>: <message>".
     error_text: str | None = None
-    # The turn failed because the harness could not sign in (claude/login.py).
+    # The turn failed because the harness could not sign in (signin/core.py).
     auth_failed: bool = False
 
 

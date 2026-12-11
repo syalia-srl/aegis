@@ -1,2 +1,2 @@
-- **A failed Claude sign-in now opens a card that runs `claude setup-token` for you.** Open the link, approve, paste the code the page shows, and the waiting sessions continue. The login runs in a terminal that keeps nothing on disk and masks the token on screen; pasting a token made elsewhere still works.
+- **A failed harness sign-in opens a card that runs the harness's own login.** For Claude Code that is `claude auth login`: approve in the browser and type any code into the sign-in terminal. The login runs in a terminal that keeps nothing on disk, and aegis never sees or keeps the Claude token. The waiting sessions continue when the CLI reports success.
 help: sign-in#when-sign-in-fails
