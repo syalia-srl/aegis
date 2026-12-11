@@ -1,6 +1,6 @@
 """``aegis serve``, ``aegis init``, ``aegis doctor``, ``aegis link``, ``aegis service``, ``aegis usage``,
-``aegis journal``, ``aegis map``, ``aegis call``, ``aegis tools``, ``aegis completions``, ``aegis pdfjs``, and
-``aegis`` alone, which is ``serve --window``.
+``aegis journal``, ``aegis map``, ``aegis call``, ``aegis tools``, ``aegis run``, ``aegis completions``,
+``aegis pdfjs``, and ``aegis`` alone, which is ``serve --window``.
 
 This is the only module that reads the process's working directory.
 
@@ -915,6 +915,78 @@ def token_revoke(
     typer.echo(new)
 
 
+async def _lock_request(port: int, token: str, params: dict) -> dict:
+    import json
+
+    from websockets.asyncio.client import connect
+    from websockets.typing import Origin
+
+    from .links import PROTO
+    from .ops import OpError
+
+    host = f"127.0.0.1:{port}"
+    async with connect(f"ws://{host}/ws", origin=Origin(f"http://{host}")) as ws:
+        await ws.send(json.dumps({"t": "hello", "proto": PROTO, "token": token}))
+        async with asyncio.timeout(60):
+            welcome = json.loads(await ws.recv())
+            if welcome.get("t") != "welcome":
+                raise OpError(
+                    "connection_failed", "the Aegis server refused the connection"
+                )
+            await ws.send(
+                json.dumps({"t": "call", "id": 1, "op": "fs.lock", "params": params})
+            )
+            while True:
+                message = json.loads(await ws.recv())
+                if message.get("t") == "reply" and message.get("id") == 1:
+                    if error := message.get("error"):
+                        raise OpError(error["code"], error["message"])
+                    return message["result"]
+
+
+def _file_lock_cli(action: str, selector: str, token_file: Path, port: int) -> None:
+    from websockets.exceptions import WebSocketException
+
+    from .ops import OpError
+
+    try:
+        cwd = str(Path.cwd().resolve())
+        token = token_file.read_text(encoding="utf-8").strip()
+        result = asyncio.run(
+            _lock_request(port, token, {"action": action, "path": selector, "cwd": cwd})
+        )
+    except (OSError, ValueError, OpError, WebSocketException) as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from e
+    typer.echo(f"{'Locked' if action == 'lock' else 'Unlocked'} {result['selector']}")
+    for path in result["conflicts"]:
+        typer.echo(f"Lock conflict (preserved): {path}", err=True)
+
+
+@app.command("lock")
+def lock(
+    selector: str = typer.Argument(..., help="Repository path or quoted glob."),
+    token_file: Path = typer.Option(
+        ..., help="File containing the browser admin token."
+    ),
+    port: int = typer.Option(DEFAULT_PORT, help="Local Aegis server port."),
+) -> None:
+    """Pin current files using the local Aegis server's browser credential."""
+    _file_lock_cli("lock", selector, token_file, port)
+
+
+@app.command("unlock")
+def unlock(
+    selector: str = typer.Argument(..., help="The selector originally locked."),
+    token_file: Path = typer.Option(
+        ..., help="File containing the browser admin token."
+    ),
+    port: int = typer.Option(DEFAULT_PORT, help="Local Aegis server port."),
+) -> None:
+    """Release a pin using the local Aegis server's browser credential."""
+    _file_lock_cli("unlock", selector, token_file, port)
+
+
 @app.command("call")
 def call(
     tool: str = typer.Argument(..., help="The tool, e.g. session_list."),
@@ -938,6 +1010,561 @@ def tools(
     from .call import tools as run
 
     run(name)
+
+
+async def _run_server(port: int, token: str, params: dict, timeout: float):
+    """One ``run`` call on the server's websocket, as the admin this root's token is."""
+    import json
+
+    from websockets.asyncio.client import connect
+    from websockets.exceptions import WebSocketException
+    from websockets.typing import Origin
+
+    from .links import PROTO
+    from .ops import OpError
+
+    host = f"127.0.0.1:{port}"
+    try:
+        async with connect(
+            f"ws://{host}/ws",
+            origin=Origin(f"http://{host}"),
+            proxy=None,
+        ) as ws:
+            await ws.send(json.dumps({"t": "hello", "proto": PROTO, "token": token}))
+            try:
+                async with asyncio.timeout(30):
+                    welcome = json.loads(await ws.recv())
+            except TimeoutError as e:
+                raise OpError(
+                    "connection_failed", f"the aegis server on {host} did not answer"
+                ) from e
+            if welcome.get("t") != "welcome":
+                raise OpError(
+                    "connection_failed", "the aegis server refused the connection"
+                )
+            await ws.send(
+                json.dumps({"t": "call", "id": 1, "op": "run", "params": params})
+            )
+            async with asyncio.timeout(timeout):
+                while True:
+                    message = json.loads(await ws.recv())
+                    if message.get("t") == "reply" and message.get("id") == 1:
+                        if error := message.get("error"):
+                            raise OpError(error["code"], error["message"])
+                        return message["result"]
+    except (OSError, WebSocketException) as e:
+        raise OpError("connection_failed", f"no aegis server on {host}: {e}") from e
+
+
+@app.command()
+def run(
+    agent: str = typer.Option(..., "--agent", help="The agent preset that runs it."),
+    prompt: str | None = typer.Option(
+        None, "--prompt", help="The first message. `-` reads stdin."
+    ),
+    prompt_file: Path | None = typer.Option(
+        None, "--prompt-file", help="Read the first message from this file."
+    ),
+    cwd: Path | None = typer.Option(None, "--cwd", help="Where the session starts."),
+    schema_file: Path | None = typer.Option(
+        None, "--schema", help="A JSON Schema (2020-12) for the final message."
+    ),
+    timeout_s: int = typer.Option(
+        1800, "--timeout", help="Seconds before the run times out; at most 14400."
+    ),
+    retries: int = typer.Option(
+        2, "--retries", help="Schema retries in the same session."
+    ),
+    permission: str | None = typer.Option(
+        None,
+        "--permission",
+        help="read, write, auto or full; a run gets the lowest of it, the agent's and the caller's.",
+    ),
+    json_out: bool = typer.Option(
+        False,
+        "--json",
+        help="Print only the value. On with a schema; without one, the message is "
+        "parsed as JSON and a non-JSON message exits 11.",
+    ),
+    meta: Path | None = typer.Option(
+        None, "--meta", help="Write the run's metadata here; never the value."
+    ),
+    keep: bool = typer.Option(
+        False, "--keep", help="Leave the session open when the run ends."
+    ),
+    allow_self: bool = typer.Option(
+        False, "--allow-self", help="Let an agent run itself."
+    ),
+    port: int = typer.Option(DEFAULT_PORT, "--port", help="The server's port."),
+    root: Path | None = _ROOT_OPTION,
+) -> None:
+    """Run one agent, one prompt, one value: a fresh session, an optional schema."""
+    import json as _json
+    import os
+
+    from .ops import OpError
+    from .roots import make_roots
+    from .run_ops import FAILED, REFUSALS, REFUSED, RUN_DEPTH
+
+    if (prompt is None) == (prompt_file is None):
+        typer.echo("give one of --prompt or --prompt-file", err=True)
+        raise typer.Exit(2)
+    if not 1 <= timeout_s <= 14400:
+        typer.echo("--timeout must be from 1 to 14400 seconds", err=True)
+        raise typer.Exit(2)
+    if retries < 0:
+        typer.echo("--retries cannot be negative", err=True)
+        raise typer.Exit(2)
+    if permission is not None:
+        from .agents import PERMISSION_ORDER
+
+        if permission not in PERMISSION_ORDER:
+            typer.echo(f"no permission {permission!r}", err=True)
+            raise typer.Exit(2)
+    try:
+        depth = int(os.environ.get(RUN_DEPTH, "0") or "0")
+    except ValueError:
+        typer.echo(f"{RUN_DEPTH} is not a number", err=True)
+        raise typer.Exit(2) from None
+
+    if prompt_file is not None:
+        text = (
+            sys.stdin.read()
+            if str(prompt_file) == "-"
+            else prompt_file.read_text(encoding="utf-8")
+        )
+    elif prompt == "-":
+        text = sys.stdin.read()
+    else:
+        text = prompt or ""
+
+    schema = None
+    if schema_file is not None:
+        from jsonschema import Draft202012Validator, SchemaError
+
+        try:
+            schema = schema_file.read_text(encoding="utf-8")
+            Draft202012Validator.check_schema(_json.loads(schema))
+        except (OSError, ValueError, SchemaError) as e:
+            typer.echo(f"{schema_file}: not a JSON Schema: {e}", err=True)
+            raise typer.Exit(2) from e
+
+    where = Path.cwd() if cwd is None else Path(cwd).expanduser()
+    if not where.is_absolute():
+        where = Path.cwd() / where
+    where = where.resolve()
+    state_root = make_roots(start=Path.cwd(), root=root).state_root
+    token_file = state_root / "token"
+    if not token_file.is_file():
+        typer.echo(f"no aegis server for {state_root}", err=True)
+        raise typer.Exit(REFUSED)
+    token = token_file.read_text(encoding="utf-8").strip()
+    params = {
+        "agent": agent,
+        "prompt": text,
+        "cwd": str(where),
+        "schema": schema,
+        "timeout_s": timeout_s,
+        "retries": retries,
+        "permission": permission,
+        "keep": keep,
+        "allow_self": allow_self,
+        "depth": depth,
+    }
+    try:
+        result = asyncio.run(_run_server(port, token, params, timeout=timeout_s + 120))
+    except TimeoutError:
+        typer.echo(f"the run did not answer within {timeout_s + 120} seconds", err=True)
+        raise typer.Exit(13) from None
+    except OpError as e:
+        typer.echo(e.message, err=True)
+        raise typer.Exit(REFUSED if e.code in REFUSALS else FAILED) from e
+
+    if meta is not None:
+        record = {
+            "session": result["session"],
+            "agent": result["agent"],
+            "model": result["model"],
+            "exit": result["exit"],
+            "duration_ms": result["duration_ms"],
+            "schema_sha256": result["schema_sha256"],
+        }
+        try:
+            meta.write_text(_json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        except OSError as e:
+            typer.echo(f"{meta}: {e}", err=True)
+            raise typer.Exit(2) from e
+
+    code = int(result["exit"])
+    value = result["value"]
+    if code != 0:
+        if value not in (None, ""):
+            typer.echo(
+                value if isinstance(value, str) else _json.dumps(value, sort_keys=True),
+                err=True,
+            )
+        if result.get("error"):
+            typer.echo(result["error"], err=True)
+        raise typer.Exit(code)
+
+    if schema is not None or json_out:
+        if schema is None and isinstance(value, str):
+            try:
+                value = _json.loads(value)
+            except ValueError as e:
+                typer.echo(value, err=True)
+                typer.echo(f"not JSON: {e}", err=True)
+                raise typer.Exit(11) from e
+        typer.echo(
+            _json.dumps(
+                value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            )
+        )
+    else:
+        typer.echo(value)
+
+
+def _attest_mcp(url: str, token: str, params: dict, timeout: float):
+    """One ``attest`` call over /mcp as the agent whose token this shell carries."""
+    import httpx
+
+    from .harness import HEADER, SHELL_HEADER
+
+    try:
+        r = httpx.post(
+            url,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "attest", "arguments": params},
+            },
+            headers={
+                HEADER: token,
+                SHELL_HEADER: "1",
+                "Accept": "application/json, text/event-stream",
+            },
+            timeout=timeout,
+        )
+        r.raise_for_status()
+    except httpx.HTTPError as e:
+        typer.echo(f"aegis at {url} did not answer: {e}", err=True)
+        raise typer.Exit(15) from e
+    body = r.json()
+    if "error" in body:
+        message = body["error"].get("message", str(body["error"]))
+        typer.echo(message, err=True)
+        raise typer.Exit(15)
+    result = body["result"]
+    text = "\n".join(c.get("text", "") for c in result.get("content", []))
+    if result.get("isError"):
+        typer.echo(text, err=True)
+        raise typer.Exit(15)
+    import json as _json
+
+    return _json.loads(text)
+
+
+def _attest_ws(port: int, token: str, params: dict, timeout: float):
+    """One ``attest`` call on the server's websocket, as the admin of this root."""
+    import json as _json
+
+    from websockets.asyncio.client import connect
+    from websockets.exceptions import WebSocketException
+    from websockets.typing import Origin
+
+    from .links import PROTO
+    from .ops import OpError
+
+    host = f"127.0.0.1:{port}"
+
+    async def call():
+        try:
+            async with connect(
+                f"ws://{host}/ws",
+                origin=Origin(f"http://{host}"),
+                proxy=None,
+            ) as ws:
+                await ws.send(
+                    _json.dumps({"t": "hello", "proto": PROTO, "token": token})
+                )
+                async with asyncio.timeout(30):
+                    welcome = _json.loads(await ws.recv())
+                if welcome.get("t") != "welcome":
+                    raise OpError(
+                        "connection_failed", "the aegis server refused the connection"
+                    )
+                await ws.send(
+                    _json.dumps(
+                        {"t": "call", "id": 1, "op": "attest", "params": params}
+                    )
+                )
+                async with asyncio.timeout(timeout):
+                    while True:
+                        message = _json.loads(await ws.recv())
+                        if message.get("t") == "reply" and message.get("id") == 1:
+                            if error := message.get("error"):
+                                raise OpError(error["code"], error["message"])
+                            return message["result"]
+        except (OSError, WebSocketException) as e:
+            raise OpError("connection_failed", f"no aegis server on {host}: {e}") from e
+
+    return asyncio.run(call())
+
+
+def _attest_report(result: dict, as_json: bool) -> None:
+    import json as _json
+
+    document = result["document"]
+    if as_json:
+        typer.echo(
+            _json.dumps(
+                document, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            )
+        )
+        return
+    subject = document.get("subject") or {}
+    where = subject.get("commit") or subject.get("path") or "?"
+    typer.echo(f"{document['claim']}: {subject.get('kind')} {where}")
+    typer.echo(f"verdict: {document['verdict']}")
+    typer.echo(
+        f"result: exit {document['result']['exit']} in "
+        f"{document['result']['duration_ms']} ms"
+    )
+    typer.echo(f"key: {result['public']}")
+    typer.echo(f"fingerprint: {result['fingerprint']}")
+    typer.echo(f"wrote: {result['path']}")
+    typer.echo(f"signature: {result['signature']}")
+
+
+@app.command()
+def attest(
+    ctx: typer.Context,
+    alias: str | None = typer.Argument(
+        None,
+        help="An alias under attest.commands, or verify, key or list.",
+    ),
+    target: str | None = typer.Argument(
+        None, help="verify: the document; key: export or rotate."
+    ),
+    ref: str | None = typer.Option(None, "--ref", help="A SHA, branch or tag."),
+    pr: int | None = typer.Option(None, "--pr", help="A GitHub pull request number."),
+    tag: str | None = typer.Option(None, "--tag", help="A tag."),
+    file: str | None = typer.Option(
+        None, "--file", help="A file inside the repository."
+    ),
+    verdict: str = typer.Option("pass", "--verdict", help="pass or fail."),
+    note: str | None = typer.Option(None, "--note", help="The reviewer's reasoning."),
+    out: Path | None = typer.Option(
+        None, "--out", help="Where to write the document and its .sig."
+    ),
+    evidence: list[str] = typer.Option(
+        [], "--evidence", help="A file to hash at the subject; repeatable."
+    ),
+    expires_hours: int = typer.Option(
+        72, "--expires-hours", help="How long the document is valid."
+    ),
+    timeout_s: int | None = typer.Option(
+        None, "--timeout", help="Override the alias's timeout, in seconds."
+    ),
+    cwd: Path | None = typer.Option(
+        None, "--cwd", help="The repository to resolve the subject in."
+    ),
+    signers: Path | None = typer.Option(
+        None, "--signers", help="Allowed signers for verify."
+    ),
+    sig: Path | None = typer.Option(None, "--sig", help="The signature for verify."),
+    expect: list[str] = typer.Option(
+        [], "--expect", help="A field the document must carry: key=value; repeatable."
+    ),
+    all_keys: bool = typer.Option(
+        False, "--all", help="key export: print the previous line too."
+    ),
+    json_out: bool = typer.Option(False, "--json", help="Print only JSON."),
+    port: int = typer.Option(DEFAULT_PORT, "--port", help="The server's port."),
+    root: Path | None = _ROOT_OPTION,
+) -> None:
+    """Run one attestation alias and sign it, or verify and manage the key.
+
+    `aegis attest <alias> [--ref SHA|BRANCH|TAG | --pr N | --tag NAME |
+    --file PATH] [--verdict pass|fail] [--note TEXT] [--out FILE]` runs the
+    alias in the server, at one fixed subject, and writes FILE and FILE.sig.
+
+    `aegis attest verify FILE [--signers FILE] [--expect k=v ...]` authenticates
+    the signature, requires the fields and refuses an expired document.
+
+    `aegis attest key export [--all]` prints the public line for
+    `.constitution/trust/aegis.pub`; `aegis attest key rotate` makes a new one
+    and keeps the old line for the overlap. `aegis attest list` prints the
+    aliases this server configures.
+    """
+    import json as _json
+    import os
+
+    from . import attest as core
+    from .config import Config
+    from .ops import OpError
+    from .roots import make_roots
+
+    if alias is None:
+        typer.echo(ctx.get_help())
+        return
+
+    roots = make_roots(start=Path.cwd(), root=root)
+    import socket
+
+    snapshot = Config(roots.config_root, host=socket.gethostname()).current()
+    cfg = snapshot.attest
+
+    if alias == "key":
+        server = cfg.get("server") or f"aegis@{os.uname().nodename}"
+        if target == "export":
+            lines = core.export_lines(
+                roots.state_root, cfg.get("key"), server, previous=all_keys
+            )
+            for line in lines:
+                typer.echo(line)
+            return
+        if target == "rotate":
+            lines, old = core.rotate_key(roots.state_root, cfg.get("key"), server)
+            typer.echo(lines[0])
+            if old:
+                typer.echo(
+                    "the previous line stays usable: aegis attest key export --all",
+                    err=True,
+                )
+            return
+        typer.echo("aegis attest key export|rotate", err=True)
+        raise typer.Exit(2)
+
+    if alias == "list":
+        if cfg.get("error"):
+            typer.echo(cfg["error"], err=True)
+            raise typer.Exit(1)
+        commands = cfg.get("commands") or {}
+        if not commands:
+            typer.echo(f"no attest aliases in {snapshot.path}")
+            return
+        for name in sorted(commands):
+            node = commands[name]
+            agents = ", ".join(node["agents"]) or "(person only)"
+            independence = " independent" if node["independence"] else ""
+            typer.echo(
+                f"{name}\t{node['run']}\tagents: {agents}\t"
+                f"timeout: {node['timeout']}s{independence}"
+            )
+        return
+
+    if alias == "verify":
+        if target is None:
+            typer.echo("aegis attest verify FILE", err=True)
+            raise typer.Exit(2)
+        path = Path(target).expanduser()
+        signers_file = signers
+        if signers_file is None:
+            try:
+                repo = core.repo_root(Path.cwd())
+            except core.AttestError:
+                repo = Path.cwd()
+            candidate = repo / ".constitution" / "trust" / "aegis.pub"
+            if not candidate.is_file():
+                typer.echo(f"{candidate} does not exist; pass --signers", err=True)
+                raise typer.Exit(2)
+            signers_file = candidate
+        wanted: dict[str, str] = {}
+        for pair in expect:
+            key, sep, value = pair.partition("=")
+            if not sep or not key:
+                typer.echo(f"expected key=value, got {pair!r}", err=True)
+                raise typer.Exit(2)
+            wanted[key] = value
+        try:
+            report = core.verify(
+                path, sig_path=sig, signers=signers_file, expect=wanted
+            )
+        except core.AttestError as e:
+            typer.echo(f"{e.code}: {e.message}", err=True)
+            raise typer.Exit(1) from e
+        if json_out:
+            typer.echo(_json.dumps(report, sort_keys=True, ensure_ascii=False))
+        else:
+            subject = report["subject"] or {}
+            where = subject.get("commit") or subject.get("path") or "?"
+            issuer = report["issuer"] or {}
+            typer.echo(f"verified {report['claim']}: {subject.get('kind')} {where}")
+            typer.echo(
+                f"reviewer: {issuer.get('agent') or 'person'}"
+                f" ({issuer.get('session') or 'no session'})"
+            )
+            typer.echo(f"verdict: {report['verdict']}")
+            typer.echo(f"checks: {', '.join(report['checks']) or 'none'}")
+            typer.echo(
+                f"valid until {report['expires_at']} under {report['fingerprint']}"
+            )
+        return
+
+    if sum(v is not None for v in (ref, pr, tag, file)) != 1:
+        typer.echo("name exactly one of --ref, --pr, --tag or --file", err=True)
+        raise typer.Exit(2)
+    if verdict not in ("pass", "fail"):
+        typer.echo("--verdict is pass or fail", err=True)
+        raise typer.Exit(2)
+    if not 1 <= expires_hours <= 24 * 365:
+        typer.echo("--expires-hours is 1 to 8760", err=True)
+        raise typer.Exit(2)
+    where = Path.cwd() if cwd is None else Path(cwd).expanduser()
+    if not where.is_absolute():
+        where = Path.cwd() / where
+    where = where.resolve()
+    out_path = Path.cwd() / f"{alias}.json" if out is None else Path(out).expanduser()
+    if not out_path.is_absolute():
+        out_path = Path.cwd() / out_path
+    params = {
+        "alias": alias,
+        "cwd": str(where),
+        "ref": ref,
+        "pr": pr,
+        "tag": tag,
+        "file": str(Path(file).expanduser()) if file else None,
+        "verdict": verdict,
+        "note": note,
+        "out": str(out_path),
+        "evidence": [
+            str((Path.cwd() / Path(e).expanduser()).resolve())
+            if not Path(e).expanduser().is_absolute()
+            else str(Path(e).expanduser())
+            for e in evidence
+        ],
+        "timeout_s": timeout_s,
+        "expires_hours": expires_hours,
+    }
+    url, token = os.environ.get("AEGIS_MCP_URL"), os.environ.get("AEGIS_SESSION_TOKEN")
+    try:
+        if url and token:
+            result = _attest_mcp(url, token, params, timeout=14400 + 120)
+        else:
+            token_file = roots.state_root / "token"
+            if not token_file.is_file():
+                typer.echo(f"no aegis server for {roots.state_root}", err=True)
+                raise typer.Exit(15)
+            result = _attest_ws(
+                port,
+                token_file.read_text(encoding="utf-8").strip(),
+                params,
+                timeout=14400 + 120,
+            )
+    except OpError as e:
+        typer.echo(f"{e.code}: {e.message}", err=True)
+        raise typer.Exit(15) from e
+    except TimeoutError:
+        typer.echo("the attestation did not answer before the timeout", err=True)
+        raise typer.Exit(13) from None
+    _attest_report(result, json_out)
+    code = int(result["exit"])
+    if code != 0:
+        raise typer.Exit(min(code, 125))
+    if result["document"]["verdict"] == "fail":
+        raise typer.Exit(1)
 
 
 completions_app = typer.Typer(

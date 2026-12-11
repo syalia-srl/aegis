@@ -9,11 +9,11 @@ import pytest
 from aegis.mcp import primer
 from aegis.scopes import ANY, GROUPS, TOOLS, Scope
 
-# sha256 of the primer before scopes, for this session, without and with the
-# browsers paragraph. An unscoped session must keep getting exactly it.
-BEFORE = {
-    False: "a30351dd0b25e9284a761028ca8423396d30bb88b9978b76414cf5d00abf94ee",
-    True: "9b89dcc028957c921e4c8e47c4d856aecb1ad49e0c49967dcd4952b7e0f20e09",
+# SHA-256 of the unscoped primer for this session, without and with the
+# browsers paragraph. The baseline includes guidance on file pins.
+BASELINE = {
+    False: "c426b3f6a00c0edee787731e2514e9aa9d925d6ac9e84ac545125e19c719132f",
+    True: "f4abc862a385d15fa47dd9520776e382b3a913d3b97e5af1cdc17a79af7e2be9",
 }
 
 
@@ -27,11 +27,11 @@ def text(scope: Scope, browsers: bool = True) -> str:
 
 
 @pytest.mark.parametrize("browsers", [False, True])
-def test_the_unscoped_primer_is_byte_identical_to_before(browsers):
+def test_the_unscoped_primer_matches_its_baseline(browsers):
     got = hashlib.sha256(
         text(ANY, browsers).split("\n\nDelegation discovery:")[0].encode()
     ).hexdigest()
-    assert got == BEFORE[browsers]
+    assert got == BASELINE[browsers]
 
 
 def test_a_primer_without_workflows_never_names_them():

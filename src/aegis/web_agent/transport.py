@@ -1,4 +1,8 @@
-"""A private, session-bound Chrome bridge; no model-supplied JavaScript."""
+"""A private, session-bound Chrome bridge; no model-supplied JavaScript.
+
+A provider whose terms block automated extraction is refused here, before a tab
+is claimed or a page read, as well as before its session starts.
+"""
 
 from __future__ import annotations
 
@@ -6,7 +10,7 @@ import asyncio
 from typing import Any
 
 from ..chrome import CallError, Chrome
-from .providers import DEEPSEEK_SEND, PROVIDERS, STOP_SCRIPT
+from .providers import PROVIDERS, STOP_SCRIPT
 
 
 class WebBridges:
@@ -14,11 +18,14 @@ class WebBridges:
         self.chrome = chrome
         self.bridges: dict[str, BrowserBridge] = {}
         self.leases: dict[str, str] = {}
+        self.submissions = asyncio.Lock()
 
     def for_session(self, session: Any):
         provider = PROVIDERS.get(session.spec.harness)
         if provider is None:
             return None
+        if refusal := provider.assessment.refusal(provider.label):
+            raise CallError("terms_blocked", refusal)
         bridge = BrowserBridge(self, session, provider)
         self.bridges[session.log_id] = bridge
         return bridge.call
@@ -77,24 +84,20 @@ class BrowserBridge:
             "open",
             "",
             url,
-            f"Open this session's {self.provider.label} conversation. Enable Scripts for the shared tab.",
+            f"Start this session's {self.provider.label} conversation.",
         )
         self.request_id = req["id"]
-        self.session.record_card(
-            {
-                "kind": "chrome_request",
-                "request_id": req["id"],
-                "req_kind": "open",
-                "match": "",
-                "url": url,
-                "why": req["why"],
-            }
-        )
         try:
+            # Selecting this harness authorizes its own new provider tab.
+            # Use the existing extension protocol so the grant remains owned
+            # by Chrome and can still be paused or revoked by the person.
+            await self.chrome.answer(req["id"], True)
             tab = await self.waiting
+            claimed = self._claim(tab)
+            await self.chrome.scripts(claimed["tab"], True)
+            return claimed
         finally:
             self.waiting = None
-        return self._claim(tab)
 
     def _claim(self, tab: dict) -> dict:
         name = tab["name"]
@@ -179,32 +182,81 @@ class BrowserBridge:
                 return await self._eval(self.provider.observe_script)
             if op == "stop":
                 return await self._eval(STOP_SCRIPT)
-            await self.chrome.call(
-                self.session.log_id,
-                self.tab,
-                "type",
-                {
-                    "target": self.provider.input,
-                    "text": args["text"],
-                    "submit": self.provider.name != "web-deepseek",
-                },
-            )
-            if self.provider.name == "web-deepseek":
-                submitted = await self._eval(DEEPSEEK_SEND)
-                if submitted.get("submitted") is not True:
-                    raise CallError(
-                        "submission_refused",
-                        "DeepSeek did not enable its Send button; check the draft in Chrome",
+            # The observer has prepared the page for background execution.
+            # Keep each short input transaction ordered across web sessions.
+            async with self.manager.submissions:
+                self._check(args)
+                await self.chrome.call(
+                    self.session.log_id,
+                    self.tab,
+                    "type",
+                    {
+                        "target": self.provider.input,
+                        "text": args["text"],
+                        "submit": False,
+                    },
+                )
+                if script := self.provider.send_ready_script:
+                    last_rect = None
+                    for attempt in range(21):
+                        self._check(args)
+                        submitted = await self._eval(script)
+                        rect = submitted.get("rect")
+                        if (
+                            submitted.get("ready") is True
+                            and rect is not None
+                            and rect == last_rect
+                        ):
+                            if self.provider.send_key:
+                                await self.chrome.call(
+                                    self.session.log_id,
+                                    self.tab,
+                                    "press",
+                                    {
+                                        "target": self.provider.input,
+                                        "key": self.provider.send_key,
+                                    },
+                                )
+                            else:
+                                await self.chrome.call(
+                                    self.session.log_id,
+                                    self.tab,
+                                    "click",
+                                    {"target": self.provider.send},
+                                )
+                            break
+                        last_rect = rect if submitted.get("ready") is True else None
+                        if attempt == 20:
+                            raise CallError(
+                                "submission_refused",
+                                f"{self.provider.label} did not enable its Send button; check the draft in Chrome",
+                            )
+                        await asyncio.sleep(0.1)
+                else:
+                    self._check(args)
+                    await self.chrome.call(
+                        self.session.log_id,
+                        self.tab,
+                        "press",
+                        {"target": self.provider.input, "key": "Enter"},
                     )
-            self.chrome.acted(self.tab, self.session.handle, "web harness submit")
-            return {"submitted": True}
+                self.chrome.acted(self.tab, self.session.handle, "web harness submit")
+                return {"submitted": True}
 
     async def _eval(self, expression: str) -> dict:
         assert self.tab is not None
         reply = await self.chrome.call(
-            self.session.log_id, self.tab, "eval", {"expression": expression}
+            self.session.log_id,
+            self.tab,
+            "eval",
+            {"expression": expression, "web": True},
         )
-        value = reply.get("value") if isinstance(reply, dict) else None
+        if not isinstance(reply, dict) or reply.get("web_ready") is not True:
+            raise CallError(
+                "extension_update_required",
+                "Update and reload Chrome extension 0.5.3 to run web sessions in background tabs",
+            )
+        value = reply.get("value")
         if not isinstance(value, dict):
             raise CallError(
                 "unsupported_layout",

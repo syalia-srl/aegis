@@ -96,6 +96,7 @@ The buttons of the session panel and the menus of a tab or a card.
 | `g-latest` | Jump to the latest; download | the transcript, a file's menu |
 | `g-fold` | Fold the transcript | the navigator |
 | `g-sparkle` | A recap of the session | the transcript, the navigator |
+| `g-pin` | A message pinned above the reading area | the transcript |
 | `g-caret-r` | Shut: a folder, a run of steps, a prompt | the transcript, the Files tree, workflows |
 | `g-caret-d` | Open: a folder, a run of steps, a prompt | the transcript, the Files tree, workflows, the tab overflow |
 | `g-left` | Previous file or page | a file card, the viewer, a browser pane |
@@ -106,6 +107,7 @@ The buttons of the session panel and the menus of a tab or a card.
 | `g-fleet` | Fleet | the menu on a phone |
 | `g-bell` | Notifications | the top bar |
 | `g-gear` | Settings | the top bar |
+| `g-models` | Models: browse models and build agents | the top bar and the menu on a phone |
 | `g-clock` | Schedules; a step's deadline | the top bar, workflows |
 | `g-knowledge` | Knowledge: your skills and memories | the top bar |
 | `g-usage` | Usage: what the work cost | the top bar |

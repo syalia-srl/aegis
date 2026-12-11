@@ -20,10 +20,14 @@ as the existing shell CLI contract; it is not an extra sandbox boundary.
 No secret goes on argv or into output.
 
 Register a quota provider whose read_token callback returns a probe executable,
-not an OAuth token. Detect the file-backed ChatGPT login and account locally;
-ask Codex's authenticated app-server for rate limits without opening a thread
-or starting inference. Reuse the existing process lifecycle and quota cache,
-backoff, failure and projection machinery. Follow the configured network exit.
+not an OAuth token. Ask Codex's authenticated app-server who is signed in with
+`account/read` (`refreshToken: false`) and then for rate limits with
+`account/rateLimits/read`, without opening a thread or starting inference. No
+local credential or account file is read. The reported email is the account
+identity used for the wire hash and the shared-cache binding; a null email
+leaves it unknown, and an unknown identity adopts no cached reading. Reuse the
+existing process lifecycle and quota cache, backoff, failure and projection
+machinery. Follow the configured network exit.
 
 Use the codex bucket from rateLimitsByLimitId when available, otherwise the
 backward-compatible rateLimits view. Map windows by actual duration, not slot:
@@ -37,6 +41,9 @@ per-model bucket display are follow-up work; the help makes these limits explici
 Regression tests exercise a real aegis MCP endpoint from the fake Codex shell,
 with token variables removed; they check caller identity, private file modes
 and deletion. Quota tests drive the actual Codex process adapter with its fake
-JSON-RPC peer and assert the wire snapshot and lack of thread/model requests.
-Real Codex live tests cover the shell policy and authenticated quota. A fresh
-server and browser verify the quota display at desktop and phone widths.
+JSON-RPC peer and assert the wire snapshot, the `account/read` identity, the
+lack of thread/model requests, and that a canary credential file is never
+opened. API-key, unknown-email and account-change cases run through the real
+`Quota` entry point. Real Codex live tests cover the shell policy and
+authenticated quota. A fresh server and browser verify the quota display at
+desktop and phone widths.

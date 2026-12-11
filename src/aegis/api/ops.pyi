@@ -17,14 +17,31 @@ class Ops:
     def artifact(self) -> _artifact: ...
     @property
     def attachment(self) -> _attachment: ...
+    async def attest(
+        self,
+        *,
+        alias: str,
+        cwd: str | None = ...,
+        ref: str | None = ...,
+        pr: int | None = ...,
+        tag: str | None = ...,
+        file: str | None = ...,
+        verdict: str = ...,
+        note: str | None = ...,
+        out: str | None = ...,
+        evidence: builtins.list[str] = ...,
+        timeout_s: int | None = ...,
+        expires_hours: int = ...,
+    ) -> Any:
+        """Run one alias from attest.commands at one fixed subject and sign a canonical aegis-attestation/v1 document with the server's key. Resolve --ref, --pr, --tag or --file once; run the command in a detached worktree with a whitelisted environment; record its exit, duration and output hash. Refuse before signing when the caller's agent is not on the alias, when independence is required and the journal's author is the caller's session or unknown, and when the subject moved. A failed command is still an attestation with a non-zero result. Writes --out and --out.sig."""
     @property
     def browser(self) -> _browser: ...
     @property
     def btw(self) -> _btw: ...
     @property
-    def chrome(self) -> _chrome: ...
+    def canvas(self) -> _canvas: ...
     @property
-    def claude(self) -> _claude: ...
+    def chrome(self) -> _chrome: ...
     @property
     def commands(self) -> _commands: ...
     @property
@@ -85,6 +102,21 @@ class Ops:
     def quota(self) -> _quota: ...
     @property
     def recap(self) -> _recap: ...
+    async def run(
+        self,
+        *,
+        agent: str,
+        prompt: str | None = ...,
+        cwd: str | None = ...,
+        schema: str | None = ...,
+        timeout_s: int = ...,
+        retries: int = ...,
+        permission: str | None = ...,
+        keep: bool = ...,
+        allow_self: bool = ...,
+        depth: int = ...,
+    ) -> Any:
+        """Start a fresh session of an agent, send one prompt and wait for its final message. With a schema, return one JSON object that matches it, retrying in the same session with the validation error. Returns exit 0 (valid or non-empty text), 10 (no final message), 11 (not JSON), 12 (schema violation after retries), 13 (timeout), 14 (harness or session failure), the value, the session, the agent, the model, the duration and the schema's SHA-256. The session closes when the run ends, success or failure, unless keep is true. A run refused before it starts (a bad parameter, the agent outside the caller's scope, a closed quota) raises instead, and the CLI exits 15. A run inside a run stops at depth 3 (AEGIS_RUN_DEPTH); an agent cannot run itself unless allow_self is true."""
     @property
     def schedule(self) -> _schedule: ...
     @property
@@ -142,7 +174,7 @@ class _artifact:
     async def create(
         self, *, title: str, caption: str | None = ..., state: Any = ...
     ) -> Any:
-        """Start an interactive page for the person: a decision to make, values to tune, a form, a visualization to play with. Writes a working skeleton and returns its path and text; edit that file with your Edit tool, then artifact_send. The page talks to aegis through `window.aegis`: `aegis.ready((state, theme) => ...)` runs once the host has handed over the state and the theme's CSS variables; `aegis.state(obj)` keeps state silently for you to artifact_read; `aegis.emit(name, obj)` wakes you and leaves the page live; `aegis.submit(obj, label)` wakes you with the answer and closes the page, the card collapsing to `label`; `aegis.onState(fn)` hears your artifact_update; `aegis.onStatus(fn)` hears `{status, refused}`, where `refused` is `{code, message}` when the server refused the last submit (the card shows the person the message), also on `<html data-refused>`; `aegis.dictate(field, fn)` inside a click dictates into a textarea, `fn` hearing loading, listening, finishing and idle; `aegis.upload(file, onProgress)` puts a file of up to 100 MB in your inbox, wakes you with its path and resolves to `{name, path, mime, size}` (help_read artifacts, "Take dictation or a file"). Answers reach you as a user turn headed `> from artifact:<id> · submit|<event>|upload|error · …` with the JSON in a code block. Rules the checks cannot catch: an event name is one word, `[a-z][a-z0-9_-]{0,31}`, never `submit`, `error`, `close` or `upload`; state, event data and the submit's data are at most 64 KB each; at most 20 emits a minute; a submit's label is one line of at most 140 characters. Keep the skeleton's script tag and stylesheet link, or drop the stylesheet for your own look."""
+        """Create a draft HTML component for a collaborative Canvas. Writes a working skeleton and returns its path and text. Edit the file, then call artifact_send. The host provides Markdown, annotations and Send to Agent. Use window.aegis.ready(fn) to receive component state and theme, aegis.state(value) to persist controls silently, and aegis.onState(fn) to receive updates. The host sends human messages after a deliberate gesture. Use file_send for final presentations."""
     async def emit(
         self,
         *,
@@ -167,10 +199,14 @@ class _artifact:
         stack: str = ...,
     ) -> Any:
         """artifact.probed"""
-    async def read(self, *, id: str) -> Any:
-        """The page's status (draft, live, submitted, closed), its latest state, its last 20 events, the submit's data and label, and `errors`: how many script errors aegis heard after the first, which woke you and was the only one to (a browser forwards a frame's first error only, so a loop in one frame counts once at most). Wakes nobody."""
-    async def send(self, *, id: str, dock: str | None = ...) -> Any:
-        """Land the draft in your transcript. The page is checked and, when the person's browser has this transcript open, run hidden there first: a page that throws is refused with `page_error` and the message, and nothing is shown, so edit the draft and send again. `started` is true when the page ran, null when it landed untried (a script error then reaches your inbox when someone opens it). `watching` says why: false when no browser had your transcript on screen (the person will see the card when they open your tab), true when one had it but did not answer within 3 s. Only then write your message, which may refer to the card above it, and end the turn with turn_end(needs_you) when the page asks something. With dock, the page also opens beside the transcript."""
+    async def read(
+        self, *, id: str, since: int = ..., through: int | None = ...
+    ) -> Any:
+        """Read an artifact and its Canvas document, revision, component state and attributed edits. Pass since for operations after a known revision and through for the snapshot at a captured revision. Historical artifacts return their original state and events."""
+    async def send(
+        self, *, id: str, markdown: str = ..., dock: str | None = ...
+    ) -> Any:
+        """Open a collaborative Canvas in the transcript. Pass markdown to seed the document, and dock to place it beside the transcript. A watching browser probes the sandboxed component before it lands. A page that throws is refused with page_error. A result with started null landed without a completed probe."""
     async def state(self, *, log_id: str, artifact_id: str, state: Any = ...) -> Any:
         """artifact.state"""
     async def submit(
@@ -187,11 +223,13 @@ class _artifact:
         self,
         *,
         id: str,
+        revision: int | None = ...,
+        edit: dict[str, Any] | None = ...,
         state: Any = ...,
         caption: str | None = ...,
         resend: bool = ...,
     ) -> Any:
-        """Change a live page: push `state` into it, change its caption, or with `resend` snapshot the edited draft again and swap the page (the state carries over unless `state` is also given)."""
+        """Apply a scoped edit to a Canvas at a known revision. Text offsets are Unicode code points. A stale overlapping change reports a conflict. Component state accepts an optional path into the value. A caption change or renderer resend keeps the Canvas document."""
     async def upload(self, *, log_id: str, artifact_id: str, upload_id: str) -> Any:
         """Move a file the page uploaded (attachment.begin and .put) into the session's inbox and wake the agent with its path. It counts as an event, and the count comes first, so a refused file stays staged and reaches nobody. The page gets the record, for the person to see."""
 
@@ -297,6 +335,32 @@ class _btw:
     async def cancel(self, *, log_id: str, id: str) -> Any:
         """Cancel a running side note; its block keeps the question, folded."""
 
+class _canvas:
+    async def edit(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        since: int = ...,
+        nonce: str,
+        edit: dict[str, Any],
+    ) -> Any:
+        """canvas.edit"""
+    async def read(self, *, log_id: str, artifact_id: str, since: int = ...) -> Any:
+        """canvas.read"""
+    async def send(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        since: int = ...,
+        nonce: str,
+        revision: int,
+        attachments: builtins.list[str] = ...,
+        untested: Literal["once", "always"] | None = ...,
+    ) -> Any:
+        """canvas.send"""
+
 class _chrome:
     async def answer(self, *, request: str, give: bool) -> Any:
         """Give or refuse an agent's request for a tab, from its card."""
@@ -314,10 +378,6 @@ class _chrome:
         """The CSS variables of the theme the person picked, for the extension's popup."""
     async def unpair(self, *, id: str) -> Any:
         """Forget a paired browser: its token stops working and its socket closes."""
-
-class _claude:
-    async def token(self, *, log_id: str, id: str, secret: str) -> Any:
-        """The sign-in card's paste-a-token field (signin/core.py): check a setup-token, keep it, restart the sessions that failed to sign in."""
 
 class _commands:
     async def list(self, *, log_id: str) -> Any:
@@ -401,6 +461,14 @@ class _fs:
         """Every listed file under the root with its mtime in ms, newest first."""
     async def list(self, *, dir: str = ..., ignored: bool = ...) -> Any:
         """One folder's entries, folders first, each alphabetical; ignored ones only when asked for, except a folder holding a repository."""
+    async def lock(
+        self,
+        *,
+        path: str,
+        action: Literal["status", "lock", "unlock"],
+        cwd: str | None = ...,
+    ) -> Any:
+        """Read or change the file's repository pin."""
     async def mkdir(self, *, path: str) -> Any:
         """Create a folder; refuses a name that exists."""
     async def move(self, *, path: str, to: str) -> Any:
@@ -526,8 +594,20 @@ class _knowledge:
         """knowledge.card.undo"""
     async def card_unimport(self, *, log_id: str, id: str, name: str) -> Any:
         """Undo one item of an import card: its import commit is reverted, so it leaves aegis. Its original is wherever it then was."""
-    async def get(self, *, name: str) -> Any:
-        """One item for the view: its file's whole text, the stamp an edit sends back, and a skill's files."""
+    async def catalog(
+        self,
+        *,
+        log_id: str | None = ...,
+        entry_id: str | None = ...,
+        expected_revision: str | None = ...,
+        query: str | None = ...,
+        limit: int = ...,
+        source_id: str | None = ...,
+        kind: Literal["all", "skill", "memory", "flagged"] = ...,
+    ) -> Any:
+        """Search or list visible knowledge entries, or read one by qualified ID. For an agent's own worktree, omit log_id."""
+    async def get(self, *, name: str | None = ..., entry_id: str | None = ...) -> Any:
+        """Read a personal knowledge item by ID or name, with its edit stamp."""
     async def history(self, *, name: str) -> Any:
         """The commits that changed an item, newest first, a deleted one's included."""
     async def import_(
@@ -558,6 +638,20 @@ class _knowledge:
         duplicates: bool = ...,
     ) -> Any:
         """How your skills and memories are used: per item, how often it was hinted, read, invoked or run, when it was last used, and its flags (expired, or stale:<path> for a quoted path that is gone). unused_days keeps only the items not used in that many days, flag only the items with that flag. never_recalled marks an item hinted at least 10 times and never read or invoked. duplicates adds the pairs of likely duplicates (checks.duplicates), each pair once."""
+    async def synthesize(
+        self, *, log_id: str | None = ..., task: str, context: str = ...
+    ) -> Any:
+        """Start a read-only Knowledge worker for a task. The queue result has steps, citations, contradictions, gaps and limits. Open a citation with knowledge_catalog and its entry_id and expected_revision. Use task_cancel to stop the worker."""
+    async def worktree_read(
+        self,
+        *,
+        log_id: str,
+        entry_id: str | None = ...,
+        relative_path: str | None = ...,
+    ) -> Any:
+        """Read a know-how document in a session's Git worktree, by ID or path."""
+    async def write(self, *, entry_id: str, expected_revision: str, text: str) -> Any:
+        """Edit an existing workspace page chosen by its catalog ID. Follow the person's destination, or infer it from their conversation, audience, existing entries and repo conventions. Ask when the choice changes who can use the entry and both destinations remain plausible. Pass the revision you read and report the returned path. Use memory_save for personal reminders. Follow the repo's review flow for its files."""
 
 class _layout:
     async def dock(self, *, log_id: str, pane: str, where: str) -> Any:
@@ -599,19 +693,30 @@ class _memory:
         """Delete a memory that is no longer true. The deletion is kept in the store's history: deleting an approved memory puts a card in your transcript that lets the person undo it, and the Knowledge view restores it from its history."""
     async def read(self, *, names: builtins.list[str]) -> Any:
         """Read one or more memories in full, by name: the ones the hint on your message names, or memory_search's hits."""
+    async def remind(
+        self,
+        *,
+        name: str,
+        description: str,
+        body: str,
+        expires: str,
+        expected_revision: str | None = ...,
+    ) -> Any:
+        """Save a private expiring reminder when the person says "remind me" or asks you to keep something for them through a date. Use the date as expires. Report the saved path. A request in the person's turn saves with Undo. A new reminder from a worker or wake stays proposed."""
     async def save(
         self,
         *,
         name: str,
         description: str,
         body: str,
+        expected_revision: str | None = ...,
         type: Literal["user", "feedback", "project", "reference"] = ...,
         lifetime: Literal["permanent", "temporary"] = ...,
         expires: str | None = ...,
         paths: builtins.list[str] = ...,
         asked: bool = ...,
     ) -> Any:
-        """Save a memory: one fact that later sessions should know, such as who the person is, how they want you to work, or where something runs. Saving an existing name replaces that memory. Set asked: true when the person's message that began this turn asked you to remember it; it is then saved at once, with a card that lets them undo it. Otherwise a new memory is proposed: a card in your transcript asks the person to approve it, and it is not hinted until then; a change to an approved one applies at once, and its card lets the person undo it."""
+        """Save a personal memory. Use memory_remind for a reminder the person directly requests through a date. For a revision-checked memory save, use null for a new memory or the current catalog revision for an update. Report the returned path."""
     async def search(self, *, query: str, limit: int = ...) -> Any:
         """Search your memories (facts about the person, their projects and how they want you to work) with your own words. Returns the best names with their description, score, status and flags; read one with memory_read. Proposed and expired memories are included and marked."""
 
@@ -934,6 +1039,8 @@ class _session:
         nonce: str | None = ...,
         untested: Literal["once", "always"] | None = ...,
         dictated: bool = ...,
+        realtime: dict[str, Any] | None = ...,
+        canvas: bool = ...,
     ) -> Any:
         """session.send"""
     async def spawn(
@@ -1035,7 +1142,7 @@ class _table:
         dock: str | None = ...,
         submit_label: str = ...,
     ) -> Any:
-        """Land a built-in interactive table for the person. Pass columns and rows, or a Markdown/HTML table; they get filter, search and sort. Omit edit (or pass false) for a view-only table; pass true or an object to let them edit cells and/or add or remove rows and columns as you allow. Done submits {columns, rows} and collapses the card. Returns the same shape as artifact_send (id, url, started, watching); use artifact_read / artifact_update / artifact_close on the id. With dock, the page also opens beside the transcript."""
+        """Land a built-in interactive table for the person. Pass columns and rows, or a Markdown/HTML table; they get filter, search and sort. Omit edit (or pass false) for a view-only table; pass true or an object to let them edit cells and/or add or remove rows and columns as you allow. The Canvas toolbar sends Markdown and table changes. Returns the same shape as artifact_send (id, url, started, watching); use artifact_read / artifact_update / artifact_close on the id. With dock, the page also opens beside the transcript."""
 
 class _task:
     async def cancel(self, *, task_id: str) -> Any:
@@ -1164,6 +1271,14 @@ class _workflow:
         """Give an early output while your node keeps working, as a workflow node: a step waiting on it starts now. Each name once. Your first message names the outputs other steps wait on."""
     async def read(self, *, id: str) -> Any:
         """A saved workflow for Settings → Workflows: its file's text, to export, and its steps as the card draws them. A person's: an agent reads the file itself."""
+    async def recap_close(self, *, run: str, view: str) -> Any:
+        """A card left the viewport or its tab: the last one drops what was queued for the run."""
+    async def recap_open(self, *, run: str) -> Any:
+        """An expanded workflow card is visible: its recap, or the one already saved, marked updating while a call runs."""
+    async def recap_refresh(self, *, run: str, view: str) -> Any:
+        """A visible card's run changed: share the call in flight, or answer the newest state once."""
+    async def recap_reload(self, *, run: str) -> Any:
+        """A person asked the card to regenerate its recap now: a fresh call even when the saved text answers the same state, and the old text stays visible until the new one lands."""
     async def reject(self, *, run: str) -> Any:
         """workflow.reject"""
     async def result(self, *, value: Any, summary: str, node: str | None = ...) -> Any:

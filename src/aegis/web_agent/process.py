@@ -42,7 +42,10 @@ All children in its process group end when the command returns; do not leave bac
 Other code blocks are examples. Do not simulate tool output or execution.
 Discover a tool with `aegis tools TOOL`; invoke it with `aegis call TOOL key=value`.
 Arguments follow normal Bash quoting. Keep credentials out of commands and output.
-Use Aegis tools for plans, delegation, files and attention state.
+Use `aegis call help_search query="..."` to learn unfamiliar Aegis features.
+Answer the task directly. Use local tools only when the task needs them.
+You may use `aegis call` to enqueue work or retrieve results when requested.
+Your final response ends the turn automatically; do not call turn_end.
 When a command is refused, adapt to the refusal; do not bypass it.
 Working directory: {cwd}
 Permission: {permission}
@@ -172,8 +175,13 @@ class WebProcess:
 
     async def _observe(self) -> dict:
         expected = self.ledger.data.get("conversation", {})
+        blank_reads = 0
         while True:
             page = await self._bridge("observe", {"url": expected.get("url")})
+            if page.get("url") in ("", "about:blank") and blank_reads < 5:
+                blank_reads += 1
+                await asyncio.sleep(POLL_S)
+                continue
             if not page.get("intervention"):
                 break
             await self._state("needs_you", str(page["intervention"]))
@@ -195,7 +203,7 @@ class WebProcess:
             self.ledger.update(conversation={**expected, "url": conversation})
         known = self.ledger.data.get("observed", {})
         ids = [m["id"] for m in page["messages"]]
-        if set(known) - set(ids):
+        if not page.get("partial_history") and set(known) - set(ids):
             raise RecoveryError(
                 "Previously observed answers disappeared; reconcile the source conversation before continuing"
             )
@@ -240,14 +248,9 @@ class WebProcess:
         self.ledger.update(observed=observed, messages=messages)
 
     def _prime(self) -> str:
-        sections = [self.context.system_prompt or ""]
-        for directory in reversed((self.context.cwd, *self.context.cwd.parents)):
-            for name in ("AGENTS.md", "CLAUDE.md"):
-                path = directory / name
-                if path.is_file():
-                    sections.append(f"Instructions from {path}:\n{path.read_text()}")
-        sections.append(BRIEF.format(cwd=self.context.cwd, permission=self.permission))
-        return "\n\n".join(part for part in sections if part)
+        # Web sidekicks discover context on demand instead of inheriting the
+        # coding-agent primer and every ancestor instruction file.
+        return BRIEF.format(cwd=self.context.cwd, permission=self.permission)
 
     async def _prepare(self) -> None:
         if uncertain := self.ledger.uncertain():

@@ -46,17 +46,29 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
-from . import launch
+from . import launch, oneshot
 from .skill_mcp import SkillToolError, stop_group
-from .knowledge import checks, history, importer
-from .knowledge.items import Item, check_name, dump, parse_memory, parse_skill
+from .knowledge import checks, history, importer, synthesis
+from .knowledge.items import (
+    Item,
+    check_name,
+    dump,
+    parse_memory,
+    parse_skill,
+    source_id,
+)
+from .knowledge.sources import Entry, Source, current_revision, stale, write_page
+from .journal.paths import place
 from .monitors import iso_now
-from .ops import Caller, OpError
+from .ops import Caller, OpError, Principal
+from .scopes import check_name as check_scope_name
 
 if TYPE_CHECKING:
     from .app import App
+    from .queues import Task
+    from .session import SpawnSpec
 
 log = logging.getLogger("aegis.knowledge")
 
@@ -88,7 +100,7 @@ class ReadMemories(_Strict):
     )
 
 
-class SaveMemory(_Strict):
+class MemoryText(_Strict):
     name: str = Field(
         description="Lowercase letters, digits, - and _, such as 'deploy-host'. "
         "Saving an existing memory's name replaces it."
@@ -104,13 +116,23 @@ class SaveMemory(_Strict):
         description="The fact in Markdown. For feedback or a project, add "
         "**Why:** and **How to apply:** lines. Link another item as [[name]].",
     )
+
+
+class SaveMemory(MemoryText):
+    expected_revision: str | None = Field(
+        None,
+        description="Always include this field when choosing where to save a memory. "
+        "Pass an explicit JSON null for a new memory, or its current revision "
+        "from knowledge_catalog for an existing one. This also returns the saved path.",
+    )
     type: Literal["user", "feedback", "project", "reference"] = Field(
         "reference",
         description="user: who the person is; feedback: how they want you to "
         "work; project: ongoing work or a constraint; reference: a pointer.",
     )
     lifetime: Literal["permanent", "temporary"] = Field(
-        "permanent", description="temporary needs expires."
+        "permanent",
+        description="Use temporary when a request gives an end date. Set expires to that date.",
     )
     expires: date | None = Field(
         None, description="The day a temporary memory stops being true."
@@ -122,9 +144,17 @@ class SaveMemory(_Strict):
     )
     asked: bool = Field(
         False,
-        description="true when the person asked you to remember this "
-        "(/remember, 'remember that ...'). It counts only in a turn that began "
-        "with the person's own message.",
+        description="Set true explicitly for a person's direct request, including "
+        "'please save a reminder', 'remind me', and /remember. Leave false only "
+        "for your own initiative. The original turn must be the person's.",
+    )
+
+
+class RemindMemory(MemoryText):
+    expires: date = Field(description="The date this personal reminder expires.")
+    expected_revision: str | None = Field(
+        None,
+        description="Omit for a new reminder. For an update, pass its current catalog revision.",
     )
 
 
@@ -372,8 +402,9 @@ def remember_turn(text: str, now: str) -> tuple[str, str]:
         f"The person typed: /remember {text}\n\n"
         "Save this as one memory with memory_save and asked: true. Choose a "
         "short name, a one-line description and the type; make it temporary "
-        "with expires when it names a date or an event that will pass. Then "
-        "say in one line what you saved.",
+        "with expires when it names a date or an event that will pass. Pass "
+        "expected_revision=null for a new memory, or read its revision first. "
+        "Then say in one line what you saved and its path.",
     )
 
 
@@ -453,6 +484,58 @@ class ItemRef(_Strict):
     name: str
 
 
+class ReadItem(_Strict):
+    name: str | None = None
+    entry_id: str | None = None
+
+
+class ReadWorktreeItem(_Strict):
+    log_id: str = Field(min_length=1)
+    entry_id: str | None = None
+    relative_path: str | None = None
+
+
+class CatalogItems(_Strict):
+    log_id: str | None = Field(
+        None,
+        description="Session whose worktree supplies sources. Agents default to their own.",
+    )
+    entry_id: str | None = Field(
+        None, description="Read one entry by ID; omit to list or search entries."
+    )
+
+    expected_revision: str | None = Field(
+        None,
+        pattern=r"^[0-9a-f]{64}$",
+        description="Require this revision when reading by ID.",
+    )
+    query: str | None = Field(None, description="Search visible entries with BM25.")
+    limit: int = Field(20, ge=1, le=100, description="Maximum number of search hits.")
+    source_id: str | None = Field(None, description="Filter results by source ID.")
+    kind: Literal["all", "skill", "memory", "flagged"] = Field(
+        "all", description="Filter results by kind or personal flags."
+    )
+
+
+class Synthesize(_Strict):
+    log_id: str | None = Field(
+        None, description="Browser session context. Agents use their own."
+    )
+    task: str = Field(min_length=1, max_length=2000)
+    context: str = Field("", max_length=4000)
+
+
+class WritePage(_Strict):
+    entry_id: str = Field(
+        min_length=1,
+        description="The selected workspace entry ID from knowledge_catalog.",
+    )
+    expected_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    text: str = Field(
+        min_length=1, description="Complete Markdown page, including any front matter."
+    )
+
+
 class PutItem(_Strict):
     name: str
     text: str = Field(min_length=1)
@@ -462,13 +545,6 @@ class PutItem(_Strict):
 class RestoreItem(_Strict):
     name: str
     sha: str = Field(pattern=r"^[0-9a-f]{7,40}$")
-
-
-def stamp_of(it: Item) -> str:
-    """What the view's edit was opened on: the item's own file, as bytes.
-    Blocking: reads it."""
-    assert it.path is not None
-    return hashlib.sha256(it.path.read_bytes()).hexdigest()
 
 
 def register_knowledge_ops(app: App) -> None:
@@ -607,7 +683,7 @@ def register_knowledge_ops(app: App) -> None:
         items = [memory(owner, n) for n in p.names]
         session = caller.log_id or ""
         for it in items:
-            rank = kn.read_rank(session, it.name)
+            rank = kn.read_rank(session, it.id)
             kn.usage.add(
                 owner,
                 session,
@@ -620,15 +696,15 @@ def register_knowledge_ops(app: App) -> None:
 
     @r.op("memory.save", SaveMemory, agent=True)
     async def memory_save(p: SaveMemory, caller):
-        """Save a memory: one fact that later sessions should know, such as
-        who the person is, how they want you to work, or where something
-        runs. Saving an existing name replaces that memory. Set asked: true
-        when the person's message that began this turn asked you to remember
-        it; it is then saved at once, with a card that lets them undo it.
-        Otherwise a new memory is
-        proposed: a card in your transcript asks the person to approve it,
-        and it is not hinted until then; a change to an approved one applies
-        at once, and its card lets the person undo it."""
+        """Save a personal memory. Use memory_remind for a reminder the
+        person directly requests through a date. For a revision-checked
+        memory save, use null for a new memory or the current catalog revision
+        for an update. Report the returned path.
+
+        An explicit request in a person's turn saves with Undo. A new memory
+        saved on the agent's initiative is proposed for approval. An update
+        to an approved memory takes effect with Undo.
+        """
         owner = principal(caller)
         check_name(p.name)
         if p.lifetime == "temporary" and p.expires is None:
@@ -656,18 +732,42 @@ def register_knowledge_ops(app: App) -> None:
         }
         meta = {k: v for k, v in meta.items() if v is not None}
         it = Item("memory", p.name, p.description.strip(), p.body.rstrip() + "\n", meta)
-        sha = await kn.store.save(owner, it, author(caller))
+
+        def expect(current: Item | None) -> None:
+            revision = current.revision if current is not None else None
+            if revision != p.expected_revision:
+                raise stale(revision)
+
+        sha = await kn.store.save(
+            owner,
+            it,
+            author(caller),
+            expect=expect if "expected_revision" in p.model_fields_set else None,
+        )
         await kn.refresh(owner)  # the next send's hint sees it
         kn.usage.add(owner, caller.log_id or "", "memory", p.name, "saved")
         card = await after_save(caller, owner, asked, held, p.name, sha)
         out = saved_answer(p.name, status, card, p.asked and not asked)
         if (now := kn.store.get(owner, p.name)) is not None:
+            if "expected_revision" in p.model_fields_set:
+                out.update(id=now.id, path=str(now.path), revision=now.revision)
             # Its paths are looked for in the background: a hung or failing
             # read must not hold or fail a save that has committed.
             app.knowledge_check_soon(owner, [now])
             if now.expired():
                 out["flags"] = ["expired"]
         return out
+
+    @r.op("memory.remind", RemindMemory, agent=True)
+    async def memory_remind(p: RemindMemory, caller):
+        """Save a private expiring reminder when the person says "remind me"
+        or asks you to keep something for them through a date. Use the date
+        as expires. Report the saved path. A request in the person's turn
+        saves with Undo. A new reminder from a worker or wake stays proposed."""
+        return await memory_save(
+            SaveMemory(**p.model_dump(), lifetime="temporary", type="user", asked=True),
+            caller,
+        )
 
     @r.op("memory.delete", DeleteMemory, agent=True)
     async def memory_delete(p: DeleteMemory, caller):
@@ -804,7 +904,7 @@ def register_knowledge_ops(app: App) -> None:
                     "base64": base64.b64encode(data).decode("ascii"),
                 }
         session = caller.log_id or ""
-        rank = kn.read_rank(session, it.name)
+        rank = kn.read_rank(session, it.id)
         kn.usage.add(
             owner, session, "skill", it.name, "read", f"rank={rank}" if rank else None
         )
@@ -1407,7 +1507,7 @@ def register_knowledge_ops(app: App) -> None:
         for it in items:
             if p.kind and it.kind != p.kind:
                 continue
-            u = used.get(it.name, {})
+            u = used.get(it.id, {})
             last = u.get("last_used")
             if cutoff is not None and last is not None and last >= cutoff:
                 continue
@@ -1425,6 +1525,7 @@ def register_knowledge_ops(app: App) -> None:
             out.append(
                 {
                     "kind": it.kind,
+                    "id": it.id,
                     "name": it.name,
                     "description": it.description,
                     "status": it.status,
@@ -1446,16 +1547,36 @@ def register_knowledge_ops(app: App) -> None:
     # The Knowledge view's ops: a person's, never an agent's, on the caller's
     # own store, an admin's included.
 
-    def row(owner: str, it: Item, used: dict) -> dict:
-        u = used.get(it.name, {})
+    def entry_fields(it: Item) -> dict:
         return {
-            "kind": it.kind,
+            "id": it.id,
+            "source_id": it.source_id,
+            "relative_path": it.relative_path,
+            "title": it.title,
+            "format": it.format,
+            "scope": it.scope,
+            "paths": it.paths,
+            "revision": it.revision,
+            "lifetime": it.lifetime,
+            "expires": expiry.isoformat() if (expiry := it.expires) else None,
             "name": it.name,
             "description": it.description,
             "status": it.status,
-            "flags": kn.flags_of(owner, it.name, it.expired()),
+        }
+
+    def counters(it: Item, used: dict) -> dict:
+        u = used.get(it.id, {})
+        return {
             "last_used": u.get("last_used"),
             "reads": u.get("read", 0) + u.get("invoked", 0),
+        }
+
+    def row(owner: str, it: Item, used: dict) -> dict:
+        return {
+            **entry_fields(it),
+            "kind": it.kind,
+            "flags": kn.flags_of(owner, it.name, it.expired()),
+            **counters(it, used),
         }
 
     @r.op("knowledge.setting", Setting)
@@ -1507,26 +1628,481 @@ def register_knowledge_ops(app: App) -> None:
             raise OpError("not_found", f"no item named {name!r}")
         return it
 
-    @r.op("knowledge.get", ItemRef, access="read")
-    async def knowledge_get(p: ItemRef, caller):
-        """One item for the view: its file's whole text, the stamp an edit
-        sends back, and a skill's files."""
+    @r.op("knowledge.get", ReadItem, access="read")
+    async def knowledge_get(p: ReadItem, caller):
+        """Read a personal knowledge item by ID or name, with its edit stamp."""
         owner = principal(caller)
-
-        def read():
-            it = held_item(owner, p.name)
-            data = it.path.read_bytes() if it.path else b""
-            files = kn.store.files(owner, it.name) if it.kind == "skill" else []
-            return it, data, files
-
-        it, data, files = await asyncio.to_thread(read)
+        if (p.name is None) == (p.entry_id is None):
+            raise OpError("bad_params", "supply exactly one of name or entry_id")
+        result = await kn.read(owner, name=p.name, entry_id=p.entry_id)
+        if result is None:
+            ref = p.entry_id if p.entry_id is not None else p.name
+            raise OpError("not_found", f"no item matching {ref!r}")
+        it, text = result
+        files = (
+            await asyncio.to_thread(kn.store.entry_files, it)
+            if it.kind == "skill"
+            else []
+        )
         used = await asyncio.to_thread(kn.usage.summary, owner)
         return {
             **row(owner, it, used),
-            "text": data.decode("utf-8"),
-            "stamp": hashlib.sha256(data).hexdigest(),
+            "body": it.body,
+            "text": text,
+            "stamp": it.revision,
             "files": files,
         }
+
+    async def source_context(ref: str, caller):
+        log_id = app.session_of("session", ref)
+        session = app.view_of(log_id) if log_id else None
+        who = app.who(caller).who
+        if session is None or not app.policy.can(who, "read", session):
+            raise OpError("no_session", f"no session {ref!r}")
+        _, _, top = await asyncio.to_thread(place, session.cwd)
+        return who, session, Path(top) if top else None
+
+    async def catalog_sources(who, session, top: Path | None) -> list[Source]:
+        private, configured = await app.knowledge_source_settings()
+        if top is not None:
+            configured.insert(
+                0,
+                Source(
+                    top / "know-how",
+                    "know-how",
+                    worktree=top,
+                    private=private,
+                    writable=True,
+                ),
+            )
+        return list(
+            dict.fromkeys(
+                source
+                for source in configured
+                if not source.root.is_relative_to(private)
+                and app.policy.knowledge_source(who, session, source.root)
+            )
+        )
+
+    def can_write(who, session, source: Source) -> bool:
+        return source.writable and app.policy.knowledge_source_write(
+            who, session, source.root
+        )
+
+    @r.op("knowledge.write", WritePage, agent=True, local=True)
+    async def knowledge_write(p: WritePage, caller):
+        """Edit an existing workspace page chosen by its catalog ID. Follow the
+        person's destination, or infer it from their conversation, audience,
+        existing entries and repo conventions. Ask when the choice changes
+        who can use the entry and both destinations remain plausible. Pass
+        the revision you read and report the returned path. Use memory_save
+        for personal reminders. Follow the repo's review flow for its files."""
+        if not caller.log_id:
+            raise OpError("no_session", "workspace edits require a session")
+        who, session, top = await source_context(caller.log_id, caller)
+        wanted_source, _, wanted_path = p.entry_id.partition(":")
+        for source in await catalog_sources(who, session, top):
+            if source_id(source.worktree or source.root) != wanted_source:
+                continue
+            snapshot = await kn.source_snapshot(source)
+            if not app.policy.can(
+                who, "read", session
+            ) or not app.policy.knowledge_source(who, session, source.root):
+                continue
+            relative = PurePosixPath(wanted_path)
+            if source.worktree is not None:
+                if not relative.is_relative_to(
+                    source.root.relative_to(source.worktree)
+                ):
+                    continue
+                relative = relative.relative_to(
+                    source.root.relative_to(source.worktree)
+                )
+            entry = snapshot.entries.get(relative.as_posix())
+            if entry is None or entry.item.id != p.entry_id or entry.item.path is None:
+                continue
+            if not can_write(who, session, source):
+                raise OpError("forbidden", "the knowledge source is read-only")
+            try:
+                item = await asyncio.to_thread(
+                    write_page, source, entry, p.text, p.expected_revision
+                )
+            finally:
+                # A conflict can also discover a change from outside Aegis.
+                kn.sources.invalidate(entry.item.path)
+            kn.usage.add(principal(caller), caller.log_id, item.kind, item.id, "saved")
+            return {**entry_fields(item), "path": str(item.path)}
+        raise OpError("not_found", "no matching workspace page; read the catalog again")
+
+    @r.op(
+        "knowledge.catalog",
+        CatalogItems,
+        names=(("log_id", "session"),),
+        access="read",
+        agent=True,
+        read=True,
+        local=True,
+    )
+    async def knowledge_catalog(p: CatalogItems, caller):
+        """Search or list visible knowledge entries, or read one by qualified ID.
+        For an agent's own worktree, omit log_id."""
+        return await catalog(p, caller)
+
+    async def catalog(p: CatalogItems, caller, *, within: set[Source] | None = None):
+        if p.entry_id is not None and p.query is not None:
+            raise OpError("bad_params", "supply either entry_id or query")
+        if p.expected_revision is not None and p.entry_id is None:
+            raise OpError("bad_params", "expected_revision requires an entry_id")
+        owner = principal(caller)
+        configured = []
+        cwd = worktree = None
+        ref = p.log_id or caller.log_id
+        if ref:
+            who, session, top = await source_context(ref, caller)
+            cwd = session.cwd
+            worktree = str(top) if top is not None else None
+            configured = await catalog_sources(who, session, top)
+            if within is not None:
+                configured = [source for source in configured if source in within]
+
+        snapshots = await asyncio.gather(
+            *(kn.source_snapshot(source) for source in configured)
+        )
+        personal_items = await kn.items(owner)
+        personal = (
+            await kn.read(owner, entry_id=p.entry_id)
+            if p.entry_id is not None
+            else None
+        )
+        used = await asyncio.to_thread(kn.usage.summary, owner)
+        personal_files = []
+        if personal is not None and personal[0].kind == "skill":
+            personal_files = await asyncio.to_thread(kn.store.entry_files, personal[0])
+        # Recheck after obtaining the snapshots, which may have required I/O.
+        visible = []
+        if ref:
+            if not app.policy.can(who, "read", session):
+                raise OpError("no_session", f"no session {ref!r}")
+            visible = [
+                (source, snapshot)
+                for source, snapshot in zip(configured, snapshots)
+                if app.policy.knowledge_source(who, session, source.root)
+            ]
+
+        def check_access(action: str) -> None:
+            if ref and (
+                not app.policy.can(who, "read", session)
+                or any(
+                    not app.policy.knowledge_source(who, session, source.root)
+                    for source, _ in visible
+                )
+            ):
+                raise OpError(
+                    "forbidden", f"knowledge access changed; retry the {action}"
+                )
+
+        def source_row(source: Source, entry: Entry) -> dict:
+            return {
+                **entry_fields(entry.item),
+                **counters(entry.item, used),
+                "kind": "skill" if source.format == "skill" else "doc",
+                "files": list(entry.files),
+                "writable": can_write(who, session, source),
+                "root": str(source.worktree or source.root),
+            }
+
+        entries = {}
+        items = {it.id: it for it in personal_items}
+        if personal is not None:
+            items[personal[0].id] = personal[0]
+        elif p.entry_id is not None:
+            # A direct personal read can discover a deletion before the cache.
+            items.pop(p.entry_id, None)
+        errors = []
+        for source, snapshot in visible:
+            for key, error in sorted(snapshot.errors.items()):
+                errors.append({"path": str(source.root / key), "error": error})
+            for _, entry in sorted(snapshot.entries.items()):
+                it = entry.item
+                entries.setdefault(it.id, (source, entry))
+                items.setdefault(it.id, it)
+        source_roots = {
+            source_id(source.worktree or source.root): str(
+                source.worktree or source.root
+            )
+            for source, _ in visible
+        }
+        if p.entry_id is not None:
+            if personal is not None:
+                it, raw = personal
+                page = {
+                    **row(owner, it, used),
+                    "stamp": it.revision,
+                    "files": personal_files,
+                }
+            elif p.entry_id in entries:
+                source, entry = entries[p.entry_id]
+                it, raw = entry.item, entry.text
+                page = source_row(source, entry)
+            else:
+                raise OpError("not_found", "no matching knowledge entry")
+            neighbors = await kn.catalog_neighbors(list(items.values()), p.entry_id)
+            revision = it.revision
+            if p.expected_revision is not None and personal is None and it.path:
+                revision = await asyncio.to_thread(current_revision, it.path)
+            check_access("read")
+            if p.expected_revision is not None and (
+                p.expected_revision != revision or p.expected_revision != it.revision
+            ):
+                raise OpError(
+                    "revision_changed",
+                    f"the page changed; current revision: {revision or 'unavailable'}",
+                )
+            rank = kn.read_rank(caller.log_id or "", it.id)
+            kn.usage.add(
+                owner,
+                caller.log_id or "",
+                it.kind,
+                it.id,
+                "read",
+                f"rank={rank}" if rank else None,
+            )
+            return {
+                **page,
+                "body": it.body,
+                "text": raw,
+                "source_roots": source_roots,
+                **neighbors,
+            }
+
+        def result_row(it: Item) -> dict:
+            if it.id in entries:
+                return source_row(*entries[it.id])
+            return row(owner, it, used)
+
+        def includes(it: Item) -> bool:
+            if p.source_id is not None and it.source_id != p.source_id:
+                return False
+            if p.kind == "flagged":
+                return it.id not in entries and bool(
+                    it.status == "proposed" or kn.flags_of(owner, it.name, it.expired())
+                )
+            return p.kind == "all" or p.kind == it.kind
+
+        filtered = [it for it in items.values() if includes(it)]
+        search_fields = {}
+        if p.query is not None:
+            hits, total = await kn.search_catalog(
+                filtered, p.query, p.limit, cwd=cwd, worktree=worktree
+            )
+            check_access("search")
+            all_rows = [
+                {
+                    **result_row(items[hit.entry_id]),
+                    "score": hit.score,
+                    "matched_terms": hit.matched_terms,
+                    "context_match": hit.context_match,
+                    "expired": items[hit.entry_id].expired(),
+                }
+                for hit in hits
+            ]
+            search_fields["total"] = total
+        else:
+            all_rows = [result_row(item) for item in filtered]
+            all_rows.sort(
+                key=lambda x: (
+                    x["status"] != "proposed",
+                    x["kind"] != "skill",
+                    x["name"],
+                )
+            )
+        return {
+            **search_fields,
+            **(
+                {"synthesis": True}
+                if ref and synthesis.QUEUE in app.queues.queues
+                else {}
+            ),
+            "items": all_rows,
+            "sources": [
+                {
+                    "root": str(source.root),
+                    "source_id": source_id(source.worktree or source.root),
+                    "format": source.format,
+                    "scope": "workspace",
+                    "include": list(source.include),
+                    "exclude": list(source.exclude),
+                    "writable": can_write(who, session, source),
+                }
+                for source, _ in visible
+            ],
+            "errors": errors,
+            **(
+                {"personal_source_id": personal_items[0].source_id}
+                if personal_items
+                else {}
+            ),
+        }
+
+    @r.op(
+        "knowledge.synthesize",
+        Synthesize,
+        names=(("log_id", "session"),),
+        agent=True,
+        local=True,
+        work=True,
+    )
+    async def knowledge_synthesize(p: Synthesize, caller):
+        """Start a read-only Knowledge worker for a task. The queue result
+        has steps, citations, contradictions, gaps and limits. Open a citation
+        with knowledge_catalog and its entry_id and expected_revision. Use
+        task_cancel to stop the worker."""
+        ref = caller.log_id if caller.is_agent else p.log_id
+        if not ref or (caller.is_agent and p.log_id not in (None, ref)):
+            raise OpError("bad_params", "choose your own session context")
+        if caller.is_agent and ref in app.sessions.sessions:
+            check_scope_name(
+                app.sessions.sessions[ref].spec.scope, "queues", synthesis.QUEUE
+            )
+        _, session, _ = await source_context(ref, caller)
+        owner = principal(caller)
+        if session.owner != owner:
+            raise OpError("forbidden", "choose a session you own")
+        queue = app.queues.queues.get(synthesis.QUEUE)
+        if queue is None or "error" in queue:
+            raise OpError(
+                "synthesis_off",
+                "configure the knowledge-synthesis queue with a Claude Code agent",
+            )
+        task = p.task.strip()
+        if not task:
+            raise OpError("bad_params", "supply a task")
+        warning = app.queues.admit(
+            synthesis.QUEUE, session.log_id, str(session.cwd), owner
+        )
+        queued = await app.queues.enqueue(
+            synthesis.QUEUE,
+            json.dumps({"task": task, "context": p.context}),
+            caller.is_agent,
+            session.log_id,
+            str(session.cwd),
+            owner=owner,
+            synthesis=True,
+        )
+        out = {
+            "task_id": queued.id,
+            "status": queued.status,
+            "position": app.queues.position(queued),
+        }
+        return out | (
+            {"warning": warning} if warning and queued.status == "pending" else {}
+        )
+
+    async def synthesize(task: Task, spec: SpawnSpec) -> str:
+        if spec.harness != "claude-code":
+            raise OpError(
+                "synthesis_off",
+                "the knowledge-synthesis queue requires a Claude Code agent",
+            )
+        owner = task.owner or app.user
+        caller = Caller(
+            "agent",
+            task.enqueuer,
+            principal=Principal(owner, await app.who_of_key(owner)),
+        )
+        ref = task.enqueuer
+        assert ref is not None
+        who, session, top = await source_context(ref, caller)
+        sources = set(await catalog_sources(who, session, top))
+        payload = json.loads(task.payload)
+        instructions = payload["task"]
+        context = payload["context"]
+
+        async def check_sources() -> None:
+            current_who, current, current_top = await source_context(ref, caller)
+            current_sources = await catalog_sources(current_who, current, current_top)
+            if not sources.issubset(current_sources):
+                raise OpError(
+                    "forbidden", "knowledge access changed; start a new synthesis"
+                )
+
+        async def fetch(**params):
+            return await catalog(CatalogItems(**params), caller, within=sources)
+
+        try:
+            async with asyncio.timeout(synthesis.SECONDS):
+                pages, limits, gaps = await synthesis.collect(instructions, fetch)
+                if pages:
+                    await check_sources()
+                    guide, cost = await synthesis.generate(
+                        app._bin(spec.harness),
+                        spec.model,
+                        instructions,
+                        context,
+                        pages,
+                    )
+                    if s := app.sessions.sessions.get(ref):
+                        s.add_btw_cost(cost)
+                    guide["gaps"] += gaps
+                else:
+                    guide = {
+                        "steps": [],
+                        "contradictions": [],
+                        "gaps": gaps + ["No matching visible Knowledge pages."],
+                    }
+        except TimeoutError:
+            return json.dumps(
+                {
+                    "steps": [],
+                    "contradictions": [],
+                    "citations": [],
+                    "gaps": ["Synthesis did not finish within its time budget."],
+                    "limits": ["time"],
+                }
+            )
+        except oneshot.OneshotError as e:
+            raise OpError("synthesis_failed", str(e)) from e
+
+        await check_sources()
+        citations = [
+            {
+                "number": number,
+                **{key: value for key, value in page.items() if key != "body"},
+            }
+            for number, page in enumerate(pages, 1)
+        ]
+        return json.dumps(
+            {**guide, "citations": citations, "limits": limits}, ensure_ascii=False
+        )
+
+    app.queues.synthesize = synthesize
+
+    @r.op(
+        "knowledge.worktree.read",
+        ReadWorktreeItem,
+        names=(("log_id", "session"),),
+        access="read",
+        local=True,
+    )
+    async def knowledge_worktree_get(p: ReadWorktreeItem, caller):
+        """Read a know-how document in a session's Git worktree, by ID or path."""
+        who, session, top = await source_context(p.log_id, caller)
+        if top is None or not app.policy.knowledge_source(
+            who, session, top / "know-how"
+        ):
+            raise OpError("not_found", "no matching know-how entry in this worktree")
+        if (p.entry_id is None) == (p.relative_path is None):
+            raise OpError(
+                "bad_params", "supply exactly one of entry_id or relative_path"
+            )
+        result = await kn.read_worktree(
+            session.cwd, entry_id=p.entry_id, relative_path=p.relative_path
+        )
+        if result is None:
+            raise OpError("not_found", "no matching know-how entry in this worktree")
+        it, text = result
+        kn.usage.add(principal(caller), caller.log_id or "", it.kind, it.id, "read")
+        return {**entry_fields(it), "kind": "doc", "body": it.body, "text": text}
 
     @r.op("knowledge.put", PutItem)
     async def knowledge_put(p: PutItem, caller):
@@ -1554,7 +2130,7 @@ def register_knowledge_ops(app: App) -> None:
         def expect(it: Item | None) -> None:
             if it is None or it.kind != held.kind:
                 raise OpError("not_found", f"no {held.kind} named {p.name!r}")
-            if stamp_of(it) != p.stamp:
+            if it.revision != p.stamp:
                 raise OpError(
                     "stale",
                     f"{p.name!r} changed since you opened it; reload it and edit again",
@@ -1571,7 +2147,7 @@ def register_knowledge_ops(app: App) -> None:
             "saved": p.name,
             "sha": sha,
             "status": now.status,
-            "stamp": await asyncio.to_thread(stamp_of, now),
+            "stamp": now.revision,
         }
 
     @r.op("knowledge.history", ItemRef, access="read")

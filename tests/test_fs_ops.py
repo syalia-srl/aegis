@@ -521,3 +521,29 @@ async def test_a_ticket_is_404_to_an_unknown_host(app, tmp_path):
     client = TestClient(build_web(app, "tok", {"testserver"}))
     assert client.get(url).status_code == 200
     assert client.get(url, headers={"host": "evil.example"}).status_code == 404
+
+
+async def test_file_lock_refuses_managed_mutations(app, tmp_path):
+    subprocess.run(["git", "init", str(tmp_path)], check=True, capture_output=True)
+    file = tmp_path / "src/a.py"
+    original = file.read_bytes()
+    await call(app, "fs.lock", {"path": "src", "action": "lock"})
+    for name, params in [
+        (
+            "fs.write",
+            {"path": "src/a.py", "content": "changed", "base": sha(original.decode())},
+        ),
+        ("fs.mkdir", {"path": "src/new"}),
+        ("fs.move", {"path": "src", "to": "elsewhere"}),
+        ("fs.delete", {"path": "src"}),
+    ]:
+        assert (await refused(app, name, params)).code == "file_locked"
+    assert file.read_bytes() == original
+    assert (
+        await refused(
+            app, "fs.lock", {"path": "src", "action": "unlock"}, Caller("agent")
+        )
+    ).code == "not_for_agents"
+    await call(app, "fs.lock", {"path": "src", "action": "unlock"})
+    await call(app, "fs.mkdir", {"path": "src/new"})
+    assert (tmp_path / "src/new").is_dir()

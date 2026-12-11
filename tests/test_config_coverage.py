@@ -22,8 +22,10 @@ JS = Path(__file__).parents[1] / "src" / "aegis" / "client" / "js" / "settings.j
 # Spelled another way in the file, edited by the control of the key it names.
 ALIASES = {"agents.*.provider": "agents.*.harness"}
 # Keys the form leaves out on purpose. hosts holds what differs per server, and
-# the form edits the shared layer every server reads (#950).
-HOST_ONLY = {"hosts.*"}
+# the form edits the shared layer every server reads (#950). attest is per
+# server too: its key path and server name cannot be shared through git, and
+# `aegis doctor` validates the block.
+HOST_ONLY = {"hosts.*", "attest.*"}
 
 # A file that sets every key, none to its default.
 FULL = """\
@@ -65,7 +67,10 @@ usage:
   subscriptions: {a1b2: {name: claude-max, fee: 200, renews: 14}}
 harness_versions: {person: warn, agent: "off", startup: "off", accepted: {opencode: ["2.0.33"]}}
 nudges: {silent_s: false, plan_min: 20}
-knowledge: {embeddings: minishlab/potion-multilingual-128M, know_how: false}
+knowledge:
+  embeddings: minishlab/potion-multilingual-128M
+  know_how: false
+  sources: [{root: docs, format: markdown, include: ['**/*.md'], exclude: [drafts]}]
 quota: {projection: {half_life: {5h: 45m, week: 12h, month: 2d}}}
 notices:
   disk: {on: 80, critical: 95, clear: 70}
@@ -76,6 +81,7 @@ notices:
   monitors: {stall_min: 20, broken_checks: 5, overdue_min: 15, wake: false}
   feeds: {wake: false}
   plan: {stale_min: 5}
+  silence: {min: 10}
   queues: false
   held: false
   guard: false
@@ -111,6 +117,7 @@ def reader_keys() -> list[str]:
         "btw": ["agent"],
         "group_names": ["agent"],
         "hosts": ["*"],  # a server's name
+        "attest": ["*"],  # aliases, the server name and the key path
     }
     scalars = {
         "default_agent",
@@ -179,3 +186,18 @@ def test_every_key_has_a_control_in_settings(tmp_path):
     }
     missing = [k for k in reader_keys() if ALIASES.get(k, k) not in schema | named]
     assert missing == []
+
+
+def test_source_defaults_match_settings_and_explicit_empty_list_disables_them(tmp_path):
+    snapshot = config.Config(tmp_path).current()
+    field = next(
+        f for f in snapshot.wire()["schema"] if f["key"] == "knowledge.sources"
+    )
+    roots = [source.root for source in snapshot.knowledge["sources"]]
+    assert roots == [".claude/skills", ".codex/skills"]
+    assert field["default"] == [{"root": root, "format": "skill"} for root in roots]
+
+    (tmp_path / ".aegis.yaml").write_text("knowledge: {sources: []}\n")
+    snapshot = config.Config(tmp_path).current()
+    assert snapshot.knowledge["sources"] == ()
+    assert snapshot.wire()["doc"]["settings"]["knowledge.sources"] == []
