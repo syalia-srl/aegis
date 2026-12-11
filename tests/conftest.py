@@ -120,6 +120,32 @@ async def cmdline(pid: int) -> list[bytes]:
     return path.read_bytes().split(b"\0")
 
 
+@pytest.fixture
+def installed_harnesses(monkeypatch):
+    """Name the harness executables the quota seam finds, never the host's.
+
+    The providers ask ``shutil.which`` at call time, both for
+    ``QuotaProvider.available`` and for Codex's probe, so a dev machine's
+    installed Codex/Claude/OpenCode would otherwise decide the wire. Every test
+    starts with none, and a test calls this with the basenames that exist
+    before the App's first quota tick. It lives here, not in one test module,
+    because every module that imports that module's ``world`` fixture resolves
+    this name too (#1223)."""
+    from types import SimpleNamespace
+
+    from aegis.quota import codex as quota_codex
+    from aegis.quota import core as quota_core
+
+    stub = SimpleNamespace(which=lambda name: None)
+    monkeypatch.setattr(quota_core, "shutil", stub)
+    monkeypatch.setattr(quota_codex, "shutil", stub)
+
+    def install(*names: str) -> None:
+        stub.which = lambda name: f"/usr/bin/{name}" if name in names else None
+
+    return install
+
+
 @pytest.fixture(autouse=True)
 def _no_real_quota(tmp_path_factory, monkeypatch):
     """No test reads the real OAuth token or the machine's quota cache. Reading
@@ -134,8 +160,6 @@ def _no_real_quota(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("CODEX_AUTH", str(off / "codex-auth.json"))
     monkeypatch.setenv("OPENCODE_AUTH", str(off / "opencode-auth.json"))
     monkeypatch.setenv("AEGIS_QUOTA_CACHE", str(off / "cache"))
-    # Nor the Claude token the machine's sessions sign in with (claude/login.py).
-    monkeypatch.setenv("AEGIS_CLAUDE_TOKEN_FILE", str(off / "claude-oauth-token"))
     monkeypatch.setenv("AEGIS_DICTATION_DIR", str(off / "dictation"))
     # Nor the machine's pdf.js: PDFs open in the browser's viewer unless a
     # test asks for the `pdfjs` fixture (pdfjs.py).

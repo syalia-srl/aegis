@@ -1,11 +1,10 @@
 """Quota: how much of each subscription window is left, for the gauges.
 
 ``Quota`` holds one ``QuotaService`` per provider and runs one loop. Every
-``TICK_S`` it asks each service to refresh, and the service's own floor decides
-whether that really fetches (Claude every 180 s, OpenCode Go and Cursor every
-60 s). So one loop carries both the fetch cadence and the re-evaluation of
-pace, which moves
-with the clock. It then builds the wire snapshot and publishes it on the
+``TICK_S`` it asks each service to refresh, and only a provider with its own
+permitted ``fetch`` acts (Codex's official app-server; the others are fed by
+the harness's stream or stay unknown). The same loop re-evaluates pace, which
+moves with the clock. It then builds the wire snapshot and publishes it on the
 ``quota`` channel if it differs from the last one published; ``projected`` and
 the times are rounded so that happens at most once a tick.
 
@@ -15,8 +14,10 @@ browser draws"). Reading the snapshot never fetches, so ``quota.read`` costs an
 agent nothing against the vendor.
 
 The cache under ``cache_dir()`` is shared by every aegis process on the
-machine, the legacy tree's included: quota is an account property, and the
-Claude endpoint 429s when several pollers ask (#41).
+machine for providers that poll: quota is an account property, and one reading
+per machine is the honest number. A provider fed only by harness reports keeps
+its reading in memory, so a cache written by an older direct fetch cannot come
+back as if the harness had reported it.
 """
 
 from __future__ import annotations
@@ -53,6 +54,7 @@ log = logging.getLogger("aegis.quota")
 
 PROVIDERS: tuple[QuotaProvider, ...] = (CLAUDE, OPENCODE_GO, CURSOR, CODEX)
 TICK_S = 60.0
+UNKNOWN_NOTE = "the installed harness has not reported this reading"
 Publish = Callable[[str, list[dict]], None]
 
 
@@ -86,8 +88,9 @@ def provider_wire(
     ]
     | None = None,
 ) -> dict | None:
-    """One provider on the wire, or None when it has nothing to say: no
-    credentials (a rail not in use), or no reading and no failure yet."""
+    """One provider on the wire, or None when a polling provider has nothing to
+    say: no credentials (a rail not in use), or no reading and no failure yet.
+    A provider the harness reports carries ``unknown`` until it has."""
     head = {
         "name": provider.name,
         "label": provider.label,
@@ -96,6 +99,19 @@ def provider_wire(
         "account": account_hash(provider.account()),
     }
     note = FAILURE_TEXT.get(state.failure, state.failure)
+    if state.snapshot is None and provider.fetch is None:
+        # No permitted route to this account: say unknown, never invent or
+        # reach the provider (CONSTITUTION.md, HARNESS-1). A harness that is
+        # not installed has no row at all.
+        if not provider.available():
+            return None
+        return head | {
+            "state": "unknown",
+            "note": UNKNOWN_NOTE,
+            "read_at": None,
+            "retry_at": None,
+            "windows": [],
+        }
     if state.snapshot is None:
         if not state.failure or state.failure == "no_credentials":
             return None
@@ -180,7 +196,13 @@ class Quota:
                 token_reader=p.read_token,
                 clock=clock,
                 poll_s=p.poll_s,
-                cache=root / f"{p.name}.json",
+                # An observed reading is harness-derived and process-lived;
+                # a file written by an older direct fetch is not adopted.
+                cache=(root / f"{p.name}.json") if p.fetch is not None else None,
+                # Only readings this same reported account fetched are reused.
+                account_tag=(lambda p=p: account_hash(p.account()))
+                if p.fetch is not None
+                else None,
                 wall=wall,
             )
             for p in providers
@@ -296,16 +318,19 @@ class Quota:
         self.check()
 
     def turn_ended(self, harness: str | None = None) -> None:
-        """A turn just spent quota: refresh that harness's provider before its
+        """A turn just spent quota: refresh a provider that polls, before its
         cadence would, but no sooner than its turn floor after the last fetch.
 
-        With no harness this still refreshes Claude, which is what a turn end
-        meant before Cursor had a gauge. OpenCode stays on its poll.
+        Claude's reading arrives on the turn itself, and Cursor and OpenCode Go
+        have no permitted fetch, so with the shipped providers this does
+        nothing. A provider with its own fetch (Codex) refreshes when its
+        harness ends a turn. With no harness, Claude's name is kept for the
+        synthetic providers tests build.
         """
         if self._task is None:
             return
         for p in self._providers:
-            if p.name not in (CLAUDE.name, CURSOR.name):
+            if p.fetch is None:
                 continue
             if harness is None and p.name != CLAUDE.name:
                 continue

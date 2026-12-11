@@ -36,6 +36,7 @@ const SPRITE = `<defs>
 <symbol id="g-send" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 3v4.6a2 2 0 0 1-2 2H3.8M6.6 6.8L3.8 9.6l2.8 2.8"/></symbol>
 <symbol id="g-prompt" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 3.5L10 8l-4.5 4.5"/></symbol>
 <symbol id="g-think" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v11M3.24 5.25l9.52 5.5M3.24 10.75l9.52-5.5"/></symbol>
+<symbol id="g-pin" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="m10 2 4 4-2 .5-2 2v2l-1 1-4.5-4.5 1-1h2l2-2L10 2ZM7 9.5 3 13.5"/></symbol>
 <symbol id="g-caret-r" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"><path d="M6 4.5l4.5 3.5L6 11.5z"/></symbol>
 <symbol id="g-caret-d" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"><path d="M4.5 6h7L8 10.5z"/></symbol>
 <symbol id="g-left" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5L5.5 8l4.5 4.5"/></symbol>

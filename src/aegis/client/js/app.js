@@ -373,6 +373,7 @@ artifacts.setup({
   toast: (message) => toast(message, { kind: "error" }),
   waitOnline: () => waitOnline(),
   local: (key) => !app.forKey(key).server,
+  confirmVersion: (details) => untestedAsk(details),
 });
 const pointing = { items: (ctx) => pointItems(ctx), send: (key, text) => toComposer(key, text) };
 const viewer = new Viewer($("viewer"), { entry: (id) => transcript.entries.get(id), point: pointing });
@@ -482,6 +483,7 @@ const copyDeps = {
   detail: (id) => app.callFor(app.state.shown, "transcript.detail", { ids: [id] }).then((got) => got[0]),
 };
 installCopy($("entries"), copyDeps);
+installCopy(transcript.pin, copyDeps);
 installCopy($("viewer"), copyDeps);
 const find = new Find($("find"), transcript, (q) => app.callFor(app.state.shown, "transcript.search", { q }).then((r) => r.ids));
 $("find-prev").append(icon("up"));
@@ -629,7 +631,10 @@ function route(hash = hashNow()) {
   if (h === "settings") return { view: "settings" };
   if (h === "journal") return { view: "journal" };
   if (h === "usage") return { view: "usage" };
-  if (h === "knowledge" || h.startsWith("knowledge=")) return { view: "knowledge", id: unhash(h.slice(10)) };
+  if (h === "knowledge" || h.startsWith("knowledge=")) {
+    const [id, context] = h.slice(10).split("&context=");
+    return { view: "knowledge", id: unhash(id), context: context === undefined ? undefined : unhash(context) };
+  }
   if (h === "files" || h.startsWith("files=")) return { view: "files", id: unhash(h.slice(6)) };
   if (h === "schedules") return { view: "schedules" };
   if (h === "help" || h.startsWith("help=")) return { view: "help", id: unhash(h.slice(5)) };
@@ -867,7 +872,10 @@ const journal = new Journal(app.conn, views.journal, {
 // The Knowledge view routes its rows and Back through the URL, so the
 // browser's Back closes an open item.
 const knowledgeView = new Knowledge(app.conn, views.knowledge, {
-  onOpen: (name) => go(`#knowledge=${encodeURIComponent(name)}`),
+  onOpen: (id, context) => {
+    const suffix = context ? `&context=${encodeURIComponent(context)}` : "";
+    go(`#knowledge=${encodeURIComponent(id)}${suffix}`);
+  },
   onBack: () => go("#knowledge"),
 });
 // Alt+O's picker opens a file in the Files view; Shift+Enter in a new browser tab.
@@ -1500,7 +1508,7 @@ function render() {
   root.dataset.mode = r.view === "read" ? "read" : "live";
   // Quota rows redraw on a quota patch, the timer, or a change of view; never
   // on a sessions patch, which would take the hover tooltip with them.
-  const viewKey = `${r.view}:${r.id || ""}`;
+  const viewKey = `${r.view}:${r.context || ""}:${r.id || ""}`;
   const newView = viewKey !== quotaDrawnFor;
   quotaDrawnFor = viewKey;
   if (r.view === "fleet") {
@@ -1552,8 +1560,9 @@ function render() {
     watchHost(null);
     follow(null);
     show("knowledge");
-    if (newView) knowledgeView.show(r.id);
-    setTitle(`${r.id || "Knowledge"} · aegis`);
+    knowledgeView.contexts(local().filter((s) => !s.stale && !isTool(s)));
+    if (newView) knowledgeView.show(r.id, r.context);
+    setTitle("Knowledge · aegis");
   } else if (r.view === "files") {
     watchHost(null);
     follow(null);
@@ -2509,19 +2518,71 @@ const onTake = (file, ms, ctx) => {
   if (app.state.shown === ctx.key && onSession()) send();
   else toast("The recording waits in its session's box: send it from there");
 };
+async function sendRealtime({ key }, params) {
+  // Reconnect retries keep the original nonce and never advance the stream
+  // until this block is acknowledged.
+  for (;;) {
+    try {
+      return await answered(app.callFor(key, "session.send", params));
+    } catch (error) {
+      if (error === LATE) app.conn.drop();
+      else if (error.code !== "offline") throw error;
+      if (app.conn.stopped) throw error;
+      await waitOnline();
+    }
+  }
+}
+
 const dictation = new DictationPart(app, $("composer"), {
   input: () => input,
   // A session's box holds that session's draft, so text that lands after the
   // box moved to another session goes to the draft it started in.
   draft: () => (app.state.shown ? `aegis.draft.${app.state.shown}` : null),
   heard: (key) => key && spoken.add(key),
-  ctx: () => ({ key: app.state.shown }),
+  ctx: () => {
+    const key = app.state.shown;
+    const session = app.state.sessions.get(key);
+    const server = key && app.forKey(key).server;
+    const label = session?.handle ?? key;
+    return { key, label: server ? `${label}@${server}` : label };
+  },
+  realtime: sendRealtime,
+  onRealtime: (rec) => {
+    $("realtime-status").hidden = !rec;
+    if (!rec) return;
+    const status = rec.closing
+      ? (rec.retry ? "dictation.realtimeStoppedPending" : "dictation.realtimeFinishing")
+      : (rec.retry ? "dictation.realtimeListeningPending" : "dictation.realtimeSource");
+    $("realtime-source").textContent = app.t(status, { session: rec.origin.label });
+    $("realtime-retry").hidden = !rec.retry;
+    $("realtime-retry").textContent = app.t(
+      rec.retry?.kind === "delivery" ? "dictation.realtimeRetryDelivery" : "dictation.realtimeRetry",
+    );
+    $("realtime-view").hidden = !rec.deliveryBlocked || !rec.unsent.size;
+    $("realtime-stop").disabled = rec.closing;
+  },
   canStart: () => !offline(),
   prepare: () => app.conn.call("dictation.prepare"),
   onState: (state) => artifacts.dictationState(state),
   onLevel: () => artifacts.dictationCheck(),
   onTake,
 });
+$("realtime-retry").addEventListener("click", () => dictation.realtime.retry());
+$("realtime-view").addEventListener("click", async () => {
+  const text = document.createElement("textarea");
+  const label = app.t("dictation.realtimeUnsent");
+  text.className = "realtime-unsent";
+  text.setAttribute("aria-label", label);
+  text.readOnly = true;
+  text.rows = 6;
+  text.value = dictation.realtime.pendingText();
+  const closed = choose(label, text, [{ value: "close", label: app.t("dictation.realtimeClose"), primary: true }], { root });
+  text.focus();
+  text.select();
+  await closed;
+  if (!$("realtime-view").hidden) $("realtime-view").focus();
+});
+$("realtime-stop").addEventListener("click", () => dictation.realtime.stop());
 // On a touch screen Enter adds a line and the button sends: the key sits where
 // a mistap lands, and half a message costs a turn.
 const touch = matchMedia("(pointer: coarse)");
@@ -2843,6 +2904,11 @@ async function sendLine(text, fromComposer, attachments = [], target = focused()
   const call = app.callFor(s.key, "session.send", params);
   const sent = (r) => {
     unconfirmed.delete(s.key);
+    if (/^\/(lock|unlock)\s/.test(text) && r?.selector) {
+      const verb = text.startsWith("/unlock") ? "Unlocked" : "Locked";
+      const conflict = r.conflicts.length ? `. Conflicting worktrees: ${r.conflicts.join(", ")}` : "";
+      toast(`${verb} ${r.selector}${conflict}`);
+    }
     if (/^\/model\s/.test(text)) menu.forget(s.key); // its efforts may differ
     if (fromComposer) {
       localStorage.removeItem(`aegis.draft.${s.key}`);

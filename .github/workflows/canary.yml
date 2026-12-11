@@ -37,7 +37,7 @@ jobs:
       - run: uv sync --locked
       # Codex's sandbox wants bubblewrap; without it Codex warns and uses a
       # bundled one, which is not what a person's machine runs.
-      - run: sudo apt-get update -q && sudo apt-get install -yq bubblewrap
+      - run: sudo apt-get update -q && sudo apt-get install -yq bubblewrap strace
       - name: canary
         id: canary
         run: scripts/canary.sh

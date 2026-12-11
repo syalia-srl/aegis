@@ -1,18 +1,16 @@
 # ruff: noqa: F811  (pytest fixtures imported from other test modules)
 """The sign-in card in a browser (#946): a failed Claude turn opens it, the
-code typed on it reaches the login (tests/fake_login.py through the fake
-claude's setup-token), and the waiting session restarts."""
-
-import os
-from pathlib import Path
+official login runs in its terminal, the person answers it there, and the
+waiting session restarts. aegis keeps no token and the card takes no secret."""
 
 import pytest
 
 from .test_browser import (  # noqa: F401
+    CONFIG,
+    Server,
     browser,
     online,
     page,
-    server,
     settings_server,
     spawn,
 )
@@ -20,7 +18,17 @@ from .test_browser import (  # noqa: F401
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
 CARD = ".row.sign_in .scard"
-BAD = "sk-ant-oat01-bad" + "x" * 80
+
+
+@pytest.fixture
+def auth_server(tmp_path, fake_claude, fake_opencode):  # noqa: F811
+    """A server whose fake Claude refuses every turn, so the card opens."""
+    (tmp_path / ".aegis.yaml").write_text(CONFIG)
+    s = Server(tmp_path, fake_claude, fake_opencode)
+    s.env["FAKE_CLAUDE_AUTH_FAIL"] = "1"
+    s.start()
+    yield s
+    s.stop()
 
 
 def start_failing_turn(pg) -> None:
@@ -35,42 +43,42 @@ def start_failing_turn(pg) -> None:
     pg.wait_for_selector("#a2[data-view=session]")
 
 
-def put_bad_token() -> Path:
-    p = Path(os.environ["AEGIS_CLAUDE_TOKEN_FILE"])
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(BAD + "\n")
-    p.chmod(0o600)
-    return p
-
-
-def test_a_code_typed_on_the_card_signs_in_and_restarts_the_session(server, page):
-    token = put_bad_token()
-    page.goto(server.url)
+def test_the_card_hands_off_to_the_official_login_and_restarts_the_session(
+    auth_server, page
+):
+    page.goto(auth_server.url)
     page.wait_for_selector("#a2[data-view=fleet]")
     start_failing_turn(page)
+    sid = page.evaluate("location.hash.slice(3)")
     page.wait_for_selector(f"{CARD} a:has-text('Open sign-in page')", timeout=15000)
     href = page.get_attribute(f"{CARD} a:has-text('Open sign-in page')", "href")
     assert href.startswith("https://claude.com/cai/oauth/authorize?")
     term = page.get_attribute(f"{CARD} a:has-text('Show terminal')", "href")
     assert term.startswith("#t=")
+    # No field on the card takes a code or a token: the official login does.
+    assert page.query_selector(f"{CARD} input[type=password]") is None
+    assert "Paste a token" not in page.inner_text(CARD)
+    assert "aegis never sees or keeps the token" in page.inner_text(CARD)
 
     page.set_viewport_size({"width": 390, "height": 800})
     width = page.evaluate("document.documentElement.scrollWidth")
     assert width <= 390, width
     page.set_viewport_size({"width": 1280, "height": 900})
 
-    page.fill(f"{CARD} input[aria-label='sign-in code']", "FAKECODE")
-    page.click(f"{CARD} button:has-text('Sign in')")
+    page.click(f"{CARD} a:has-text('Show terminal')")
+    page.wait_for_selector("#a2[data-view=term]")
+    page.click("#term-host")
+    page.keyboard.type("FAKECODE")
+    page.keyboard.press("Enter")
+    page.goto(f"{auth_server.url}#s={sid}")
     page.wait_for_selector(f"{CARD}.gone:has-text('Signed in')", timeout=20000)
     assert "Restarted" in page.inner_text(CARD)
-    assert token.read_text().startswith("sk-ant-oat01-FAKE")
-    assert "sk-ant-oat01-FAKE" not in page.content()
+    assert "sk-ant-oat01" not in page.content()
     assert page.errors == []
 
 
-def test_show_terminal_opens_the_masked_login(server, page):
-    put_bad_token()
-    page.goto(server.url)
+def test_show_terminal_opens_the_official_login(auth_server, page):
+    page.goto(auth_server.url)
     page.wait_for_selector("#a2[data-view=fleet]")
     start_failing_turn(page)
     page.wait_for_selector(f"{CARD} a:has-text('Show terminal')", timeout=15000)

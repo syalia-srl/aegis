@@ -3,8 +3,9 @@
 # screen gives the step, so a later screen wins over a link still visible above it.
 
 [claude-code]
-cmd = ["claude", "setup-token"]
-unset = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"]
+# The published CLI's own login. Claude Code completes the Anthropic flow and
+# writes its own credential; aegis never collects, reads or keeps the token.
+cmd = ["claude", "auth", "login"]
 cols = 600
 timeout_s = 600
 
@@ -14,16 +15,15 @@ step = "failed"
 all = ['(?i)oauth error|invalid code']
 
 [[claude-code.rules]]
-name = "token"
-step = "checking"
-all = ['sk-ant-oat01-']
-capture = { token = '(sk-ant-oat01-[A-Za-z0-9_-]{20,400})' }
+name = "done"
+step = "done"
+all = ['(?i)login successful|signed in to the organization']
 
 [[claude-code.rules]]
 name = "link"
-step = "paste"
-all = ['https://claude\.com/cai/oauth/authorize\?', 'Paste code here if prompted']
-capture = { url = '(https://claude\.com/cai/oauth/authorize\?\S+)' }
+step = "open_url"
+all = ['(?i)browser didn.t open|paste code here if prompted', 'https://claude\.(?:com|ai)/\S*authorize\?\S+']
+capture = { url = '(https://claude\.(?:com|ai)/\S*authorize\?\S+)' }
 
 # opencode 2.1.2's auth login: a searchable menu of integrations, then for
 # OpenCode Go a key prompt (stored without a check; the check runs a turn) and

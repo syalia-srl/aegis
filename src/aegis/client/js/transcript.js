@@ -28,7 +28,7 @@
 // The latest recap is the exception: it stays shown at every level. Hidden rows stay mounted, so the
 // window above still holds; the walks below skip them.
 
-import { applyKinds, fadeTables, hhmm, render, update } from "./entries.js";
+import { applyKinds, fadeTables, hhmm, markdown, render, update } from "./entries.js";
 import { labelsFor } from "./labels.js";
 import { CARET_ICON, icon } from "./glyphs.js";
 import { unwatch, watch } from "./highlight.js";
@@ -94,6 +94,43 @@ export class Transcript {
     this.selected = null; // an entry id: apply() replaces nodes, ids stay
     this.sinceId = null; // the entry the "new since you left" divider sits above
     this.sinceText = "";
+    // The latest user entry, shown at the pane's top while its row is above
+    // the reading area (the sticky request, #1196). It is data, not a mounted
+    // row: on reopening a long transcript the row may be above the window.
+    this.pinId = null;
+    this.pinText = "";
+    this.pinKey = "";
+    this.pinCanExpand = false;
+    this.pinExpanded = false;
+    this.pinFrame = 0;
+    this.userIds = []; // user entry ids, transcript order: the candidates
+    this.userAt = new Map(); // id -> its index in userIds
+    this.ord = new Map(); // entry id -> transcript position, for unmounted ones
+    this.nextOrd = 0;
+    this.pin = document.createElement("div");
+    this.pin.className = "reqpin";
+    this.pin.hidden = true;
+    const pinTime = document.createElement("span");
+    pinTime.className = "t";
+    const pinGlyph = document.createElement("span");
+    pinGlyph.className = "reqpin-glyph";
+    pinGlyph.append(icon("pin"));
+    this.pinTextNode = document.createElement("div");
+    this.pinTextNode.className = "reqpin-text";
+    this.pinMsg = document.createElement("div");
+    this.pinMsg.className = "reqpin-msg";
+    this.pinMore = document.createElement("button");
+    this.pinMore.type = "button";
+    this.pinMore.setAttribute("aria-expanded", "false");
+    this.pinMore.className = "reqpin-more";
+    this.pinMore.hidden = true;
+    this.pinMore.append(icon("caret-d"));
+    this.pinMoreLabel = document.createElement("span");
+    this.pinMore.append(this.pinMoreLabel);
+    this.pinTextNode.append(this.pinMsg, this.pinMore);
+    this.pin.append(pinTime, pinGlyph, this.pinTextNode);
+    this.scroller.parentElement?.insertBefore(this.pin, this.scroller);
+    this.pinMore.addEventListener("click", () => this.togglePin());
     this.onSelect = onSelect; // after every selection change: each path ends in mark()
     this.onReply = onReply; // an agent reply that arrived whole, or stopped streaming (speak.js)
     this.loadDetail = loadDetail; // ids -> Promise of whole entries
@@ -105,6 +142,7 @@ export class Transcript {
     this.openRuns = new Set(); // the first entry id of each run the reader opened
     this.headOf = new Map(); // id of a hidden row -> id of the row drawing its run's line
     this.marked = false; // some mounted row carries a fold mark
+    this.mountedVoice = false; // a voice block has been mounted in this view
     // Tab walks the rows' summaries and buttons; the row holding focus is the selection.
     list.addEventListener("focusin", (ev) => {
       const r = ev.target.closest(".row");
@@ -124,6 +162,7 @@ export class Transcript {
       if (kept && !this.atBottom()) this.toBottom();
       if (this.following) this.jump.classList.remove("new");
       this.fillTop();
+      this.schedulePin();
     });
     jump.addEventListener("click", () => this.toBottom());
     // A row the reader opened or closed keeps that state across updates and
@@ -146,6 +185,7 @@ export class Transcript {
     new ResizeObserver(() => {
       if (this.following) this.toBottom();
       else if (this.held?.node.isConnected) this.hold();
+      this.schedulePin();
     }).observe(list);
     // Reading: an unread agent message counts as read once its row has been
     // seen for a second while the page is visible and focused. Seen means half
@@ -237,6 +277,177 @@ export class Transcript {
     this.bottomAt = this.scroller.scrollTop;
     this.following = true;
     this.jump.classList.remove("new");
+    this.schedulePin();
+  }
+
+  // -- the nearest request -----------------------------------------------
+
+  // The user entries in transcript order, with each one's position, so the
+  // candidate below is a binary search rather than a walk of the mounted rows
+  // on every scroll (#1198). Rebuilt on a snapshot, a restore or a clear;
+  // deltas add and drop one at a time.
+  indexPin() {
+    this.userIds = [];
+    this.userAt = new Map();
+    this.ord = new Map();
+    let at = 0;
+    for (const [id, e] of this.entries) {
+      this.ord.set(id, at++);
+      if (e.kind === "user") {
+        this.userAt.set(id, this.userIds.length);
+        this.userIds.push(id);
+      }
+    }
+    this.nextOrd = at;
+  }
+
+  // An entry arrived: it is the newest, so it sorts after every other, and
+  // joins the candidate list when it is the reader's own message.
+  indexAdd(e) {
+    this.ord.set(e.id, this.nextOrd++);
+    if (e.kind !== "user") return;
+    this.userAt.set(e.id, this.userIds.length);
+    this.userIds.push(e.id);
+  }
+
+  // An entry went away; the candidate index closes over the gap.
+  indexDrop(id) {
+    this.ord.delete(id);
+    const at = this.userAt.get(id);
+    if (at === undefined) return;
+    this.userAt.delete(id);
+    this.userIds.splice(at, 1);
+    for (let i = at; i < this.userIds.length; i++) this.userAt.set(this.userIds[i], i);
+  }
+
+  // What the pinned row says: its text, or the names of what it attached when
+  // it has no text. Attachments are never replayed, only named.
+  pinTextFor(e) {
+    const md = String(e.md ?? "");
+    if (md.trim()) return md;
+    const names = (e.detail?.files || []).map((f) => f.name).filter(Boolean);
+    return names.join(", ");
+  }
+
+  // A frame of quiet collects a scroll, a patch and a resize into one update.
+  schedulePin() {
+    if (this.pinFrame) return;
+    this.pinFrame = requestAnimationFrame(() => {
+      this.pinFrame = 0;
+      this.updatePin();
+    });
+  }
+
+  // Whether this entry's whole original row is above the reading area's top.
+  // An unmounted entry is above when it sits before the first mounted one:
+  // mounted rows are a suffix, so everything unmounted precedes them. A row
+  // with no box (a hidden pane) is not above, and a row any part of which is
+  // visible is not either.
+  pinAbove(id, top) {
+    const row = this.nodes.get(id);
+    if (row) {
+      const r = row.getBoundingClientRect();
+      return r.height > 0 && r.bottom <= top + 0.5;
+    }
+    const first = this.list.firstElementChild;
+    const at = first ? this.ord.get(first.dataset.id) : undefined;
+    return at !== undefined && this.ord.get(id) < at;
+  }
+
+  // The user entry whose whole row is nearest above the reading area's top:
+  // above A and B, A; while B is partly visible, still A; once B is wholly
+  // past it, B. None at the top, or above every message. The candidates are
+  // in transcript order and the predicate flips once, so a binary search
+  // finds the last one above without reading every row.
+  pinCandidate() {
+    const ids = this.userIds;
+    if (!ids.length) return null;
+    const top = this.scroller.getBoundingClientRect().top;
+    let lo = 0;
+    let hi = ids.length - 1;
+    let found = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.pinAbove(ids[mid], top)) {
+        found = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return found < 0 ? null : ids[found];
+  }
+
+  // Show the candidate's text over the reading area. A different candidate
+  // starts collapsed; the same one keeps what the reader opened.
+  updatePin() {
+    const id = this.pinCandidate();
+    const entry = id ? this.entries.get(id) : null;
+    const text = entry ? this.pinTextFor(entry) : "";
+    if (id !== this.pinId || text !== this.pinText) {
+      this.pinId = id;
+      this.pinText = text;
+      this.pinKey = "";
+      this.pinExpanded = false;
+      unwatch(this.pinMsg);
+      if (String(entry?.md ?? "").trim()) {
+        this.pinMsg.replaceChildren(markdown(text, { breaks: true, t: this.t }));
+        for (const fence of this.pinMsg.querySelectorAll(".fence")) watch(fence);
+      } else {
+        this.pinMsg.textContent = text;
+      }
+      this.pinMsg.scrollTop = 0;
+    }
+    if (!id || !text) {
+      this.pin.hidden = true;
+      this.pinCanExpand = false;
+      this.applyPinState();
+      return;
+    }
+    this.pin.hidden = false;
+    const width = this.scroller.clientWidth;
+    const key = `${id}\u0000${text}\u0000${width}`;
+    const resized = key !== this.pinKey;
+    if (resized) {
+      this.pinKey = key;
+      this.measurePin();
+    }
+    this.applyPinState();
+    if (resized && (!this.pinCanExpand || this.pinExpanded)) fadeTables(this.pinMsg);
+  }
+
+  // Whether the text needs a disclosure: more than the two wrapped lines the
+  // collapsed header shows. Measured unclamped, before the next paint.
+  measurePin() {
+    const msg = this.pinMsg;
+    this.pinMore.hidden = true;
+    msg.classList.remove("clamp");
+    const style = getComputedStyle(msg);
+    const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5 || 21;
+    const full = msg.scrollHeight;
+    this.pinCanExpand = full > line * 2 + 1;
+    if (!this.pinCanExpand) this.pinExpanded = false;
+  }
+
+  applyPinState() {
+    const t = this.pinTextNode;
+    const clamp = this.pinCanExpand && !this.pinExpanded;
+    this.pinMsg.classList.toggle("clamp", clamp);
+    this.pinMsg.inert = clamp;
+    t.classList.toggle("expanded", this.pinExpanded);
+    t.style.maxHeight = this.pinExpanded ? `${Math.round(this.scroller.clientHeight / 2)}px` : "";
+    this.pinMore.hidden = !this.pinCanExpand;
+    this.pinMore.setAttribute("aria-expanded", String(this.pinExpanded));
+    const label = this.t(this.pinExpanded ? "transcript.pin.hide" : "transcript.pin.show");
+    if (this.pinMoreLabel.textContent !== label) this.pinMoreLabel.textContent = label;
+  }
+
+  togglePin() {
+    if (!this.pinCanExpand) return;
+    this.pinExpanded = !this.pinExpanded;
+    this.pinMsg.scrollTop = 0;
+    this.applyPinState();
+    if (this.pinExpanded) fadeTables(this.pinMsg);
   }
 
   // The entry to draw: the fetched whole one while it is still current.
@@ -246,6 +457,7 @@ export class Transcript {
   }
 
   mount(e) {
+    if (e.detail?.realtime && e.detail.capture_state !== "ended") this.mountedVoice = true;
     const n = render(this.whole(e), { base: this.base ?? undefined, open: this.opener, renderers: this.renderers, t: this.t });
     for (const f of n.querySelectorAll(".fence")) watch(f);
     if (this.statPaths && n.querySelector(".md code.ref[data-index]")) {
@@ -345,6 +557,7 @@ export class Transcript {
     this.sinceText = sinceText;
     this.rev = data.rev;
     for (const e of data.entries) this.entries.set(e.id, e);
+    this.indexPin();
     const frag = document.createDocumentFragment();
     for (const e of data.entries.slice(-WINDOW)) frag.append(this.mount(e));
     this.list.replaceChildren(frag);
@@ -353,6 +566,7 @@ export class Transcript {
     this.mark();
     this.toBottom();
     this.fillTop();
+    this.schedulePin();
   }
 
   // A delta: what changed since the revision this tab held, removals first.
@@ -385,6 +599,7 @@ export class Transcript {
     this.clear();
     const { entries, full, opened, touched, openRuns, rev } = s;
     Object.assign(this, { entries, full, opened, touched, openRuns, rev });
+    this.indexPin();
     const frag = document.createDocumentFragment();
     for (const e of [...this.entries.values()].slice(-WINDOW)) frag.append(this.mount(e));
     this.list.replaceChildren(frag);
@@ -393,6 +608,7 @@ export class Transcript {
     this.mark();
     this.toBottom();
     this.fillTop();
+    this.schedulePin();
   }
 
   // The PAGE entries before the first mounted row, mounted above it, with the
@@ -418,6 +634,7 @@ export class Transcript {
     // anchor across the layout that read forces; so the row stays held until
     // the reader scrolls.
     if (now) this.held = { node: now, top: now.getBoundingClientRect().top, at: this.scroller.scrollTop };
+    this.schedulePin();
     return true;
   }
 
@@ -447,6 +664,7 @@ export class Transcript {
         const prev = this.entries.get(e.id);
         const known = prev !== undefined;
         this.entries.set(e.id, e);
+        if (!known) this.indexAdd(e);
         if (!e.unread) {
           this.sent.delete(e.id);
           this.since.delete(e.id);
@@ -481,6 +699,7 @@ export class Transcript {
       } else if (op.remove !== undefined) {
         const wasLive = this.entries.get(op.remove)?.live;
         this.entries.delete(op.remove);
+        this.indexDrop(op.remove);
         const old = this.nodes.get(op.remove);
         if (old) {
           if (wasLive && old.matches(".prose")) freedReply = old;
@@ -509,6 +728,7 @@ export class Transcript {
     this.mark();
     if (this.following) this.toBottom();
     else if (added) this.jump.classList.add("new");
+    this.schedulePin();
     for (const id of replies) this.onReply(id);
   }
 
@@ -526,6 +746,18 @@ export class Transcript {
 
   clear() {
     this.entries.clear();
+    this.userIds = [];
+    this.userAt.clear();
+    this.ord.clear();
+    this.nextOrd = 0;
+    this.pinId = null;
+    this.pinText = "";
+    this.pinKey = "";
+    this.pinCanExpand = false;
+    this.pinExpanded = false;
+    this.pinMsg.scrollTop = 0;
+    this.pin.hidden = true;
+    this.applyPinState();
     this.nodes.clear();
     this.opened.clear();
     this.touched.clear();
@@ -538,6 +770,9 @@ export class Transcript {
     this.openRuns.clear();
     this.headOf.clear();
     this.marked = false;
+    this.mountedVoice = false;
+    unwatch(this.pinMsg);
+    this.pinMsg.textContent = "";
     this.watch.disconnect();
     unwatch(this.list);
     this.refWatch.disconnect();
@@ -762,39 +997,43 @@ export class Transcript {
   // rows still says all it holds. A run of system notes alone stays as it is:
   // each is one line already. A node whose part did not change is not written.
   fold() {
-    if (!this.foldLevel && !this.marked) return; // off, and no row left to undo
+    if (!this.foldLevel && !this.marked && (!this.mountedVoice || !this.list.querySelector(".voice-block"))) return;
     this.headOf.clear();
     const marked = new Set();
-    if (this.foldLevel) {
-      let run = [];
-      const close = (next) => {
-        const rows = run.map((e) => this.nodes.get(e.id)).filter(Boolean);
-        if (rows.length && run.some((e) => e.kind !== "system")) {
-          const open = this.openRuns.has(run[0].id);
-          const head = rows[0];
-          for (const n of rows) {
-            const part = n === head ? "head" : "in";
-            if (n.dataset.fold !== part) {
-              if (n.dataset.fold === "head") n.querySelector(":scope > .runline")?.remove();
-              n.dataset.fold = part;
-            }
-            n.classList.toggle("run-open", open);
-            if (!open && n !== head) this.headOf.set(n.dataset.id, head.dataset.id);
-            marked.add(n);
+    let run = [];
+    let type = null;
+    const close = (next) => {
+      const voice = type?.startsWith("voice:");
+      const rows = run.map((e) => this.nodes.get(e.id)).filter(Boolean);
+      if (rows.length && (voice ? run.length > 1 : run.some((e) => e.kind !== "system"))) {
+        const open = this.openRuns.has(run[0].id);
+        const head = rows[0];
+        for (const n of rows) {
+          const part = n === head ? "head" : "in";
+          if (n.dataset.fold !== part) {
+            if (n.dataset.fold === "head") n.querySelector(":scope > .runline")?.remove();
+            n.dataset.fold = part;
           }
-          head.dataset.run = run[0].id;
-          drawLine(head, run, next, open, this.t);
+          n.classList.toggle("run-open", open);
+          if (!open && n !== head) this.headOf.set(n.dataset.id, head.dataset.id);
+          marked.add(n);
         }
-        run = [];
-      };
-      // The latest recap is what a reader coming back reads first: it never folds.
-      const recap = [...this.entries.values()].findLast((e) => e.kind === "recap")?.id;
-      for (const e of this.entries.values()) {
-        if (e.fold && e.fold <= this.foldLevel && e.id !== recap) run.push(e);
-        else if (run.length) close(e);
+        head.dataset.run = run[0].id;
+        drawLine(head, run, next, open, this.t, voice);
       }
-      if (run.length) close(null);
+      run = [];
+    };
+    // A typed message, agent intervention or capture-ended row ends a voice
+    // run, even if the surrounding entries fold at the prose view's level.
+    const recap = this.foldLevel && [...this.entries.values()].findLast((e) => e.kind === "recap")?.id;
+    for (const e of this.entries.values()) {
+      const next = e.detail?.realtime && e.detail.capture_state !== "ended" ? `voice:${e.detail.realtime}`
+        : e.fold && e.fold <= this.foldLevel && e.id !== recap ? "prose" : null;
+      if (run.length && next !== type) close(e);
+      if (next) run.push(e);
+      type = next;
     }
+    if (run.length) close(null);
     for (const n of this.list.querySelectorAll(".row[data-fold]")) {
       if (marked.has(n)) continue;
       if (n.dataset.fold === "head") n.querySelector(":scope > .runline")?.remove();
@@ -804,12 +1043,13 @@ export class Transcript {
     }
     this.marked = marked.size > 0;
     if (this.headOf.has(this.selected)) this.selected = this.headOf.get(this.selected);
+    this.schedulePin();
   }
 }
 
 // A run's line, as a button laid out like a row: its time, a caret, and what
 // the run holds.
-function drawLine(head, run, next, open, t) {
+function drawLine(head, run, next, open, t, voice) {
   let b = head.querySelector(":scope > .runline");
   if (!b) {
     b = document.createElement("button");
@@ -823,8 +1063,12 @@ function drawLine(head, run, next, open, t) {
     head.prepend(b);
   }
   const [t0, g, rs] = b.children;
-  const text = runText(run, next, t);
-  const time = hhmm(run[0].ts);
+  const latest = voice ? run.at(-1) : run[0];
+  const text = voice
+    ? `${latest.md} · ${t("dictation.realtimeBlocks", { count: run.length })}`
+    : runText(run, next, t);
+  const time = hhmm(latest.ts);
+  b.setAttribute("aria-expanded", String(open));
   const caret = CARET_ICON[open ? "open" : "shut"];
   if (t0.textContent !== time) t0.textContent = time;
   if (g.dataset.caret !== caret) {
