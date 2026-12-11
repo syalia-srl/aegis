@@ -538,7 +538,7 @@ root:
 """
         app, start = world.app, world.app.start_spec
 
-        def gated(spec):
+        def gated(spec, guarded=False):
             got, gate = start(spec)
             if spec.agent == "reviewer":
                 return got, SimpleNamespace(may_start=False)
