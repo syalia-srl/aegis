@@ -1,26 +1,69 @@
 name: pages
+
 # The landing page at aegis.syalia.com is site/ on main, published from
-# Actions. Nothing is built: the folder is the artifact.
+# Actions. The folder is packed once, its hash is bound to the revision, and
+# the deploy job rechecks that hash before uploading the same bytes.
 on:
   push:
     branches: [main]
     paths: ["site/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
+
 permissions:
   contents: read
-  pages: write
-  id-token: write
+
 concurrency:
   group: pages
   cancel-in-progress: true
+
 jobs:
-  deploy:
+  bundle:
+    name: Pack the site artifact
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Pack the deployed bytes
+        run: |
+          tar -C site -czf "$GITHUB_WORKSPACE/pages.tar.gz" .
+          (cd "$GITHUB_WORKSPACE" && sha256sum pages.tar.gz > pages.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pages-bundle
+          path: |
+            pages.tar.gz
+            pages.sha256
+          retention-days: 30
+
+  deploy:
+    name: Recheck and deploy Pages
+    needs: bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: pages-bundle
+          path: release
+      - name: Recheck the downloaded tar
+        run: |
+          cd release
+          sha256sum -c pages.sha256
+      - name: Unpack the rechecked tar
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/site"
+          tar -C "$GITHUB_WORKSPACE/site" -xzf "$GITHUB_WORKSPACE/release/pages.tar.gz"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

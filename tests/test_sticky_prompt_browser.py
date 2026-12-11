@@ -15,11 +15,10 @@ pytestmark = [pytest.mark.browser, pytest.mark.slow]
 PIN = """() => {
   const p = document.querySelector('.reqpin');
   if (!p) return null;
-  const t = p.querySelector('.reqpin-text');
+  const t = p.querySelector('.reqpin-more');
   const m = p.querySelector('.reqpin-msg');
-  return {on: !p.hidden, text: m.textContent, role: t.getAttribute('role'),
-          expanded: t.getAttribute('aria-expanded'),
-          more: !p.querySelector('.reqpin-more').hidden};
+  return {on: !p.hidden, text: m.textContent.trim(),
+          expanded: t.getAttribute('aria-expanded'), more: !t.hidden};
 }"""
 
 PIN_ON = """() => {
@@ -77,7 +76,7 @@ def test_the_request_pins_at_the_last_pixel_and_expands_in_place(server, page): 
     # A short request needs no disclosure and is one line.
     wait_pin(page)
     state = pin(page)
-    assert state["text"] == "/many 140" and state["role"] is None and not state["more"]
+    assert state["text"] == "/many 140" and not state["more"]
     assert "out 0" not in state["text"] and "step 0" not in state["text"]
 
     # The row is above the reading area at the bottom; one pixel of it puts the
@@ -87,12 +86,14 @@ def test_the_request_pins_at_the_last_pixel_and_expands_in_place(server, page): 
     edge(page, -1)
     wait_pin(page)
 
-    # A long message: markup stays literal, an unbroken run wraps, and the
-    # header is two clamped lines with a keyboard-operable disclosure.
+    # A long Markdown message stays compact and opens with the keyboard.
     tail = "lastword"
     request = (
-        "Review the release notes for both versions.\n\n"
-        "<b>not bold</b> and &amp; stay literal.\n\n"
+        "Review the **release notes** for both versions and run `uv run pytest`.\n"
+        "Read the [release checklist](https://example.com/checklist).\n\n"
+        "- Compare the test results.\n"
+        "- Record the changes before merging.\n\n"
+        "<b>raw HTML stays literal</b>.\n\n"
         + ("group the changes by the part of the application they affect " * 28)
         + " "
         + "x" * 600
@@ -102,9 +103,16 @@ def test_the_request_pins_at_the_last_pixel_and_expands_in_place(server, page): 
     send(page, request)
     wait_pin(page)
     state = pin(page)
-    assert state["text"] == request
-    assert state["role"] == "button" and state["expanded"] == "false" and state["more"]
+    assert state["text"].endswith(tail)
+    assert "<b>raw HTML stays literal</b>" in state["text"]
+    assert page.locator(".reqpin-msg strong").text_content() == "release notes"
+    assert page.locator(".reqpin-msg code").text_content() == "uv run pytest"
+    assert page.locator(".reqpin-msg .md ul > li").count() == 2
+    assert page.locator(".reqpin-msg").evaluate("(message) => message.inert")
+    assert state["expanded"] == "false" and state["more"]
     assert page.locator(".reqpin-msg b").count() == 0
+    assert page.locator('.reqpin-glyph use[href="#g-pin"]').is_visible()
+    assert page.locator('.reqpin-more use[href="#g-caret-d"]').is_visible()
 
     two = page.evaluate(
         """() => {
@@ -118,8 +126,11 @@ def test_the_request_pins_at_the_last_pixel_and_expands_in_place(server, page): 
     # Keyboard opens it; the whole paste is reachable and scrolls inside half
     # the pane. Collapsing leaves the reading position exactly where it was.
     before = page.evaluate("document.getElementById('tr').scrollTop")
-    page.locator(".reqpin-text").press("Enter")
+    page.locator(".reqpin-more").press("Enter")
     assert pin(page)["expanded"] == "true"
+    link = page.locator('.reqpin-msg a[href="https://example.com/checklist"]')
+    link.focus()
+    assert link.evaluate("(node) => node === document.activeElement")
     page.wait_for_timeout(120)
     box = page.evaluate(
         """() => {
@@ -135,7 +146,7 @@ def test_the_request_pins_at_the_last_pixel_and_expands_in_place(server, page): 
     )
     assert box["bottom"] == tail and box["scrolled"] > 0, box
     assert box["h"] <= box["pane"] / 2 + 1, box
-    page.locator(".reqpin-text").click()
+    page.locator(".reqpin-more").click()
     page.wait_for_timeout(120)
     assert pin(page)["expanded"] == "false"
     assert abs(page.evaluate("document.getElementById('tr').scrollTop") - before) <= 1
@@ -159,7 +170,7 @@ def test_the_request_pins_at_the_last_pixel_and_expands_in_place(server, page): 
             and rect["b"] <= rect["pb"] + 0.5
         ), (width, height, rect)
         state = pin(page)
-        assert state["on"] and state["role"] == "button", (width, height, state)
+        assert state["on"] and state["more"], (width, height, state)
     assert page.errors == []
 
 
@@ -175,7 +186,7 @@ def test_a_new_request_takes_over_once_it_passes_the_top_and_sessions_keep_their
     first = "the first request, " * 400
     send(page, first)
     wait_pin(page)
-    page.locator(".reqpin-text").click()
+    page.locator(".reqpin-more").click()
     assert pin(page)["expanded"] == "true"
 
     # A new message below the reading area does not take over. The request
@@ -196,7 +207,7 @@ def test_a_new_request_takes_over_once_it_passes_the_top_and_sessions_keep_their
     wait_pin(page)
     state = pin(page)
     assert state["text"] == "/many 120"
-    assert state["role"] is None and not state["more"]
+    assert not state["more"]
 
     # Each session evaluates its own candidate; an empty session has none.
     b = spawn(page, "/many 80")
@@ -244,7 +255,7 @@ def test_an_attachment_only_request_pins_its_file_name(server, page, tmp_path): 
     wait_pin(page)
     state = pin(page)
     assert "00-release" in state["text"] and "19-release" in state["text"], state
-    assert state["role"] == "button" and state["expanded"] == "false"
+    assert state["expanded"] == "false"
 
     # The reply lists the files, not the request: the tool and system rows of
     # a turn never become its text.
@@ -370,7 +381,6 @@ def brief(state):
         "on": state["on"],
         "head": state["text"][:24],
         "len": len(state["text"]),
-        "role": state["role"],
         "expanded": state["expanded"],
         "more": state["more"],
     }
@@ -420,7 +430,7 @@ def test_the_pin_is_the_nearest_request_above_the_reading_area(server, browser, 
     assert pin(page)["text"] == a, (state, brief(pin(page)))
 
     # An opened header collapses when the candidate itself changes.
-    page.locator(".reqpin-text").click()
+    page.locator(".reqpin-more").click()
     assert pin(page)["expanded"] == "true"
     state = place(page, 1, "bottom", 8)
     now = pin(page)

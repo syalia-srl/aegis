@@ -28,7 +28,7 @@
 // The latest recap is the exception: it stays shown at every level. Hidden rows stay mounted, so the
 // window above still holds; the walks below skip them.
 
-import { applyKinds, fadeTables, hhmm, render, update } from "./entries.js";
+import { applyKinds, fadeTables, hhmm, markdown, render, update } from "./entries.js";
 import { labelsFor } from "./labels.js";
 import { CARET_ICON, icon } from "./glyphs.js";
 import { unwatch, watch } from "./highlight.js";
@@ -110,25 +110,27 @@ export class Transcript {
     this.pin = document.createElement("div");
     this.pin.className = "reqpin";
     this.pin.hidden = true;
+    const pinTime = document.createElement("span");
+    pinTime.className = "t";
+    const pinGlyph = document.createElement("span");
+    pinGlyph.className = "reqpin-glyph";
+    pinGlyph.append(icon("pin"));
     this.pinTextNode = document.createElement("div");
     this.pinTextNode.className = "reqpin-text";
-    this.pinTextNode.tabIndex = -1;
-    this.pinMsg = document.createElement("span");
+    this.pinMsg = document.createElement("div");
     this.pinMsg.className = "reqpin-msg";
-    this.pinMore = document.createElement("span");
+    this.pinMore = document.createElement("button");
+    this.pinMore.type = "button";
+    this.pinMore.setAttribute("aria-expanded", "false");
     this.pinMore.className = "reqpin-more";
     this.pinMore.hidden = true;
+    this.pinMore.append(icon("caret-d"));
+    this.pinMoreLabel = document.createElement("span");
+    this.pinMore.append(this.pinMoreLabel);
     this.pinTextNode.append(this.pinMsg, this.pinMore);
-    this.pin.append(this.pinTextNode);
+    this.pin.append(pinTime, pinGlyph, this.pinTextNode);
     this.scroller.parentElement?.insertBefore(this.pin, this.scroller);
-    this.pinTextNode.addEventListener("click", () => this.togglePin());
-    this.pinTextNode.addEventListener("keydown", (ev) => {
-      if (!this.pinCanExpand) return;
-      if (ev.key === "Enter" || ev.key === " " || ev.key === "Spacebar") {
-        ev.preventDefault();
-        this.togglePin();
-      }
-    });
+    this.pinMore.addEventListener("click", () => this.togglePin());
     this.onSelect = onSelect; // after every selection change: each path ends in mark()
     this.onReply = onReply; // an agent reply that arrived whole, or stopped streaming (speak.js)
     this.loadDetail = loadDetail; // ids -> Promise of whole entries
@@ -387,7 +389,13 @@ export class Transcript {
       this.pinText = text;
       this.pinKey = "";
       this.pinExpanded = false;
-      this.pinMsg.textContent = text;
+      unwatch(this.pinMsg);
+      if (String(entry?.md ?? "").trim()) {
+        this.pinMsg.replaceChildren(markdown(text, { breaks: true, t: this.t }));
+        for (const fence of this.pinMsg.querySelectorAll(".fence")) watch(fence);
+      } else {
+        this.pinMsg.textContent = text;
+      }
       this.pinMsg.scrollTop = 0;
     }
     if (!id || !text) {
@@ -399,17 +407,20 @@ export class Transcript {
     this.pin.hidden = false;
     const width = this.scroller.clientWidth;
     const key = `${id}\u0000${text}\u0000${width}`;
-    if (key !== this.pinKey) {
+    const resized = key !== this.pinKey;
+    if (resized) {
       this.pinKey = key;
       this.measurePin();
     }
     this.applyPinState();
+    if (resized && (!this.pinCanExpand || this.pinExpanded)) fadeTables(this.pinMsg);
   }
 
   // Whether the text needs a disclosure: more than the two wrapped lines the
   // collapsed header shows. Measured unclamped, before the next paint.
   measurePin() {
     const msg = this.pinMsg;
+    this.pinMore.hidden = true;
     msg.classList.remove("clamp");
     const style = getComputedStyle(msg);
     const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5 || 21;
@@ -420,26 +431,15 @@ export class Transcript {
 
   applyPinState() {
     const t = this.pinTextNode;
-    if (this.pinCanExpand) {
-      t.setAttribute("role", "button");
-      t.tabIndex = 0;
-      t.setAttribute("aria-expanded", String(this.pinExpanded));
-      this.pinMore.hidden = false;
-      const more = this.t(this.pinExpanded ? "transcript.pin.hide" : "transcript.pin.show");
-      if (this.pinMore.textContent !== more) this.pinMore.textContent = more;
-      this.pinMsg.classList.toggle("clamp", !this.pinExpanded);
-      t.classList.toggle("expanded", this.pinExpanded);
-      const max = this.pinExpanded ? `${Math.round(this.scroller.clientHeight / 2)}px` : "";
-      if (t.style.maxHeight !== max) t.style.maxHeight = max;
-    } else {
-      t.removeAttribute("role");
-      t.removeAttribute("aria-expanded");
-      t.tabIndex = -1;
-      t.classList.remove("expanded");
-      t.style.maxHeight = "";
-      this.pinMsg.classList.remove("clamp");
-      this.pinMore.hidden = true;
-    }
+    const clamp = this.pinCanExpand && !this.pinExpanded;
+    this.pinMsg.classList.toggle("clamp", clamp);
+    this.pinMsg.inert = clamp;
+    t.classList.toggle("expanded", this.pinExpanded);
+    t.style.maxHeight = this.pinExpanded ? `${Math.round(this.scroller.clientHeight / 2)}px` : "";
+    this.pinMore.hidden = !this.pinCanExpand;
+    this.pinMore.setAttribute("aria-expanded", String(this.pinExpanded));
+    const label = this.t(this.pinExpanded ? "transcript.pin.hide" : "transcript.pin.show");
+    if (this.pinMoreLabel.textContent !== label) this.pinMoreLabel.textContent = label;
   }
 
   togglePin() {
@@ -447,6 +447,7 @@ export class Transcript {
     this.pinExpanded = !this.pinExpanded;
     this.pinMsg.scrollTop = 0;
     this.applyPinState();
+    if (this.pinExpanded) fadeTables(this.pinMsg);
   }
 
   // The entry to draw: the fetched whole one while it is still current.
@@ -770,6 +771,7 @@ export class Transcript {
     this.headOf.clear();
     this.marked = false;
     this.mountedVoice = false;
+    unwatch(this.pinMsg);
     this.pinMsg.textContent = "";
     this.watch.disconnect();
     unwatch(this.list);

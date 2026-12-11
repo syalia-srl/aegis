@@ -19,7 +19,6 @@ from typing import TypeVar
 from pydantic import BaseModel, ValidationError
 
 from . import launch
-from .claude import login
 from .agents import ConfigError, load_agents, read_config
 from .codex.config import split_model
 
@@ -238,14 +237,12 @@ async def run(
     cwd: Path,
     timeout: float,
     prompt: str,
-    harness: str = "claude-code",
 ) -> str:
     """stdout of one call (launch.py). A cancelled caller kills its claude:
-    one left running would keep billing."""
+    one left running would keep billing. The child inherits the server's
+    environment, sign-in included, unchanged."""
     cwd.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "MAX_THINKING_TOKENS": "0"}
-    if harness == "claude-code":
-        env = login.with_token(env) or env
     try:
         proc = await launch.child(
             argv,

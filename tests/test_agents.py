@@ -94,7 +94,7 @@ class World:
 
 
 @pytest.fixture
-async def world(tmp_path, fake_claude):
+async def world(tmp_path, fake_claude, installed_harnesses):
     (tmp_path / ".aegis.yaml").write_text(CONFIG)
     w = await World(tmp_path, fake_claude).start()
     yield w
@@ -242,11 +242,35 @@ async def test_a_call_acts_as_its_own_session(world):
     assert rows[0]["title"] == "session_list" and rows[0]["glyph"] == "swap"
 
 
-async def test_quota_read_returns_the_snapshot(world):
+async def test_quota_read_returns_the_snapshot(world, installed_harnesses):
+    installed_harnesses()
     a = await world.spawn()
     said = await turn(a, mcp("quota_read"))
-    # conftest leaves no credentials, so no provider has anything to say.
+    # No harness is installed in this world, so no provider has a row at all.
     assert json.loads(said.removeprefix("mcp ok: ")) == {"providers": []}
+
+
+async def test_quota_read_shows_an_installed_silent_harness_as_unknown(
+    world, installed_harnesses
+):
+    installed_harnesses("claude")
+    a = await world.spawn()
+    said = await turn(a, mcp("quota_read"))
+    assert json.loads(said.removeprefix("mcp ok: ")) == {
+        "providers": [
+            {
+                "name": "claude",
+                "label": "Claude",
+                "harness": "claude-code",
+                "account": None,
+                "state": "unknown",
+                "note": "the installed harness has not reported this reading",
+                "read_at": None,
+                "retry_at": None,
+                "windows": [],
+            }
+        ]
+    }
 
 
 # -- the inbox ----------------------------------------------------------------------

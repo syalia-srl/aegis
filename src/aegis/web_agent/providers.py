@@ -3,6 +3,8 @@
 The shared observer preserves code languages and source links and requires a
 completion control on the current answer. An unfamiliar surface stays incomplete.
 Selectors are capabilities to verify against the live page, not API guarantees.
+Each provider also carries its terms assessment: a blocked provider never
+launches, resumes or reads its page.
 """
 
 from __future__ import annotations
@@ -10,6 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from urllib.parse import unquote, urlsplit
+
+from .terms import ASSESSMENTS, Assessment
 
 
 @dataclass(frozen=True)
@@ -23,6 +27,7 @@ class Provider:
     users: str
     done: str
     conversation_prefix: str
+    assessment: Assessment
     send: str | None = None
     send_key: str | None = None
 
@@ -75,6 +80,7 @@ PROVIDERS = {
         "user-query .query-text",
         'button[aria-label="Good response"], button[aria-label="Copy"]',
         "/app/",
+        ASSESSMENTS["web-gemini"],
     ),
     "web-deepseek": Provider(
         "web-deepseek",
@@ -86,6 +92,7 @@ PROVIDERS = {
         '[data-message-role="user"], .chat-user-message',
         'button[aria-label="Copy"], [role="button"][aria-label="Copy"], [data-testid="copy-button"], [title="Copy"], [role="button"][aria-label="Read aloud"]',
         "/a/chat/s/",
+        ASSESSMENTS["web-deepseek"],
         send=".ds-button--primary.ds-button--circle",
     ),
     "web-qwen": Provider(
@@ -98,6 +105,7 @@ PROVIDERS = {
         ".chat-user-message",
         'button[aria-label="Regenerate"]',
         "/c/",
+        ASSESSMENTS["web-qwen"],
         send='button[aria-label="Send"]',
         send_key="Enter",
     ),
@@ -111,6 +119,7 @@ PROVIDERS = {
         '[data-message-author-role="user"], [data-testid="user-message"]',
         'button[aria-label="Copy"], [data-testid="copy-turn-action-button"]',
         "/c/",
+        ASSESSMENTS["web-chatgpt"],
         send='button[aria-label="Send"]',
     ),
 }

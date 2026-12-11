@@ -27,6 +27,7 @@ from typing import Any
 
 from .archive import Position, count_workers, page as archive_page
 from . import attention, cache, guards, restarts, secret_store
+from .cascade import Step
 from .cgroups import SessionCgroups
 from .config import CONTEXT_DEFAULTS
 from .group_store import GroupStore
@@ -537,9 +538,7 @@ class Registry(Host):
             if why:
                 raise OpError("model_ineligible", why)
 
-    def cascade_next(
-        self, session: Session, text: str
-    ) -> tuple[str | None, float] | None:
+    def cascade_next(self, session: Session, text: str) -> Step | None:
         return None if self.cascade is None else self.cascade(session, text)
 
     def notice_blocks(self, session: Session, at: str) -> str:
@@ -970,6 +969,7 @@ class Registry(Host):
             recap_cost_usd=meta.get("recap_cost_usd") or 0.0,
             btw_cost_usd=meta.get("btw_cost_usd") or 0.0,
             last_exit=meta.get("last_exit"),
+            pin_calls=meta.get("pin_calls"),
             restart_continues=meta.get("restart_continues") or 0,
             quota_paused=meta.get("quota_paused"),
             notices_sent=meta.get("notices_sent"),
@@ -1205,8 +1205,9 @@ class Registry(Host):
         schedule: dict | None = None,
         workflow: dict | None = None,
         launch_by: str = "agent",
+        env: dict[str, str] | None = None,
     ) -> Session:
-        spec, env = await self.admit(spec)
+        spec, admitted = await self.admit(spec)
         log_id = mint_log_id()
         if self.knowledge_native(spec.owner):
             spec = dataclasses.replace(spec, knowledge_native=True)
@@ -1227,7 +1228,7 @@ class Registry(Host):
             }
         )
         self.sessions[log_id] = s
-        s.host_env, s.admitted = env, True
+        s.host_env, s.admitted = {**admitted, **(env or {})}, True
         self._group_changed(s.spec.group)
         self._publish("sessions", [{"upsert": s.wire()}])
         s.launch_by = launch_by

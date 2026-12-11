@@ -424,16 +424,26 @@
 /* The latest request, over the top of the reading area while its row is
    above it (#1196). Absolute, never in the scroll flow: showing it moves
    nothing below and keeps the reader's place. */
-.a2 .reqpin{position:absolute;inset:0 0 auto;z-index:2;padding:8px 22px;background:var(--bg);border-bottom:1px solid var(--rule);box-shadow:0 4px 14px rgba(0,0,0,.18);color:var(--strong)}
-.a2 .reqpin-text{display:block;font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;max-width:66ch}
-.a2 .reqpin-text[role=button]{cursor:pointer;text-align:left}
-.a2 .reqpin-text:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.a2 .reqpin-text.expanded{display:flex;flex-direction:column;overflow:hidden}
-.a2 .reqpin-text.expanded .reqpin-msg{min-height:0;overflow:auto;overscroll-behavior:contain}
+.a2 .reqpin{position:absolute;inset:0 0 auto;z-index:2;display:grid;grid-template-columns:var(--row-cols);column-gap:10px;padding:8px 22px;background:var(--bg);border-bottom:1px solid var(--rule);color:var(--strong)}
+.a2 .reqpin .t{display:var(--time)}
+.a2 .reqpin-glyph{text-align:center;color:var(--accent);line-height:1.55}
+.a2 .reqpin-glyph .ic{width:14px;height:14px;vertical-align:-2px}
+.a2 .reqpin-text{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;column-gap:8px;min-width:0;font:calc(var(--prose-size) * .92)/1.55 var(--font-prose);white-space:pre-wrap;overflow-wrap:anywhere}
+.a2 .reqpin-more:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.a2 .reqpin-text.expanded{grid-template-rows:minmax(0,auto);overflow:hidden}
+.a2 .reqpin-text.expanded .reqpin-msg{max-height:100%;overflow:auto;overscroll-behavior:contain}
 .a2 .reqpin-msg{display:block}
-.a2 .reqpin-msg.clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.a2 .reqpin-more{display:block;margin-top:3px;font:11px var(--font-chrome);color:var(--accent);text-decoration:underline}
-@media (max-width:640px){.a2 .reqpin{padding:6px 12px 7px}}
+.a2 .reqpin-msg .md{white-space:normal}
+.a2 .reqpin-msg.clamp{max-height:2lh;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.a2 .reqpin-more{display:inline-flex;align-items:center;gap:4px;padding:4px 0;border:0;background:none;font:11px var(--font-chrome);color:var(--accent);white-space:nowrap;justify-self:end;cursor:pointer}
+.a2 .reqpin-more .ic{width:12px;height:12px}
+.a2 .reqpin-text.expanded .reqpin-more .ic{transform:rotate(180deg)}
+.a2 .reqpin-more:hover{text-decoration:underline}
+@media (max-width:640px){
+  .a2 .reqpin{padding:6px 12px 7px}
+  .a2 .reqpin-text{grid-template-columns:minmax(0,1fr)}
+  .a2 .reqpin-text.expanded{grid-template-rows:minmax(0,auto) auto}
+}
 .a2 .row{display:grid;grid-template-columns:var(--row-cols);column-gap:10px;margin:0 0 9px;min-width:0}
 .a2 .row .t{display:var(--time);width:38px;font-family:var(--font-mono);font-size:11px;color:var(--faint);line-height:1.9}
 .a2 .row .g{text-align:center;line-height:1.6;color:var(--faint);font-size:13px;position:relative;z-index:1;background:var(--bg);align-self:start}
@@ -2777,6 +2787,26 @@
 .a2 .mdl-session-rule{font-size:11px;color:var(--muted);overflow-wrap:anywhere;margin:8px 0}.a2 .mdl-session-rule summary{cursor:pointer;color:var(--accent)}
 
 .a2 .models-page .pick{display:block;width:100%}.a2 .models-page .pick>input{width:100%;padding-right:24px}.a2 .mdl-model code{background:none;padding:0}
+
+/* Canvas controls live outside the component's sandbox. */
+.a2 .stage.canvas-stage{display:block;height:auto;min-width:0}
+.a2 .canvas-controls{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;background:var(--raised);border-bottom:1px solid var(--rule)}
+.a2 .canvas-block{padding:10px 12px;border-bottom:1px solid var(--rule)}
+.a2 .canvas-stage textarea{display:block;box-sizing:border-box;width:100%;padding:8px;background:var(--surface);color:var(--ink);border:1px solid var(--rule);border-radius:var(--r);font:inherit;resize:vertical}
+.a2 .canvas-stage [hidden]{display:none}
+.a2 .canvas-preview{overflow-wrap:anywhere}
+.a2 .canvas-component{position:relative}
+.a2 .canvas-stage .canvas-component iframe{display:block;width:100%;height:280px;border:0;background:var(--bg)}
+.a2 .canvas-stage.phone .canvas-component iframe{width:390px;max-width:100%;margin-inline:auto}
+.a2 .canvas-annotation{position:absolute;inset:0;width:100%;border:2px solid var(--accent);background:var(--accent-soft);color:var(--ink);cursor:crosshair}
+.a2 .canvas-comments{display:flex;flex-wrap:wrap;gap:8px;padding-inline:12px}
+@media (pointer:coarse){.a2 .canvas-stage .btn{min-height:44px}}
+.a2 .canvas-markers{position:absolute;inset:0;pointer-events:none}
+.a2 .canvas-pin{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;background:var(--raised);border:1px solid var(--accent)}
+.a2 .canvas-annotation{touch-action:none}
+.a2 .canvas-comment-row{flex:1 1 16rem;min-width:0;overflow-wrap:anywhere}
+.a2 .canvas-stage.phone .canvas-component{width:min(390px,100%);margin-inline:auto}
+.a2 .acard:has(>.canvas-stage){overflow:clip}
 /* Aizome: indigo-dyed cloth; cotton-white sashiko stitches for the thread and rules, seigaiha waves in the panel. */
 .a2[data-theme=aizome]{
   --bg:#15213f;--chrome:#0f1832;--side:#121d39;--surface:#1b2a4f;--raised:#22335d;--rule:#33477a;

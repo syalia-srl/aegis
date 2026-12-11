@@ -121,15 +121,16 @@ parser measured at under 0.4 MB/s cannot keep up with the reader
 
 **A sign-in drives the harness's own login, in a terminal that stores nothing.**
 When a turn fails to sign in, `SignIns` (`signin/core.py`, #946) runs the
-harness's login command (`data/sign-in.toml`: for Claude, `claude
-setup-token`) in a terminal from `Terminals.spawn_ephemeral`: its store keeps
-only the in-memory ring, it writes no `meta.json`, and it is never archived.
-The terminal's tap sees each chunk first: raw into a `pyte` screen
+harness's login command (`data/sign-in.toml`: for Claude, `claude auth login`)
+in a terminal from `Terminals.spawn_ephemeral`: its store keeps only the
+in-memory ring, it writes no `meta.json`, and it is never archived. The
+terminal's tap sees each chunk first: raw into a `pyte` screen
 (`signin/screen.py`), where the recipe's rules name the step and capture the
-URL or the token, and through `signin/mask.py` before the ring and browsers,
-so a token never reaches the pane, a transcript or the disk. aegis runs no
-OAuth itself. The card is a `sign_in` record upserted by its id; the code the
-person types goes to the PTY only, through ops no agent is given.
+URL, and through `signin/mask.py` before the ring and browsers, so a token
+never reaches the pane, a transcript or the disk. aegis runs no OAuth itself
+and keeps no credential. The card is a `sign_in` record upserted by its id;
+what the person types on an OpenCode card goes to the PTY only, through ops no
+agent is given, and a Claude login is answered in its own terminal.
 
 **The person's own Chrome pairs with the server, and its token opens one socket.**
 The extension (`src/aegis/extension/`, served zipped at
@@ -476,6 +477,40 @@ reaches the shell. `call._post` reads it when no token is in the environment.
 restart creates a new file. It grants the same session authority to processes
 of the same OS user; it is not a boundary between those processes.
 
+**A run is one blocking operation over a normal session.** `run`
+(`run_ops.py`) spawns a quiet session of an agent, sends one prompt through the
+same `Session.send` a person's message takes, waits for that turn's end, and
+reads the final assistant message from the fold. With a JSON Schema pasted
+into the prompt with one instruction, it parses the message (a lone fenced
+`json` block counts), validates it, and sends the error back in the same
+session up to `retries` times. Its exit code is the contract, so a failure
+returns as a result instead of raising: 10 for no message, 11 for no JSON, 12
+for a schema violation, 13 for a timeout, 14 for a failed harness or session.
+A run that never starts raises instead, and the CLI exits 15: a bad parameter,
+an agent outside the caller's scope, a closed quota or no connection, so a
+script can tell a refusal from a crash. The CLI calls it on the server's
+websocket as the root's admin; agents call it as the tool `run`. A run inside a
+run carries its depth in `AEGIS_RUN_DEPTH`: the child's environment gets the
+next depth, the server reads it back from the session's tag for a tool call,
+and depth 4 is refused. A run's permission is the lowest of the agent's own,
+`--permission` and the caller's, and it cannot run the caller's own agent
+unless asked. It is a normal session for usage and the journal; it closes when
+the run ends, success or failure, unless `keep` is set.
+
+**An attestation is one command the server runs and signs.** `attest`
+(`attest.py`, `attest_ops.py`) resolves one subject once, from a ref, a PR, a
+tag or a file, and runs an alias from the `attest:` config block in a detached
+worktree under the state root with a whitelisted environment. It records the
+exit, duration and output hash, then signs the canonical
+`aegis-attestation/v1` document with the server's Ed25519 key. The session never
+reads the private key; agent authority comes from its session token, and
+independence is decided from the journal's commit row, whose `log_id` is the
+session that wrote the commit. A required independence with no author refuses,
+because unknown is not independent. A command that fails is still attested: the
+document records the non-zero exit, and the CLI exits non-zero after writing
+`FILE` and `FILE.sig`. `ssh-keygen -Y verify` is the check; `aegis attest verify`
+only wraps it.
+
 **A session's other MCP servers are composed at each start (#960).**
 `App.mcp_for` reads the config in force, so an edit applies at the next start:
 the agent's `mcp:` names, from the file's map or `Server(mcp=...)`, then the
@@ -529,7 +564,10 @@ streamed (`cursor/stream.py`).
 implements the same Process contract as a lightweight asyncio task with no idle
 PID. Real Bash children use the normal launcher, cgroup and process group.
 `web_agent/providers.py` supplies provider selectors and a common DOM observer
-for Gemini, DeepSeek, Qwen and ChatGPT. Qwen reads the matching rendered message's original Markdown rather than
+for Gemini, DeepSeek, Qwen and ChatGPT. `web_agent/terms.py` records each
+provider's terms assessment, and a blocked adapter is refused when an agent
+resolves, a session starts or resumes, and the Chrome bridge is asked to read
+its page; saved transcripts and stored sessions stay readable. Qwen reads the matching rendered message's original Markdown rather than
 Monaco's visual headers, line numbers and nonbreaking spaces; an editor without
 its original source is not executable. Send readiness includes stable
 coordinates after instant scrolling. No provider branch enters Session's turn
@@ -581,19 +619,21 @@ manual results and precede the next composer task. Extra MCP
 transports, automatic web artifact import and provider-specific research events
 remain outside this first implementation.
 
-**Claude Code signs in with a token nobody refreshes.** Claude Code processes
-sharing one stored sign-in race to refresh its single-use token, and the losers
-are logged out. So every Claude Code process the server starts as itself
-(sessions, recaps, side notes) gets `CLAUDE_CODE_OAUTH_TOKEN` from a 0600 file
-(`claude/login.py`), read at each spawn, unless the server's environment or the
-pool file already sets it. A turn that fails to sign in (`Result.auth_failed`)
-raises one card, in the first failing session's transcript, which every later
-failure joins. Its field goes to the person-only `claude.token` operation, which
-checks the shape, asks Claude Code itself with one `claude -p` in a scratch
-config directory, writes the file and restarts the sessions on the card. aegis
-runs no step of the OAuth flow. The usage endpoint refuses that token, so each
-turn's `rate_limit_event` (`stream.RateLimit`) feeds `QuotaService.observe`, and
-once one has, an unauthorized fetch no longer marks the gauges failed.
+**Claude Code signs in with its own login.** aegis never collects, stores,
+reads or passes on a Claude.ai credential or session token. The sign-in card
+runs the published `claude auth login` in a terminal that stores nothing on
+disk; the person approves in the browser and types any code into that terminal,
+and Claude Code writes and refreshes its own credential. A turn that fails to
+sign in (`Result.auth_failed`) raises one card, in the first failing session's
+transcript, which every later failure joins. When the login's screen reports
+success, the card restarts the sessions on it. The card has no token field, no
+probe and no aegis-owned file; a server whose environment already sets
+`CLAUDE_CODE_OAUTH_TOKEN` or an API key passes it to its children unchanged.
+The gauges read only what the harness reports: each turn's `rate_limit_event`
+(`stream.RateLimit`) feeds `QuotaService.observe`, and no credential is read or
+endpoint called. Cursor and OpenCode Go report no quota through their harnesses
+and have no official command for it, so their providers carry no fetch and the
+gauges say unknown.
 
 **Where aegis has a tool, the harness's twin is off.** A Claude Code session
 with aegis's tools starts with `--disallowedTools` naming every Claude Code tool
@@ -883,9 +923,14 @@ per level, with its own clear text; `info` items from every source make one
 `status` block that rides on prompts only, when its lines changed. An item with
 `wake` (the monitor warnings: stalled, broken, overdue) is delivered at once
 through the inbox to an idle owner, or at its turn's end, so a waiting agent is
-not left asleep until a monitor's timeout. What a session was told of these is
-`items_sent` in its meta, apart from `notices_sent`, whose keys the host kinds'
-restore reads; a compaction empties it so the fresh context is told again.
+not left asleep until a monitor's timeout. The `silence` source (`nudges.py`)
+counts the minutes since `read_at` in the standing, which the fold moves on the
+person's own message and on the agent's prose, and warns a running turn once
+per window; it is set only for a turn that has someone to write to, never for a
+queue worker, a workflow node or a product agent. What a session was told of
+these is `items_sent` in its meta, apart from `notices_sent`, whose keys the
+host kinds' restore reads; a compaction empties it so the fresh context is told
+again.
 While the server boots, `Notices` holds every per-session notice until each
 source has set its items (`boot_begin`, `boot_end` in `App.boot`), so a
 restart's continue neither forgets what a session was told nor says it tracks
@@ -1108,12 +1153,33 @@ idle: `cascade.classify` reads the harness's error text, a fall cools the model
 (or, for Claude Code's usage limit, the whole pool) and picks the next model
 below it, and the session switches with `configure`, records a `cascade` row
 and sends a continue prompt under an `aegis:cascade` header in the same turn, so `turn_ended`, a queue task and
-a workflow node see one turn ending with the last model's answer. Stop and close
-cancel a fall still switching and end the turn once; shutdown cancels it and
-leaves the turn working, so the next boot continues it. It never wraps to the
-top. The cooling table is in memory per server; one timer at its earliest
+a workflow node see one turn ending with the last model's answer.
+
+A quota or rate-limit failure is not an availability failure. `Fall.quota`
+marks it, and the turn may only continue on a model that `cascade.same_quota`
+proves draws on the failed model's pool; an OpenCode free model names no pool,
+so its quota is ambiguous and the turn stays on the model that failed, with a
+`cascade_blocked` row. That is the SCOPE-2 rule (CONSTITUTION.md): aegis may
+display a harness's quota, not pool it or switch to another quota to continue
+a task. A 5xx, an overload, a timeout or a model the provider no longer serves
+still falls across the cascade, and a new start or an explicit `/model` may
+choose any model because neither continues the failed turn. A restart replays
+a cut turn on its own model, and `App.on_quota` continues a gated session on
+the model it stopped on, so none of these paths picks another quota. Stop and
+close cancel a fall still switching and end the turn once; shutdown cancels it
+and leaves the turn working, so the next boot continues it. It never wraps to
+the top. The cooling table is in memory per server; one timer at its earliest
 end calls `App._release_held`, the same release `on_quota` ends with, so held
 queue tasks, schedule ticks and workflow nodes start when a model is free again.
+
+A workflow node's own `retries` is another same-task start, so it follows the
+same rule. A node whose turn failed on a quota keeps the model it failed on:
+`NodeState.retry_model` is recorded with the retry and folded from the run log,
+and `_spawn_node` gives that one model to `start_spec`, which holds while it
+cools instead of taking the cascade's next model. A judge retried after a quota
+failure is pinned the same way. A non-quota failure keeps the ordinary cascade,
+and a manual retry or an edit clears the pin, because those are explicit
+choices.
 
 **A link federates two servers** (#985). One socket, opened by the near server,
 carries both directions: the near server sends calls and subscriptions and reads
@@ -1461,14 +1527,18 @@ never the viewport, because the landing page applies the same rules to a window
 that sits inside a page.
 
 **Codex asks its own account service about ChatGPT quota.** `quota.codex`
-registers beside the other providers and uses the file-backed ChatGPT login's
-account metadata to identify the subscription. A short `CodexProcess` probe
-asks `account/rateLimits/read` without a thread or inference, letting Codex
-handle OAuth and refresh. The existing quota service runs the blocking wrapper
-off the event loop, caches readings and reports failures. The payload's actual
-window duration maps the five-hour and weekly kinds, independent of whether
-they are primary or secondary. The `codex` bucket wins over the legacy view;
-other model buckets are not combined. Keyring-only detection is deferred.
+registers beside the other providers and asks the installed app-server
+`account/read` (without refreshing) for the login and `account/rateLimits/read`
+for the windows, in one short `CodexProcess` probe that opens no thread and
+runs no inference. Codex owns authentication and refresh; aegis reads no
+credential or account file. The account identity is the email the app-server
+reports, hashed before it reaches the wire; a null email leaves it unknown,
+and a shared cache reading is adopted only for the same reported account. The
+existing quota service runs the blocking wrapper off the event loop, caches
+readings and reports failures. The payload's actual window duration maps the
+five-hour and weekly kinds, independent of whether they are primary or
+secondary. The `codex` bucket wins over the legacy view; other model buckets
+are not combined.
 
 **A quota projection runs at the current rate.** `quota.projection.Projector`
 keeps, per billing and window kind, an exponentially weighted rate of the
@@ -1727,8 +1797,8 @@ the probe's answer is the fifth operation and names no artifact. Every payload
 is capped (state and data by size, a label by length, an error by truncation
 on both the wake and the probe) and emits are rate-limited, because the page
 is agent-written code whose answers land in the agent's context and on disk.
-A page's answer reaches the agent through the inbox like a monitor's wake, so
-a click mid-turn is held. A page lands only after the static checks and, when
+A historical artifact's answer reaches the agent through the inbox like a
+monitor's wake, so that submission is held mid-turn. A page lands only after the static checks and, when
 a browser has the transcript open, a hidden run there (`Board.probe`): a page
 that throws is a tool error, not a card; with no browser open it lands with
 `started` unset, and the first browser to mount it reports an error to the
@@ -1742,6 +1812,28 @@ bridge with a built-in page (`tables.py`, `client/js/table-artifact.js`): the
 agent passes columns and rows (or Markdown/HTML) and an optional edit policy;
 aegis writes the draft and lands it in one call, so filter/search/sort (and
 edits the policy allows) do not need a hand-rolled artifact.
+
+**New artifacts open a collaborative Canvas.** The artifact record versions the
+experience, so records without a Canvas version still use the original bridge.
+Canvas stores attributed, revisioned edits in a per-artifact document.
+Transcript notifications carry the revision, and mounted editors use it to
+read ordered operations. Text ranges rebase against intervening edits. The
+editor keeps a send and any later edits in order during a disconnect.
+Human sends capture a revision and a nonce and use the same path as a chat
+message. The send record carries the nonce across a restart. The host owns the
+editor, region overlay and Send action. The component runs in the existing HTML
+sandbox and may propose state and targets through the bridge. For Alt+Enter
+in that sandbox, the Canvas preview response runs a capture listener before
+author scripts. It binds native methods before author code can change them
+and keeps a random capability in its closure. The host pins the first
+capability from the fresh preview window, and checks it and frame focus
+before it calls the same send function as the host controls. Shortcut and
+state messages use the same posted-message queue, so preceding state
+proposals enter the document edit queue first. Replacing a component mounts
+a fresh preview window and preserves the editor. The original component's
+listener cannot observe keys in a nested document, and component-initiated
+navigation cannot replace the mounted window's capability. Ordinary HTML
+file previews keep their existing bridge and sandbox.
 
 **A secret crosses between an agent and a person without a transcript holding
 it.** `secret.send` reads the agent's file on the server, keeps a random pad of
@@ -1960,3 +2052,52 @@ launch gates and session turns. Selectors resolve before launch into a frozen
 cascade; the selector and observation time persist with the session. Every
 turn and model change revalidates free eligibility, without adding new models
 to an existing cascade. Failed refreshes do not renew metadata age.
+
+### Repository file pins
+
+A file pin is scoped by Git's common directory and named by its normalized
+repository-relative selector. The manifest stores the selected file bytes and
+explicit directory membership. A directory lock in Git metadata serializes
+manifest changes. Aegis publishes a replacement manifest only after writing
+and syncing the new data. The local Files operations and slash commands
+serialize pin changes and Files writes through one application lock.
+
+Files checks pins before saving, moving, deleting, creating or restoring
+entries. The Files editor shows the applicable pin and current checkout
+conflict, and local browser authorization covers both the editor and composer.
+The loopback CLI uses the browser protocol with an explicit admin credential
+file. Session MCP credentials carry a different identity and cannot mutate pins.
+
+Pin creation records the initial state of each linked worktree. Admission
+checks that state again before dispatch and records divergent members in
+the Git-common manifest, keyed by worktree identity and pin generation.
+Unlock invalidates admissions for that generation. Reconciliation visits
+clean, admitted members in the launch repository and linked worktrees.
+Workflow main shells, checks, branch probes and progress readers reconcile
+at their invocation boundaries, including after nonzero exit. Native
+sessions and workers also reconcile on normalized output, with turn
+completion waiting for the final scan. These scans describe filesystem
+changes independently of attribution.
+
+Replacement stages the complete member on the same filesystem and uses
+descriptor-relative Linux rename operations to publish it. A missing entry
+uses no-replace semantics. An existing entry is exchanged and its previous
+contents are inspected before cleanup. Unsafe entries and newly detected
+divergences are preserved. Reconciliation operates at dispatch boundaries,
+so direct writers and concurrent readers can still observe transient bytes.
+
+Each controlled shell can run under strace when a local probe confirms
+support. Positive fd writes to paths from the active pin generation count
+once per invocation, including self-restoring commands. A workflow run
+persists strikes in its event log and ends at three.
+
+Claude Code's Bash pre-tool hook, OpenCode's tool plugin and Codex's trusted
+Bash hook can launch the native wrapper in full-permission sessions. The
+session supervisor verifies the Unix socket peer's process ancestry. Each
+successful connection traces a separate child tree, and the invocation ID
+deduplicates evidence within that session. The wrapper waits for
+reconciliation and returns the first two notices in tool output. On the
+third, the supervisor ends the harness and active traced invocations and
+uses the worker exit path to report failure. Session metadata preserves the
+strike IDs. Direct writes, unsupported native tool paths and ambiguous
+trace rows remain reconciliation observations.

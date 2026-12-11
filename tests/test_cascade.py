@@ -2,22 +2,31 @@ import time
 
 import pytest
 
-from aegis.cascade import DEFAULT_COOL_S, Cooling, Fall, classify, pick
+from aegis.cascade import (
+    DEFAULT_COOL_S,
+    Cooling,
+    Fall,
+    classify,
+    pick,
+    same_quota,
+)
 from aegis.quota_gate import Gate
 
 # The verdict task 1 recorded in cascade.py's docstring.
 SCOPE_ZEN = "model"
 
 CASES = [
-    ("opencode", "APIError: 429 FreeUsageLimitError: free usage limit reached", Fall(SCOPE_ZEN, None)),
-    ("opencode", "APIError: Rate limit exceeded, retry after 30s", Fall("model", 30.0)),
+    # A usage cap or a rate limit is a quota failure: it may not continue on
+    # another quota (SCOPE-2).
+    ("opencode", "APIError: 429 FreeUsageLimitError: free usage limit reached", Fall(SCOPE_ZEN, None, quota=True)),
+    ("opencode", "APIError: Rate limit exceeded, retry after 30s", Fall("model", 30.0, quota=True)),
     ("opencode", "APIError: 503 Service Unavailable", Fall("model", None)),
     ("opencode", "APIError: overloaded", Fall("model", None)),
     ("opencode", "ProviderModelNotFoundError: model not found", Fall("model", None)),
-    ("claude-code", "Claude AI usage limit reached|1792400000", Fall("pool", None)),
+    ("claude-code", "Claude AI usage limit reached|1792400000", Fall("pool", None, quota=True)),
     ("claude-code", "API Error: 529 Overloaded", Fall("model", None)),
     # Claude Code's words for an API 429 (the canary): the model, not the pool.
-    ("claude-code", "API Error: Request rejected (429) · rate limit reached", Fall("model", None)),
+    ("claude-code", "API Error: Request rejected (429) · rate limit reached", Fall("model", None, quota=True)),
     ("opencode", "aborted", None),
     ("opencode", "interrupted", None),
     ("opencode", "ContextOverflowError: prompt is too long", None),
@@ -36,7 +45,7 @@ CASES = [
         '"This request would exceed the rate limit for your organization of 30,000'
         " input tokens per minute. Please reduce the prompt length or the maximum"
         ' tokens requested, or try again later."}}',
-        Fall("model", None),
+        Fall("model", None, quota=True),
     ),
     # A gateway timeout and a fetch timeout fall; they are not context or abort.
     ("opencode", "UnknownError: context deadline exceeded", Fall("model", None)),
@@ -134,3 +143,22 @@ def test_why_names_the_earliest_free_time():
         {"harness": "opencode", "model": "opencode/a", "until": T + 600},
         {"harness": "opencode", "model": "opencode/b", "until": T + 60},
     ]
+
+
+# A quota failure may only continue on a model whose pool is provably the
+# same. An OpenCode free model has no pool, so its quota is ambiguous.
+@pytest.mark.parametrize(
+    "harness,failed,candidate,want",
+    [
+        ("opencode", "opencode-go/a", "opencode-go/b", True),
+        ("opencode", "opencode-go/a", "opencode-go-b/c", False),
+        ("opencode", "opencode/zen-free", "opencode/zen-pro", False),
+        ("opencode", "opencode/zen-free", "anthropic/claude-sonnet", False),
+        ("claude-code", "opus", "sonnet", True),
+        ("codex", "openai/gpt-5.5", "openai/gpt-5.4", True),
+        ("cursor", "auto", "api", True),
+        ("pi", "a", "b", False),
+    ],
+)
+def test_same_quota_only_when_a_pool_is_provable(harness, failed, candidate, want):
+    assert same_quota(harness, failed, candidate) is want

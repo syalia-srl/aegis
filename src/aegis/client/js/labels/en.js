@@ -836,12 +836,7 @@ export default {
   "entries.login.step2": "Approve access in the browser. If the browser shows a code, paste it back into that terminal.",
   "entries.login.step3Before": "The terminal prints a line starting with",
   "entries.login.step3After": ". Paste that line here.",
-  "entries.login.aria": "Claude token",
-  "entries.login.save": "Save and check",
-  "entries.login.waitingHint": "Waiting: {who}. The token lasts a year and is kept in {path}, mode 0600.",
-  "entries.login.checkingHai": "Checking with one request on haiku…",
-  "entries.login.pasteInstead": "Paste a token instead",
-  "entries.login.pasteHint": "From claude setup-token run on any machine. It lasts a year.",
+  "entries.login.legacy": "This card is from an older aegis, which kept a token. Run claude auth login in a terminal on this machine, then start the session again.",
 
   "entries.signin.harness": "harness",
   "entries.signin.waiting.one": "{n} session waiting",
@@ -866,6 +861,7 @@ export default {
   "entries.signin.failPrompt": "The sign-in failed.",
   "entries.signin.stillWaiting": "Still waiting: {handles}.",
   "entries.signin.startAgain": "Start again",
+  "entries.signin.official": "Claude Code runs its own login. Approve in the browser and type any code into the sign-in terminal (Show terminal); aegis never sees or keeps the token. If the login cannot start here, run claude auth login on this machine as the server's user, then press Start again.",
 
   "entries.config.suggested": "suggested",
   "entries.config.applied": "Applied. .aegis.yaml now holds this text; the agent was told.",

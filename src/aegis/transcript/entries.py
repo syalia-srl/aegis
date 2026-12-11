@@ -135,6 +135,9 @@ EMPTY_STANDING: dict = {
     "report": None,
     "turn_error": "",
     "last_message": "",
+    # When the person last read something of this session's: their own
+    # message, or the agent's prose (nudges.silence).
+    "read_at": None,
     "clock": None,
     "ended": None,
     "plan_mark": None,
@@ -209,6 +212,7 @@ class Fold:
         # that text, while the pending entry shows what the person typed.
         self._said: dict[str, str] = {}
         self._inbox_parts: dict[str, list[str]] = {}
+        self.canvas_receipts: set[str] = set()
         self.realtime_receipts: set[str] = set()
         self._calls: dict[str, ToolCall] = {}
         # Whether the last shell command failed: a test or a read after it is
@@ -655,6 +659,8 @@ class Fold:
         if kind == "realtime_held":
             return self._upsert(self._voice_row(rec["realtime"], ts, "held"))
         if kind == "send":
+            if nonce := rec.get("canvas_nonce"):
+                self.canvas_receipts.add(nonce)
             clock = self.standing["clock"]
             self._slash_idle = (
                 str(rec.get("text") or "").startswith("/")
@@ -664,11 +670,16 @@ class Fold:
             self._turn_open = True
             self._sent_at = ts
             self._clock(ts, "work")
-            self._stand(
+            changes: dict[str, Any] = dict(
                 report=None,
                 turn_error="",
                 nudged=_nudged(self.standing["nudged"], str(rec.get("text") or "")),
             )
+            # The person is reading now. aegis's own inbox and a steer into a
+            # running turn are not them (nudges.silence).
+            if ts is not None and not rec.get("inbox") and not rec.get("steered"):
+                changes["read_at"] = ts
+            self._stand(**changes)
             # The person is back and writing: the recap has done its job.
             folded: list[dict] = []
             for rid in self._recaps:
@@ -912,7 +923,12 @@ class Fold:
             return self._upsert(
                 _entry(f"e{i}", "system", "ok", ts, d.SYSTEM_GLYPH, summary="resumed")
             )
-        if kind in ("cascade", "cascade_exhausted", "cascade_stopped"):
+        if kind in (
+            "cascade",
+            "cascade_exhausted",
+            "cascade_stopped",
+            "cascade_blocked",
+        ):
             # A cascade's turn failed and fell to the next model (session.py).
             if kind == "cascade":
                 until = time.strftime("%H:%M", time.localtime(rec.get("until") or ts))
@@ -926,6 +942,8 @@ class Fold:
                     line += f". Continuing on {rec.get('to')}."
             elif kind == "cascade_exhausted":
                 line = f"cascade exhausted: {rec.get('error')}"
+            elif kind == "cascade_blocked":
+                line = f"cascade held: {rec.get('why')} ({rec.get('error')})"
             else:
                 by = "stopped" if rec.get("by") == "stop" else "interrupted"
                 line = f"cascade: {by} before continuing on {rec.get('to')}"
@@ -1102,6 +1120,7 @@ class Fold:
                 file_id=rec.get("file_id"),
                 url=files.url(str(rec.get("file_id")), str(rec.get("name"))),
                 started=rec.get("started"),
+                canvas_version=rec.get("canvas_version") or 0,
             )
             status = old["status"] if old else "live"
             return self._upsert(
@@ -1119,6 +1138,7 @@ class Fold:
             )
         if kind in (
             "artifact_state",
+            "artifact_canvas",
             "artifact_event",
             "artifact_submit",
             "artifact_close",
@@ -1134,6 +1154,8 @@ class Fold:
                     rec.get("by") or "page",
                     i,
                 )
+            elif kind == "artifact_canvas":
+                det["canvas_revision"] = rec["revision"]
             elif kind == "artifact_event":
                 det["events"] = (
                     det["events"]
@@ -1226,8 +1248,9 @@ class Fold:
                 {**e, "status": status, "summary": status, "detail": det}
             )
         if kind == "claude_login":
-            # The Claude sign-in card (claude/login.py): a later record with the
-            # same id adds the sessions that failed since.
+            # The old Claude sign-in card, kept so older transcripts still
+            # draw: a later record with the same id adds the sessions that
+            # failed since. aegis keeps no token now (signin/core.py).
             cid = str(rec.get("card_id"))
             prev = self._entries.get(cid)
             det = {
@@ -1443,6 +1466,17 @@ class Fold:
             line = " · ".join(parts) + (f" ({when})" if when else "")
             return self._upsert(
                 _entry(f"e{i}", "system", "ok", ts, d.SYSTEM_GLYPH, summary=line)
+            )
+        if kind == "file_lock_conflict":
+            return self._upsert(
+                _entry(
+                    f"e{i}",
+                    "system",
+                    "ok",
+                    ts,
+                    d.SYSTEM_GLYPH,
+                    summary=str(rec["text"]),
+                )
             )
         if kind == "harness_error":
             ops: list[dict] = []
@@ -1718,7 +1752,10 @@ class Fold:
                     detail={"paths": paths} if paths else None,
                 )
             )
-            self._stand(last_message=eid)
+            self._stand(
+                last_message=eid,
+                **({"read_at": ts} if ts is not None else {}),
+            )
             return ops
 
         if isinstance(ev, Thinking):

@@ -75,7 +75,6 @@ from .gc_ops import register_gc_ops
 from .artifact_ops import register_artifact_ops
 from .config_suggest import register_config_suggest
 from .secret_ops import register_secret_ops
-from .claude import login as claude_login
 from .signin.core import SignIns
 from .signin.recipes import load_recipes
 from .agents import (
@@ -86,7 +85,7 @@ from .agents import (
     model_suggestions,
     resolve,
 )
-from .cascade import Cooling, Fall, classify, pick
+from .cascade import Cooling, Fall, Step, classify, pick, same_quota
 from .cgroups import SessionCgroups
 from .channels import Channels, Throttle
 from .claude.process import PERMISSION_MODE, ControlError
@@ -115,6 +114,8 @@ from .feeds import Feeds
 from .monitors import Monitors, iso_now
 from .names import valid_handle
 from .notice_ops import register_notice_ops
+from .run_ops import register_run_ops
+from .attest_ops import register_attest_ops
 from .notices import Notices
 from .nudges import Nudges
 from . import park
@@ -139,7 +140,7 @@ from .knowledge_ops import (
 from .repos.service import Repos
 from .layout_ops import register_layout_ops
 from .fs_ops import register_fs_ops
-from . import fs_paths, fs_trash
+from . import file_locks, fs_paths, fs_trash
 from .schedule_ops import register_schedule_ops
 from .schedules import Schedules
 from .workflow_ops import register_workflow_ops
@@ -292,6 +293,7 @@ class SendParams(_Strict):
     # with dictation.NOTE after it (#579).
     dictated: bool = False
     realtime: RealtimeInput | None = None
+    canvas: bool = False
 
     @model_validator(mode="after")
     def _says_something(self) -> "SendParams":
@@ -627,7 +629,7 @@ class App:
             self.terminals,
             self._sign_in_recipes,
             lambda text, s: self.toast(text, "error", source=s),
-            {"claude-code": self._check_claude_token, "opencode": self._check_opencode},
+            {"opencode": self._check_opencode},
         )
         self.journal = Journal(
             roots.state_root,
@@ -805,6 +807,7 @@ class App:
         register_gc_ops(self)
         self.secrets = self.sessions.secrets = register_secret_ops(self)
         register_layout_ops(self)
+        self.file_writes = asyncio.Lock()
         self.fs_index, self.fs_tickets = register_fs_ops(self)
         register_term_ops(self)
         register_browser_ops(self)
@@ -815,6 +818,8 @@ class App:
         register_help_ops(self)
         register_knowledge_ops(self)
         register_notice_ops(self)
+        register_run_ops(self)
+        register_attest_ops(self)
         register_schedule_ops(self)
         register_workflow_ops(self)
         self.mcp_server, self.mcp_app = build_mcp(
@@ -833,17 +838,6 @@ class App:
             if (r := recipes.get(harness)) is not None and r.cmd[0] == name:
                 r.cmd = [binary, *r.cmd[1:]]
         return recipes
-
-    async def _check_claude_token(self, found: dict) -> str | None:
-        """A Claude setup-token, from the login's screen or pasted: its shape,
-        then one request with it; kept at mode 0600 when it signs in."""
-        token = found["token"].strip()
-        if why := claude_login.shape_error(token):
-            return why
-        if why := await claude_login.probe(self.claude_bin, token):
-            return f"Claude Code refused it: {why}"
-        await asyncio.to_thread(claude_login.write_token, token)
-        return None
 
     async def _check_opencode(self, found: dict) -> str | None:
         """OpenCode stores a key without trying it: one short standalone turn
@@ -1402,17 +1396,38 @@ class App:
             return spec, Gate("closed", why)
         return dataclasses.replace(spec, model=model), Gate("open")
 
-    def cascade_next(self, s, text: str) -> tuple[str | None, float] | None:
+    def cascade_next(self, s, text: str) -> Step | None:
         """A cascade's turn failed: cool its model and pick the next one below
-        it, with the gate of the session's owner (Host.cascade_next)."""
+        it, with the gate of the session's owner (Host.cascade_next).
+
+        A quota or rate-limit failure (``Fall.quota``) may not continue this
+        turn on a model that draws on another quota (SCOPE-2). Only a model
+        provably in the failed model's pool is a candidate; when none is, the
+        step is blocked and the turn ends on the model it failed on, not on
+        another provider's quota. An availability failure still falls across
+        the cascade, because no quota is being switched."""
         spec = s.spec
         fall = classify(spec.harness, text)
         if fall is None:
             return None
         until = self.cool(spec.harness, spec.model, fall)
+        models = spec.cascade
+        after = spec.cascade.index(spec.model)
+        if fall.quota:
+            below = spec.cascade[after + 1 :]
+            models = tuple(m for m in below if same_quota(spec.harness, spec.model, m))
+            after = -1
+            if not models and below:
+                return Step(
+                    None,
+                    until,
+                    "a quota failure may not continue on a model that draws on "
+                    "another quota",
+                )
+            # No model below at all is the ordinary exhausted cascade.
         model, _ = pick(
-            spec.cascade,
-            spec.cascade.index(spec.model),
+            models,
+            after,
             spec.harness,
             lambda m: (
                 Gate("closed", why)
@@ -1423,7 +1438,7 @@ class App:
             self.cooling,
             time.time(),
         )
-        return model, until
+        return Step(model, until)
 
     def cool(self, harness: str, model: str, fall: Fall) -> float:
         """Cool a model that fell, and arm the timer that releases what it
@@ -2577,6 +2592,20 @@ class App:
             )
         if name == "btw":
             return self.side_notes.ask(s, arg)
+        if name in ("lock", "unlock"):
+            if caller.is_agent or caller.link:
+                raise OpError("forbidden", "file locks require a local person")
+            try:
+                async with self.file_writes:
+                    return await asyncio.to_thread(
+                        file_locks.change,
+                        s.spec.cwd.resolve(),
+                        arg,
+                        name,
+                        guard=self.roots.state_root.resolve(),
+                    )
+            except (OSError, ValueError) as e:
+                raise OpError("file_lock_error", str(e)) from e
         if name == "help":
             return None  # the client opens its menu or the Help tab; nothing goes to claude
         if name == "tutorial":
@@ -3331,6 +3360,13 @@ class App:
             s = reg.open(p.log_id)
             s.check_lock()  # before a / command or an upload acts on it
             s.check_handed_off()
+            if p.canvas:
+                if caller.is_agent or p.nonce is None or p.realtime is not None:
+                    raise OpError(
+                        "bad_params", "Canvas delivery requires a person and a nonce"
+                    )
+                if p.nonce in s.fold().canvas_receipts:
+                    return
             if p.realtime is not None:
                 if caller.is_agent:
                     raise OpError(
@@ -3449,6 +3485,7 @@ class App:
                     typed=text,
                     attached=sent,
                     by_person=not caller.is_agent,
+                    canvas_nonce=p.nonce if p.canvas else None,
                 )
                 self.mentions.carried(s, carried)
                 if not_saved:

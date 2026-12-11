@@ -43,9 +43,11 @@ To add an agent to `.aegis.yaml`, map its name under `agents:` to a preset.
 Each one has:
 
 - `harness:` one of claude-code, opencode, codex, cursor, pi, web-gemini,
-  web-deepseek, web-qwen or web-chatgpt. Web agents use your signed-in Chrome
-  through the extension (web-harnesses), with `model: web` and effort chosen
-  in Chrome. Each aegis release
+  web-deepseek, web-qwen or web-chatgpt. The four web adapters are recognized
+  for old sessions but disabled: their providers' terms prohibit automated
+  extraction, so starting or resuming one is refused (web-harnesses). Use
+  `codex`, `opencode`, `claude-code`, `cursor` or `pi`, or a provider's official
+  API. Each aegis release
   is tested with a range of versions of each harness; for OpenCode that is
   OpenCode 2 (`npm install -g @opencode/cli`), and for pi
   `npm install -g @earendil-works/pi-coding-agent` (the older
@@ -115,23 +117,34 @@ and whose quota gate is open. When none is, the start is refused or held as
 for a closed gate, with the time the first model is free again. A spawn that
 overrides the model runs that model alone, with no cascade.
 
-When a turn fails because the model ran out of quota, hit a rate limit, timed
-out, was overloaded, or is no longer served, the session falls to the next model below
-it and continues the same turn: the transcript shows a line "cascade: <model>
-failed (<error>); cools until HH:MM. Continuing on <next>.", and the new model
-gets a message from aegis saying what failed. If the switch is refused, the
-line says "could not switch to <next>" and the turn ends with the error; a Stop
-or an interrupt while it switches ends the turn without continuing. An interrupt, a context-too-long or auth
-error, and any error aegis does not recognize end the turn as before. When the
-last model fails, the transcript says "cascade exhausted" and the turn ends with
-the error. A session never climbs back up; the card's model line shows the
-model and its place, such as "opencode/glm-5-free · 2 of 3".
+When a turn fails because the provider is unavailable — a timeout, an
+overload, a 5xx, or a model the provider no longer serves — the session falls
+to the next model below it and continues the same turn: the transcript shows a
+line "cascade: <model> failed (<error>); cools until HH:MM. Continuing on
+<next>.", and the new model gets a message from aegis saying what failed. If
+the switch is refused, the line says "could not switch to <next>" and the turn
+ends with the error; a Stop or an interrupt while it switches ends the turn
+without continuing. An interrupt, a context-too-long or auth error, and any
+error aegis does not recognize end the turn as before. When the last model
+fails, the transcript says "cascade exhausted" and the turn ends with the
+error. A session never climbs back up; the card's model line shows the model
+and its place, such as "opencode/glm-5-free · 2 of 3".
 
-A model that failed cools for its retry-after, or 10 minutes, and new sessions
-skip it. Claude Code's usage limit cools every Claude model at once, since they
-share one account. Cooling is kept in memory by the server: a restart clears it.
-`/model` moves a session within its cascade; a model outside it turns falling
-off for that session, and a handoff from it keeps that model. Codex errors never fall yet.
+A turn that fails because the model ran out of quota or hit a rate limit does
+not continue on another quota: aegis displays quota but does not pool or
+switch it (CONSTITUTION.md, SCOPE-2). The turn ends on the model that failed,
+with a "cascade held" line saying why. If the next model is provably in the
+same quota pool — two `opencode-go/` models, for example, or two Claude
+models — the turn may continue there, because that is still the same quota.
+An OpenCode free model has no pool aegis can name, so its quota is ambiguous
+and a failure stays. A model that failed cools for its retry-after, or 10
+minutes, and new starts skip it; a new start is a new task, not a continuation
+of the failed turn. Claude Code's usage limit cools every Claude
+model at once, since they share one account. Cooling is kept in memory by the
+server: a restart clears it. `/model` and a spawn that names a model are the
+person's explicit choice and may pick any model; a model outside the cascade
+turns falling off for that session, and a handoff from it keeps that model.
+Codex errors never fall yet.
 
 On the Settings page an agent's models are a list in the order they are
 tried, each with its Intelligence Index or "unranked", and buttons to move it up or
@@ -366,8 +379,9 @@ either launch line is reached (`projected: 90` at 90%), and stopped at
 `stop`, which is on the percent used. A stop cuts the running turns it covers,
 and continues them once a fresh reading finds the guard open: a stale reading
 or none keeps them cut. A stop never cuts a turn a person started, and a
-person's message to a cut session runs. A pool aegis has never read sets no
-line, and a reading older than 15 minutes closes the guard and never stops it.
+person's message to a cut session runs. A pool whose harness has not reported
+a reading sets no line, and a reading older than 15 minutes closes the guard
+and never stops it.
 A `quota:` with `on_closed:` or `advice:` and no pool is an error.
 
 Beside the pools sit `on_closed:` and, for an agent, `advice`:
@@ -652,6 +666,7 @@ notices:
   queues:   true
   held:     true
   guard:    true
+  silence:  {min: 15}
   status:   {lines: 5}
 ```
 
@@ -660,7 +675,7 @@ agent is warned. `monitors.stall_min` is the minutes a monitor's progress may
 sit still (and at least three intervals), `monitors.broken_checks` how many intervals a
 check may fail to run, and `monitors.overdue_min` how far past its ETA a monitor may
 run, before its owner is warned; with `wake: true` the warning wakes an idle
-owner. `feeds` warns a busy agent that a feed's items wait for its turn's end, and an idle one, with `wake: true`, that a feed paused after three failed reads. `held` warns a busy agent of each message held for its turn's end. `guard` tells an agent its quota guard is closed ([Guard an agent or a queue](#guard-an-agent-or-a-queue)). `status.lines` caps the status block. Minutes may be fractions.
+owner. `feeds` warns a busy agent that a feed's items wait for its turn's end, and an idle one, with `wake: true`, that a feed paused after three failed reads. `held` warns a busy agent of each message held for its turn's end. `guard` tells an agent its quota guard is closed ([Guard an agent or a queue](#guard-an-agent-or-a-queue)). `silence.min` is the minutes a running turn may go without writing anything the person can read; at the next tool call it is told to say where it is in four sentences and carry on, once per window. A session that writes to nobody, such as a queue worker or a workflow node, is never told. `status.lines` caps the status block. Minutes may be fractions.
 `false` in place of a source turns it off; `status: false` drops the status
 block and keeps the warnings. A name no installed source declares is ignored,
 and `aegis doctor` warns about it.
