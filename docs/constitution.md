@@ -249,18 +249,16 @@ chose.
 
 Run `verify-article HARNESS-4 --compatibility-evidence <file>` on the release
 candidate. The file is JSON with the full candidate SHA in `revision` and
-one entry per versioned harness under `harnesses`. Each entry supplies
-`min` and `max` objects with the tested `version`, its `status` and a
-`report` reference. The verifier resolves each stable version independently
-from the official distribution channel.
+the GitHub Actions run IDs for `min` and `max` under `canary_runs`.
 
-The command checks completeness and agreement with the candidate's declared
-range. The release reviewer checks the referenced reports against the exact
-candidate and confirms by reading the official sources that the observed
-stable versions are current before signing. An unavailable source or missing
-test report leaves the release without sufficient evidence. For a merge that
-does not publish an artifact, exercise the verifier with a permitted case and
-deliberate violations.
+The verifier resolves each stable version from its official distribution
+channel. It fetches each run from the repository's GitHub Actions API and
+requires a successful canary workflow on the candidate SHA. It verifies
+the tested versions and a passing turn for each harness from the workflow's
+published artifacts. An unavailable source or missing result leaves the
+release without sufficient evidence. For an admission that does not
+publish, exercise the verifier with permitted and deliberately invalid
+evidence.
 
 ## Independence
 

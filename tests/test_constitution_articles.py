@@ -8,11 +8,13 @@ suite never touches the candidate's own tree.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
 import sys
 import tomllib
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -168,30 +170,17 @@ def test_a_judgment_article_has_no_mechanical_command() -> None:
         ("valid", None),
         ("other-revision", "different candidate revision"),
         ("stale-max", "maximum differs"),
-        ("missing-cursor", "cursor: release evidence is missing"),
-        ("failed-min", "passing min compatibility report is missing"),
+        ("missing-cursor", "cursor: verified min run did not pass"),
+        ("wrong-min-version", "pi: verified min run did not pass"),
+        ("invented-report", "a GitHub Actions run ID is required"),
+        ("failed-run", "expected a successful canary workflow"),
     ],
 )
 def test_harness4_release_evidence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, reason: str | None
 ) -> None:
-    revision = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
-    ).strip()
+    revision = checks.head_revision(ROOT)
     ranges = tomllib.loads((ROOT / "src/aegis/data/tested-harnesses.toml").read_text())
-    entries = {
-        name: {
-            **{
-                bound: {
-                    "version": config[bound],
-                    "status": "pass",
-                    "report": f"test-report-{name}-{bound}",
-                }
-                for bound in ("min", "max")
-            },
-        }
-        for name, config in ranges.items()
-    }
 
     def official(harness: str) -> tuple[str, str]:
         version = (
@@ -201,20 +190,67 @@ def test_harness4_release_evidence(
         )
         return version, "https://registry.npmjs.org/"
 
+    def actions_data(repository: str, resource: str) -> bytes:
+        assert repository == "syalia-srl/aegis"
+        resource_id = resource.split("/")[1]
+        bound = "min" if resource_id == "101" else "max"
+        if resource.endswith("/artifacts"):
+            return json.dumps(
+                {
+                    "artifacts": [
+                        {
+                            "id": int(resource_id),
+                            "name": f"canary-report-{bound}",
+                            "expired": False,
+                            "size_in_bytes": 1000,
+                        }
+                    ]
+                }
+            ).encode()
+        if resource.endswith("/zip"):
+            data = io.BytesIO()
+            observed = {harness: limits[bound] for harness, limits in ranges.items()}
+            if bound == "min" and case == "wrong-min-version":
+                observed["pi"] = "0.0.1"
+            with zipfile.ZipFile(data, "w") as archive:
+                versions = "".join(f"{h} {v} (in_range)\n" for h, v in observed.items())
+                archive.writestr("versions.txt", f"versions: {bound}\n{versions}")
+                cases = "".join(
+                    f'<testcase name="test_a_turn_reaches_the_model_and_its_answer_reaches_the_transcript[{h}]"/>'
+                    for h in observed
+                    if not (h == "cursor" and case == "missing-cursor")
+                )
+                archive.writestr("junit-1.xml", f"<testsuite>{cases}</testsuite>")
+            return data.getvalue()
+        return json.dumps(
+            {
+                "head_sha": revision,
+                "path": ".github/workflows/canary.yml",
+                "event": "workflow_dispatch",
+                "status": "completed",
+                "conclusion": "failure" if case == "failed-run" else "success",
+            }
+        ).encode()
+
     monkeypatch.setattr(checks, "stable_harness_version", official)
-    if case == "other-revision":
-        revision = "0" * 40
-    elif case == "missing-cursor":
-        del entries["cursor"]
-    elif case == "failed-min":
-        entries["pi"]["min"]["status"] = "fail"
+    monkeypatch.setattr(checks, "github_actions_data", actions_data)
     evidence = tmp_path / "evidence.json"
-    evidence.write_text(json.dumps({"revision": revision, "harnesses": entries}))
+    evidence.write_text(
+        json.dumps(
+            {
+                "revision": "0" * 40 if case == "other-revision" else revision,
+                "canary_runs": {
+                    "min": "invented" if case == "invented-report" else 101,
+                    "max": 102,
+                },
+            }
+        )
+    )
 
     ctx = checks.Context(
         root=ROOT,
         repository="syalia-srl/aegis",
-        revision=checks.head_revision(ROOT),
+        revision=revision,
         base=None,
         compatibility_evidence=evidence,
     )
