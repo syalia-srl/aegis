@@ -93,9 +93,9 @@ Expected: all pass.
 - Consumes: `harness.LINEAGE_VARS` and the six constants, `Launch.lineage` (Task 1).
 - Produces: `Host.run_schedule(self, run: str) -> str | None` (default None); `Registry.run_schedule(run)` returns `f"{o['name']}#{o['run']}"` when `self.workflows.runs[run].launch` has `by == "schedule"`, else None (also None when `self.workflows` is None or the run is unknown); `Session.lineage(self) -> dict[str, str]`.
 
-- [ ] **Step 1: Teach the fake claude to log its environment.** At the start of `main()`, when `FAKE_CLAUDE_ENV_LOG` is set, append one JSON line `{k: v for k, v in os.environ.items() if k == "AEGIS_SESSION" or k in LINEAGE}` (a literal tuple of the six names; the fake imports nothing from aegis). Document it in the header beside `/env NAME`.
+- [x] **Step 1: Teach the fake claude to log its environment.** At the start of `main()`, when `FAKE_CLAUDE_ENV_LOG` is set, append one JSON line `{k: v for k, v in os.environ.items() if k == "AEGIS_SESSION" or k in LINEAGE}` (a literal tuple of the six names; the fake imports nothing from aegis). Document it in the header beside `/env NAME`.
 
-- [ ] **Step 2: Write the failing real-app tests**, appended to `tests/test_lineage_env.py`. Fixtures: `world` as in `tests/test_handoff_tool.py`; `env_log(tmp_path, monkeypatch)` sets `FAKE_CLAUDE_ENV_LOG` and returns the path; helper `envs(path, log_id) -> list[dict]` (records whose `AEGIS_SESSION == log_id`, waits with `until` for at least one); `LIN(rec) = {k: v for k, v in rec.items() if k != "AEGIS_SESSION"}`. Each test asserts the whole lineage dict of the session's first record:
+- [x] **Step 2: Write the failing real-app tests**, appended to `tests/test_lineage_env.py`. Fixtures: `world` as in `tests/test_handoff_tool.py`; `env_log(tmp_path, monkeypatch)` sets `FAKE_CLAUDE_ENV_LOG` and returns the path; helper `envs(path, log_id) -> list[dict]` (records whose `AEGIS_SESSION == log_id`, waits with `until` for at least one); `LIN(rec) = {k: v for k, v in rec.items() if k != "AEGIS_SESSION"}`. Each test asserts the whole lineage dict of the session's first record:
 
 | test | how | expected lineage |
 |---|---|---|
@@ -109,19 +109,19 @@ Expected: all pass.
 | `test_a_node_of_a_scheduled_workflow_names_the_schedule_run` | save `flow(RESULT, RESULT)` with `world.app.saved.save(text, world.app.workflows._agents(), BY)`, schedule prompt `"/workflow two-steps go [[slow]]"`, tick, `TOKEN` from the launch turn, `world.app.workflows.arm_launched(ses, "two-steps", {}, tok)`, wait `done`, node `one` | `{"AEGIS_WORKFLOW_RUN": st.run, "AEGIS_SPAWNED_BY": ses.log_id, "AEGIS_SCHEDULE_RUN": f"nightly#{ses.schedule['run']}"}` |
 | `test_a_spawn_from_a_linked_server_names_its_asker` | `world.spawn()`, then `s.spec = dataclasses.replace(s.spec, spawned_from="calm-hopper@far")`, restart its process (`registry.call("session.restart", {"log_id": ...})` or the op the restart tests use), read its last record | `{"AEGIS_SPAWNED_FROM": "calm-hopper@far"}` |
 
-- [ ] **Step 3: Run them to see them fail**
+- [x] **Step 3: Run them to see them fail**
 
 Run: `uv run pytest tests/test_lineage_env.py -q`
 Expected: the real-app tests FAIL on the expected dicts (lineage missing); the person and leak tests already pass after Task 1.
 
-- [ ] **Step 4: Implement** `Host.run_schedule`, `Registry.run_schedule`, and `Session.lineage()`: `spec.continues`, `spec.spawned_by`, `spec.spawned_from`, `(self.worker or {}).get("task_id")`, `(self.workflow or {}).get("run")`, and the schedule run from `self.schedule` (`f"{name}#{run}"`) or else `self._host.run_schedule(workflow run)`; drop falsy values. Pass `lineage=self.lineage()` to the `Launch` in `_start_process`. `worker`/`workflow`/`schedule` are set before the first start (they come in through `Registry.spawn`); if a test shows otherwise, compute at start anyway, as written.
+- [x] **Step 4: Implement** `Host.run_schedule`, `Registry.run_schedule`, and `Session.lineage()`: `spec.continues`, `spec.spawned_by`, `spec.spawned_from`, `(self.worker or {}).get("task_id")`, `(self.workflow or {}).get("run")`, and the schedule run from `self.schedule` (`f"{name}#{run}"`) or else `self._host.run_schedule(workflow run)`; drop falsy values. Pass `lineage=self.lineage()` to the `Launch` in `_start_process`. `worker`/`workflow`/`schedule` are set before the first start (they come in through `Registry.spawn`); if a test shows otherwise, compute at start anyway, as written.
 
-- [ ] **Step 5: Run the tests and their neighbours**
+- [x] **Step 5: Run the tests and their neighbours**
 
 Run: `uv run pytest tests/test_lineage_env.py tests/test_handoff_tool.py tests/test_workflows_e2e.py tests/test_schedules_workflows.py tests/test_schedules_e2e.py tests/test_queues.py tests/test_claude_login.py -q`
 Expected: all pass.
 
-- [ ] **Step 6: Commit** `src/aegis/session.py src/aegis/registry.py tests/fake_claude.py tests/test_lineage_env.py` as `feat(session): export the session lineage to its processes (#2)`.
+- [x] **Step 6: Commit** `src/aegis/session.py src/aegis/registry.py tests/fake_claude.py tests/test_lineage_env.py` as `feat(session): export the session lineage to its processes (#2)`.
 
 ### Task 3: document the interface
 

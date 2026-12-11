@@ -62,7 +62,10 @@ current model does not list is answered with success and not applied.
 ``FAKE_CLAUDE_NO_INIT=1`` answers ``initialize`` with an error, as a CLI that
 does not know it would; ``FAKE_CLAUDE_EXTRA_MODEL=<id>`` adds one model to
 MODELS, one no config names; ``FAKE_CLAUDE_INIT_LOG=<file>`` gets one line per
-``initialize`` received, so a test can count probes.
+``initialize`` received, so a test can count probes. ``FAKE_CLAUDE_ENV_LOG=<file>``
+gets one JSON line per process start, with the ``AEGIS_SESSION`` and the lineage
+variables (``AEGIS_CONTINUES`` ... ``AEGIS_SCHEDULE_RUN``) it was started with,
+those it has: what a test reads to see a session's lineage in its environment.
 
 ``--resume <id>`` keeps that session id, as Claude does; without it the fake
 mints one. Each id's prompts are appended to ``$FAKE_CLAUDE_HOME/<id>.prompts``
@@ -1146,7 +1149,28 @@ def oneshot() -> None:
     )
 
 
+LINEAGE = (
+    "AEGIS_CONTINUES",
+    "AEGIS_SPAWNED_BY",
+    "AEGIS_SPAWNED_FROM",
+    "AEGIS_QUEUE_TASK",
+    "AEGIS_WORKFLOW_RUN",
+    "AEGIS_SCHEDULE_RUN",
+)
+
+
+def log_env() -> None:
+    """FAKE_CLAUDE_ENV_LOG: one line with the session and lineage variables."""
+    if path := os.environ.get("FAKE_CLAUDE_ENV_LOG"):
+        seen = {
+            k: v for k, v in os.environ.items() if k == "AEGIS_SESSION" or k in LINEAGE
+        }
+        with open(path, "a") as f:
+            f.write(json.dumps(seen) + "\n")
+
+
 def main() -> None:
+    log_env()
     if "-p" in sys.argv and _arg("--output-format") == "json":
         oneshot()
         return

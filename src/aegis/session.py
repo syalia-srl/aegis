@@ -64,6 +64,12 @@ from .claude.stream import (
 )
 from .harness import (
     CONTAINS,
+    CONTINUES_VAR,
+    QUEUE_TASK_VAR,
+    SCHEDULE_RUN_VAR,
+    SPAWNED_BY_VAR,
+    SPAWNED_FROM_VAR,
+    WORKFLOW_RUN_VAR,
     Launch,
     Process,
     harness_for,
@@ -159,6 +165,11 @@ class Host:
 
     def web_bridge(self, session: "Session"):
         """The host's private Chrome transport for a web harness, if configured."""
+        return None
+
+    def run_schedule(self, run: str) -> str | None:
+        """``<name>#<run>`` of the schedule that launched the workflow run
+        ``run``, or None when a person did, or there is no such run."""
         return None
 
     async def admit_resume(self, session: "Session") -> None:
@@ -914,6 +925,28 @@ class Session:
     def pin_limit(self) -> bool:
         return len(self._pin_calls) >= 3
 
+    def lineage(self) -> dict[str, str]:
+        """Where this session came from, as the environment variables its
+        process gets (harness.LINEAGE_VARS); the ones that do not apply are
+        left out. Computed at each start, never kept: a parent that hands off
+        is named by its child from the child's next start."""
+        spec, sched = self.spec, self.schedule
+        if sched is None and self.workflow:
+            # A node carries no ``schedule`` (it would inherit ``spawn: false``);
+            # its run's origin says whether a schedule launched it.
+            sched_run = self._host.run_schedule(self.workflow["run"])
+        else:
+            sched_run = f"{sched['name']}#{sched['run']}" if sched else None
+        found = {
+            CONTINUES_VAR: spec.continues,
+            SPAWNED_BY_VAR: spec.spawned_by,
+            SPAWNED_FROM_VAR: spec.spawned_from,
+            QUEUE_TASK_VAR: (self.worker or {}).get("task_id"),
+            WORKFLOW_RUN_VAR: (self.workflow or {}).get("run"),
+            SCHEDULE_RUN_VAR: sched_run,
+        }
+        return {k: v for k, v in found.items() if v}
+
     async def _start_process(self) -> None:
         if refusal := terms_refusal(self.spec.harness):
             self._record(
@@ -1013,6 +1046,7 @@ class Session:
                 read_dirs=(inbox,),
                 cgroup=self._host.cgroup(self),
                 log_id=self.log_id,
+                lineage=self.lineage(),
                 keep_harness_tools=self.spec.keep_harness_tools,
                 knowledge_native=self.spec.knowledge_native,
                 env={

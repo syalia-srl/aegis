@@ -239,6 +239,12 @@ class Registry(Host):
     def web_bridge(self, session: Session):
         return self.web_for(session)
 
+    def run_schedule(self, run: str) -> str | None:
+        if self.workflows is None or (st := self.workflows.runs.get(run)) is None:
+            return None
+        o = st.launch or {}
+        return f"{o['name']}#{o['run']}" if o.get("by") == "schedule" else None
+
     def cgroup(self, session: Session) -> Path | None:
         return self.cgroups.create(session.log_id) if self.cgroups else None
 
