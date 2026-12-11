@@ -611,6 +611,12 @@ class Session:
         self.compactions = compactions
         # The last usage counted: one call written as several lines repeats it.
         self._last_usage = None
+        # The window before this turn's assistant lines, so a result that is
+        # the only line naming the cache replaces them instead of adding a
+        # second entry for one call. `_turn_message_cache` is what those lines
+        # reported as cached this turn.
+        self._cache_before: list[list] | None = None
+        self._turn_message_cache = 0
         # New input and output tokens since the turn started, for the working
         # row's counter (#938). Input leaves out cache reads: each call rereads
         # the whole context, so counting them would count it again per call.
@@ -1768,15 +1774,27 @@ class Session:
         falling = False
         for ev in events:
             if isinstance(ev, TURN_BEARING) and self.status == "idle":
-                changes["status"] = "working"
+                if "status" not in changes:  # once per turn, not once per block
+                    changes["status"] = "working"
+                    self._cache_before = None
+                    self._turn_message_cache = 0
             usage = getattr(ev, "usage", None)
-            if usage is not None and getattr(ev, "parent", None) is None:
+            if (
+                usage is not None
+                and getattr(ev, "parent", None) is None
+                and not isinstance(ev, Result)
+            ):
                 changes["context_tokens"] = usage.context
                 starting = changes.get("status") == "working"
                 if usage != self._last_usage or starting:
+                    if self._cache_before is None:
+                        # What the window held before this turn's calls.
+                        self._cache_before = list(recent)
+                        self._turn_message_cache = 0
                     self._last_usage = usage
                     recent = cache.push(recent, usage, time.time())
                     changes["cache_recent"] = recent
+                    self._turn_message_cache += usage.cache_read + usage.cache_creation
                     if starting:
                         turn = [0, 0]
                     turn = [
@@ -1833,6 +1851,22 @@ class Session:
                     changes["cost_usd"] = ev.cost_usd
                 if ev.context_window:
                     changes["context_window"] = ev.context_window
+                if (
+                    ev.usage is not None
+                    and self._turn_message_cache == 0
+                    and ev.usage.cache_read + ev.usage.cache_creation > 0
+                ):
+                    # The messages said nothing was cached and the result does:
+                    # an endpoint that reports the cache only at the turn's sum
+                    # (Command Code). Replace the calls' entries with that one,
+                    # never add a second for the same turn.
+                    before = (
+                        recent if self._cache_before is None else self._cache_before
+                    )
+                    recent = cache.push(before, ev.usage, time.time())
+                    changes["cache_recent"] = recent
+                self._cache_before = None
+                self._turn_message_cache = 0
         if changes:
             self._set(**changes)
         if len(self.open_tasks) != tasks:
