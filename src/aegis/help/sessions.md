@@ -639,6 +639,56 @@ such as a background test run whose shell ended, is counted by the
 once per process, so the figure ranks sessions; it does not add up to the
 host's.
 
+## A session's environment
+
+Every process aegis starts for a session, and every command or hook that
+process runs, inherits `AEGIS_SESSION`, the session's log id, and up to six
+variables that say where the session came from. They are a stable interface: a
+hook reads them instead of reading aegis's registry files, which stay private.
+
+| Variable | Value | Set when |
+|---|---|---|
+| `AEGIS_CONTINUES` | log id of the session this one continues | it is the fresh session of a handoff: `/handoff`, an autohandoff or `session_handoff` |
+| `AEGIS_SPAWNED_BY` | log id of the agent session that started it | an agent on this server spawned it with `session_spawn`; a workflow node carries the session that armed the workflow |
+| `AEGIS_SPAWNED_FROM` | `handle@server` (or `person@server`) | a spawn arrived over a link from that server |
+| `AEGIS_QUEUE_TASK` | the queue task id | it is a queue worker |
+| `AEGIS_WORKFLOW_RUN` | the workflow run id | it is the session of a workflow node, or of a judge that grades one |
+| `AEGIS_SCHEDULE_RUN` | `<name>#<run>` | a schedule started it, or it was started with `session_spawn` by a session a schedule started, or it is a node of a workflow a schedule launched |
+
+A session you open from the interface has none of the six. A session can
+carry several: a node of a scheduled workflow has `AEGIS_WORKFLOW_RUN`,
+`AEGIS_SPAWNED_BY` and `AEGIS_SCHEDULE_RUN`. A queue worker an agent enqueued
+and the continuation of a scheduled session do not carry
+`AEGIS_SCHEDULE_RUN`: they carry `AEGIS_QUEUE_TASK` or `AEGIS_CONTINUES`
+instead, and a worker does not name the session that enqueued it.
+
+- **Absent, never empty.** A variable that does not apply is not in the
+  environment, so one test, `[ -n "$AEGIS_QUEUE_TASK" ]`, tells the cases
+  apart. aegis removes all six from what it inherits, so a server that itself
+  runs inside a session does not pass its own on, and a host's spawn
+  environment cannot set them.
+- **As of the process's last start.** The values are read each time a process
+  starts: first start, wake or restart. After a parent hands off, its children
+  name the new parent from their next start; until then they name the old one.
+- **Values are ids, not handles.** A handle can be renamed; the log id is the
+  key every aegis record uses.
+- **The workflow node is not a variable.** A run may reuse one node's session
+  for a later node, and a running process's environment cannot change. The node
+  is in the `> from workflow:… · node <id>` header of the message that starts
+  each step.
+- **Codex.** The six reach its shell unless your own Codex configuration
+  narrows the environment its shell inherits (the shell environment policy's
+  inherit and include-only settings) and leaves them out; aegis only adds
+  excludes there.
+
+A hook that tags the spend of a queue worker:
+
+```bash
+if [ -n "$AEGIS_QUEUE_TASK" ]; then
+  echo "session $AEGIS_SESSION works task $AEGIS_QUEUE_TASK" >> "$HOME/spend.log"
+fi
+```
+
 ## Context and the cache
 
 The Usage row's card shows the session's context and, under it, three

@@ -184,6 +184,10 @@ script, can therefore act as the agent. Outside a session neither is set, and
 `aegis call` says so and exits with code 2. The token ends with the agent's
 process: a restart mints a new one.
 
+The same process also gets variables that say where the session came from,
+such as `AEGIS_QUEUE_TASK` or `AEGIS_SPAWNED_BY`
+([a session's environment](sessions#a-session-s-environment)).
+
 ## Serving
 
 `aegis serve` prints the address to open, with a token in it. Opening that
