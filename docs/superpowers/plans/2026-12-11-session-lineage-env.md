@@ -131,15 +131,15 @@ Expected: all pass.
 - Modify: `DESIGN.md` (a paragraph after the one on `AEGIS_MCP_URL`, near line 478)
 - Create: `changelog.d/1244-session-lineage-env.added.md`
 
-- [ ] **Step 1: Write the help section**: `AEGIS_SESSION` and the six in a table (value, when set, exactly as spec §03 with its review edits: schedule inheritance only through session_spawn and to a scheduled workflow's nodes; a worker or a continuation carries its own variable instead); then the rules: absent never empty, read at each process start (after a parent hands off, a child names the new parent from its next start), the workflow node is in the `> from workflow:… · node …` header of the message that starts each step, and the registry file stays private. One example of a hook reading them (`[ -n "$AEGIS_QUEUE_TASK" ] && …`). Codex: say the six reach its shell unless the person's own Codex `shell_environment_policy` (`inherit`, `include_only`) leaves them out.
-- [ ] **Step 2: DESIGN.md**: two or three sentences: `session_env` is the one place the child's environment is built; the lineage comes from `Session.lineage` at each start, and the six are stripped from everything inherited, so a server inside a session does not pass its own on.
-- [ ] **Step 3: Changelog fragment**, house style: `- **Sessions name their lineage in the environment.** …` (what a hook can now read, and that it replaces reading `sessions/<log_id>.json`).
-- [ ] **Step 4: Verify**
+- [x] **Step 1: Write the help section**: `AEGIS_SESSION` and the six in a table (value, when set, exactly as spec §03 with its review edits: schedule inheritance only through session_spawn and to a scheduled workflow's nodes; a worker or a continuation carries its own variable instead); then the rules: absent never empty, read at each process start (after a parent hands off, a child names the new parent from its next start), the workflow node is in the `> from workflow:… · node …` header of the message that starts each step, and the registry file stays private. One example of a hook reading them (`[ -n "$AEGIS_QUEUE_TASK" ] && …`). Codex: say the six reach its shell unless the person's own Codex `shell_environment_policy` (`inherit`, `include_only`) leaves them out.
+- [x] **Step 2: DESIGN.md**: two or three sentences: `session_env` is the one place the child's environment is built; the lineage comes from `Session.lineage` at each start, and the six are stripped from everything inherited, so a server inside a session does not pass its own on.
+- [x] **Step 3: Changelog fragment**, house style: `- **Sessions name their lineage in the environment.** …` (what a hook can now read, and that it replaces reading `sessions/<log_id>.json`).
+- [x] **Step 4: Verify**
 
 Run: `make lint-docs && make changelog-check`
 Expected: both pass.
 
-- [ ] **Step 5: Commit** the four paths as `docs: document the session lineage environment (#2)`.
+- [x] **Step 5: Commit** the four paths as `docs: document the session lineage environment (#2)`.
 
 ### Task 4: exercise it in a real server
 
