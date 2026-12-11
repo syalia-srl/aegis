@@ -10,14 +10,20 @@ which is exactly why only a reviewer runs it, on a checkout it chose.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
 import subprocess
 import sys
+import tomllib
+import xml.etree.ElementTree as ET
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, cast
+from urllib.parse import quote
+from urllib.request import urlopen
 
 from . import articles, authority, signatures
 
@@ -34,6 +40,7 @@ class Context:
     base: str | None
     fingerprint: str | None = None
     allowed_signers: Path | None = None
+    compatibility_evidence: Path | None = None
 
     @property
     def signers(self) -> Path:
@@ -241,6 +248,19 @@ def check_auth2(ctx: Context) -> Result:
 
 
 def check_verify2(ctx: Context) -> Result:
+    constitution = git_blob(ctx.root, ctx.revision, "CONSTITUTION.md")
+    if constitution is None:
+        return Result(
+            "VERIFY-2",
+            "fail",
+            "constitution is missing at the revision",
+            _command("VERIFY-2"),
+        )
+    inventory = articles.parse_bytes(constitution)
+    if inventory.errors:
+        return Result(
+            "VERIFY-2", "fail", "; ".join(inventory.errors), _command("VERIFY-2")
+        )
     registered = set(CHECKS)
     missing = set(articles.MECHANICAL_ARTICLES) - registered
     unexplained = (
@@ -636,6 +656,189 @@ def check_harness2(ctx: Context) -> Result:
     )
 
 
+# Independently enumerate the supported versioned runtimes so removing one
+# from the manifest cannot also remove it from this check's population.
+VERSIONED_HARNESSES = {"claude-code", "codex", "cursor", "opencode", "pi"}
+HARNESS_RANGE_PATH = "src/aegis/data/tested-harnesses.toml"
+OFFICIAL_PACKAGES = {
+    "claude-code": "@anthropic-ai/claude-code",
+    "codex": "@openai/codex",
+    "opencode": "@opencode/cli",
+    "pi": "@earendil-works/pi-coding-agent",
+}
+CURSOR_INSTALLER = "https://cursor.com/install"
+
+
+def stable_harness_version(harness: str) -> tuple[str, str]:
+    if harness == "cursor":
+        with urlopen(CURSOR_INSTALLER, timeout=15) as response:
+            installer = response.read().decode()
+        match = re.search(r"https://downloads\.cursor\.com/lab/([^/]+)/", installer)
+        if match is None:
+            raise ValueError("the official Cursor installer names no version")
+        return match[1], CURSOR_INSTALLER
+
+    package = OFFICIAL_PACKAGES.get(harness)
+    if package is None:
+        raise ValueError("no official distribution lookup is configured")
+    source = f"https://registry.npmjs.org/{quote(package, safe='@')}/latest"
+    with urlopen(source, timeout=15) as response:
+        metadata = json.load(response)
+    if not isinstance(metadata, dict) or metadata.get("name") != package:
+        raise ValueError("registry metadata names a different package")
+    version = metadata.get("version")
+    if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ValueError("registry did not return a stable version")
+    return version, source
+
+
+def github_actions_data(repository: str, resource: str) -> bytes:
+    if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) is None:
+        raise ValueError("invalid GitHub repository")
+    result = subprocess.run(
+        ["gh", "api", f"repos/{repository}/actions/{resource}"],
+        capture_output=True,
+        timeout=30,
+    )
+    if result.returncode:
+        raise ValueError(f"GitHub Actions refused {resource}")
+    return result.stdout
+
+
+def _canary_file(archive: zipfile.ZipFile, name: str) -> bytes:
+    members = [member for member in archive.infolist() if member.filename == name]
+    if len(members) != 1 or members[0].file_size > 8 * 1024 * 1024:
+        raise ValueError(f"canary artifact has no usable {name}")
+    return archive.read(members[0])
+
+
+def checked_canary_report(
+    repository: str, revision: str, bound: str, run_id: int
+) -> tuple[dict[str, str], set[str]]:
+    run = json.loads(github_actions_data(repository, f"runs/{run_id}"))
+    if (
+        run.get("head_sha") != revision
+        or run.get("path") != ".github/workflows/canary.yml"
+        or run.get("event") != "workflow_dispatch"
+        or run.get("status") != "completed"
+        or run.get("conclusion") != "success"
+    ):
+        raise ValueError("expected a successful canary workflow on the candidate SHA")
+    report_name = f"canary-report-{bound}"
+    listing = json.loads(github_actions_data(repository, f"runs/{run_id}/artifacts"))
+    matches = [
+        item
+        for item in listing["artifacts"]
+        if item["name"] == report_name and not item["expired"]
+    ]
+    if len(matches) != 1 or matches[0]["size_in_bytes"] > 8 * 1024 * 1024:
+        raise ValueError(f"expected exactly one usable {report_name} artifact")
+    data = github_actions_data(repository, f"artifacts/{matches[0]['id']}/zip")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        versions = _canary_file(archive, "versions.txt").decode().splitlines()
+        if not versions or versions[0] != f"versions: {bound}":
+            raise ValueError("canary report did not run the requested range bound")
+        version_pattern = re.compile(r"^(\S+) .*?v?(\d+\.\d+\.\d+(?:-[\w.]+)?)")
+        observed = {
+            match[1]: match[2]
+            for line in versions[1:]
+            if (match := version_pattern.match(line))
+        }
+        passed: set[str] = set()
+        # The first pass has the complete matrix. The optional second report
+        # only reruns failures. The workflow must itself finish successfully.
+        for junit in ("junit-1.xml", "junit-2.xml"):
+            if junit == "junit-2.xml" and junit not in archive.namelist():
+                continue
+            root = ET.fromstring(_canary_file(archive, junit))
+            for case in root.iter("testcase"):
+                name = case.get("name", "")
+                if not name.startswith(
+                    "test_a_turn_reaches_the_model_and_its_answer_reaches_the_transcript["
+                ):
+                    continue
+                harness = name.removesuffix("]").rsplit("[", 1)[-1]
+                if not any(
+                    child.tag in {"failure", "error", "skipped"} for child in case
+                ):
+                    passed.add(harness)
+        return observed, passed
+
+
+def check_harness4(ctx: Context) -> Result:
+    command = _command("HARNESS-4") + " --compatibility-evidence <file>"
+    if ctx.compatibility_evidence is None:
+        return Result(
+            "HARNESS-4", "unresolved", "release evidence is required", command
+        )
+
+    manifest = git_blob(ctx.root, ctx.revision, HARNESS_RANGE_PATH)
+    if manifest is None:
+        return Result(
+            "HARNESS-4", "fail", "tested harness manifest is missing", command
+        )
+    try:
+        ranges = tomllib.loads(manifest.decode())
+        evidence = json.loads(ctx.compatibility_evidence.read_text())
+    except (OSError, ValueError) as exc:
+        return Result("HARNESS-4", "fail", f"invalid release evidence: {exc}", command)
+
+    def fail(reason: str) -> Result:
+        return Result("HARNESS-4", "fail", reason, command)
+
+    if not isinstance(evidence, dict) or evidence.get("revision") != ctx.revision:
+        return fail("release evidence is for a different candidate revision")
+    reports = evidence.get("canary_runs")
+    if not isinstance(reports, dict):
+        return fail("release evidence has no canary runs")
+    checked = {}
+    for bound in ("min", "max"):
+        run_id = reports.get(bound)
+        if type(run_id) is not int or run_id < 1:
+            return fail(f"{bound}: a GitHub Actions run ID is required")
+        try:
+            checked[bound] = checked_canary_report(
+                ctx.repository, ctx.revision, bound, run_id
+            )
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            ET.ParseError,
+            zipfile.BadZipFile,
+            subprocess.TimeoutExpired,
+        ) as exc:
+            return fail(f"{bound}: invalid canary run evidence: {exc}")
+    for harness in sorted(VERSIONED_HARNESSES | ranges.keys()):
+        bounds = ranges.get(harness)
+        if not isinstance(bounds, dict):
+            return fail(f"{harness}: declared compatibility range is missing")
+        minimum, maximum = bounds.get("min"), bounds.get("max")
+        if not all(isinstance(v, str) and v for v in (minimum, maximum)):
+            return fail(f"{harness}: declared compatibility range is incomplete")
+        try:
+            stable, source = stable_harness_version(harness)
+        except (OSError, ValueError) as exc:
+            return fail(f"{harness}: cannot resolve official stable version: {exc}")
+        if stable != maximum:
+            return fail(
+                f"{harness}: declared maximum differs from the official stable {stable} at {source}"
+            )
+        for bound, version in (("min", minimum), ("max", maximum)):
+            observed, passed = checked[bound]
+            if observed.get(harness) != version or harness not in passed:
+                return fail(
+                    f"{harness}: verified {bound} run did not pass on version {version}"
+                )
+    return Result(
+        "HARNESS-4",
+        "pass",
+        "candidate evidence covers the declared bounds and current stable",
+        command,
+    )
+
+
 SCOPE2_TESTS: tuple[str, ...] = (
     "tests/test_scope2_cascade.py",
     "tests/test_scope2_workflow.py",
@@ -664,6 +867,7 @@ CHECKS: dict[str, Callable[[Context], Result]] = {
     "VERIFY-2": check_verify2,
     "HARNESS-1": check_harness1,
     "HARNESS-2": check_harness2,
+    "HARNESS-4": check_harness4,
     "SCOPE-1": check_scope1,
     "SCOPE-2": check_scope2,
 }

@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# The eleven obligations of the initial constitution. A candidate may change
+# The obligations of the constitution. A candidate may change
 # their text only through a signed transition (AUTH-1); it may not add, drop or
 # rename one silently.
 ARTICLE_IDS: tuple[str, ...] = (
@@ -29,12 +29,13 @@ ARTICLE_IDS: tuple[str, ...] = (
     "HARNESS-1",
     "HARNESS-2",
     "HARNESS-3",
+    "HARNESS-4",
     "SCOPE-1",
     "SCOPE-2",
 )
 
 ARTICLE_TITLES: dict[str, str] = {
-    "AUTH-1": "Maintainer signature",
+    "AUTH-1": "Maintainer authorization",
     "AUTH-2": "Trusted authority",
     "VERIFY-1": "Admission and publication",
     "VERIFY-2": "Mechanical verification",
@@ -43,6 +44,7 @@ ARTICLE_TITLES: dict[str, str] = {
     "HARNESS-1": "Source of provider information",
     "HARNESS-2": "Authentication",
     "HARNESS-3": "Terms of use",
+    "HARNESS-4": "Release compatibility",
     "SCOPE-1": "Users",
     "SCOPE-2": "Quotas",
 }
@@ -54,6 +56,7 @@ MECHANICAL_ARTICLES: tuple[str, ...] = (
     "VERIFY-2",
     "HARNESS-1",
     "HARNESS-2",
+    "HARNESS-4",
     "SCOPE-1",
     "SCOPE-2",
 )

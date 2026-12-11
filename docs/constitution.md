@@ -227,6 +227,7 @@ The articles with a mechanical command:
 | `VERIFY-2` | every mechanical article has a command and every other has its reason |
 | `HARNESS-1` | every public provider value names its source, and the adapter tests pass |
 | `HARNESS-2` | aegis implements no provider authorization endpoint, secret or code grant |
+| `HARNESS-4` | candidate-bound evidence covers both declared bounds for every versioned harness, and each maximum matches the observed stable |
 | `SCOPE-1` | no user model, identity assignment or member registry ships |
 | `SCOPE-2` | the quota and cascade tests pass, including the failure paths |
 
@@ -243,6 +244,21 @@ so instead of pretending:
 cascade and workflow files; both execute the candidate's tests in a clean
 environment, which is why only a reviewer runs them and only on a candidate it
 chose.
+
+### Release compatibility evidence
+
+Run `verify-article HARNESS-4 --compatibility-evidence <file>` on the release
+candidate. The file is JSON with the full candidate SHA in `revision` and
+the GitHub Actions run IDs for `min` and `max` under `canary_runs`.
+
+The verifier resolves each stable version from its official distribution
+channel. It fetches each run from the repository's GitHub Actions API and
+requires a successful canary workflow on the candidate SHA. It verifies
+the tested versions and a passing turn for each harness from the workflow's
+published artifacts. An unavailable source or missing result leaves the
+release without sufficient evidence. For an admission that does not
+publish, exercise the verifier with permitted and deliberately invalid
+evidence.
 
 ## Independence
 
