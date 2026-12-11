@@ -79,13 +79,10 @@ def parse_stream(windows: dict, *, now: float) -> QuotaSnapshot | None:
                 is_active=False,
             )
         )
+    # The event carries no account ID. The login may have changed since the
+    # emitting process started, so the current config cannot identify it.
     return (
-        QuotaSnapshot(
-            tuple(out),
-            now,
-            "Claude Code · rate_limit_event",
-            account_hash(account_id()),
-        )
+        QuotaSnapshot(tuple(out), now, "Claude Code · rate_limit_event")
         if out
         else None
     )

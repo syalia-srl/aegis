@@ -72,7 +72,7 @@ def test_native_usage_is_already_a_percentage(monkeypatch):
     assert result.window("session").percent == 0.6
 
 
-async def test_a_failed_probe_keeps_stream_data_only_for_its_account(
+async def test_delayed_session_event_cannot_acquire_the_new_login(
     tmp_path, monkeypatch
 ):
     from dataclasses import replace
@@ -93,15 +93,14 @@ async def test_a_failed_probe_keeps_stream_data_only_for_its_account(
     q = Quota(
         lambda *_: None, providers=(provider,), cache=tmp_path, clock=lambda: times[0]
     )
-    q.observe({"five_hour": {"utilization": 0.42}})
-    await q.tick()
-    [row] = q.snapshot()["providers"]
-    assert row["state"] == "stale" and row["windows"][0]["percent"] == 42
-    assert row["account"] == account_hash("first")
-    assert row["source"] == "Claude Code · rate_limit_event"
-    assert row["read_at"] and row["retry_at"]
+    # A running session can emit this event after the machine changes login.
+    delayed = {"five_hour": {"utilization": 0.42}}
     cfg.write_text(json.dumps({"oauthAccount": {"accountUuid": "second"}}))
-    times[0] += 301
+    q.observe(delayed)
+    [row] = q.snapshot()["providers"]
+    assert row["account"] is None
+    assert row["state"] == "ok" and row["windows"][0]["percent"] == 42
+    assert row["source"] == "Claude Code · rate_limit_event" and row["read_at"]
     await q.tick()
     [row] = q.snapshot()["providers"]
     assert row["state"] == "unknown" and row["windows"] == []
