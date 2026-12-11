@@ -19,7 +19,7 @@
 // pick fires `input` and `change`, as a select does; keystrokes inside the
 // chip stay inside it.
 
-import { fuzzy } from "./commands.js";
+import { fuzzyWords } from "./commands.js";
 
 export class PickChip extends HTMLElement {
   constructor() {
@@ -138,7 +138,7 @@ export class PickChip extends HTMLElement {
     const q = query.trim();
     const hits = q
       ? this._options
-          .map((o, i) => ({ o, i, m: fuzzy(q, o.label) }))
+          .map((o, i) => ({ o, i, m: fuzzyWords(q, o.label) }))
           .filter((x) => x.m)
           .sort((a, b) => b.m.score - a.m.score || a.i - b.i)
           .map((x) => ({ ...x.o, positions: x.m.positions }))
