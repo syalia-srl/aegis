@@ -161,6 +161,9 @@ def test_a_judgment_article_has_no_mechanical_command() -> None:
         ("other-revision", "different candidate revision"),
         ("stale-max", "maximum differs"),
         ("missing-cursor", "cursor: verified min run did not pass"),
+        ("skipped-cursor-handshake", "cursor: verified min run did not pass"),
+        ("missing-cursor-replay", "cursor: verified min run did not pass"),
+        ("missing-cursor-session", "cursor: verified min run did not pass"),
         ("wrong-min-version", "pi: verified min run did not pass"),
         ("invented-report", "a GitHub Actions run ID is required"),
         ("failed-run", "expected a successful canary workflow"),
@@ -206,10 +209,26 @@ def test_harness4_release_evidence(
                 versions = "".join(f"{h} {v} (in_range)\n" for h, v in observed.items())
                 archive.writestr("versions.txt", f"versions: {bound}\n{versions}")
                 cases = "".join(
-                    f'<testcase name="test_a_turn_reaches_the_model_and_its_answer_reaches_the_transcript[{h}]"/>'
+                    f'<testcase classname="tests.canary.test_harnesses" name="test_a_turn_reaches_the_model_and_its_answer_reaches_the_transcript[{h}]"/>'
                     for h in observed
-                    if not (h == "cursor" and case == "missing-cursor")
+                    if h != "cursor"
                 )
+                if case != "missing-cursor":
+                    tag = "<skipped/>" if case == "skipped-cursor-handshake" else ""
+                    cases += (
+                        '<testcase classname="tests.canary.test_cursor" '
+                        f'name="test_cursor_acp_negotiates_and_requests_login">{tag}</testcase>'
+                    )
+                    if case != "missing-cursor-replay":
+                        cases += (
+                            '<testcase classname="tests.test_cursor_stream" '
+                            'name="test_the_recorded_turn_folds_back_into_entries"/>'
+                        )
+                    if case != "missing-cursor-session":
+                        cases += (
+                            '<testcase classname="tests.test_session_cursor" '
+                            'name="test_a_prompt_runs_a_turn_with_the_model_and_the_session"/>'
+                        )
                 archive.writestr("junit-1.xml", f"<testsuite>{cases}</testsuite>")
             return data.getvalue()
         return json.dumps(

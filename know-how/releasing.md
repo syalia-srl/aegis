@@ -216,8 +216,13 @@ version of each supported versioned harness at publication time.
    minimum. A stable version that fails blocks publication. Raise the
    minimum when supporting the stable breaks older versions.
 2. On the exact release candidate, test both declared bounds for every
-   harness. Run the canary for Claude Code, Codex and OpenCode, and record
-   the corresponding live integration results for Cursor and Pi.
+   harness. Claude Code, Codex, OpenCode and Pi run a turn against the
+   local model. Cursor runs its published binary through the Aegis driver
+   in a signed-out home, negotiates ACP and reports that opening a session
+   requires authentication. The same run checks a recorded Cursor turn
+   through the transcript parser and a full session with the ACP test double.
+   An authenticated Cursor inference and personal subscription percentages
+   require an account and are optional manual checks.
    Use `gh workflow run canary.yml --ref <branch> -f versions=max`, then
    `-f versions=min`. Locally, use `AEGIS_CANARY_VERSIONS=max scripts/canary.sh`.
    A failure at either end blocks publication.

@@ -38,6 +38,13 @@ def specs(mode: str) -> list[str]:
 def main(argv: list[str]) -> None:
     if argv[:1] == ["specs"] and len(argv) == 2:
         print("\n".join(specs(argv[1])))
+    elif len(argv) == 2 and argv[0] == "cursor-build" and argv[1] in MODES:
+        if argv[1] == "latest":
+            from constitution.checks import stable_harness_version
+
+            print(stable_harness_version("cursor")[0])
+        else:
+            print(getattr(ranges()["cursor"], argv[1] + "_s"))
     elif argv[:1] == ["judge"] and len(argv) == 3:
         print(judge(argv[1], argv[1], argv[2], None, {}).state)
     else:

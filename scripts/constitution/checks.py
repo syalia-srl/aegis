@@ -745,24 +745,47 @@ def checked_canary_report(
             for line in versions[1:]
             if (match := version_pattern.match(line))
         }
-        passed: set[str] = set()
-        # The first pass has the complete matrix. The optional second report
-        # only reruns failures. The workflow must itself finish successfully.
+        # The second pass reruns failures. A skipped rerun is not a pass.
+        outcomes = {}
         for junit in ("junit-1.xml", "junit-2.xml"):
             if junit == "junit-2.xml" and junit not in archive.namelist():
                 continue
             root = ET.fromstring(_canary_file(archive, junit))
             for case in root.iter("testcase"):
-                name = case.get("name", "")
-                if not name.startswith(
-                    "test_a_turn_reaches_the_model_and_its_answer_reaches_the_transcript["
-                ):
-                    continue
-                harness = name.removesuffix("]").rsplit("[", 1)[-1]
-                if not any(
+                key = (case.get("classname", ""), case.get("name", ""))
+                outcomes[key] = not any(
                     child.tag in {"failure", "error", "skipped"} for child in case
-                ):
-                    passed.add(harness)
+                )
+
+        passed = {
+            harness
+            for harness in VERSIONED_HARNESSES
+            if outcomes.get(
+                (
+                    "tests.canary.test_harnesses",
+                    f"test_a_turn_reaches_the_model_and_its_answer_reaches_the_transcript[{harness}]",
+                )
+            )
+        }
+        # The Cursor service requires a login to run inference. Both bounds
+        # exercise its real ACP handshake plus the candidate's session and
+        # transcript handling, independently of anyone's subscription.
+        cursor_cases = (
+            (
+                "tests.canary.test_cursor",
+                "test_cursor_acp_negotiates_and_requests_login",
+            ),
+            (
+                "tests.test_cursor_stream",
+                "test_the_recorded_turn_folds_back_into_entries",
+            ),
+            (
+                "tests.test_session_cursor",
+                "test_a_prompt_runs_a_turn_with_the_model_and_the_session",
+            ),
+        )
+        if all(outcomes.get(key) for key in cursor_cases):
+            passed.add("cursor")
         return observed, passed
 
 

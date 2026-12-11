@@ -20,9 +20,7 @@ hint = "aegis drives OpenCode 2, published as @opencode/cli."
 [cursor]
 # Not an npm package: the official install is Cursor's own script, and the
 # `cursor-agent` name on npm is an unrelated package (measured, 2026-10).
-# The canary does not cover it (cursor-agent needs a real Cursor login); the
-# session tests run it behind tests/fake_cursor.py, and min was exercised by
-# hand against cursor-agent 2026.10.14-0f9edde.
+# The canary negotiates ACP with the published binary in a signed-out home.
 package = "cursor-agent"
 min = "2026.10.14-0f9edde"
 max = "2026.12.10-bbb5732"
