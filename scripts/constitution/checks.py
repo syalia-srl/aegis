@@ -608,6 +608,7 @@ def check_harness1(ctx: Context) -> Result:
             "tests/test_harness.py",
             "tests/test_quota_harness_sources.py",
             "tests/test_quota_claude.py",
+            "tests/test_quota_opencode.py",
             "tests/test_quota_codex.py",
         ],
         root=ctx.root,
