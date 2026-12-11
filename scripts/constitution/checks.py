@@ -244,7 +244,15 @@ def check_auth2(ctx: Context) -> Result:
 
 
 def check_verify2(ctx: Context) -> Result:
-    inventory = articles.read_inventory(ctx.root / "CONSTITUTION.md")
+    constitution = git_blob(ctx.root, ctx.revision, "CONSTITUTION.md")
+    if constitution is None:
+        return Result(
+            "VERIFY-2",
+            "fail",
+            "constitution is missing at the revision",
+            _command("VERIFY-2"),
+        )
+    inventory = articles.parse_bytes(constitution)
     if inventory.errors:
         return Result(
             "VERIFY-2", "fail", "; ".join(inventory.errors), _command("VERIFY-2")

@@ -228,14 +228,26 @@ def test_harness4_without_evidence_is_unresolved() -> None:
     assert payload(process)["status"] == "unresolved"
 
 
-def test_verify2_rejects_an_unregistered_article(tmp_path: Path) -> None:
+def test_verify2_uses_the_requested_revision(tmp_path: Path) -> None:
     candidate = repo(tmp_path / "repo")
-    text = (ROOT / "CONSTITUTION.md").read_text()
-    (candidate / "CONSTITUTION.md").write_text(
-        text + "\n**HARNESS-99. Unknown duty.** Some new obligation.\n"
+    charter = candidate / "CONSTITUTION.md"
+    charter.write_bytes((ROOT / "CONSTITUTION.md").read_bytes())
+    subprocess.run(["git", "add", "CONSTITUTION.md"], cwd=candidate, check=True)
+    subprocess.run(
+        ["git", "commit", "-qm", "Valid constitution"], cwd=candidate, check=True
+    )
+    charter.write_text(
+        charter.read_text() + "\n**HARNESS-99. Unknown duty.** Some new obligation.\n"
     )
 
-    process = article("VERIFY-2", candidate)
+    clean_revision = article("VERIFY-2", candidate)
+    assert clean_revision.returncode == 0, (
+        clean_revision.stderr or clean_revision.stdout
+    )
 
-    assert process.returncode == 1
-    assert "HARNESS-99" in payload(process)["reason"]
+    subprocess.run(
+        ["git", "commit", "-qam", "Add unknown article"], cwd=candidate, check=True
+    )
+    invalid_revision = article("VERIFY-2", candidate)
+    assert invalid_revision.returncode == 1
+    assert "HARNESS-99" in payload(invalid_revision)["reason"]
