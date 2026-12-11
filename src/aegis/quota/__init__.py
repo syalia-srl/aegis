@@ -2,8 +2,7 @@
 
 ``Quota`` holds one ``QuotaService`` per provider and runs one loop. Every
 ``TICK_S`` it asks each service to refresh, and only a provider with its own
-permitted ``fetch`` acts (Codex's official app-server; the others are fed by
-the harness's stream or stay unknown). The same loop re-evaluates pace, which
+permitted ``fetch`` acts. The same loop re-evaluates pace, which
 moves with the clock. It then builds the wire snapshot and publishes it on the
 ``quota`` channel if it differs from the last one published; ``projected`` and
 the times are rounded so that happens at most once a tick.
@@ -22,8 +21,6 @@ back as if the harness had reported it.
 
 from __future__ import annotations
 
-import hashlib
-
 import asyncio
 import logging
 import os
@@ -40,6 +37,7 @@ from .core import (
     QuotaService,
     QuotaState,
     boot_clock,
+    account_hash,
     cancel_and_wait,
     QuotaWindow,
     severity_from,
@@ -70,12 +68,6 @@ def _retry_at(state: QuotaState, wall: float) -> int | None:
     return round(wall + state.retry_in_s) if state.retry_in_s > 0 else None
 
 
-def account_hash(account: str | None) -> str | None:
-    """Twelve hex digits of the account's SHA-256: enough to tell two accounts
-    apart on one screen, nothing to recover the id from."""
-    return hashlib.sha256(account.encode()).hexdigest()[:12] if account else None
-
-
 def provider_wire(
     provider: QuotaProvider,
     state: QuotaState,
@@ -99,7 +91,11 @@ def provider_wire(
         "account": account_hash(provider.account()),
     }
     note = FAILURE_TEXT.get(state.failure, state.failure)
-    if state.snapshot is None and provider.fetch is None:
+    if state.snapshot is None and (
+        provider.fetch is None
+        or state.failure == "no_reading"
+        or (not provider.shared_cache and state.failure in ("", "no_credentials"))
+    ):
         # No permitted route to this account: say unknown, never invent or
         # reach the provider (CONSTITUTION.md, HARNESS-1). A harness that is
         # not installed has no row at all.
@@ -107,9 +103,9 @@ def provider_wire(
             return None
         return head | {
             "state": "unknown",
-            "note": UNKNOWN_NOTE,
+            "note": note if state.failure == "no_reading" else UNKNOWN_NOTE,
             "read_at": None,
-            "retry_at": None,
+            "retry_at": _retry_at(state, wall),
             "windows": [],
         }
     if state.snapshot is None:
@@ -124,6 +120,9 @@ def provider_wire(
         }
     # A stale reading does not get to speak about pace: its percent is frozen
     # while the clock runs on, so the projection would fall on its own.
+    if state.snapshot.source:
+        head["source"] = state.snapshot.source
+        head["account"] = state.snapshot.account
     stale = bool(state.failure)
     windows = []
     for kind, label in provider.bar_windows:
@@ -198,7 +197,9 @@ class Quota:
                 poll_s=p.poll_s,
                 # An observed reading is harness-derived and process-lived;
                 # a file written by an older direct fetch is not adopted.
-                cache=(root / f"{p.name}.json") if p.fetch is not None else None,
+                cache=(root / f"{p.name}.json")
+                if p.fetch is not None and p.shared_cache
+                else None,
                 # Only readings this same reported account fetched are reused.
                 account_tag=(lambda p=p: account_hash(p.account()))
                 if p.fetch is not None
@@ -321,10 +322,7 @@ class Quota:
         """A turn just spent quota: refresh a provider that polls, before its
         cadence would, but no sooner than its turn floor after the last fetch.
 
-        Claude's reading arrives on the turn itself, and Cursor and OpenCode Go
-        have no permitted fetch, so with the shipped providers this does
-        nothing. A provider with its own fetch (Codex) refreshes when its
-        harness ends a turn. With no harness, Claude's name is kept for the
+        Each polling provider refreshes when its harness ends a turn. With no harness, Claude's name is kept for the
         synthetic providers tests build.
         """
         if self._task is None:
