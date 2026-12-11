@@ -652,7 +652,7 @@ hook reads them instead of reading aegis's registry files, which stay private.
 | `AEGIS_SPAWNED_BY` | log id of the agent session that started it | an agent on this server spawned it with `session_spawn`; a workflow node carries the session that armed the workflow |
 | `AEGIS_SPAWNED_FROM` | `handle@server` (or `person@server`) | a spawn arrived over a link from that server |
 | `AEGIS_QUEUE_TASK` | the queue task id | it is a queue worker |
-| `AEGIS_WORKFLOW_RUN` | the workflow run id | it is the session of a workflow node |
+| `AEGIS_WORKFLOW_RUN` | the workflow run id | it is the session of a workflow node, or of a judge that grades one |
 | `AEGIS_SCHEDULE_RUN` | `<name>#<run>` | a schedule started it, or it was started with `session_spawn` by a session a schedule started, or it is a node of a workflow a schedule launched |
 
 A session you open from the interface has none of the six. A session can

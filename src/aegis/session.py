@@ -931,10 +931,11 @@ class Session:
         left out. Computed at each start, never kept: a parent that hands off
         is named by its child from the child's next start."""
         spec, sched = self.spec, self.schedule
-        if sched is None and self.workflow:
+        run = (self.workflow or {}).get("run")
+        if sched is None and run:
             # A node carries no ``schedule`` (it would inherit ``spawn: false``);
             # its run's origin says whether a schedule launched it.
-            sched_run = self._host.run_schedule(self.workflow["run"])
+            sched_run = self._host.run_schedule(run)
         else:
             sched_run = f"{sched['name']}#{sched['run']}" if sched else None
         found = {
@@ -942,7 +943,7 @@ class Session:
             SPAWNED_BY_VAR: spec.spawned_by,
             SPAWNED_FROM_VAR: spec.spawned_from,
             QUEUE_TASK_VAR: (self.worker or {}).get("task_id"),
-            WORKFLOW_RUN_VAR: (self.workflow or {}).get("run"),
+            WORKFLOW_RUN_VAR: run,
             SCHEDULE_RUN_VAR: sched_run,
         }
         return {k: v for k, v in found.items() if v}
