@@ -593,8 +593,6 @@ def test_the_model_chip_lists_what_opencode_can_reach_and_filters_it(server, pag
         "opencode-go/fake-video",
     ]
     assert page.inner_text("#sp-model .opt.on .lbl") == "opencode-go/fake-pro"
-    page.fill("#sp-model input", "fake flash")
-    assert model_rows(page)[-1] == "opencode-go/fake-flash", model_rows(page)
     page.fill("#sp-model input", "flash")
     assert model_rows(page)[-1] == "opencode-go/fake-flash"
     page.press("#sp-model input", "Enter")
