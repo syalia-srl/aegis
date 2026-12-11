@@ -79,7 +79,7 @@ Expected: FAIL (`ImportError: LINEAGE_VARS` / unexpected keyword `lineage`).
 Run: `uv run pytest tests/test_lineage_env.py tests/test_harness.py tests/test_session_codex.py tests/test_pi_process.py tests/test_web_process.py tests/test_opencode_sweep.py -q`
 Expected: all pass.
 
-- [x] **Step 5: Commit** `src/aegis/harness.py tests/test_lineage_env.py` as `feat(harness): session_env carries and strips the session lineage (#2)`.
+- [x] **Step 5: Commit** `src/aegis/harness.py tests/test_lineage_env.py` as `feat(harness): session_env carries and strips the session lineage (#1244)`.
 
 ### Task 2: a session computes its lineage at every start
 
@@ -121,7 +121,7 @@ Expected: the real-app tests FAIL on the expected dicts (lineage missing); the p
 Run: `uv run pytest tests/test_lineage_env.py tests/test_handoff_tool.py tests/test_workflows_e2e.py tests/test_schedules_workflows.py tests/test_schedules_e2e.py tests/test_queues.py tests/test_claude_login.py -q`
 Expected: all pass.
 
-- [x] **Step 6: Commit** `src/aegis/session.py src/aegis/registry.py tests/fake_claude.py tests/test_lineage_env.py` as `feat(session): export the session lineage to its processes (#2)`.
+- [x] **Step 6: Commit** `src/aegis/session.py src/aegis/registry.py tests/fake_claude.py tests/test_lineage_env.py` as `feat(session): export the session lineage to its processes (#1244)`.
 
 ### Task 3: document the interface
 
@@ -139,11 +139,11 @@ Expected: all pass.
 Run: `make lint-docs && make changelog-check`
 Expected: both pass.
 
-- [x] **Step 5: Commit** the four paths as `docs: document the session lineage environment (#2)`.
+- [x] **Step 5: Commit** the four paths as `docs: document the session lineage environment (#1244)`.
 
 ### Task 4: exercise it in a real server
 
-- [x] **Step 1:** Start an `aegis serve` from the worktree (`uv run aegis serve`) on a free port with its own state and config roots (never the installed tool, never `udl/deploy`), open it in the browser, spawn a session and from it a child (`session_spawn`), enqueue one task, and in each run `env | grep '^AEGIS_' | grep -v TOKEN`.
+- [x] **Step 1:** Start an `aegis serve` from the worktree (`uv run aegis serve`) on a free port with its own state and config roots (never the installed tool), open it in the browser, spawn a session and from it a child (`session_spawn`), enqueue one task, and in each run `env | grep '^AEGIS_' | grep -v TOKEN`.
 - [x] **Step 2:** Save that terminal output and browser screenshots (desktop and 390 px) for the PR's `pr-shots` branch under `2/`.
 - [x] **Step 3:** Codex is not installed on this host: state in the PR that the Codex pass-through was not run against a real Codex.
 - [x] **Step 4:** Stop the server by its port (`fuser -k <port>/tcp`).

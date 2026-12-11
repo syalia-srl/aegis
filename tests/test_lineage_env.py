@@ -1,4 +1,4 @@
-"""The session lineage in a child's environment (#2): ``session_env`` applies and
+"""The session lineage in a child's environment (#1244): ``session_env`` applies and
 strips the six names; a session computes them at every start."""
 
 from __future__ import annotations

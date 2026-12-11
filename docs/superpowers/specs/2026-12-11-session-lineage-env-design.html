@@ -130,7 +130,7 @@ pre{font-family:var(--font-mono);font-size:12px;line-height:1.55;background:var(
   <span class="st">
     <span class="pill acc">spec</span>
     <span class="pill">2026-12-11</span>
-    <span class="pill">UDLDavid/aegis#2</span>
+    <span class="pill">syalia-srl/aegis#1244</span>
     <span class="pill">designed</span>
   </span>
 </div>
@@ -152,7 +152,7 @@ pre{font-family:var(--font-mono);font-size:12px;line-height:1.55;background:var(
 <main>
 <h1>Session lineage as documented environment variables</h1>
 <p class="lede">A program running inside a session, a Claude Code hook above all, learns from its environment which session this one continues, who started it, and which queue task, workflow run or schedule run it belongs to, without reading aegis's private registry.</p>
-<p class="meta"><span>issue UDLDavid/aegis#2 · upstream syalia-srl/aegis#1244</span><span>·</span><span>status: designed, not built</span></p>
+<p class="meta"><span>issue syalia-srl/aegis#1244</span><span>·</span><span>status: designed, not built</span></p>
 
 <h2 id="delivers"><span class="n">01</span>What this delivers</h2>
 <p>Every process aegis starts for a session gets, beside <code>AEGIS_SESSION</code>, up to six more variables, set when they apply and absent otherwise. Every command the agent runs and every hook its harness runs inherits them, so a hook reads them before any tool call. They are documented on the sessions help page as a stable interface.</p>
