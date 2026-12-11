@@ -27,12 +27,31 @@ export function fuzzy(query, text) {
   return { score: score - 0.01 * t.length, positions };
 }
 
+// A query of several words matches when every word does, each as a
+// subsequence of the whole text. A person types a model's name as its words
+// ("mimo flash"), and a model id has no spaces, so the single-string scorer
+// above would drop every row (#1029). The Journal's search splits the query
+// the same way (journal/fuzzy.py).
+export function fuzzyWords(query, text) {
+  const words = query.trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return fuzzy(query.trim(), text);
+  let score = 0;
+  const positions = new Set();
+  for (const word of words) {
+    const m = fuzzy(word, text);
+    if (!m) return null;
+    score += m.score;
+    for (const p of m.positions) positions.add(p);
+  }
+  return { score, positions: [...positions].sort((a, b) => a - b) };
+}
+
 const RANK = { aegis: 0, claude: 1 };
 
 function ranked(query, rows, key) {
   if (!query) return rows.map((r) => ({ ...r, positions: [] })); // the list's own order: aegis first
   return rows
-    .map((r, i) => ({ r, i, m: fuzzy(query, key(r)) }))
+    .map((r, i) => ({ r, i, m: fuzzyWords(query, key(r)) }))
     .filter((x) => x.m)
     .sort((a, b) => b.m.score - a.m.score || (RANK[a.r.source] ?? 2) - (RANK[b.r.source] ?? 2) || a.i - b.i)
     .map((x) => ({ ...x.r, positions: x.m.positions }));
