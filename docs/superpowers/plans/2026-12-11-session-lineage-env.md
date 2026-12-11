@@ -143,7 +143,20 @@ Expected: both pass.
 
 ### Task 4: exercise it in a real server
 
-- [ ] **Step 1:** Start an `aegis serve` from the worktree (`uv run aegis serve`) on a free port with its own state and config roots (never the installed tool, never `udl/deploy`), open it in the browser, spawn a session and from it a child (`session_spawn`), enqueue one task, and in each run `env | grep '^AEGIS_' | grep -v TOKEN`.
-- [ ] **Step 2:** Save that terminal output and browser screenshots (desktop and 390 px) for the PR's `pr-shots` branch under `2/`.
-- [ ] **Step 3:** Codex is not installed on this host: state in the PR that the Codex pass-through was not run against a real Codex.
-- [ ] **Step 4:** Stop the server by its port (`fuser -k <port>/tcp`).
+- [x] **Step 1:** Start an `aegis serve` from the worktree (`uv run aegis serve`) on a free port with its own state and config roots (never the installed tool, never `udl/deploy`), open it in the browser, spawn a session and from it a child (`session_spawn`), enqueue one task, and in each run `env | grep '^AEGIS_' | grep -v TOKEN`.
+- [x] **Step 2:** Save that terminal output and browser screenshots (desktop and 390 px) for the PR's `pr-shots` branch under `2/`.
+- [x] **Step 3:** Codex is not installed on this host: state in the PR that the Codex pass-through was not run against a real Codex.
+- [x] **Step 4:** Stop the server by its port (`fuser -k <port>/tcp`).
+
+## Where this plan departs from the spec
+
+From the worker's report (tasks 1–3) and the try-out (task 4):
+
+- **Schedule names.** The plan's `nightly` is refused (`bad_name`: a schedule name is two or more hyphenated words). The tests use `nightly-run`, so the value reads `nightly-run#<run>`.
+- **A spawn from a scheduled session** works only when the schedule fires with `{"agent": ..., "spawn": True}`; the test passes it.
+- **`session_env` for a probe** returns the inherited environment stripped of the six names when it carries any of them, and still `None` when there is nothing to strip.
+- **Test helpers** `lineage()` and `envs()` take a session or a log id: a queue worker may be archived by the time the test reads it.
+- **Dropped assertion.** `st.nodes["one"].schedule is None` was removed: `NodeState` has no `schedule` attribute.
+- **Help wording.** rift reads backticked `shell_environment_policy` and `include_only` as tool names, so the Codex bullet in `sessions.md` describes the policy in plain words.
+- **Fake claude** logs its environment from a small `log_env()` that `main()` calls first: one JSON line per process start, with `AEGIS_SESSION` and the lineage names it has.
+- **Try-out.** The server was driven with the worktree's Playwright rather than aegis's browser tools (the installed aegis lacks the `browser` extra), and its "Claude Code 2.1.339 is untested" dialog was answered "Always allow" in the try-out server's own state. The server ran with `AEGIS_CONTINUES` and `AEGIS_SPAWNED_BY` planted in its own environment; the person's session showed neither. Codex is not installed on this host, so the Codex pass-through was not run against a real Codex.
