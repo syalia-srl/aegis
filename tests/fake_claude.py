@@ -28,6 +28,7 @@ stdout. The text of a prompt picks a script:
                    --include-partial-messages each word is a stream_event delta
                    as Claude 2.1.291 sends it; without, the text arrives whole.
     /argv          text "argv: <JSON of the process's argv after the binary>".
+    /env NAME      text "env NAME=<value>": what the child inherited.
     /mcp T JSON    call tool T of the aegis MCP server named in --mcp-config with
                    arguments JSON, as a tool call and its result, then a result.
     /script JSON   a list of steps in one turn: ["sleep", N] waits N seconds
@@ -76,11 +77,10 @@ from the prompt; ``FAKE_CLAUDE_ONESHOT=fail|garbage|empty|slow`` makes it exit
 (``FAKE_CLAUDE_ONESHOT_SLEEP`` seconds, when set) before answering. Each one-shot appends a line to
 ``$FAKE_CLAUDE_HOME/oneshot.log`` and writes its pid to
 ``$FAKE_CLAUDE_HOME/oneshot.pid``, so a test can count calls and find the child.
-Without ``--json-schema`` it is the sign-in check (claude/login.py): it logs
-its ``CLAUDE_CONFIG_DIR`` to ``$FAKE_CLAUDE_HOME/probe.log`` and answers ok.
 
-A ``CLAUDE_CODE_OAUTH_TOKEN`` starting ``sk-ant-oat01-bad`` is refused: a turn
-ends with Claude Code's two 401 lines, the check with an error result.
+A ``CLAUDE_CODE_OAUTH_TOKEN`` starting ``sk-ant-oat01-bad``, or
+``FAKE_CLAUDE_AUTH_FAIL=1``, refuses the sign-in: a turn ends with Claude
+Code's two 401 lines.
 ``FAKE_CLAUDE_RATE_LIMIT=<fraction>`` adds a ``rate_limit_event`` to each turn,
 the five-hour window at that utilization.
 
@@ -101,8 +101,8 @@ from __future__ import annotations
 
 import sys
 
-if sys.argv[1:2] == ["setup-token"]:
-    # The sign-in card's login (#946): the recorded screens, from fake_login.py.
+if sys.argv[1:3] == ["auth", "login"]:
+    # The sign-in card's login (#946): the screens, from fake_login.py.
     import os
 
     login = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_login.py")
@@ -177,6 +177,7 @@ SCRIPTS = (
     "mcp",
     "bgtask",
     "argv",
+    "env",
     "bash",
     "md",
     "json",
@@ -522,27 +523,10 @@ def wait(seconds: float) -> bool:
 
 
 def bad_token() -> bool:
-    """A token the fake refuses, as the real CLI refuses a revoked one."""
-    return os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").startswith("sk-ant-oat01-bad")
-
-
-def probe() -> None:
-    """The sign-in check (claude/login.py): one request, a JSON result."""
-    sys.stdin.read()
-    with open(os.path.join(HOME, "probe.log"), "a") as f:
-        f.write(f"{os.environ.get('CLAUDE_CONFIG_DIR', '')}\n")
-    if bad_token():
-        print(
-            json.dumps(
-                {
-                    "type": "result",
-                    "is_error": True,
-                    "result": "Failed to authenticate. API Error: 401 Invalid bearer token",
-                }
-            )
-        )
-        sys.exit(1)
-    print(json.dumps({"type": "result", "is_error": False, "result": "ok"}))
+    """A sign-in the fake refuses, as the real CLI refuses a revoked one."""
+    return os.environ.get("FAKE_CLAUDE_AUTH_FAIL") == "1" or os.environ.get(
+        "CLAUDE_CODE_OAUTH_TOKEN", ""
+    ).startswith("sk-ant-oat01-bad")
 
 
 def run(text: str) -> None:
@@ -954,6 +938,14 @@ def run(text: str) -> None:
     elif word == "/argv":
         assistant({"type": "text", "text": "argv: " + json.dumps(sys.argv[1:])})
         result()
+    elif word == "/env":
+        assistant(
+            {
+                "type": "text",
+                "text": f"env {arg.strip()}={os.environ.get(arg.strip(), '')}",
+            }
+        )
+        result()
     elif word == "/recall":
         assistant({"type": "text", "text": "earlier: " + " | ".join(before)})
         result()
@@ -1156,9 +1148,6 @@ def oneshot() -> None:
 
 def main() -> None:
     if "-p" in sys.argv and _arg("--output-format") == "json":
-        if "--json-schema" not in sys.argv:
-            probe()
-            return
         oneshot()
         return
     t = threading.Thread(target=worker, daemon=True)

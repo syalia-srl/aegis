@@ -269,18 +269,6 @@ def register_secret_ops(app: App) -> ss.SecretStore:
         )
         return "ok"
 
-    @r.op("claude.token", SecretProvide, names=(("log_id", "session"),), server=True)
-    async def claude_token(p: SecretProvide, caller):
-        """The sign-in card's paste-a-token field (signin/core.py): check a
-        setup-token, keep it, restart the sessions that failed to sign in."""
-        s = reg.open(p.log_id)
-        if reg.sign_in is None:
-            raise OpError("off", "this server keeps no Claude token")
-        try:
-            return await reg.sign_in.provide_token(s, p.id, p.secret)
-        except ValueError as e:
-            raise OpError("refused", str(e)) from None
-
     # The sign-in card's controls (signin/core.py). Never agent tools: an agent
     # may open a card, never answer one.
     def _sign_ins():

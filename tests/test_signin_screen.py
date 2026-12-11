@@ -19,7 +19,7 @@ def recording(name: str, upto: str | None = None) -> list[str]:
 
 def test_a_wrapped_url_reads_whole():
     s = Screen(120, 40)
-    for chunk in recording("claude/setup-token.jsonl", upto="Paste"):
+    for chunk in recording("claude/auth-login.jsonl", upto="Paste"):
         s.feed(chunk)
     text = s.text()
     url = re.search(r"https://claude\.com/cai/oauth/authorize\?\S+", text).group(0)
@@ -27,12 +27,12 @@ def test_a_wrapped_url_reads_whole():
     assert "Paste code here if prompted >" in text
 
 
-def test_rows_are_right_stripped_and_the_token_reads_whole():
+def test_rows_are_right_stripped_and_the_success_screen_reads():
     s = Screen(120, 40)
-    for chunk in recording("claude/setup-token.jsonl"):
+    for chunk in recording("claude/auth-login.jsonl"):
         s.feed(chunk)
     assert all(r == r.rstrip() for r in s.rows())
-    assert re.search(r"sk-ant-oat01-FAKEx+\n\n Store this token", s.text())
+    assert "Login successful" in s.text()
 
 
 def test_a_menu_redraw_leaves_only_the_new_rows():

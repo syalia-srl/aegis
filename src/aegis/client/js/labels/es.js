@@ -837,12 +837,7 @@ export default {
   "entries.login.step2": "Aprueba el acceso en el navegador. Si el navegador muestra un código, pégalo de vuelta en esa terminal.",
   "entries.login.step3Before": "La terminal imprime una línea que empieza por",
   "entries.login.step3After": ". Pega esa línea aquí.",
-  "entries.login.aria": "Token de Claude",
-  "entries.login.save": "Guardar y comprobar",
-  "entries.login.waitingHint": "Esperando: {who}. El token dura un año y se guarda en {path}, modo 0600.",
-  "entries.login.checkingHai": "Comprobando con una petición a haiku…",
-  "entries.login.pasteInstead": "Pegar un token en su lugar",
-  "entries.login.pasteHint": "De claude setup-token ejecutado en cualquier máquina. Dura un año.",
+  "entries.login.legacy": "Esta tarjeta es de un aegis anterior, que guardaba un token. Ejecuta claude auth login en una terminal de esta máquina y vuelve a iniciar la sesión.",
 
   "entries.signin.harness": "harness",
   "entries.signin.waiting.one": "{n} sesión esperando",
@@ -867,6 +862,7 @@ export default {
   "entries.signin.failPrompt": "Falló el acceso.",
   "entries.signin.stillWaiting": "Sigue esperando: {handles}.",
   "entries.signin.startAgain": "Empezar de nuevo",
+  "entries.signin.official": "Claude Code hace su propio inicio de sesión. Aprueba en el navegador y escribe cualquier código en la terminal de acceso (Ver la terminal); aegis nunca ve ni guarda el token. Si el acceso no puede empezar aquí, ejecuta claude auth login en esta máquina como el usuario del servidor y pulsa Empezar de nuevo.",
 
   "entries.config.suggested": "sugerido",
   "entries.config.applied": "Aplicado. .aegis.yaml ya tiene este texto; el agente fue avisado.",

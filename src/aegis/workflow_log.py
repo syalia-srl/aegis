@@ -18,11 +18,11 @@ have started on them), in that one record, so no crash lands between the two.
 
 What a run waits on is folded into ``open``, keyed by the id the main agent
 answers to: a failure that will not retry, a gate, a question, an edit's
-outcome, a person's gate opening or passed, a run stuck on room. ``woke`` (and ``approved_told``, for an approval) records that the main agent was told, so a restart tells
+outcome, a person's gate opening or passed. ``woke`` (and ``approved_told``, for an approval) records that the main agent was told, so a restart tells
 again only what was never delivered; the answers (``retried``, ``skipped``,
 ``extended``, ``gate_answered``, ``answered``, ``edit_applied``,
 ``edit_rejected``) close the items, and a notice (an edit's outcome, a
-person's gate passed, a stuck report) closes once told. A record that wakes for news the
+person's gate passed) closes once told. A record that wakes for news the
 main agent was never woken for before carries ``tell``, so an older log
 folds as it did and a restart tells nothing it had kept quiet.
 ``gate_delegated`` hands a person's gate to the main agent: the open one,
@@ -37,9 +37,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 LIVE = frozenset({"armed", "running"})
-NOTICES = frozenset(
-    {"edit", "passed", "stuck"}
-)  # open only until the main agent is told
+NOTICES = frozenset({"edit", "passed"})  # open only until the main agent is told
 
 
 @dataclass
@@ -61,6 +59,11 @@ class NodeState:
     pstart: int | None = None  # its start in clock ticks, so a reused pid is spared
     until: float | None = None  # a wait's end, wall time
     attempts: int = 0  # retries so far
+    # The model a quota-bound failure must retry on: the engine keeps the same
+    # task on the same quota instead of picking the next model (SCOPE-2). It is
+    # recorded with the retry so a restart folds it, and cleared by a manual
+    # retry, an edit or arming again, which are explicit new choices.
+    retry_model: str | None = None
     # Its attempts when the run was last armed again: automatic retries
     # count from here, so arming again gives a step its retries back.
     armed_at: int = 0
@@ -101,8 +104,6 @@ class RunState:
     # Who launched it, with no click: {typed, by: person, principal, line}
     # or {typed, by: schedule, name, run, line}. Never the token.
     launch: dict | None = None
-    # The last stuck report, {nodes, held_by, full}: the same one is not told twice.
-    stuck: dict | None = None
     # A rejection logged and not yet told to the main agent.
     reject_untold: bool = False
     approve_untold: bool = False
@@ -126,16 +127,26 @@ def _stop_leaves(st: RunState, t: float) -> None:
             n.status, n.ended = "stopped", t
 
 
-def _reset(st: RunState, insts: list[str], again: bool = False) -> None:
+def _reset(
+    st: RunState,
+    insts: list[str],
+    again: bool = False,
+    retry_model: str | None = None,
+    pin_node: str | None = None,
+) -> None:
     """Each instance back to pending with one attempt more, keeping its early
     outputs: a retry by the main agent, or arming the run again, which
-    also starts its automatic retries afresh."""
+    also starts its automatic retries afresh. ``retry_model`` pins the node it
+    names to the model a quota-bound failure must stay on."""
     for k in insts:
         n = st.nodes.get(k)
         if n is not None:
             at = n.attempts + 1
             st.nodes[k] = NodeState(
-                attempts=at, outputs=n.outputs, armed_at=at if again else n.armed_at
+                attempts=at,
+                outputs=n.outputs,
+                armed_at=at if again else n.armed_at,
+                retry_model=None if again or k != pin_node else retry_model,
             )
 
 
@@ -239,18 +250,6 @@ def _apply(st: RunState, r: dict) -> None:
             o["told"] = True
             if o.get("kind") in NOTICES:
                 del st.open[to]
-    elif ev == "stuck":
-        st.stuck = {k: r.get(k) for k in ("nodes", "held_by", "full")}
-        text = r.get("text") or ""
-        st.open[str(r.get("to"))] = {
-            "kind": "stuck",
-            "text": text,
-            "full": r.get("full"),
-            "here": r.get("here"),
-            "elsewhere": r.get("elsewhere"),
-            "told": False,
-        }
-        _tell(st, t, "note", f"Stuck: {text}")
     elif ev == "edit_proposed":
         if st.proposal is not None:
             _edit_status(st, st.proposal["v"], "replaced")
@@ -283,6 +282,7 @@ def _apply(st: RunState, r: dict) -> None:
         node.nudged = True
     elif ev == "node_done":
         node.status, node.ended = "done", t
+        node.retry_model = None
         _tell(st, t, "ok", f"{node.say} {node.summary}".strip())
     elif ev == "output":
         node.outputs[r["name"]] = r.get("value")
@@ -294,12 +294,15 @@ def _apply(st: RunState, r: dict) -> None:
         node.status, node.ended, node.error = "failed", t, r.get("error") or ""
         node.tail = r.get("tail") or ""
         node.say = node.say or r.get("say") or ""
+        # A quota-bound failure keeps the model its task must stay on, for the
+        # automatic retry and for a later manual retry alike.
+        node.retry_model = r.get("retry_model") or None
         text = f"{node.say} Failed: {node.error}"
         if r.get("retrying"):
             text += f" Retrying, attempt {r['retrying']} of {r.get('of')}."
         _tell(st, t, "bad", text.strip())
         if r.get("retrying"):
-            _retry(st, r["node"])
+            _retry(st, r["node"], r.get("retry_model"))
         else:
             # It waits on the main agent; what failed inside it waits no more.
             for k in r.get("closes") or []:
@@ -313,7 +316,12 @@ def _apply(st: RunState, r: dict) -> None:
     elif ev == "retried":
         st.open.pop(r["node"], None)
         say, text = node.say, r.get("text") or ""
-        _reset(st, r.get("reset") or [r["node"]])
+        _reset(
+            st,
+            r.get("reset") or [r["node"]],
+            retry_model=r.get("retry_model"),
+            pin_node=r["node"],
+        )
         _tell(st, t, "ok", f"Retrying {say}" + (f" {text}" if text else ""))
     elif ev == "skipped":
         st.open.pop(r["node"], None)
@@ -442,11 +450,16 @@ def _apply(st: RunState, r: dict) -> None:
         _retry(st, r["node"])  # older logs: the failure did not retry itself
 
 
-def _retry(st: RunState, inst: str) -> None:
-    """Back to pending with one more attempt, keeping its early outputs."""
+def _retry(st: RunState, inst: str, retry_model: str | None = None) -> None:
+    """Back to pending with one more attempt, keeping its early outputs. A
+    quota-bound failure names the model the retry must stay on."""
     n = st.nodes[inst]
     st.nodes[inst] = NodeState(
-        attempts=n.attempts + 1, outputs=n.outputs, say=n.say, armed_at=n.armed_at
+        attempts=n.attempts + 1,
+        outputs=n.outputs,
+        say=n.say,
+        armed_at=n.armed_at,
+        retry_model=retry_model,
     )
 
 

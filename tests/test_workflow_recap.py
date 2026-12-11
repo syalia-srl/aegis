@@ -76,7 +76,7 @@ class Model:
         self.fail = fail
         self.gates = [asyncio.Event() for _ in range(8)]
 
-    async def run(self, argv, cwd, timeout, prompt, harness="claude-code"):
+    async def run(self, argv, cwd, timeout, prompt):
         i = len(self.calls)
         self.calls.append({"argv": argv, "prompt": prompt})
         if i < len(self.gates):
@@ -143,9 +143,9 @@ async def test_the_input_is_the_tree_and_the_configured_agent_answers_it(
     real = oneshot.run
     calls: list[dict] = []
 
-    async def spy(argv, cwd, timeout, prompt, harness="claude-code"):
+    async def spy(argv, cwd, timeout, prompt):
         calls.append({"argv": argv, "prompt": prompt})
-        return await real(argv, cwd, timeout, prompt, harness=harness)
+        return await real(argv, cwd, timeout, prompt)
 
     monkeypatch.setattr(oneshot, "run", spy)
     definition = flow(RESULT, RESULT).replace(
@@ -420,7 +420,7 @@ async def test_a_transport_text_field_around_the_answer_reads_as_a_paragraph(
     # Codex's agentMessage item carries the model's answer in ``text``. When
     # the answer is the JSON object the call asks for, that outer field is
     # transport and must not become the paragraph (#1194).
-    async def run(argv, cwd, timeout, prompt, harness="claude-code"):
+    async def run(argv, cwd, timeout, prompt):
         return json.dumps(
             {
                 "type": "item/completed",
