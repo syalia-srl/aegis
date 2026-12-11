@@ -629,11 +629,11 @@ transcript, which every later failure joins. When the login's screen reports
 success, the card restarts the sessions on it. The card has no token field, no
 probe and no aegis-owned file; a server whose environment already sets
 `CLAUDE_CODE_OAUTH_TOKEN` or an API key passes it to its children unchanged.
-The gauges read only what the harness reports: each turn's `rate_limit_event`
-(`stream.RateLimit`) feeds `QuotaService.observe`, and no credential is read or
-endpoint called. Cursor and OpenCode Go report no quota through their harnesses
-and have no official command for it, so their providers carry no fetch and the
-gauges say unknown.
+Claude quota comes from the client's `get_usage` control request and its
+`rate_limit_event` stream. Cursor reports unknown. OpenCode Go uses the installed
+CLI's Console workspace limits, then the documented read-only Go usage endpoint
+with the active Go key when the CLI supplies no windows. The observation carries
+its source and timestamp. A Console workspace reading has no Go key identity.
 
 **Where aegis has a tool, the harness's twin is off.** A Claude Code session
 with aegis's tools starts with `--disallowedTools` naming every Claude Code tool
