@@ -60,7 +60,7 @@ class Range:
     hint: str | None = None
 
     def text(self) -> str:
-        return self.min_s if self.min == self.max else f"{self.min_s} to {self.max_s}"
+        return self.min_s if self.min_s == self.max_s else f"{self.min_s} to {self.max_s}"
 
 
 _ranges: dict[str, Range] | None = None
@@ -76,8 +76,8 @@ def ranges() -> dict[str, Range]:
             name: Range(
                 name,
                 t["package"],
-                _ints(t["min"]),
-                _ints(t["max"]),
+                _range_numbers(name, t["min"]),
+                _range_numbers(name, t["max"]),
                 t["min"],
                 t["max"],
                 t.get("hint"),
@@ -89,6 +89,16 @@ def ranges() -> dict[str, Range]:
 
 def _ints(s: str) -> tuple[int, ...]:
     return tuple(int(p) for p in s.split("."))
+
+
+# Cursor publishes stable releases as a date followed by a Git hash.
+_CURSOR_BUILD = re.compile(r"(\d{4}\.\d{2}\.\d{2})-[a-f0-9]{7,40}")
+
+
+def _range_numbers(harness: str, version: str) -> tuple[int, ...]:
+    if harness == "cursor" and (build := _CURSOR_BUILD.fullmatch(version)):
+        return _ints(build[1])
+    return _ints(version)
 
 
 def parse_version(text: str) -> tuple[tuple[int, ...] | None, str | None]:
@@ -303,6 +313,14 @@ def judge(
 ) -> Verdict:
     r = ranges()[harness]
     parsed, written = parse_version(raw or "")
+    if harness == "cursor" and written and _CURSOR_BUILD.fullmatch(written):
+        date = _range_numbers(harness, written)
+        # Different builds on the same boundary date have no known ordering.
+        if all(
+            date != boundary or "-" not in tag or written == tag
+            for boundary, tag in ((r.min, r.min_s), (r.max, r.max_s))
+        ):
+            parsed = date
     if written is not None and written in accepted.get(harness, []):
         state = "accepted"
     elif parsed is None:

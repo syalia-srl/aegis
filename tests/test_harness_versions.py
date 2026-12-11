@@ -36,6 +36,28 @@ def test_judge_states():
     assert st(None) == "unknown"
 
 
+def test_cursor_dated_build_bounds(monkeypatch):
+    span = hv.Range(
+        "cursor",
+        "cursor-agent",
+        (2026, 10, 14),
+        (2026, 12, 10),
+        "2026.10.14-0f9edde",
+        "2026.12.10-bbb5732",
+    )
+    monkeypatch.setattr(hv, "_ranges", {"cursor": span})
+    for version, state in (
+        (span.min_s, "in_range"),
+        (span.max_s, "in_range"),
+        ("2026.11.01-abcdef0", "in_range"),
+        ("2026.12.10-abcdef0", "unknown"),
+        ("2026.12.11-c0ffee0", "newer"),
+        ("2026.10.13-abcdef0", "older"),
+        ("2026.11.01-beta", "unknown"),
+    ):
+        assert hv.judge("cursor", "Cursor", version, None, {}).state == state
+
+
 def test_install_command_by_path():
     def v(p):
         return hv.install_command(R, p, "2.1.301")[0]

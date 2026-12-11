@@ -108,8 +108,8 @@ def login(tmp_path):
         lg.stop()
 
 
-def test_sign_in_claude_reaches_the_paste_prompt(login):
-    found = login("claude-code").until("paste")
+def test_sign_in_claude_shows_the_login_url(login):
+    found = login("claude-code").until("open_url")
     assert found["url"].startswith(
         (
             "https://claude.com/cai/oauth/authorize?",
