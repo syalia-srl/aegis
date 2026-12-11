@@ -153,6 +153,7 @@ class Artifact:
     id: str
     title: str
     status: str = "draft"  # draft | live | submitted | closed
+    canvas_version: int = 0
     file_id: str | None = None
     name: str = "index.html"
     caption: str | None = None
@@ -248,6 +249,7 @@ class Board:
                 "caption": caption,
                 "state": a.state,
                 "started": started,
+                "canvas_version": a.canvas_version,
             }
         )
 
@@ -398,6 +400,7 @@ class Board:
             self.items[e["id"]] = Artifact(
                 id=e["id"],
                 title=e["title"],
+                canvas_version=d.get("canvas_version") or 0,
                 status=e["status"],
                 file_id=d.get("file_id"),
                 caption=e.get("md"),
