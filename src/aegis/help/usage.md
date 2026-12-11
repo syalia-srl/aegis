@@ -40,7 +40,11 @@ aegis usage --split mode --where harness=claude-code --where person=ana
 ```
 
 `--split` takes one or more of `person`, `owner`, `repo`, `harness`, `model`,
-`mode`, `kind`, `purpose`, `activity`, `billing`, `context` and `session`.
+`mode`, `kind`, `purpose`, `activity`, `billing`, `context`, `session`,
+`agent` (the session's agent preset) and `queue` (a worker's queue; none for
+any other session). The Usage page splits its trend by `agent` and `queue`
+too. Each turn also records the session that started it, which per-agent
+budgets charge (config, [Budget an agent](config#budget-an-agent)).
 `--by` buckets by `hour`, `day`, `week`, `month`, `dow` (weekday) or
 `--by dow_hour`; `--by hour` alone shows the hour of the day. `--measure` is one of
 `cost`, `tokens`, `secs`, `turns`, `sessions`, `calls`, `errors`, `exits`,
@@ -56,9 +60,10 @@ aegis usage --since 4w --measure subscription --split owner
 aegis usage --since 4w --split context --whatif 200k
 ```
 
-A turn run on a subscription (Claude Code signed in, OpenCode Go, Codex's
-plan) bills it; a turn on an API key bills `api`. `--split billing` names each
-subscription, as `claude:<hash>` for Claude Code's account. Name it and give
+A turn run on a subscription (Claude Code signed in, OpenCode Go, Cursor's
+plan, Codex's plan) bills it; a turn on an API key bills `api`. `--split
+billing` names each subscription, as `claude:<hash>` for Claude Code's
+account. Name it and give
 it a fee in the config's `usage.subscriptions` ([config](config.md)), and two
 measures appear:
 
@@ -82,6 +87,68 @@ rereading, the median reading cost of real successors' opening five turns. The
 The older views still work: `--sessions` lists the costliest sessions,
 `--tools` the cost and calls by activity, `--session <handle>` one session and
 `--model <id>` one model.
+
+## Where a quota reading comes from
+
+A gauge shows only what the installed harness reports. Claude Code reports the
+five-hour, weekly and Opus windows on each turn, so the Claude gauge appears
+after the first turn that carries them and keeps its last reading while no
+turn runs. Cursor and OpenCode Go report no quota through their harnesses and
+offer no official command for it: their gauges say the reading is unknown.
+Aegis reads no provider token and calls no provider account endpoint. Codex is
+the one provider whose own app-server answers, as the next section describes.
+
+## ChatGPT quota through Codex
+
+A Codex login backed by ChatGPT shows a **ChatGPT** quota gauge in the Fleet
+and beside Codex sessions. aegis asks Codex's own app-server for
+`account/read` (without refreshing the token) and
+`account/rateLimits/read` through a short probe, without opening a thread or
+calling a model. It refreshes every minute and after turns, at most once per
+30 seconds. Codex owns authentication, token refresh and the account file;
+aegis reads no credential or login file. API-key-only logins have no
+subscription gauge.
+
+The account that identifies a reading is the email Codex reports for a
+ChatGPT login, hashed before it reaches the screen or the shared cache. When
+Codex reports no email, the reading is still shown but its account stays
+unknown, and a cached reading from another login is never reused for it.
+The allowance's actual duration determines whether it is the five-hour or
+weekly window: some plans return the week as the primary window. Other
+lengths keep the primary or secondary label and their own reset and span.
+With multiple buckets, aegis shows the `codex` bucket rather than combining
+separate model allowances. A failed fetch shows an explicit failure note or
+marks the last reading stale, like the other quota providers. The `codex`
+pool can also take quota lines for schedules, agents, queues and token
+policies; the five-hour and weekly windows offer pace lines.
+
+## Where a quota gauge says it will land
+
+A gauge's arrow is where the window ends at its reset if you keep spending at
+the current rate. What is spent is the vendor's reading, so only what remains
+of the window is estimated:
+
+```text
+landing = spent + rate × hours left
+```
+
+The rate is how fast the percent has been rising lately, in points per hour: an
+average that halves the weight of each hour every half-life. For a week the
+half-life is 6 hours, for a 5-hour window 30 minutes, for a month about a day
+(the window's length divided by 28). When agents stop spending, the arrow falls
+toward what is spent within a few half-lives; when they start, it rises. The
+rate carries across a reset, so a new window starts from the current rate rather
+than from nothing. Hovering a gauge shows the rate.
+
+Until this server has kept readings for one half-life, the gauge uses the
+window's own average, blended with what your last finished windows spent:
+`spent + remaining × (0.5 × usual + spent) / (0.5 + elapsed)`, with remaining
+and elapsed as fractions of the window. `quota_read` says which one it used in
+each window's `projection`, `rate` or `average`.
+
+A window warns when it lands over 100% with half of it spent, and a `pace` line
+holds new work while it lands over 100%. `quota.projection.half_life` in
+`.aegis.yaml` changes the half-lives (help_read config#quota-projection).
 
 ## The usage page
 
@@ -129,7 +196,7 @@ answered ("beta answered 40 s ago"); the page asks them again every minute,
 so their numbers are at most a minute old. A server that stops answering
 keeps its last numbers, and one never reached, or running an aegis without
 the usage page, is named as not reached. A session list behind a cell lists
-this server's sessions. A member's page counts only this server.
+this server's sessions.
 
 ## Ask from an agent: usage_read
 
@@ -155,7 +222,6 @@ or `agent`. For one mode alone:
 {"since": "7d", "split": ["repo"], "where": {"mode": "queue"}}
 ```
 
-A member's call counts only the sessions it owns; an admin's counts all.
 A person's call counts every linked server and merges their rows, each
 naming its `server`, with `servers` saying when each answered and whether it
 is `live`, `cached` (its last answer) or `missing`. An agent's call, and one
@@ -178,7 +244,8 @@ session named `cc-<id>` whose turns have mode `outside`, with its repo from
 its working directory; the mode filter on the page takes them out in one
 click. A message aegis already counted is skipped, and so is a whole file
 whose session aegis ran itself. Claude Code deletes these files after 30
-days, so run the import soon after upgrading.
+days, so run the import soon after upgrading. An agent does the same with the
+`usage_import` tool (or `aegis call usage_import` from its shell).
 
 `--legacy` imports the logs of aegis before 2.0, as `aegis import-legacy`
 does, then derives the journal and the usage tables again from every store.
@@ -187,12 +254,6 @@ Running either again adds nothing: each file imported is recorded with its
 size and time, and one that grew since is read again in full. A rebuild of
 the journal keeps imported sessions. The page shows them once it next
 refreshes.
-
-On a server several people use, the command reads only its own user's files.
-An admin's agent calls `usage_import` instead (or `aegis call usage_import`
-from its shell): it reads each person's files as their Linux user, gives the
-sessions to their token, and lists any file it could not read. `people`
-limits it to some tokens.
 
 ## What the numbers mean
 

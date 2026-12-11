@@ -11,6 +11,7 @@ from .test_browser import (  # noqa: F401
     linked,
     server,
     spawn,
+    turns_done,
 )
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
@@ -73,11 +74,14 @@ def test_the_usage_button_opens_the_usage_page(server, page):  # noqa: F811
     assert page.errors == []
 
 
-def test_files_stays_in_the_header_on_a_phone(server, browser):  # noqa: F811
+def test_files_is_in_the_menu_on_a_phone(server, browser):  # noqa: F811
     pg = browser.new_page(viewport={"width": 390, "height": 844})
     pg.goto(server.url)
     pg.wait_for_selector("#a2[data-view=fleet]")
-    assert pg.is_visible("#files-btn")
+    assert not pg.is_visible("#files-btn")
+    pg.click("#hdr-burger")
+    pg.click("#files-btn")
+    pg.wait_for_selector("#a2[data-view=files]")
     pg.close()
 
 
@@ -96,53 +100,74 @@ def test_the_panel_toggle_lives_in_the_nav_pill(server, page):  # noqa: F811
     assert page.errors == []
 
 
-def test_a_phone_header_is_one_row_with_fleet_above_the_tabs(server, browser):  # noqa: F811
-    # #631: the header wrapped, leaving ? alone on a second row, and Fleet and
-    # the panel toggle took width the tabs needed. #752: Fleet joins the
-    # buttons, so the tabs get their row to themselves.
-    pg = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+@pytest.mark.parametrize("touch", [True, False])
+def test_a_phone_menu_holds_the_header_controls_with_tap_targets(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    touch,
+):  # noqa: F811
+    # #896: the controls took a row of their own above the tabs. In the menu each
+    # is a labelled row, on a touch screen and in a narrow window alike.
+    pg = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=touch)
+    errors: list = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.goto(server.url)
     pg.wait_for_selector("#a2[data-view=fleet]")
-    for p in ("one", "two", "three"):
-        spawn(pg, p)
-    box = lambda sel: pg.locator(sel).bounding_box()  # noqa: E731
-    # Each button's drawn icon (the ? is a glyph), and the server's name.
-    row = pg.evaluate(
-        """ids => Object.fromEntries(ids.map(id => {
-          const b = document.getElementById(id), r = document.createRange();
-          r.selectNodeContents(b);
-          const q = (b.querySelector('svg, .ic') ?? r).getBoundingClientRect();
-          const o = b.getBoundingClientRect();
-          return [id, [q.y + q.height / 2, o.width, o.height]];
-        }))""",
-        [*HEADER_ICONS, "bell", "help-btn", "conn-text"],
+    spawn(pg, "one")
+    ids = ["menu-fleet", *HEADER_ICONS, "bell", "help-btn"]
+    assert not pg.is_visible("#hdr-menu"), "the menu starts closed"
+    assert pg.get_attribute("#hdr-burger", "aria-expanded") == "false"
+    pg.click("#hdr-burger")
+    assert pg.get_attribute("#hdr-burger", "aria-expanded") == "true"
+    pg.wait_for_timeout(250)  # the slide
+    assert pg.is_visible("#conn-dot")
+    rows = pg.evaluate(
+        """ids => ids.map(id => {
+          const b = document.getElementById(id), r = b.getBoundingClientRect();
+          return [id, r.left, r.height, getComputedStyle(b, '::after').content];
+        })""",
+        ids,
     )
-    mids = [m for m, _, _ in row.values()]
-    assert max(mids) - min(mids) <= 1, row
-    sizes = {(w, h) for k, (_, w, h) in row.items() if k != "conn-text"}
-    assert len(sizes) == 1, row
-    tops = {k: box(f"#{k}")["y"] for k in [*HEADER_ICONS, "bell", "help-btn"]}
-    fleet, tabs = box("#tab-fleet"), box("#tablist")
-    assert abs(fleet["y"] - min(tops.values())) < 8
-    assert tabs["y"] >= fleet["y"] + fleet["height"]
+    assert all(
+        left == 0 and height >= 44 and label != "none"
+        for _, left, height, label in rows
+    ), rows
     assert not pg.is_visible("#side-btn")
-    pg.tap("#nav-side")
-    pg.wait_for_function("document.getElementById('a2').dataset.side === 'open'")
+    # Each way out closes it: a tap beside it, Escape, a pick.
+    pg.mouse.click(370, 500)
+    pg.wait_for_selector("#hdr-menu", state="hidden")
+    pg.click("#hdr-burger")
+    pg.keyboard.press("Escape")
+    pg.wait_for_selector("#hdr-menu", state="hidden")
+    pg.click("#hdr-burger")
+    pg.click("#menu-fleet")
+    pg.wait_for_selector("#hdr-menu", state="hidden")
+    pg.wait_for_selector("#a2[data-view=fleet]")
+    assert errors == []
     pg.close()
 
 
-def test_a_narrow_window_keeps_the_header_buttons_on_one_row(server, browser):  # noqa: F811
-    # #807: #752 narrowed the buttons for touch only, so a 390 px window with a
-    # mouse wrapped ? onto a row of its own.
+def test_the_menu_button_marks_a_dropped_connection(server, browser):  # noqa: F811
+    # #896: the connection's state is in the closed menu, so its button says so.
+    pg = browser.new_page(viewport={"width": 390, "height": 844})
+    pg.goto(server.url)
+    pg.wait_for_selector("#a2[data-view=fleet]")
+    assert "alert" not in pg.get_attribute("#hdr-burger", "class")
+    server.stop()
+    pg.wait_for_selector("#hdr-burger.alert")
+    pg.close()
+
+
+def test_a_narrow_window_keeps_the_header_on_one_row(server, browser):  # noqa: F811
+    # #807: the layout must not depend on a touch screen. A 390 px window with a
+    # mouse gets the phone's one row.
     pg = browser.new_page(viewport={"width": 390, "height": 600})
     pg.goto(server.url)
     pg.wait_for_selector("#a2[data-view=fleet]")
     box = lambda sel: pg.locator(sel).bounding_box()  # noqa: E731
-    tops = {
-        k: box(f"#{k}")["y"] for k in [*HEADER_ICONS, "bell", "help-btn", "tab-fleet"]
-    }
-    assert max(tops.values()) - min(tops.values()) < 8, tops
-    assert box("#tablist")["y"] >= box("#tab-fleet")["y"] + box("#tab-fleet")["height"]
+    assert not pg.is_visible("#tab-fleet")
+    assert abs(box("#hdr-burger")["y"] - box("#tablist")["y"]) < 8
+    assert not pg.is_visible("#help-btn")
     pg.close()
 
 
@@ -246,12 +271,13 @@ def test_the_more_button_opens_the_switcher_and_a_row_scrolls_its_tab_into_view(
     assert sorted(rows) == sorted(keys)
     pg.click(f"#switcher .sw-row[data-id='{keys[-1]}']")
     pg.wait_for_function(f"location.hash === '#s={keys[-1]}'")
-    inside = pg.evaluate(
+    # The list scrolls the tab in after the hash changes: wait for it.
+    pg.wait_for_function(
         f"""() => {{ const t = document.querySelector("#tablist .tab[data-id='{keys[-1]}']").getBoundingClientRect();
               const l = document.getElementById('tablist').getBoundingClientRect();
-              return t.left >= l.left - 1 && t.right <= l.right + 1; }}"""
+              return t.left >= l.left - 1 && t.right <= l.right + 1; }}""",
+        timeout=5000,
     )
-    assert inside
     pg.close()
 
 
@@ -269,7 +295,8 @@ def test_on_a_phone_the_more_button_always_shows_and_opens_the_switcher(
     a = spawn(pg)
     pg.goto(server.url.split("#")[0] + "#fleet")
     pg.wait_for_selector("#tab-more:visible")
-    assert pg.inner_text("#tab-more").strip() == "1"
+    # The button shows before the session's event reaches the page.
+    pg.wait_for_function("document.getElementById('tab-more').innerText.trim() === '1'")
     pg.tap("#tab-more")
     pg.wait_for_selector("#switcher", state="visible")
     assert pg.evaluate("document.activeElement.id") != "switcher-q"
@@ -278,4 +305,104 @@ def test_on_a_phone_the_more_button_always_shows_and_opens_the_switcher(
     assert pg.evaluate("document.documentElement.scrollWidth") <= 390
     pg.tap(f"#switcher .sw-row[data-id='{a}']")
     pg.wait_for_function(f"location.hash === '#s={a}'")
+    pg.close()
+
+
+def test_a_header_mounts_into_a_given_element_and_finds_its_own_nodes(server, page):  # noqa: F811
+    """b2: the header part builds its markup and looks every node up under it.
+
+    The page already holds a header with the same ids, so this proves the part
+    never asks the document: its own #tablist is a different node, and every
+    reference it carries resolves inside the element it was given.
+    """
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    got = page.evaluate(
+        """async () => {
+          const { HeaderPart } = await import('/static/js/parts/header.js');
+          const { byId } = await import('/static/js/dom.js');
+          const host = document.createElement('div');
+          const root = document.createElement('div');
+          root.className = 'aegis';
+          root.dataset.theme = 'ink';
+          host.append(root);
+          document.body.append(host);
+          const meta = { key: 'one', log_id: 'one', handle: 'one', title: 'One',
+                         attention: 'idle', state: 'idle', mark: 'idle', created_at: 1 };
+          const mount = { root, conn: { server: 'home' },
+                          state: { ordered: [meta], sessions: new Map([['one', meta]]), links: [] } };
+          const part = new HeaderPart(mount, root, {
+            here: () => 'home', focusId: () => 'one', go: () => {}, open: () => {},
+            openCard: () => {}, close: () => {}, move: () => {}, spawn: () => {},
+            files: () => {}, side: () => {}, push: () => {}, menu: () => null,
+            card: () => document.createElement('div'),
+          });
+          part.render(mount.state.ordered, 'one', 'session');
+          const burger = byId(part.el, 'hdr-burger');
+          const menu = byId(part.el, 'hdr-menu');
+          const controls = burger.getAttribute('aria-controls');
+          const refs = [...part.el.querySelectorAll('[aria-controls],[aria-labelledby],[for]')]
+            .map((n) => n.getAttribute('aria-controls') || n.getAttribute('aria-labelledby') || n.getAttribute('for'))
+            .filter(Boolean)
+            .filter((id) => byId(part.el, id) === null);
+          const out = {
+            header: part.el.tagName === 'HEADER' && part.el.parentElement === root,
+            list: byId(part.el, 'tablist') === part.el.querySelector('#tablist'),
+            own: document.getElementById('tablist') !== byId(part.el, 'tablist'),
+            menu: byId(part.el, 'hdr-menu') === menu,
+            controls,
+            names: byId(part.el, controls) === menu,
+            dangling: refs,
+            tabs: part.el.querySelectorAll('#tablist .tab').length,
+          };
+          part.destroy();
+          host.remove();
+          return out;
+        }"""
+    )
+    assert got == {
+        "header": True,
+        "list": True,
+        "own": True,
+        "menu": True,
+        "controls": "hdr-menu",
+        "names": True,
+        "dangling": [],
+        "tabs": 1,
+    }
+    assert page.errors == []
+
+
+def test_another_tab_redrawn_leaves_the_scrolled_strip_where_it_is(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+):
+    # #1094: a patch of any tab scrolled the strip back to the open one, so a
+    # busy session elsewhere made the tabs out of view unreachable.
+    pg = browser.new_page(viewport={"width": 900, "height": 700})
+    pg.goto(server.url)
+    pg.wait_for_selector("#a2[data-view=fleet]")
+    keys = [spawn(pg) for _ in range(6)]
+    strip = "document.getElementById('tablist')"
+    pg.wait_for_function(f"{strip}.scrollLeft > 0")
+    pg.evaluate(f"{strip}.scrollLeft = 0")
+    # Count redraws in the strip, whose open tab is out of view at 0.
+    pg.evaluate(
+        f"""() => {{ window.patched = 0;
+          new MutationObserver(() => window.patched++).observe({strip},
+            {{subtree: true, childList: true, attributes: true, characterData: true}}); }}"""
+    )
+    other = browser.new_page(viewport={"width": 900, "height": 700})
+    other.goto(server.url.split("#")[0] + f"#s={keys[0]}")
+    other.wait_for_selector("#a2[data-view=session]")
+    other.fill("#input", "hello")
+    other.press("#input", "Enter")
+    turns_done(other, 1)
+    other.close()
+    pg.wait_for_function("window.patched > 0")
+    pg.wait_for_timeout(300)
+    assert pg.evaluate(f"{strip}.scrollLeft") == 0
+    # Switching tabs still brings the new one in.
+    pg.goto(server.url.split("#")[0] + f"#s={keys[-1]}")
+    pg.wait_for_function(f"{strip}.scrollLeft > 0")
     pg.close()

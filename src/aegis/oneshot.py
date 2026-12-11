@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import pwd
 import signal
 from pathlib import Path
 from typing import TypeVar
@@ -20,7 +19,6 @@ from typing import TypeVar
 from pydantic import BaseModel, ValidationError
 
 from . import launch
-from .claude import login
 from .agents import ConfigError, load_agents, read_config
 from .codex.config import split_model
 
@@ -189,6 +187,24 @@ def _number(value, kind: type[float] | type[int]) -> float | int:
         return kind(0)
 
 
+def _answer(c: dict, out: type[T]) -> dict:
+    """The answer a transport field carries as a serialized object.
+
+    A harness's own ``text`` field can hold the model's JSON answer as a
+    string. When that inner object validates, it is the answer, not the
+    envelope around it (#1194)."""
+    for key, value in c.items():
+        if key not in out.model_fields or not isinstance(value, str):
+            continue
+        for nested in _objects(value):
+            try:
+                out.model_validate(nested)
+            except ValidationError:
+                continue
+            return nested
+    return c
+
+
 def parse(stdout: str, out: type[T]) -> tuple[T | None, float, int]:
     """The structured answer, cost and time from any supported harness."""
     values = _json_values(stdout)
@@ -210,7 +226,7 @@ def parse(stdout: str, out: type[T]) -> tuple[T | None, float, int]:
             candidates.extend(_objects(text))
     for c in candidates:
         try:
-            return out.model_validate(c), cost, ms
+            return out.model_validate(_answer(c, out)), cost, ms
         except ValidationError:
             continue
     return None, cost, ms
@@ -220,22 +236,13 @@ async def run(
     argv: list[str],
     cwd: Path,
     timeout: float,
-    user: str | None,
     prompt: str,
-    harness: str = "claude-code",
 ) -> str:
-    """stdout of one call, as ``user`` (launch.py). A cancelled caller kills
-    its claude: one left running would keep billing. A call as a user runs in
-    that user's home, since ``cwd`` is under the server's state."""
-    if user is not None:
-        try:
-            cwd = Path(pwd.getpwnam(user).pw_dir)
-        except KeyError:
-            raise OneshotError(f"Linux user {user} does not exist") from None
+    """stdout of one call (launch.py). A cancelled caller kills its claude:
+    one left running would keep billing. The child inherits the server's
+    environment, sign-in included, unchanged."""
     cwd.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "MAX_THINKING_TOKENS": "0"}
-    if harness == "claude-code":
-        env = login.with_token(env, user) or env
     try:
         proc = await launch.child(
             argv,
@@ -244,19 +251,19 @@ async def run(
             stdin=launch.PIPE,
             stdout=launch.PIPE,
             stderr=launch.DEVNULL,
-            user=user,
+            via=launch.resolve_via(),
         )
     except OSError as e:
         raise OneshotError(str(e)) from e
     try:
         out, _ = await asyncio.wait_for(proc.communicate(prompt.encode()), timeout)
     except asyncio.TimeoutError:
-        await launch.signal_process_async(proc.pid, signal.SIGKILL, user=user)
+        await launch.signal_process_async(proc.pid, signal.SIGKILL)
         await proc.wait()
         raise OneshotError(f"no answer in {timeout:g}s") from None
     except BaseException:
         if proc.returncode is None:
-            await launch.signal_process_async(proc.pid, signal.SIGKILL, user=user)
+            await launch.signal_process_async(proc.pid, signal.SIGKILL)
             await proc.wait()
         raise
     if proc.returncode != 0:

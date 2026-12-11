@@ -8,16 +8,18 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 
 from aegis.ops import OpError
 
 from .conftest import until
-from .test_acts_for import BEN, recorded  # noqa: F401
+from .one_person import BEN, recorded  # noqa: F401
 from .test_agents import inbox, mcp, turn, world  # noqa: F401  (fixture)
-from .test_member_view import homes, spawn  # noqa: F401
-from .test_member_view import world as members  # noqa: F401
+from .one_person import homes, spawn  # noqa: F401
+from .one_person import world as members  # noqa: F401
 
 
 def ok(said: str) -> dict:
@@ -99,13 +101,28 @@ async def test_an_agents_own_memory_is_proposed_and_not_hinted(world):
 async def test_asked_in_a_persons_turn_saves_approved_with_an_undo_card(world):
     app = world.app
     s = await world.spawn()
-    got = await save(s, asked=True)
-    assert got["status"] == "approved" and set(got) == {"saved", "status", "card"}
+    expires = (date.today() + timedelta(days=5)).isoformat()
+    got = ok(
+        await turn(
+            s,
+            mcp(
+                "memory_remind",
+                name="merge-after-green",
+                description="Merge a PR only after every check",
+                body="Run the checks first.",
+                expires=expires,
+            ),
+            by_person=True,
+        )
+    )
+    path = Path(got["path"])
+    assert got["status"] == "approved" and expires in path.read_text()
     e = card(s, got["card"])
     assert e["detail"]["op"] == "saved" and len(e["detail"]["sha"]) == 40
     assert "merge-after-green" in hinted(app, s, "merge the PR after the checks")
     assert await press(world, s, got["card"], "undo") == "ok"
     assert app.knowledge.store.get(app.user, "merge-after-green") is None
+    assert not path.exists()
 
 
 async def test_asked_never_skips_the_undo_card_of_a_change(world):
@@ -144,11 +161,11 @@ async def test_asked_in_a_queue_task_is_a_proposal(world):
     app = world.app
     s = await world.spawn()
     payload = mcp(
-        "memory_save",
+        "memory_remind",
         name="from-a-worker",
         description="A worker says it was asked",
         body="It was not.",
-        asked=True,
+        expires=(date.today() + timedelta(days=5)).isoformat(),
     )
     said = await turn(
         s, mcp("queue_enqueue", queue="general", payload=payload), by_person=True
@@ -176,8 +193,12 @@ async def test_the_turn_knows_whether_a_person_began_it(world):
 async def test_approve_makes_it_hintable(world):
     app = world.app
     s = await world.spawn()
-    id = (await save(s))["card"]
+    proposed = await save(s, expected_revision=None)
+    id = proposed["card"]
+    path = Path(proposed["path"])
+    assert proposed["status"] == "proposed" and "status: proposed" in path.read_text()
     assert await press(world, s, id, "approve") == "ok"
+    assert "status: approved" in path.read_text()
     assert card(s, id)["status"] == "approved"
     assert app.knowledge.store.get(app.user, "merge-after-green").status == "approved"
     assert "merge-after-green" in hinted(app, s, "merge the PR after the checks")
@@ -285,20 +306,6 @@ async def test_a_proposed_skill_is_not_a_command_but_skill_read_loads_it(world):
     assert "1. go" in read["text"] and s.skills == ["release"]
     assert await press(world, s, got["card"], "approve") == "ok"
     assert "release" in [n for n, _ in await app._offered_skills(app.user)]
-
-
-async def test_only_the_session_owner_answers_its_card(members):
-    app = members.app
-    ben = app.sessions.sessions[await spawn(members, BEN)]
-    id = (await save(ben, name="ben-fact"))["card"]
-    ref = {"log_id": ben.log_id, "id": id}
-    # The admin may read ben's transcript, but the card is ben's to answer.
-    with pytest.raises(OpError) as err:
-        await app.registry.call("knowledge.card.approve", ref)
-    assert err.value.code == "not_owner" and card(ben, id)["status"] == "pending"
-    assert await app.registry.call("knowledge.card.approve", ref, BEN) == "ok"
-    assert app.knowledge.store.get("ben", "ben-fact").status == "approved"
-    assert app.knowledge.store.get(app.user, "ben-fact") is None
 
 
 def records(s, kind: str) -> list[dict]:

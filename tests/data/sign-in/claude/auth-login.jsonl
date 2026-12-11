@@ -1,0 +1,5 @@
+{"t": 0.1, "data": "Welcome to Claude Code v0.0-fake\r\n\r\n"}
+{"t": 0.2, "data": "Browser didn't open? Use the url below to sign in (c to copy)\r\n\r\n"}
+{"t": 0.3, "data": "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-abc&state=7qLJhZzXqoSM7CILhfEyqrhbKorebAX1trF0H8QJm30\r\n\r\n"}
+{"t": 0.4, "data": "Paste code here if prompted > "}
+{"t": 1.0, "data": "\r\nLogin successful\r\n\r\nPress Enter to continue\r\n"}

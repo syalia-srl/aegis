@@ -44,9 +44,10 @@
 // browser lets a click open a tab only for a few seconds (Chrome) or not at
 // all after an await (Safari).
 
-import { browserCard } from "./browserview.js";
+import { annotatable, annotate } from "./annotations.js";
+import { Tray } from "./comments.js";
 import { drawArtifact, drawFile } from "./viewer.js";
-import { DOCKED, entryFiles, fileUrl, fillWorkflow, hold, inWindow, popButton, workflowTitle } from "./entries.js";
+import { DOCKED, entryFiles, fileUrl, fillWorkflow, hold, inWindow, paneFile, popButton, workflowTitle, patchCanvasFrame } from "./entries.js";
 import { icon, iconText } from "./glyphs.js";
 import * as menu from "./menu.js";
 
@@ -86,7 +87,7 @@ function fit(cols, width) {
 }
 
 export class Canvas {
-  constructor(root, { transcriptPane, entryOf, latestFile, call, onChange, refuse, openWindow, mountBrowser }) {
+  constructor(root, { transcriptPane, entryOf, latestFile, call, onChange, refuse, openWindow, mountBrowser, browserCard, compose }) {
     this.root = root; // #canvas
     this.tr = transcriptPane; // #tr-pane
     this.entryOf = entryOf; // (id) -> the shown transcript's entry, or undefined
@@ -96,6 +97,8 @@ export class Canvas {
     this.refuse = refuse; // (message): a refusal the person should read
     this.openWindow = openWindow; // (n, tab?) -> the tab of window n, focused or opened; or `tab` pointed at it
     this.mountBrowser = mountBrowser; // (host, id) -> a browser view {draw, dispose}, or null (browserview.js)
+    this.browserCard = browserCard; // (id) -> that browser's card, for its pane's label
+    this.compose = compose; // (text) -> whether it landed in the composer (#914)
     this.key = null; // the session shown
     this.n = 1; // the window this tab draws
     this.layout = null; // the card's layout; null is the default
@@ -362,7 +365,7 @@ export class Canvas {
     if (id === TRANSCRIPT) return "transcript";
     if (id.startsWith("art-")) return this.entryOf(id)?.title || "page";
     if (id.startsWith("wf-")) return workflowTitle(id.slice(3)) || "workflow";
-    if (id.startsWith("b-")) return browserCard(id)?.name || "browser";
+    if (id.startsWith("b-")) return this.browserCard?.(id)?.name || "browser";
     return this.latestFile(id)?.name || "file";
   }
 
@@ -470,6 +473,7 @@ export class Canvas {
   // A page that moved to another window keeps its card's line: releasing it
   // would mount the card's frame for a moment and start the page twice.
   drop(id, node) {
+    node._annotation?.destroy();
     node._browser?.dispose();
     node.remove();
     this.panes.delete(id);
@@ -484,6 +488,8 @@ export class Canvas {
   draw(id, e) {
     const node = this.panes.get(id);
     if (!node) return;
+    node._annotation?.destroy();
+    node._annotation = null;
     const drawn = (node._drawn = (node._drawn || 0) + 1); // a late fetch for an older draw draws nothing
     if (id.startsWith("b-") && node._browser) return; // a browser view redraws itself from its card
     const bar = el("div", "fbar pbar");
@@ -524,18 +530,32 @@ export class Canvas {
       fillWorkflow(card);
       return;
     } else {
-      const f = e || this.latestFile(id);
-      if (!f) return this.loading(node, bar, acts, "Loading the file…");
-      drawFile(f, { remote: false, glyph: "file", bar, body, acts, isCurrent: () => node._drawn === drawn });
+      const found = e || this.latestFile(id);
+      if (!found) return this.loading(node, bar, acts, "Loading the file…");
+      const { file: f, remote } = paneFile(found);
+      drawFile(f, { remote, glyph: "file", bar, body, acts, isCurrent: () => node._drawn === drawn });
       // A pane can be narrow: its bar keeps the name and the version, and the
       // size and type move to the bar's tooltip.
       bar.querySelector(".fs")?.remove();
       bar.title = f.summary || "";
       bar.append(el("span", "ver", `v${f.version}`));
       node.dataset.version = String(f.version);
+      this.mountMarks(node, f);
     }
     acts.append(this.moveButton(id), this.undockButton(id));
     bar.append(acts);
+  }
+
+  // The same drawing layer the viewer uses (#914). Send writes the message
+  // into the session's composer. The tray key is the file's URL, so a mark
+  // made here is still there if the file is opened in the viewer before Send.
+  mountMarks(node, f) {
+    if (!f || !this.compose || !annotatable(f.preview)) return;
+    const stage = node.querySelector(".pbody .stage");
+    if (!stage) return;
+    const path = f.root_path || f.name;
+    const tray = new Tray(node, f.url, (text) => this.compose(text), path);
+    node._annotation = annotate(stage, tray, { path, kind: f.preview });
   }
 
   moveButton(id) {
@@ -625,6 +645,7 @@ export class Canvas {
       return this.syncStrip(); // its tab gets its title
     }
     const frame = node.querySelector("iframe[data-artifact]");
+    if (patchCanvasFrame(frame, e)) return;
     if (frame && frame.dataset.status === e.status && frame.getAttribute("src") === fileUrl(e.detail?.url)) {
       // A state the agent set reaches the frame here too: the card's row
       // (entries.js, UPDATERS.artifact) may be unmounted, and then nothing

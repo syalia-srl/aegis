@@ -44,8 +44,9 @@ STACK_LINES = 5
 
 SCRIPT_SRC = "/static/js/artifact.js"
 STYLE_HREF = "/static/css/artifact.css"
-ANSWERS = ("aegis.submit(", "aegis.emit(", "aegis.state(")
-RESERVED = frozenset({"submit", "error", "close"})
+ANSWERS = ("aegis.submit(", "aegis.emit(", "aegis.state(", "aegis.upload(")
+# ``upload`` is the server's own event: it says a file reached the inbox.
+RESERVED = frozenset({"submit", "error", "close", "upload"})
 _EVENT = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 
 SKELETON = """\
@@ -84,9 +85,7 @@ def mint_id() -> str:
 
 
 def draft_dir(base: Path, id: str) -> Path:
-    """A draft's folder under ``base``: the state root, or in multi-user mode
-    ``~/.aegis`` in the home of the user the session runs as, whose agent
-    edits the draft with its own tools (#555)."""
+    """A draft's folder under ``base``, the state root."""
     return base / "artifacts" / id
 
 
@@ -117,7 +116,8 @@ def check(text: str) -> None:
         raise ArtifactError(
             "no_answer",
             "the page never answers: call aegis.submit(data, label), "
-            "aegis.emit(name, data) or aegis.state(data) somewhere",
+            "aegis.emit(name, data), aegis.state(data) or aegis.upload(file) "
+            "somewhere",
         )
 
 
@@ -153,6 +153,7 @@ class Artifact:
     id: str
     title: str
     status: str = "draft"  # draft | live | submitted | closed
+    canvas_version: int = 0
     file_id: str | None = None
     name: str = "index.html"
     caption: str | None = None
@@ -248,6 +249,7 @@ class Board:
                 "caption": caption,
                 "state": a.state,
                 "started": started,
+                "canvas_version": a.canvas_version,
             }
         )
 
@@ -294,12 +296,18 @@ class Board:
         )
 
     def event(self, id: str, name: str, data: Any) -> None:
-        a = self.live(id)
+        self.live(id)
         if not valid_event(name):
             raise ArtifactError(
                 "bad_name",
-                f"{name!r}: one word, [a-z][a-z0-9_-]*, not submit/error/close",
+                f"{name!r}: one word, [a-z][a-z0-9_-]*, not submit/error/close/upload",
             )
+        self.rate(id)
+        self.record_event(id, name, data)
+
+    def rate(self, id: str) -> None:
+        """Count one event against the page's limit, or refuse it."""
+        a = self.live(id)
         now = time.monotonic()
         while a.emit_times and now - a.emit_times[0] > 60:
             a.emit_times.popleft()
@@ -308,6 +316,9 @@ class Board:
                 "rate_limited", f"{EMITS_PER_MINUTE} events a minute at most"
             )
         a.emit_times.append(now)
+
+    def record_event(self, id: str, name: str, data: Any) -> None:
+        a = self.live(id)
         self.flush(id)
         a.events = (a.events + [{"name": name, "data": data, "ts": time.time()}])[
             -EVENTS_KEPT:
@@ -389,6 +400,7 @@ class Board:
             self.items[e["id"]] = Artifact(
                 id=e["id"],
                 title=e["title"],
+                canvas_version=d.get("canvas_version") or 0,
                 status=e["status"],
                 file_id=d.get("file_id"),
                 caption=e.get("md"),

@@ -27,6 +27,13 @@ record re-arms ``plan``. A nudge's own turn ending silently is therefore not a
 new idle stretch, and between two messages that are not nudges a session gets
 at most one of each. The facts come from the store, so a restart neither
 repeats a nudge nor forgets one.
+
+This module also sets one notice that is not a nudge (``silence_items``): a
+turn that has written nothing the person can read for ``notices.silence.min``
+minutes is told so on its next tool result, never through the inbox, so it
+never starts a turn. Wall time since ``read_at`` in the standing, which the
+fold moves on the person's own message and on the agent's prose. Each window
+is one item keyed by the window, so it is told once and the one before clears.
 """
 
 from __future__ import annotations
@@ -101,6 +108,36 @@ def plan_items(standing: dict, cfg: dict, now: float) -> list[Item]:
             )
         )
     return items
+
+
+# The silence notice: a running turn that has written nothing the person can
+# read for ``min`` minutes. Its item is a warning, so it rides the next tool
+# result and never starts a turn.
+SILENCE = "silence"
+notice_sources.declare(SILENCE, {"min": 15.0})
+
+
+def silence_items(standing: dict, cfg: dict, now: float) -> list[Item]:
+    """The notice a turn owes the person, or []. The key names the window the
+    silence has reached, so each window is told once and the one before it
+    clears without a word."""
+    at = standing.get("read_at")
+    window = float(cfg.get("min", 15.0)) * 60
+    if at is None or window <= 0:
+        return []
+    silent = now - at
+    if silent < window:
+        return []
+    mins = max(1, round(silent / 60))
+    unit = "minute" if mins == 1 else "minutes"
+    return [
+        Item(
+            f"silent:{int(silent // window)}",
+            "warn",
+            f"The person has not read anything in {mins} {unit}. In 4 sentences "
+            "or less, say where you are and what you are doing now, then continue.",
+        )
+    ]
 
 
 def due(
@@ -187,13 +224,32 @@ class Nudges:
             await asyncio.sleep(EVERY_S)
 
     def refresh(self, s: "Session") -> None:
-        """Set the session's plan notices from its standing now."""
+        """Set the session's plan and silence notices from its standing now."""
         notices = self._registry.notices
         if notices is None:
             return
+        now = time.time()
         cfg = notices.cfg(SOURCE)
-        items = [] if cfg is None else plan_items(s.standing, cfg, time.time())
+        items = [] if cfg is None else plan_items(s.standing, cfg, now)
         notices.set(s.log_id, SOURCE, items)
+        scfg = notices.cfg(SILENCE)
+        silent = (
+            silence_items(s.standing, scfg, now)
+            if scfg is not None and self._read_by_person(s)
+            else []
+        )
+        notices.set(s.log_id, SILENCE, silent)
+
+    def _read_by_person(self, s: "Session") -> bool:
+        """Whether anyone reads this session's prose: a turn running in a
+        session that writes to a person, not to a queue, a run or a product."""
+        return (
+            not s.archived
+            and s.spec.notices
+            and not s.worker
+            and s.in_turn
+            and self._registry.workflow_lock(s) is None
+        )
 
     async def tick(self) -> None:
         now = time.time()
@@ -205,7 +261,7 @@ class Nudges:
     async def check(self, s: "Session", now: float | None = None) -> None:
         """Nudge ``s`` when it is due one now."""
         now = time.time() if now is None else now
-        if s.archived:
+        if s.archived or not s.spec.notices:
             return
         silent_s, plan_s = self.timings()
         kind = due(

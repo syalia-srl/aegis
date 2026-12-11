@@ -98,6 +98,15 @@ class Echo:
 
 
 @dataclass(frozen=True)
+class ExternalUser:
+    """A person's message observed outside the composer, with source identity."""
+
+    id: str
+    text: str
+    source: str
+
+
+@dataclass(frozen=True)
 class Delta:
     """A few more characters of an open text (``prose``) or reasoning
     (``thinking``) part. Folded live and never stored: the part's closing
@@ -106,6 +115,9 @@ class Delta:
     key: str
     kind: str
     text: str
+    # A message's final output count, from its message_delta; the assistant
+    # lines before it carry the count at message_start (#938).
+    output: int = 0
 
 
 @dataclass(frozen=True)
@@ -168,7 +180,7 @@ class Result:
     # A failed turn's own words, which a cascade classifies (cascade.py):
     # Claude Code's result text, OpenCode's "<type>: <message>".
     error_text: str | None = None
-    # The turn failed because the harness could not sign in (claude/login.py).
+    # The turn failed because the harness could not sign in (signin/core.py).
     auth_failed: bool = False
 
 
@@ -212,7 +224,8 @@ class Garbled:
 
 
 Event = (
-    Init
+    ExternalUser
+    | Init
     | Text
     | Thinking
     | ToolCall
@@ -513,6 +526,10 @@ class Parser:
         if ev.get("type") == "message_start":
             msg = ev.get("message")
             self.message = _str(msg.get("id")) if isinstance(msg, dict) else None
+        if ev.get("type") == "message_delta":
+            u = ev.get("usage")
+            out = u.get("output_tokens") if isinstance(u, dict) else None
+            return Delta(key="", kind="", text="", output=int(out or 0))
         d = ev.get("delta")
         if ev.get("type") != "content_block_delta" or not isinstance(d, dict):
             return Delta(key="", kind="", text="")

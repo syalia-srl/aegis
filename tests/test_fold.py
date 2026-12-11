@@ -768,7 +768,9 @@ def test_standing_starts_empty_and_is_the_same_object_until_it_changes():
     rec.own("send", text="hi")
     rec.echo("hi")
     f, _ = run(rec)
-    assert f.standing == EMPTY_STANDING
+    # The person's own message is the one thing this leaves behind: when they
+    # last read something (nudges.silence).
+    assert f.standing == {**EMPTY_STANDING, "read_at": rec.records[0]["ts"]}
 
 
 def test_last_message_is_the_latest_agent_message_and_survives_a_refold():
@@ -1390,6 +1392,34 @@ def test_a_tool_row_carries_the_language_its_views_draw_in():
     }
 
 
+def test_a_tool_row_carries_what_its_call_does():
+    """The running row's verb comes from this (#1012): usage's activity, and
+    debugging for a test or a read while the last shell command failed."""
+    r = Rec()
+    r.call("t1", "Read", {"file_path": "/x/a.py"})
+    r.call("t2", "Edit", {"file_path": "/x/a.py", "old_string": "a", "new_string": "b"})
+    r.call("t3", "Bash", {"command": "pytest -q"})
+    r.output("t3", "Exit code 1\n1 failed", is_error=True)
+    r.call("t4", "Grep", {"pattern": "boom"})
+    r.call("t5", "Edit", {"file_path": "/x/a.py", "old_string": "b", "new_string": "c"})
+    r.call("t6", "Bash", {"command": "pytest -q"})
+    r.output("t6", "3 passed")
+    r.call("t7", "Bash", {"command": "git commit -m 'fix: boom'"})
+    r.call("t8", "WebSearch", {"query": "x"})
+    f, _ = run(r)
+    acts = {e["id"]: e["detail"]["activity"] for e in f.entries()}
+    assert acts == {
+        "t1": "reading",
+        "t2": "editing",
+        "t3": "testing",
+        "t4": "debugging",
+        "t5": "editing",
+        "t6": "debugging",
+        "t7": "committing",
+        "t8": "web",
+    }
+
+
 def test_a_read_with_numbered_lines_carries_a_file_view():
     r = Rec()
     r.call("t1", "Read", {"file_path": "/x/a.py"})
@@ -1736,3 +1766,24 @@ def test_several_notices_in_one_prompt_are_one_row_each():
         ("ls", "ok"),
         ("false", "err"),
     ]
+
+
+def test_read_at_is_the_person_s_message_or_the_agent_s_prose():
+    r = Rec()
+    sent = r.own("send", text="hello")["ts"]
+    f, _ = run(r)
+    assert f.standing["read_at"] == sent
+
+    r.wait(120)
+    said = r.text("working on it")["ts"]
+    f, _ = run(r)
+    assert f.standing["read_at"] == said
+
+
+def test_aegis_writing_into_the_turn_does_not_count_as_the_person_reading():
+    r = Rec()
+    sent = r.own("send", text="hello")["ts"]
+    r.wait(120)
+    r.own("send", text="> from aegis:notice · silence:silent:1 · warn", steered=True)
+    f, _ = run(r)
+    assert f.standing["read_at"] == sent

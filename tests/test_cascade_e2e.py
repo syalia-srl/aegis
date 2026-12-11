@@ -1,5 +1,5 @@
 """The fallback inside a turn, in the real app with the fake OpenCode: an
-agent whose cascade is opencode/a, opencode/b, opencode/c, and models the fake
+agent whose cascade is opencode-go/a, opencode-go/b, opencode-go/c, and models the fake
 answers with Zen's 429 (FAKE_OPENCODE_EXHAUSTED)."""
 
 import asyncio
@@ -13,7 +13,7 @@ from aegis.transcript.store import read_store
 from .conftest import until
 from .test_agents import World
 
-MODELS = ["opencode/a", "opencode/b", "opencode/c"]
+MODELS = ["opencode-go/a", "opencode-go/b", "opencode-go/c"]
 CONFIG = f"""\
 default_agent: free
 agents:
@@ -23,7 +23,7 @@ agents:
     effort: high
     permission: full
 queues:
-  general: {{agent: free, max_parallel: 1}}
+  general: {{agent: free}}
 """
 
 
@@ -84,20 +84,24 @@ def exhaust(monkeypatch, *models: str) -> None:
 
 
 async def test_a_failed_turn_falls_to_the_next_model_and_finishes(world, monkeypatch):
-    exhaust(monkeypatch, "opencode/a")
+    exhaust(monkeypatch, "opencode-go/a")
     s = await world.spawn_free()
     await world.turn_ended(s)
-    assert s.spec.model == "opencode/b"
+    assert s.spec.model == "opencode-go/b"
     rows = world.rows(s)
-    assert any(r.startswith("cascade: opencode/a failed") for r in rows), rows
+    assert any(r.startswith("cascade: opencode-go/a failed") for r in rows), rows
     assert world.ended[s.log_id] == 1
     assert s.meta()["cascade"] == {"models": MODELS, "at": 1}
     error = "APIError: 429 FreeUsageLimitError: free usage limit reached"
     sent = world.sends(s)[-1]
     assert sent.startswith("> from aegis:cascade · ")
-    assert sent.endswith("\n" + CONTINUE_PROMPT.format(error=error, model="opencode/b"))
+    assert sent.endswith(
+        "\n" + CONTINUE_PROMPT.format(error=error, model="opencode-go/b")
+    )
     # New spawns skip the model that fell.
-    assert world.app.cooling.until("opencode", "opencode/a", s.created_at) is not None
+    assert (
+        world.app.cooling.until("opencode", "opencode-go/a", s.created_at) is not None
+    )
 
 
 async def test_every_model_failing_exhausts_the_cascade(world, monkeypatch):
@@ -106,7 +110,7 @@ async def test_every_model_failing_exhausts_the_cascade(world, monkeypatch):
     await world.turn_ended(s)
     rows = world.rows(s)
     assert sum(r.startswith("cascade exhausted:") for r in rows) == 1, rows
-    assert s.spec.model == "opencode/c"
+    assert s.spec.model == "opencode-go/c"
     assert world.ended[s.log_id] == 1
     errors = [e for e in s.entries() if e["kind"] == "error"]
     assert errors and errors[-1]["summary"].startswith("turn failed")
@@ -117,7 +121,7 @@ async def test_every_model_failing_exhausts_the_cascade(world, monkeypatch):
 async def test_a_queue_worker_that_falls_completes_once_with_the_last_answer(
     world, monkeypatch
 ):
-    exhaust(monkeypatch, "opencode/a")
+    exhaust(monkeypatch, "opencode-go/a")
     q = world.app.queues
     t = await asyncio.wait_for(
         q.enqueue("general", "hello", False, None, str(world.root)), 3
@@ -125,45 +129,45 @@ async def test_a_queue_worker_that_falls_completes_once_with_the_last_answer(
     await until(lambda: t.status != "pending" and t.status != "running", timeout=10)
     assert t.status == "completed", t.result
     assert t.result.startswith("you said: > from aegis:cascade")
-    assert model_of(world, t.worker) == "opencode/b"
+    assert model_of(world, t.worker) == "opencode-go/b"
     assert world.ended[t.worker] == 1
 
 
 async def test_a_fallen_session_resumes_on_its_lower_model_after_restart(
     world, monkeypatch
 ):
-    exhaust(monkeypatch, "opencode/a")
+    exhaust(monkeypatch, "opencode-go/a")
     s = await world.spawn_free()
     await world.turn_ended(s)
     log_id = s.log_id
     await world.restart()
     s = world.session(log_id)
-    assert s.spec.model == "opencode/b"
+    assert s.spec.model == "opencode-go/b"
     assert s.spec.cascade == tuple(MODELS)
     assert s.meta()["cascade"] == {"models": MODELS, "at": 1}
 
 
 async def test_model_command_moves_the_cascade_position(world, monkeypatch):
-    exhaust(monkeypatch, "opencode/b", "opencode/z")
+    exhaust(monkeypatch, "opencode-go/b", "opencode-go/z")
     s = await world.spawn_free()
     await world.turn_ended(s)
-    assert s.spec.model == "opencode/a"
-    await s.configure(model="opencode/b")
+    assert s.spec.model == "opencode-go/a"
+    await s.configure(model="opencode-go/b")
     await s.send("again")
     await world.turn_ended(s, 2)
-    assert s.spec.model == "opencode/c"
+    assert s.spec.model == "opencode-go/c"
     assert s.meta()["cascade"]["at"] == 2
-    await s.configure(model="opencode/z")
+    await s.configure(model="opencode-go/z")
     assert s.meta()["cascade"] == {"models": MODELS, "at": None}
     await s.send("once more")
     await world.turn_ended(s, 3)
-    assert s.spec.model == "opencode/z"
-    assert not any("opencode/z failed" in r for r in world.rows(s))
+    assert s.spec.model == "opencode-go/z"
+    assert not any("opencode-go/z failed" in r for r in world.rows(s))
     assert s.entries()[-1]["summary"].startswith("turn failed")
 
 
 async def test_interrupt_during_fallback_sends_no_continue(world, monkeypatch):
-    exhaust(monkeypatch, "opencode/a")
+    exhaust(monkeypatch, "opencode-go/a")
     s = await world.spawn_free(None)
     hold = asyncio.Event()
     configure = s.configure
@@ -179,8 +183,10 @@ async def test_interrupt_during_fallback_sends_no_continue(world, monkeypatch):
     hold.set()
     await world.turn_ended(s)
     assert not any(t.startswith("The previous model") for t in world.sends(s))
-    assert world.rows(s)[-1] == "cascade: interrupted before continuing on opencode/b"
-    assert s.spec.model == "opencode/b"
+    assert (
+        world.rows(s)[-1] == "cascade: interrupted before continuing on opencode-go/b"
+    )
+    assert s.spec.model == "opencode-go/b"
     assert world.ended[s.log_id] == 1
 
 
@@ -188,7 +194,7 @@ async def test_a_context_error_does_not_fall(world, monkeypatch):
     exhaust(monkeypatch)
     s = await world.spawn_free("OVERFLOW")
     await world.turn_ended(s)
-    assert s.spec.model == "opencode/a"
+    assert s.spec.model == "opencode-go/a"
     assert not any(r.startswith("cascade") for r in world.rows(s))
     assert s.entries()[-1]["summary"].startswith("turn failed (ContextOverflowError")
 
@@ -216,7 +222,7 @@ async def settle() -> None:
 
 
 async def test_stop_during_fallback_cancels_the_fall(world, monkeypatch):
-    exhaust(monkeypatch, "opencode/a")
+    exhaust(monkeypatch, "opencode-go/a")
     s = await world.spawn_free(None)
     hold = hold_configure(s)
     await s.send("start")
@@ -226,12 +232,12 @@ async def test_stop_during_fallback_cancels_the_fall(world, monkeypatch):
     await settle()
     assert s.status == "asleep" and not s.running
     assert not continued(world, s)
-    assert world.rows(s)[-1] == "cascade: stopped before continuing on opencode/b"
+    assert world.rows(s)[-1] == "cascade: stopped before continuing on opencode-go/b"
     assert world.ended[s.log_id] == 1
 
 
 async def test_close_during_fallback_cancels_the_fall(world, monkeypatch):
-    exhaust(monkeypatch, "opencode/a")
+    exhaust(monkeypatch, "opencode-go/a")
     s = await world.spawn_free(None)
     hold = hold_configure(s)
     await s.send("start")
@@ -248,7 +254,7 @@ async def test_close_during_fallback_cancels_the_fall(world, monkeypatch):
 async def test_shutdown_during_fallback_continues_the_worker_at_boot(
     world, monkeypatch
 ):
-    exhaust(monkeypatch, "opencode/a")
+    exhaust(monkeypatch, "opencode-go/a")
     hold = asyncio.Event()
     from aegis.session import Session
 
@@ -340,7 +346,7 @@ async def test_a_task_completes_when_the_flushed_turn_ends_before_its_send_retur
 
 
 async def test_a_continue_that_fails_to_send_ends_the_turn_once(world, monkeypatch):
-    exhaust(monkeypatch, "opencode/a")
+    exhaust(monkeypatch, "opencode-go/a")
     s = await world.spawn_free(None)
     await s.ensure_running()
     proc = s._proc
@@ -362,7 +368,7 @@ async def test_a_continue_that_fails_to_send_ends_the_turn_once(world, monkeypat
 async def test_a_refused_switch_says_so_and_ends_the_turn(world, monkeypatch):
     from aegis.ops import OpError
 
-    exhaust(monkeypatch, "opencode/a")
+    exhaust(monkeypatch, "opencode-go/a")
     s = await world.spawn_free(None)
     configure = s.configure
 
@@ -375,11 +381,11 @@ async def test_a_refused_switch_says_so_and_ends_the_turn(world, monkeypatch):
     await s.send("start")
     await world.turn_ended(s)
     await settle()
-    assert s.spec.model == "opencode/a"
+    assert s.spec.model == "opencode-go/a"
     rows = world.rows(s)
     assert not any("Continuing on" in r for r in rows), rows
-    assert rows[-1].startswith("cascade: opencode/a failed")
-    assert rows[-1].endswith("could not switch to opencode/b: set_model refused.")
+    assert rows[-1].startswith("cascade: opencode-go/a failed")
+    assert rows[-1].endswith("could not switch to opencode-go/b: set_model refused.")
     assert world.ended[s.log_id] == 1
 
 
@@ -394,7 +400,7 @@ async def test_an_exhausted_cascade_still_says_so_after_restart(world, monkeypat
 
 
 async def test_the_continue_prompt_is_aegis_not_the_person(world, monkeypatch):
-    exhaust(monkeypatch, "opencode/a")
+    exhaust(monkeypatch, "opencode-go/a")
     s = await world.spawn_free()
     await world.turn_ended(s)
     users = [e["md"] for e in s.entries() if e["kind"] == "user"]

@@ -31,11 +31,13 @@ agents:
   opus: {harness: claude-code, model: opus, effort: high, permission: full}
   reviewer: {harness: claude-code, model: opus, effort: high, permission: read, priming: You review.}
 queues:
-  general: {agent: opus, max_parallel: 2}
-  solo: {agent: opus, max_parallel: 1}
-  reviewing: {agent: reviewer, max_parallel: 1}
-  broken: {agent: opus}
+  general: {agent: opus}
+  solo: {agent: opus}
+  reviewing: {agent: reviewer}
+  broken: {priority: 1}
 """
+# One worker at a time on the whole server (queues.py).
+ONE_WORKER = "max_workers: 1\n" + CONFIG
 
 
 def _free_port() -> int:
@@ -45,11 +47,15 @@ def _free_port() -> int:
 
 
 class World:
-    def __init__(self, root: Path, fake: str, opencode: str = "opencode"):
+    def __init__(
+        self, root: Path, fake: str, opencode: str = "opencode", codex: str = "codex"
+    ):
         self.root, self.fake, self.opencode = root, fake, opencode
+        self.codex = codex
         self.port = _free_port()
         self.base = f"http://127.0.0.1:{self.port}"
         self.app: App | None = None
+        self.policy = None  # a host policy for the App (#959)
         self._server = None
         self._task = None
 
@@ -58,8 +64,10 @@ class World:
             make_roots(self.root, None),
             claude_bin=self.fake,
             opencode_bin=self.opencode,
+            codex_bin=self.codex,
             base_url=self.base,
             interrupt_timeout=1,
+            policy=self.policy,
         )
         web = build_web(self.app, "tok", {f"127.0.0.1:{self.port}"})
         self._server = uvicorn.Server(
@@ -86,7 +94,7 @@ class World:
 
 
 @pytest.fixture
-async def world(tmp_path, fake_claude):
+async def world(tmp_path, fake_claude, installed_harnesses):
     (tmp_path / ".aegis.yaml").write_text(CONFIG)
     w = await World(tmp_path, fake_claude).start()
     yield w
@@ -189,7 +197,10 @@ async def test_a_read_session_keeps_its_card_and_is_refused_what_acts(world):
     assert await turn(s, mcp("session_list")) and s.standing.get("plan")
     for tool, args in (
         ("session_spawn", {"agent": "reviewer"}),
-        ("monitor_start", {"description": "w", "done": "true", "progress": None}),
+        (
+            "monitor_start",
+            {"description": "w", "done": "true", "progress": None, "source": None},
+        ),
         ("peer_handoff", {"target": s.handle, "context": "x"}),
     ):
         said = await turn(s, mcp(tool, **args))
@@ -231,11 +242,35 @@ async def test_a_call_acts_as_its_own_session(world):
     assert rows[0]["title"] == "session_list" and rows[0]["glyph"] == "swap"
 
 
-async def test_quota_read_returns_the_snapshot(world):
+async def test_quota_read_returns_the_snapshot(world, installed_harnesses):
+    installed_harnesses()
     a = await world.spawn()
     said = await turn(a, mcp("quota_read"))
-    # conftest leaves no credentials, so no provider has anything to say.
+    # No harness is installed in this world, so no provider has a row at all.
     assert json.loads(said.removeprefix("mcp ok: ")) == {"providers": []}
+
+
+async def test_quota_read_shows_an_installed_silent_harness_as_unknown(
+    world, installed_harnesses
+):
+    installed_harnesses("claude")
+    a = await world.spawn()
+    said = await turn(a, mcp("quota_read"))
+    assert json.loads(said.removeprefix("mcp ok: ")) == {
+        "providers": [
+            {
+                "name": "claude",
+                "label": "Claude",
+                "harness": "claude-code",
+                "account": None,
+                "state": "unknown",
+                "note": "the installed harness has not reported this reading",
+                "read_at": None,
+                "retry_at": None,
+                "windows": [],
+            }
+        ]
+    }
 
 
 # -- the inbox ----------------------------------------------------------------------
@@ -255,6 +290,25 @@ async def test_messages_to_a_busy_session_are_held_and_arrive_once_in_one_turn(w
     assert row["md"].count(f"> from agent:{a.handle}") == 2
     assert row["md"].index("first note") < row["md"].index("second note")
     assert b.held == []
+
+
+async def test_a_prompt_sent_right_after_a_wake_gets_its_own_reply(world):
+    """The wake's reply never reads as the answer to it: the prompt's row moves
+    under that reply when the harness reads it (#445)."""
+    a = await world.spawn()
+    await a.deliver("> from agent:peer · now", "the wake")
+    await a.send("my prompt", by_person=True)
+    await until(
+        lambda: (
+            a.status == "idle"
+            and len([e for e in a.entries() if e["kind"] == "prose"]) == 2
+        ),
+        what="both replies",
+    )
+    rows = [e for e in a.entries() if e["kind"] in ("inbox", "user", "prose")]
+    assert [e["kind"] for e in rows] == ["inbox", "prose", "user", "prose"]
+    assert "the wake" in rows[1]["md"] and "my prompt" not in rows[1]["md"]
+    assert rows[2]["md"] == "my prompt" and "my prompt" in rows[3]["md"]
 
 
 async def busy(s, seconds: float = 1) -> None:
@@ -328,6 +382,7 @@ async def test_a_monitor_wakes_its_owner_with_the_roster(world, tmp_path):
             done=f"test -f {flag}",
             progress=None,
             interval_s=1,
+            source=None,
         ),
     )
     first = json.loads(said.removeprefix("mcp ok: "))["monitor_id"]
@@ -339,6 +394,7 @@ async def test_a_monitor_wakes_its_owner_with_the_roster(world, tmp_path):
             done="false",
             progress=None,
             interval_s=60,
+            source=None,
         ),
     )
     assert [m["description"] for m in a.wire()["monitors"]] == [
@@ -369,6 +425,7 @@ async def test_monitor_progress_and_fail(world, tmp_path):
             fail="test -f broke",
             progress="cat pct",
             interval_s=1,
+            source=None,
         ),
     )
     await until(
@@ -393,6 +450,7 @@ async def test_a_monitors_card_carries_its_commands_readings_and_eta(world, tmp_
             done="false",
             progress="cat pct",
             interval_s=1,
+            source=None,
         ),
     )
     for prev, v in ((0, 20), (20, 40)):
@@ -430,6 +488,7 @@ async def test_a_check_that_cannot_run_shows_its_exit_code_and_stderr(world):
             done="no-such-aegis-cmd --status",
             progress=None,
             interval_s=1,
+            source=None,
         ),
     )
     await until(
@@ -447,14 +506,78 @@ async def test_a_monitor_needs_progress_or_an_explicit_null(world):
     """Leaving `progress` out is refused, so an agent decides to opt out instead of
     forgetting: 44 of 51 monitors armed on zion in early October had none (#165)."""
     a = await world.spawn()
-    said = await turn(a, mcp("monitor_start", description="forgot", done="false"))
+    said = await turn(
+        a, mcp("monitor_start", description="forgot", done="false", source=None)
+    )
     assert said.startswith("mcp error") and "progress" in said
     assert a.wire()["monitors"] == []
     said = await turn(
-        a, mcp("monitor_start", description="opted out", done="false", progress=None)
+        a,
+        mcp(
+            "monitor_start",
+            description="opted out",
+            done="false",
+            progress=None,
+            source=None,
+        ),
     )
     assert said.startswith("mcp ok: ")
     assert [m["description"] for m in a.wire()["monitors"]] == ["opted out"]
+
+
+async def test_a_monitor_links_to_the_latest_tool_call_holding_its_source(world):
+    """An agent never sees a row's id, so it names the call by what it wrote
+    there, and its own monitor_start, which holds the same text, never wins (#870)."""
+    a = await world.spawn()
+    await turn(a, "/bash run the tests => old")
+    await turn(a, "/bash build the image => other")
+    await turn(a, "/bash run the tests => new")
+    said = await turn(
+        a,
+        mcp(
+            "monitor_start",
+            description="tests",
+            done="false",
+            progress=None,
+            source="run the tests",
+        ),
+    )
+    assert said.startswith("mcp ok: ") and '"note"' not in said
+    calls = [e for e in a.entries() if e["title"] == "Bash"]
+    [m] = a.wire()["monitors"]
+    assert m["source"] == {
+        "id": calls[-1]["id"],
+        "title": "Bash",
+        "summary": calls[-1]["summary"],
+    }
+
+
+async def test_a_monitor_whose_source_matches_nothing_arms_and_says_so(world):
+    a = await world.spawn()
+    await turn(a, "/bash build the image => done")
+    said = await turn(
+        a,
+        mcp(
+            "monitor_start",
+            description="w",
+            done="false",
+            progress=None,
+            source="no such call",
+        ),
+    )
+    assert said.startswith("mcp ok: ") and '"note"' in said
+    [m] = a.wire()["monitors"]
+    assert m["source"] is None
+
+
+async def test_a_monitor_needs_a_source_or_an_explicit_null(world):
+    """As with progress (#165): leaving it out is refused, so an agent decides."""
+    a = await world.spawn()
+    said = await turn(
+        a, mcp("monitor_start", description="forgot", done="false", progress=None)
+    )
+    assert said.startswith("mcp error") and "source" in said
+    assert a.wire()["monitors"] == []
 
 
 async def test_an_agent_cannot_cancel_another_agents_monitor(world):
@@ -467,6 +590,7 @@ async def test_an_agent_cannot_cancel_another_agents_monitor(world):
             done="false",
             progress=None,
             interval_s=60,
+            source=None,
         ),
     )
     mid = json.loads(said.removeprefix("mcp ok: "))["monitor_id"]
@@ -489,6 +613,7 @@ async def test_a_monitor_survives_a_restart_and_resumes_a_stopped_owner(
             done=f"test -f {flag}",
             progress=None,
             interval_s=1,
+            source=None,
         ),
     )
     log_id = a.log_id
@@ -524,6 +649,7 @@ async def hold(s) -> str:
             done="false",
             progress=None,
             interval_s=60,
+            source=None,
         ),
     )
     return json.loads(said.removeprefix("mcp ok: "))["monitor_id"]
@@ -601,8 +727,14 @@ async def test_a_watched_session_is_followed_through_a_rename_and_a_close(world)
         what="the new handle on the card",
     )
     await world.app.registry.call("session.close", {"log_id": b.log_id})
-    await until(lambda: inbox(a), timeout=5, what="the wake")
-    (wake,) = inbox(a)
+
+    # An idle nudge can reach a loaded runner's inbox first (#972).
+    def wakes():
+        return [m for m in inbox(a) if not m["title"].startswith("aegis:nudge")]
+
+    await until(wakes, timeout=5, what="the wake")
+    assert len(wakes()) == 1, [m["title"] for m in inbox(a)]
+    (wake,) = wakes()
     assert " · ok · " in wake["title"] and "renamed-peer closed" in wake["md"]
 
 
@@ -612,7 +744,7 @@ async def test_waiting_on_sessions_refuses_itself_unknown_far_and_archived(world
     cases = (
         ([a.handle], "not_yourself"),
         (["no-such-one"], "no_session"),
-        ([f"{b.handle}@far"], "not_across_links"),
+        ([f"{b.handle}@far"], "unknown_server"),
     )
     for handles, code in cases:
         said = await turn(a, wait_on(*handles))
@@ -639,11 +771,13 @@ async def test_a_turn_that_ends_without_turn_end_is_not_finished(world):
         timeout=3,
         what="b read as idle",
     )
+    # a's own silent turn draws a nudge once b's turns outlast silent_s.
+    wakes = lambda: [e for e in inbox(a) if "aegis:nudge" not in e["title"]]  # noqa: E731
     (m,) = a.wire()["monitors"]
-    assert m["sessions"][0]["state"] == "running" and inbox(a) == []
+    assert m["sessions"][0]["state"] == "running" and wakes() == []
     await turn(b, mcp("turn_end", attention="done", line="Shipped."))
-    await until(lambda: inbox(a), timeout=5, what="the wake")
-    assert " · ok · " in inbox(a)[0]["title"]
+    await until(wakes, timeout=5, what="the wake")
+    assert " · ok · " in wakes()[0]["title"]
 
 
 async def test_a_session_silent_past_the_grace_ends_the_wait_blocked(
@@ -659,8 +793,10 @@ async def test_a_session_silent_past_the_grace_ends_the_wait_blocked(
     held = await hold(b)
     await turn(a, wait_on(b.handle))
     await turn(b, mcp("monitor_cancel", monitor_id=held))
-    await until(lambda: inbox(a), timeout=5, what="the blocked wake")
-    (wake,) = inbox(a)
+    # a's own silent turn draws a nudge when the wake takes past silent_s.
+    wakes = lambda: [e for e in inbox(a) if "aegis:nudge" not in e["title"]]  # noqa: E731
+    await until(wakes, timeout=5, what="the blocked wake")
+    (wake,) = wakes()
     assert " · blocked · " in wake["title"]
     assert f"{b.handle} went idle without saying it finished" in wake["md"]
 
@@ -699,6 +835,7 @@ async def test_a_worker_with_a_live_monitor_is_not_finished(world, tmp_path):
         done=f"test -f {flag}",
         progress=None,
         interval_s=1,
+        source=None,
     )
     said = await turn(a, mcp("queue_enqueue", queue="general", payload=payload))
     task_id = json.loads(said.removeprefix("mcp ok: "))["task_id"]
@@ -755,7 +892,23 @@ async def test_a_dead_worker_fails_its_task_and_keeps_its_tab(world):
     assert t.status == "failed" and t.worker in world.app.sessions.sessions
 
 
-async def test_the_parallel_limit_holds_tasks_back(world):
+async def test_a_worker_stopped_by_an_api_error_fails_and_resumes(world):
+    a = await world.spawn()
+    said = await turn(a, mcp("queue_enqueue", queue="general", payload="/apierror"))
+    t = world.app.queues.tasks[json.loads(said.removeprefix("mcp ok: "))["task_id"]]
+    await until(lambda: inbox(a), timeout=10, what="the error callback")
+    (cb,) = inbox(a)
+    assert " · error · " in cb["title"] and "ERR_PROXY_TUNNEL" in cb["md"]
+    assert t.status == "failed" and "ERR_PROXY_TUNNEL" in (t.error or "")
+    assert t.worker in world.app.sessions.sessions  # not archived
+    said = await turn(a, mcp("task_resume", task_id=t.id))
+    assert json.loads(said.removeprefix("mcp ok: "))["status"] == "running"
+    await until(lambda: t.status == "completed", timeout=10, what="the resumed task")
+    assert t.result and "ERR_PROXY_TUNNEL" not in t.result
+
+
+async def test_the_worker_limit_holds_tasks_back(world):
+    (world.root / ".aegis.yaml").write_text(ONE_WORKER)
     a = await world.spawn()
     ids = []
     for i in range(2):
@@ -1096,12 +1249,12 @@ async def test_a_queue_missing_a_field_says_which(world):
     a = await world.spawn()
     said = await turn(a, mcp("queue_enqueue", queue="broken", payload="x"))
     assert said.startswith("mcp error: bad_config")
-    assert "max_parallel is missing" in said
+    assert "agent is missing" in said
 
 
 async def test_a_logged_task_on_a_queue_that_broke_does_not_stop_dispatch(world):
     # A task logged while `broken` was valid must not crash the dispatcher
-    # with a KeyError on max_parallel; the other queues keep working.
+    # with a KeyError on a field it lost; the other queues keep working.
     from aegis.queues import Task
 
     t = Task(
@@ -1122,7 +1275,7 @@ async def test_a_logged_task_on_a_queue_that_broke_does_not_stop_dispatch(world)
     # forever for a slot the queue can no longer give it.
     old = world.app.queues.tasks["task-old"]
     assert old.status == "failed"
-    assert "max_parallel is missing" in old.error
+    assert "agent is missing" in old.error
 
 
 async def test_an_agent_spawns_with_at_most_its_own_permission(world):
@@ -1143,9 +1296,7 @@ async def test_an_agent_spawns_with_at_most_its_own_permission(world):
 
 
 async def test_a_queue_added_on_disk_takes_tasks_without_a_restart(world, tmp_path):
-    (tmp_path / ".aegis.yaml").write_text(
-        CONFIG + "  late: {agent: opus, max_parallel: 1}\n"
-    )
+    (tmp_path / ".aegis.yaml").write_text(CONFIG + "  late: {agent: opus}\n")
     r = await world.app.registry.call(
         "queue.enqueue", {"queue": "late", "payload": "say hi"}
     )
@@ -1155,7 +1306,8 @@ async def test_a_queue_added_on_disk_takes_tasks_without_a_restart(world, tmp_pa
     )
 
 
-async def test_raising_max_parallel_on_disk_starts_a_waiting_task(world, tmp_path):
+async def test_raising_max_workers_on_disk_starts_a_waiting_task(world, tmp_path):
+    (tmp_path / ".aegis.yaml").write_text(ONE_WORKER)
     flag = tmp_path / "hold"
     hold = mcp(
         "monitor_start",
@@ -1163,6 +1315,7 @@ async def test_raising_max_parallel_on_disk_starts_a_waiting_task(world, tmp_pat
         done=f"test -f {flag}",
         progress=None,
         interval_s=1,
+        source=None,
     )
     ids = [
         (
@@ -1175,12 +1328,7 @@ async def test_raising_max_parallel_on_disk_starts_a_waiting_task(world, tmp_pat
     first, second = (world.app.queues.tasks[i] for i in ids)
     await until(lambda: first.status == "running", timeout=8, what="the first worker")
     assert second.status == "pending"
-    (tmp_path / ".aegis.yaml").write_text(
-        CONFIG.replace(
-            "solo: {agent: opus, max_parallel: 1}",
-            "solo: {agent: opus, max_parallel: 2}",
-        )
-    )
+    (tmp_path / ".aegis.yaml").write_text("max_workers: 2\n" + CONFIG)
     await until(lambda: second.status == "running", timeout=5, what="the raised limit")
     flag.touch()
 
@@ -1193,7 +1341,7 @@ async def test_a_broken_file_keeps_spawning_with_the_last_good_agents(world, tmp
     await world.spawn()
 
 
-def _held(tmp_path, n: int, flag):
+def _held(tmp_path, n: int, flag, queue: str = "solo", start: int = 0):
     from aegis.queues import Task
 
     hold = mcp(
@@ -1202,19 +1350,113 @@ def _held(tmp_path, n: int, flag):
         done=f"test -f {flag}",
         progress=None,
         interval_s=1,
+        source=None,
     )
     return [
         Task(
             id=f"task-h{i}",
-            queue="solo",
+            queue=queue,
             payload=hold,
             callback=False,
             enqueuer=None,
             cwd=str(tmp_path),
             created_at=i,
         )
-        for i in range(n)
+        for i in range(start, start + n)
     ]
+
+
+def _running(q, queue: str) -> int:
+    return sum(
+        1 for t in q.tasks.values() if t.queue == queue and t.status == "running"
+    )
+
+
+WEIGHED = """\
+default_agent: opus
+max_workers: 3
+agents:
+  opus: {harness: claude-code, model: opus, effort: high, permission: full}
+queues:
+  heavy: {agent: opus, priority: 2}
+  light: {agent: opus}
+"""
+
+
+async def test_free_slots_follow_the_queues_priorities(world, tmp_path):
+    # heavy at 2 runs two workers for light's one, inside max_workers: 3.
+    (tmp_path / ".aegis.yaml").write_text(WEIGHED)
+    flag = tmp_path / "hold"
+    q = world.app.queues
+    for t in _held(tmp_path, 3, flag, "light") + _held(tmp_path, 3, flag, "heavy", 3):
+        q.tasks[t.id] = t
+    await q.dispatch()
+    try:
+        assert (_running(q, "heavy"), _running(q, "light")) == (2, 1)
+    finally:
+        flag.touch()
+
+
+async def test_a_queue_with_nothing_pending_leaves_its_share_to_the_others(
+    world, tmp_path
+):
+    (tmp_path / ".aegis.yaml").write_text(WEIGHED)
+    flag = tmp_path / "hold"
+    q = world.app.queues
+    for t in _held(tmp_path, 4, flag, "light"):
+        q.tasks[t.id] = t
+    await q.dispatch()
+    try:
+        assert _running(q, "light") == 3
+    finally:
+        flag.touch()
+
+
+async def test_priority_zero_pauses_a_queue_until_it_is_raised(world, tmp_path):
+    paused = WEIGHED.replace(
+        "light: {agent: opus}", "light: {agent: opus, priority: 0}"
+    )
+    (tmp_path / ".aegis.yaml").write_text(paused)
+    flag = tmp_path / "hold"
+    q = world.app.queues
+    r = await world.app.registry.call(
+        "queue.enqueue", {"queue": "light", "payload": "say hi"}
+    )
+    t = q.tasks[r["task_id"]]
+    assert t.status == "pending"
+    status = await world.app.registry.call("task.status", {"task_id": t.id})
+    assert status["paused"] is True
+    (tmp_path / ".aegis.yaml").write_text(WEIGHED)
+    await until(lambda: t.status == "completed", timeout=12, what="the raised queue")
+    flag.touch()
+
+
+async def test_max_workers_left_out_runs_four(world, tmp_path):
+    assert "max_workers" not in CONFIG
+    flag = tmp_path / "hold"
+    q = world.app.queues
+    for t in _held(tmp_path, 5, flag):
+        q.tasks[t.id] = t
+    await q.dispatch()
+    try:
+        assert _running(q, "solo") == 4
+    finally:
+        flag.touch()
+
+
+async def test_a_legacy_max_parallel_is_ignored(world, tmp_path):
+    (tmp_path / ".aegis.yaml").write_text(
+        CONFIG.replace("solo: {agent: opus}", "solo: {agent: opus, max_parallel: 1}")
+    )
+    flag = tmp_path / "hold"
+    q = world.app.queues
+    for t in _held(tmp_path, 2, flag):
+        q.tasks[t.id] = t
+    await q.dispatch()
+    try:
+        assert _running(q, "solo") == 2
+    finally:
+        flag.touch()
 
 
 async def test_a_moment_without_the_file_fails_no_pending_task(world, tmp_path):
@@ -1232,6 +1474,7 @@ async def test_a_moment_without_the_file_fails_no_pending_task(world, tmp_path):
 async def test_a_config_change_during_a_dispatch_is_not_lost(
     world, tmp_path, monkeypatch
 ):
+    (tmp_path / ".aegis.yaml").write_text(ONE_WORKER)
     flag = tmp_path / "hold"
     q = world.app.queues
     first, second = _held(tmp_path, 2, flag)
@@ -1243,12 +1486,7 @@ async def test_a_config_change_during_a_dispatch_is_not_lost(
     async def spawn(*args, **kwargs):
         if not raised:
             raised.append(True)
-            (tmp_path / ".aegis.yaml").write_text(
-                CONFIG.replace(
-                    "solo: {agent: opus, max_parallel: 1}",
-                    "solo: {agent: opus, max_parallel: 2}",
-                )
-            )
+            (tmp_path / ".aegis.yaml").write_text("max_workers: 2\n" + CONFIG)
             await q.dispatch()  # what _on_config schedules; it lands mid-dispatch
         return await real(*args, **kwargs)
 
@@ -1350,3 +1588,37 @@ def test_a_one_model_agent_has_no_cascade(tmp_path):
         }
     )
     assert resolve(agents, None, "o", {}, tmp_path).cascade == ()
+
+
+async def test_descriptions_are_discovered_through_real_mcp_calls(world):
+    from aegis.scopes import Scope
+    from dataclasses import replace
+
+    path = world.root / ".aegis.yaml"
+    path.write_text(
+        CONFIG.replace(
+            "priming: You review.", "priming: You review., description: Review changes."
+        ).replace(
+            "general: {agent: opus}",
+            "general: {agent: opus, description: General implementation.}",
+        )
+    )
+    a = await world.spawn()
+    said = await turn(a, mcp("agents_list"))
+    agents = json.loads(said.removeprefix("mcp ok: "))["agents"]
+    assert (
+        next(x for x in agents if x["name"] == "reviewer")["description"]
+        == "Review changes."
+    )
+    said = await turn(a, mcp("queues_list"))
+    queues = json.loads(said.removeprefix("mcp ok: "))
+    assert next(x for x in queues if x["name"] == "general") == {
+        "name": "general",
+        "agent": "opus",
+        "priority": 1,
+        "description": "General implementation.",
+    }
+    assert "mention" not in {x["name"] for x in queues}
+    a.spec = replace(a.spec, scope=Scope(queues=frozenset({"general"})))
+    said = await turn(a, mcp("queues_list"))
+    assert [x["name"] for x in json.loads(said.removeprefix("mcp ok: "))] == ["general"]

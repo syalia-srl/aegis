@@ -16,7 +16,7 @@ Closing the browser leaves every session running.
 
 ## Start a session
 
-Open a new tab with the + at the end of the tab bar, or Alt+N. Type what the
+Open a new tab with the New session button at the end of the tab bar, or Alt+N. Type what the
 agent should do and press Enter; Shift+Enter adds a line. The session starts
 and its tab opens. On a touch screen Enter adds a line and the send button
 starts the session, so a mistap does not start one with half a message. The
@@ -97,7 +97,7 @@ Type in the session's box and press Enter. A message you send while the
 agent works reaches it during the turn: Claude Code reads it at its next tool
 call. Messages from other sessions and from aegis are held until the turn
 ends, unless an agent sent a handoff as urgent: that one reaches the turn the
-same way yours does, and its row shows `steered in`. Esc interrupts the turn.
+same way yours does, and its row shows `steered in`. Esc Esc interrupts the turn: press Esc twice within a second. One Esc closes a dialog or a menu and leaves the turn running.
 `/model`, `/effort` and `/permission` switch those for this session; clicking
 the chips under the box does the same.
 
@@ -115,6 +115,60 @@ errors, so it reads by context and asks about what it cannot make sense of.
 Your row in the transcript shows "🎙 dictated" in place of that line. Emptying
 the box forgets the mark. A message to a session on a linked server, or one
 queued while offline, goes without the line.
+
+## Record an audio message
+
+In a session, press and hold the mic until the two choices appear. Slide to
+**Send audio** and release to send the take with your draft. The target under
+your pointer lights up as you move. Release over the mic for dictation, or
+press Esc to discard the take. You can use the same gesture with a mouse.
+With a keyboard, open Microphone modes, focus Send audio, and press Enter
+when you finish speaking. Capture starts when you open the choices.
+
+The new-tab box offers audio before you have a session. Hold its mic and
+release to send the take with the first message. Sliding up locks that
+recording until you press stop.
+
+The recording is an attachment, nothing is transcribed. aegis saves it in
+the session's inbox as Ogg Opus, mono, 16 kHz, about 200 KB a minute, and the
+agent reads its path and its duration after your text. The conversion needs
+`ffmpeg` on the server; without it the file keeps the format the browser
+recorded (WebM or MP4) and the duration is the browser's own measure. A take
+under a second is not sent.
+
+An agent that needs your voice itself, a narration to cut a video to for
+example, asks you to hold the mic rather than record in another app.
+
+## Speak in realtime
+
+In a session, hold the mic and slide past Send audio to **Realtime**. Release
+to select it. With a keyboard, open Microphone modes and select Realtime.
+Your speech from the start of the gesture goes to the session where you
+pressed the mic. You can visit other sessions and keep typing while the
+status bar shows where the mic is listening.
+
+The browser sends a block of text after 10 seconds of continuous silence or
+60 seconds from the block's first speech, whichever comes first. Speech
+recognition runs in the browser. Each block arrives as a message from you,
+and Codex and Claude Code can read it during a running turn. Consecutive
+blocks fold together with the latest phrase showing. Expand the row to read
+the earlier phrases.
+
+If recognition fails twice, the browser keeps the audio and pauses delivery.
+Choose **Retry speech** in the status bar to send the recovered block and the
+ones behind it in order. You can retry from another session or after you
+stop the mic.
+
+If the session refuses a finalized block, **Retry delivery** resends it in
+place with the same receipt. **View unsent speech** opens selectable text
+for the finalized blocks still waiting. You can copy the text if the
+destination can no longer accept it. Keep the page open until you recover
+or copy the speech.
+
+Choose **Stop mic** in the status bar from any view. It closes the microphone
+immediately. The browser sends any remaining words in order and then tells
+the session that capture ended, even if you said nothing. Microphone
+permission and HTTPS or localhost are required.
 
 ## Rename it
 
@@ -174,7 +228,12 @@ Two calls keep the person informed without reading the transcript:
   Archive button, so aegis refuses done while the plan has items not done,
   or while a monitor, queue task, background task or workflow will still
   wake the agent: it finishes or trims the plan, cancels what it no longer
-  waits on, or passes review.
+  waits on, or passes review. A done it accepts also lists what the session
+  left in the repos it worked in, as the Repos row counts it but probed again
+  that moment: a worktree still there, uncommitted files it wrote, unpushed
+  commits, a branch with its commits and no pull request, an open pull
+  request. The agent resolves what is its work and calls done again, and
+  ignores the rest; done is never refused for it.
 
 The mark on the tab and the card comes from `turn_end`, except working,
 waiting and error, which aegis sees for itself; a turn with no `turn_end`
@@ -211,26 +270,29 @@ them too.
 ## Notices
 
 aegis tells every live session when the host runs short: the disk is full,
-memory is short, the CPU is saturated or the quota runs ahead of pace. A
-notice never starts a turn. It rides on the session's next message or on the
-result of its next aegis tool call, whichever comes first, and never goes
-into the system prompt. A call made with `aegis call` carries none, so its
-output still parses. An agent reads a block headed like an inbox message:
+memory is short, the CPU is saturated or the quota runs ahead of pace.
+These four kinds wait until the session finishes its first turn, including
+for workers. If still active, they ride on the next eligible message or tool
+result. Announcements and notices about the session itself can arrive during
+the first turn. A notice never starts a turn or goes into the system prompt. It rides
+on the session's next message. During a turn, Claude Code reads it right after
+the agent's next tool call of any kind. Codex, OpenCode, Cursor and pi read it on
+the result of their next aegis tool call, and a call made with `aegis call`
+carries none, so its output still parses. An agent reads a block headed like
+an inbox message:
 
 ```text
 > from aegis:notice · disk · warn · 2026-10-18T09:12:04
-The disk holding aegis is 94% full: 4.8 GB free of 75.0 GB, measured just now.
-Free what this session created and no longer needs (your merged worktrees, ...
+The disk holding aegis is 94% full: 4.8 GB free of 75.0 GB. Use this reading when choosing how to run the assigned task.
 ```
 
 The transcript shows it as an aegis row under the message or the tool call
 that carried it; your own row shows only what you typed.
 
-When the host has another disk that is below the disk's `clear:` level, that
-aegis's user can write to and that has more room, the disk notice names it
-(`/mnt/data has 65.0 GB free`) and asks the agent to put new large files
-there, in place of starting no large download or build. The disks are the
-ones the host meters list, so a mount the `host:` block hides is never named.
+Disk, memory and CPU notices give sessions and workers a short reading they
+can use to adapt the task already assigned. The disk notice also names a
+writable alternative with more free space if it is below the disk's
+`clear:` level. Only disks shown in the host meters can be named.
 
 Each session is told once per episode. An episode starts when a reading
 reaches `on:`, is told again when it reaches `critical:`, and ends only when
@@ -246,17 +308,12 @@ clear. A notice at critical also shows you a toast, once per episode.
 | quota | the account's quota windows, for sessions that draw on that account: warning when a window is on pace to run out before its reset with half of it spent, critical at 90% spent | warning, critical, normal |
 | announce | what a person or an admin's agent wrote | as written |
 
-The memory and cpu notices also say what the reading session itself holds,
-and which session holds the most (see [Load](#load)). The heaviest session is
-told to slow or free its own work first; the others read the usual advice.
-The text tells an agent to free or cut back only what its own session
-created and never to touch shared caches or another session's work. Only
-one session asks you about the rest: per kind and per owner, the first
-session you opened that the notice reaches. Every other session you opened
-is told that another one is asking; a spawned session reports to the agent
-that started it, and a queue worker, a workflow node or a schedule's run
-never asks anyone. When the asker closes, the next session you opened takes
-over. cpu and announce have no asker.
+Memory and CPU notices also say what the reading session itself holds and
+which session holds the most (see [Load](#load)). The memory notice includes
+the pressure reading when available. For quota, one person-opened session per
+account and owner can ask you what to do. If it closes, another person-opened
+session can take over. Spawned sessions and workers report back to whoever
+started them.
 
 The `notices:` block in `.aegis.yaml` moves the lines or turns a kind off
 (see the config page).
@@ -295,17 +352,54 @@ a toast. An agent calls `notice_announce` with `text=`, `level=` and
 `until=`; `clear=` with an id ends one early, and a call with neither lists
 those in force. Each agent gets the text and one line more, "This was
 written by ops-agent, not measured by aegis.", naming the agent's handle or
-your name as the author; the agent that wrote it is not told its own. Announcing is for an admin and an admin's agents; a member gets
-not_for_members.
+your name as the author; the agent that wrote it is not told its own.
 
 ## Order the tabs
 
-The tab bar's order is this browser's own, and a reload keeps it. A session
-started from another one sits in that one's group, a block headed by the
-session that started it. Drag a tab to move it: a group's head moves the whole
-group, and any other member moves only inside its group. Alt+Shift+[ and
-Alt+Shift+] move the tab in front one place left or right by the same rules,
-from the message box too.
+The tab bar's order is this browser's own, and a reload keeps it. Sessions can
+also sit in a group: one block in the bar, drawn under the group's name, with
+no session at its head. Click the count chip to fold the block to one tab and
+`+N`, and again to unfold it. Click the group's name to open its page: the
+Fleet over just its members, in the same order, quiet sessions and workers
+included, where a card opens that session.
+
+A group fills by itself. What a session spawns or enqueues joins that
+session's group, and a session in no group that starts its first child makes a
+group holding both, with a generated name such as `brisk-backus` (`-2` when
+the name is taken). With `group_names:` set (config#group-names), an agent
+renames it from what its members work on each time one joins or leaves, and
+gives it a one-line title, shown when you hover its name and on its Fleet
+card; a name you or an agent chose stays. A person's `/spawn` joins the group of the tab it was
+typed in, making one if that tab has none. A group with one open member is
+drawn as that member's plain tab; its record stays, so a later spawn rejoins
+the same name.
+
+To edit a group by hand:
+
+- Drag a tab onto another lone tab to put both in a new group, or onto a block
+  to join it. Drag a member to the gap between blocks to leave its group; what
+  it spawned stays behind.
+- The tab menu (right-click, or a long press) has Move to group, with New
+  group and this server's groups by name, and Leave group.
+- Double click the group's name, or choose Rename group in its menu, and type
+  the new name in place: Enter saves, Escape cancels.
+- Ungroup, in the group's own menu, leaves every member where it is. Archive
+  group… in the same menu closes them all, after one question.
+- A group on this server holds this server's sessions only: a tab from a
+  linked server cannot be dropped into one, and the menu says why.
+- An agent groups sessions with `session_group`: handles and a name put them
+  in that group, handles alone make them leave, and a group and name with no
+  handles rename it.
+
+While a block is folded, its members stay inside it, whatever their mark: the
+group's tab shows the most urgent mark among them, and its `+N` chip turns
+alert while one needs you. Unfold the block to see which. The member you are
+looking at is the one exception: it stays drawn beside the block, in the
+group's colour, and the block stays folded.
+
+Alt+Shift+[ and Alt+Shift+] move the tab in front one place left or right, by
+the same rules, from the message box too: a member within its group, a lone
+tab around its neighbours. Dragging the group's name carries its whole block.
 
 ## Switch between sessions
 
@@ -324,23 +418,39 @@ plan item, or what it is doing.
 - Opening a quiet session brings its tab back, as a click on its Fleet card
   does.
 - The "N ▾" button at the end of the tab bar opens the same list. It shows
-  while the tabs overflow, and always on a phone, where it is the way in.
+  while the tabs overflow, and always on a phone, where it is the way in. On
+  a phone the list fills the screen, and the close button beside its field
+  takes you back.
+
+Alt+J opens the next session that needs you, in that same order, and lands
+with the start of its last message at the top of the transcript, where its
+reading starts. Alt+U goes from there to its first unread message.
 
 ## Quiet sessions
 
-A quiet session has no tab. Its card stays in the Fleet, dimmed and marked
-quiet with a crossed-out eye, in the last group of "Needs you first". It comes back to the tab bar by
-itself when its turn ends done, review, needs_you or error, and stays there
-until it is quieted again; a queue worker comes back only on an error.
+A quiet session runs in the background, with no tab. Its card stays in the
+Fleet, dimmed and marked quiet with a crossed-out eye, inside its group's
+stack; a quiet session in no group sits in the last group of "Needs you
+first". Its tab comes back by itself when a turn ends done, review,
+needs_you or error, so you see what it has for you. A quiet member counts in
+its group's `+N` and appears on the group's page. Quiet is a mode, not one
+turn: when the next turn starts, because you answered or because a monitor, a
+task or a schedule woke it, the tab goes away again. It stays quiet until you
+unquiet it. A queue worker comes back only on an error.
 
-- The Quiet button in the session panel, beside Sleep, quiets a session that
-  is working or waiting. Alt+Q does the same for the session in front, from
-  the message box too.
-- `/quiet` in a session's box quiets that session, as Alt+Q does.
+- The Quiet button in the session panel, beside Sleep, quiets a session in
+  any state, and pressed again unquiets it. Alt+Q does the same for the
+  session in front, from the message box too.
+- `/quiet` in a session's box quiets that session or unquiets it, as Alt+Q
+  does.
 - An agent calls `session_quiet` with a handle, its own included.
-- Clicking a quiet card in the Fleet brings the session back at once.
+- The tab menu offers Quiet, or Unquiet on a quiet session.
+- Clicking a quiet card in the Fleet unquiets the session and opens it.
 - Opening it from the Alt+P list does the same (see
   [Switch between sessions](#switch-between-sessions)).
+
+A session spawned with `--quiet`, or `quiet` on `session_spawn`, is quiet for
+its first turn only.
 
 Quiet is about the tab, not the process: a quiet session keeps working, and
 sleeping one keeps it quiet. Wake, Continue and Restart leave it quiet too;
@@ -379,8 +489,7 @@ Quiet or Unquiet; then Interrupt while it works, Wake while it is asleep,
 Continue while it is not working, Sleep while it is not asleep, Restart, and
 Hand off; then Rename…, which
 opens the session with its handle ready to edit; then Archive. Each acts on
-that session, not on the one shown. Another member's session offers Open and
-Open in new tab only, and a step of a running workflow shows the rest
+that session, not on the one shown. A step of a running workflow shows the rest
 disabled, with the reason as the item's tooltip. A terminal's card has Open,
 Open in new tab and Archive.
 
@@ -392,7 +501,7 @@ and Go to session) and the archive's rows (Read and Reopen).
 
 | verb | where | what it does |
 |---|---|---|
-| Interrupt | the menu, Esc, the button beside Send | ends the turn the agent is working on |
+| Interrupt | the menu, Esc Esc, the button beside Send | ends the turn the agent is working on. One Esc closes a dialog or a menu; Esc again within a second interrupts |
 | Sleep | the menu, the panel, `/sleep` (`/stop` is an alias) | ends the process and keeps the conversation; the session is asleep until a message wakes it. When ending it would also end a background task, a harness timer or a process it left running (a `nohup` command, a dev server), the menu and the panel ask first and name them; when aegis cannot check, they ask anyway |
 | Wake | the menu, on an asleep session | starts the process and sends nothing. Like a message, it is refused while the quota gate is closed, and it asks before starting a harness version outside the tested range |
 | Continue | the menu and the panel, on a session that is not working | sends "Continue" to the agent, which wakes an asleep one |

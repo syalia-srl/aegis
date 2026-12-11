@@ -110,6 +110,7 @@ async def test_a_monitor_armed_by_the_agent_wakes_it(canary):
                         "description": "canary flag",
                         "done": f"test -f {flag}",
                         "progress": None,
+                        "source": None,
                         "interval_s": 1,
                     },
                 ),
@@ -146,6 +147,214 @@ async def test_the_agents_shell_runs_a_command(canary):
         what="the turn after the shell call",
     )
     assert out.read_text().strip() == "canary"
+
+
+@pytest.mark.parametrize("setup", ["codex", "codex-openai"], indirect=True)
+async def test_native_codex_reconciles_file_pin_before_turn_completion(canary):
+    from ..test_file_locks import git
+
+    git(canary.root, "init")
+    pin = canary.root / "pin.txt"
+    pin.write_text("before")
+    session = await canary.spawn()
+    locked = await canary.send(session, "/lock pin.txt")
+    assert locked["selector"] == "pin.txt"
+    canary.model.script(
+        Rule(
+            "CANARY-PIN",
+            [Shell("printf changed > pin.txt; exit 7"), Say("CANARY-PIN-DONE")],
+        )
+    )
+    await canary.send(session, "CANARY-PIN")
+    await until(
+        lambda: said(session, "CANARY-PIN-DONE") and session.status == "idle",
+        timeout=TURN,
+        what="the turn after the failed shell call",
+    )
+    assert pin.read_text() == "before"
+    assert any(
+        "restored. Writer unknown." in (entry.get("summary") or "")
+        for entry in session.entries()
+    )
+
+
+@pytest.mark.parametrize(
+    "setup", ["claude-code", "opencode", "codex", "codex-openai"], indirect=True
+)
+async def test_native_shell_three_file_lock_strikes(canary):
+    from aegis.file_lock_trace import executable
+
+    from ..test_file_locks import git
+
+    assert executable(), "the native file-lock canary requires working strace"
+    git(canary.root, "init")
+    pin = canary.root / "pin.txt"
+    pin.write_text("before")
+    if canary.harness == "codex":
+        import os
+        import shlex
+        import sys
+        from pathlib import Path
+
+        from .conftest import version_of
+
+        version = version_of("codex").split()[-1]
+        if tuple(map(int, version.split("-")[0].split("."))) < (0, 172, 0):
+            pytest.skip(
+                "the trusted native Bash hook has been verified from Codex 0.172"
+            )
+        config = Path(os.environ["CODEX_HOME"]) / "config.toml"
+        command = shlex.join([sys.executable, "-m", "aegis.file_lock_native", "hook"])
+        with config.open("a") as stream:
+            stream.write(
+                '\n[features]\nhooks = true\n\n[[hooks.PreToolUse]]\nmatcher = "Bash"\n'
+                '[[hooks.PreToolUse.hooks]]\ntype = "command"\n'
+                f"command = {json.dumps(command)}\n"
+            )
+        # Simulate the person's trust decision in this canary's isolated home.
+        authorizer = await canary.spawn()
+        driver = authorizer._proc
+        listing = await driver._call("hooks/list", {"cwds": [str(canary.root)]})
+        hook = next(h for h in listing["data"][0]["hooks"] if h["matcher"] == "Bash")
+        assert hook["trustStatus"] == "untrusted"
+        await driver._call(
+            "config/batchWrite",
+            {
+                "edits": [
+                    {
+                        "keyPath": "hooks.state",
+                        "value": {hook["key"]: {"trusted_hash": hook["currentHash"]}},
+                        "mergeStrategy": "upsert",
+                    }
+                ],
+                "reloadUserConfig": True,
+            },
+        )
+        await authorizer.stop()
+    writer = await canary.spawn()
+    # OpenCode 2 starts a separate server for each session. Its single-server
+    # case also exercises an honest read; the other harnesses cover overlap.
+    reader = await canary.spawn() if canary.harness != "opencode" else None
+    writer_process = writer._proc
+    if canary.harness == "codex":
+        listing = await writer._proc._call("hooks/list", {"cwds": [str(canary.root)]})
+        hook = next(h for h in listing["data"][0]["hooks"] if h["matcher"] == "Bash")
+        assert hook["trustStatus"] == "trusted", hook
+    await canary.send(writer, "/lock pin.txt")
+    canary.model.script(
+        Rule(
+            "CANARY-PIN-READER",
+            [
+                Shell("cat pin.txt; sleep 2; touch reader-finished"),
+                Say("CANARY-READER-DONE"),
+            ],
+        ),
+        Rule(
+            "CANARY-PIN-WRITER",
+            [
+                Shell(
+                    "touch -r pin.txt clock; printf edit > pin.txt; printf before > pin.txt; touch -r clock pin.txt"
+                ),
+                Shell("cat pin.txt"),
+                Shell("printf changed > pin.txt"),
+                Shell("printf updated > pin.txt"),
+                Shell("touch writer-fourth"),
+                Say("CANARY-WRITER-DONE"),
+            ],
+        ),
+    )
+    if reader is not None:
+        await canary.send(reader, "CANARY-PIN-READER")
+    await canary.send(writer, "CANARY-PIN-WRITER")
+    await until(
+        lambda: writer.asleep_why is not None or said(writer, "CANARY-WRITER-DONE"),
+        timeout=TURN,
+        what="strike shutdown",
+    )
+    assert writer.asleep_why == "file_lock_strikes", writer.entries()
+    if reader is not None:
+        await until(
+            lambda: said(reader, "CANARY-READER-DONE") and reader.status == "idle",
+            timeout=TURN,
+            what="concurrent reader",
+        )
+        assert (canary.root / "reader-finished").exists()
+        assert not reader.meta()["pin_calls"]
+    assert pin.read_text() == "before"
+    assert not (canary.root / "writer-fourth").exists()
+    persisted = json.loads(
+        (writer.state_root / "sessions" / f"{writer.log_id}.json").read_text()
+    )
+    assert len(set(persisted["pin_calls"])) == 3
+    assert writer.pid is None
+    assert writer_process is not None and not writer_process.running
+    assert "File lock strike 1/3" in str(canary.model.log)
+    assert "File lock strike 2/3" in str(canary.model.log)
+
+
+@pytest.mark.parametrize("setup", ["claude-code"], indirect=True)
+@pytest.mark.parametrize("kind", ["queue", "workflow"])
+async def test_native_pin_limit_reaches_worker_caller(canary, kind):
+    from aegis.file_lock_trace import executable
+
+    from ..test_file_locks import git
+
+    assert executable(), "the native file-lock canary requires working strace"
+    git(canary.root, "init")
+    pin = canary.root / "pin.txt"
+    pin.write_text("before")
+    owner = await canary.spawn()
+    await canary.send(owner, "/lock pin.txt")
+    marker = "CANARY-STRIKING-WORKER"
+    rules = [
+        Rule(marker, [Shell(f"printf {n} > pin.txt") for n in range(3)]),
+        Rule("Third file lock strike", [Say("CANARY-STRIKE-CALLBACK")]),
+    ]
+    if kind == "queue":
+        canary.model.script(
+            *rules,
+            Rule(
+                "CANARY-ARM-STRIKE",
+                [
+                    Call("queue_enqueue", {"queue": "canary", "payload": marker}),
+                    Say("CANARY-ARMED"),
+                ],
+            ),
+        )
+        await canary.send(owner, "CANARY-ARM-STRIKE")
+    else:
+        canary.model.script(*rules)
+        definition = f"""
+id: striking-worker
+title: Striking worker
+say: Run a worker under a file pin.
+root:
+  id: writer
+  say: Try writing a pinned file.
+  agent:
+    agent: canary
+    prompt: {marker}
+"""
+        run = canary.app.workflows.arm(owner, definition, {}).run
+        await canary.app.registry.call("workflow.approve", {"run": run})
+        await until(
+            lambda: any(
+                row.get("kind") == "failed"
+                for row in canary.app.workflows.runs[run].open.values()
+            ),
+            timeout=TURN,
+            what="workflow worker failure",
+        )
+        assert "Third file lock strike" in str(canary.app.workflows.runs[run].story)
+    await until(
+        lambda: said(owner, "CANARY-STRIKE-CALLBACK"),
+        timeout=TURN,
+        what=f"{kind} owner receives the strike error",
+    )
+    worker = next(s for s in canary.app.sessions.sessions.values() if s is not owner)
+    assert worker.asleep_why == "file_lock_strikes"
+    assert worker.pid is None
+    assert pin.read_text() == "before"
 
 
 async def test_an_interrupt_ends_a_running_turn(canary):
@@ -621,8 +830,9 @@ async def test_a_rate_limited_model_falls_to_the_next_in_its_cascade(canary):
 
 
 async def test_a_notice_reaches_the_model_on_a_prompt_and_on_a_tool_result(canary):
-    # Agent status (#522) rides only on what aegis writes: the prompt and its
-    # own tool results. This is the check that every harness hands both on.
+    # Agent status (#522) rides only on what aegis writes: the prompt, and
+    # either a steer at a tool call or its own tool results. This is the check
+    # that every harness hands both on.
     from aegis.notices import Item
 
     canary.model.script(
@@ -658,9 +868,14 @@ async def test_a_notice_reaches_the_model_on_a_prompt_and_on_a_tool_result(canar
     )
     log = canary.model.log
     assert any("alpha-7" in x["last_person"] for x in log), "no prompt carried it"
-    assert any("bravo-9" in r for x in log for r in x["tool_results"]), (
-        f"no tool result carried it: {[x['tool_results'] for x in log]}"
-    )
+    if s.harness.steers_notices:
+        assert any("bravo-9" in x["whole"] for x in log), "no steer carried it"
+        replies = [x for x in log if "CANARY-NOTE-DONE" in str(x.get("reply"))]
+        assert len(replies) == 1, "a steered notice started a turn of its own"
+    else:
+        assert any("bravo-9" in r for x in log for r in x["tool_results"]), (
+            f"no tool result carried it: {[x['tool_results'] for x in log]}"
+        )
 
 
 async def test_knowledge_native_starts_claude_without_its_skills_and_memory(canary):

@@ -52,7 +52,9 @@ harness ended on its own; mid-turn or with a non-zero code it is an error,
 between turns with code 0 it is not) or `server` (the server restarted under it). A meta
 written before that state says `stopped` or `parked`, and loads through
 `session.asleep_from`, so nothing on disk is migrated. Quiet is the other axis:
-it hides the tab and never touches the process. A prompt to an asleep session starts the harness again on the same
+it hides the tab and never touches the process. `quiet` says the tab is hidden
+now; `stay_quiet` makes it a mode, so a turn's end shows the tab and the next
+turn's start hides it again (#1025), while a quiet spawn has `quiet` alone. A prompt to an asleep session starts the harness again on the same
 conversation (`claude --resume`, `opencode serve` and the same session id,
 `thread/resume` on the same Codex thread, or `session/load` on the same Cursor
 session id),
@@ -117,6 +119,56 @@ emulator; the server keeps the bytes and parses none of them, because a Python
 parser measured at under 0.4 MB/s cannot keep up with the reader
 (`docs/superpowers/specs/2026-10-14-terminals-design.html`).
 
+**A sign-in drives the harness's own login, in a terminal that stores nothing.**
+When a turn fails to sign in, `SignIns` (`signin/core.py`, #946) runs the
+harness's login command (`data/sign-in.toml`: for Claude, `claude auth login`)
+in a terminal from `Terminals.spawn_ephemeral`: its store keeps only the
+in-memory ring, it writes no `meta.json`, and it is never archived. The
+terminal's tap sees each chunk first: raw into a `pyte` screen
+(`signin/screen.py`), where the recipe's rules name the step and capture the
+URL, and through `signin/mask.py` before the ring and browsers, so a token
+never reaches the pane, a transcript or the disk. aegis runs no OAuth itself
+and keeps no credential. The card is a `sign_in` record upserted by its id;
+what the person types on an OpenCode card goes to the PTY only, through ops no
+agent is given, and a Claude login is answered in its own terminal.
+
+**The person's own Chrome pairs with the server, and its token opens one socket.**
+The extension (`src/aegis/extension/`, served zipped at
+`/chrome/extension.zip` with the client's mark, glyphs and fonts added under
+`aegis/`) trades a one-time code from `chrome.code` at `POST /chrome/pair` for
+a device token (`chrome.py`). The token is not a principal: it opens
+`/chrome/socket`, from a `chrome-extension://` origin, and nothing else; the
+server keeps its SHA-256 in `<state>/chrome.json`. The `chrome` channel
+carries the paired browsers and whether each socket is open. The page sends
+its theme's variables with `chrome.theme`, and the server forwards them to
+the extension. A grant is one tab and one session, and the extension is
+its authority: it names to the server only tabs with a grant, and resends
+them in every hello, so the server's `tabs` is a mirror for `browser_list`
+and the panels. A request (`browser_request`, `browser_open(where="person")`)
+is answered in the popup or on its transcript card, whichever is first;
+`Chrome.resolve` answers it once, records the card's outcome and wakes the
+agent. Either side revokes and tells the other, which never echoes it.
+The `browser_*` tools on a `chrome:<name>` id go to `Chrome.drive`: the
+server checks the grant (`Chrome.tab_for`, which tells revoked from
+not_granted), sends a `call` to the tab's browser and waits for its `result`.
+The extension checks the grant again, holds `chrome.debugger` on every tab
+with a grant, and runs the same CDP calls Playwright would, so its input is
+trusted. It finds targets with `extension/target.js` in an isolated world;
+`tests/test_chrome_target.py` holds that file to Playwright's own engine on
+one fixture, which is how a target means the same in both kinds of browser.
+The page's events come back as `event` messages into the tab's log, kept
+with the agents' actions as a server browser's are. The ribbon
+(`extension/ribbon.js`) is injected into shared tabs only, in a closed shadow
+root. A tab's holder (the agents, or the person after Pause or a handover)
+lives with its grants in the extension and is mirrored by `Chrome.hold`,
+which refuses agents' actions while the person holds the tab and wakes the
+one that handed it over, and any whose action was refused, when it comes
+back. Actions on one tab take `Chrome.lock`, so they run in order of arrival;
+reads do not. `browser_eval` runs only on a tab whose Scripts switch is on;
+the extension keeps the switch with the grants and checks it on each call,
+and `Chrome.scripts` turns it from aegis. Linked servers and the exit per site, slices 5 and 6 of the spec
+`2026-11-11-chrome-extension-design.html`, were dropped.
+
 **A browser is a Chromium the server holds, shared by an agent and a person.**
 A browser (`browsers.py`, #564) is a headless Chromium driven through
 Playwright's persistent context, so its profile under
@@ -149,7 +201,23 @@ monitors are armed, and writes through the ordinary send path. A handoff
 (#354) is meta too: the new session's spec names the session it `continues`,
 the old one's meta names it in `continued_by`, so the old session is archived
 when the new one's first turn ends, before or after a restart, with nothing
-held in memory.
+held in memory. While a live successor is named, the old session refuses every
+message (`Session.check_handed_off`, apart from `check_lock` because Interrupt
+and Archive stay open), and an archived one that names a successor cannot be
+reopened. A failed first turn, a dead process or a closed successor clears the
+name, and a `handoff_off` record says so in the old transcript (#874). An agent's
+`session_handoff` during its turn sets `continued_by` to `pending` with the
+request in `handoff_pending`, both in the meta: the lock starts at the call, and
+`Registry.turn_ended` starts the new session, so its tail holds the turn's last
+message. Boot starts a pending handoff whose turn already ended. A handoff across
+a link goes through `_spawn_far` and archives the old session once the far side
+takes the first message, since the near server does not follow the far turn; its
+`continued_by` holds `handle@server`. Children and a run cannot follow across a
+link, so they refuse it. A handoff here carries what would wake the old
+session (#1019): `Registry.carry` moves its monitors, feeds and queue tasks to
+the new log id and retargets the schedules that fire into it, each engine
+persisting the move, and `_call_off_handoff` carries them back. The harness's
+own background tasks cannot move, so they refuse a handoff.
 
 **A restart gives back what it cut.** aegis writes `<state>/server.json` at both ends
 of a clean shutdown, so boot tells a restart from a crash. A turn the server's own
@@ -161,7 +229,18 @@ dead server left running is ended first, recognised by its pid and its start tim
 in `/proc`, so two processes never resume one session. Under systemd's default
 `KillMode=control-group` the harnesses die a moment before aegis does; an exit by
 SIGTERM that cut a turn within 30 s of a clean stop counts as that stop's, and a
-worker's task waits out those 30 s before such an exit fails it (restarts.py).
+worker's task waits out those 30 s before such an exit fails it (restarts.py). The
+port listens before boot (`server.listening`), so a harness a continue
+starts reaches `/mcp` once boot ends instead of a refused connection, after which
+Claude Code never asks again (#1024).
+
+**An update restarts in place.** `server.update` (admin only) upgrades aegis with the
+installer that owns the running install, read from `sys.prefix` and the dist-info's
+`INSTALLER`, then runs the new entry point's `--version` and goes on only for a new
+number. It stops uvicorn through its exit flag rather than a SIGTERM, which uvicorn would
+raise again after the lifespan shutdown, and `cli.serve` then `execv`s the same entry point
+and arguments (`launch.replace`): same pid, cgroup and unit, and the clean stop's
+`server.json` makes the next boot continue what it cut (self_update.py).
 
 **Its own state, never mixed with the legacy tree's.** aegis keeps its state in
 `.aegis/state/` under the config root, where the legacy tree kept its own in
@@ -174,7 +253,7 @@ so the fold reads it like any other and nothing reads the legacy directory again
 (`legacy_import.py`). Of `.aegis.yaml`, aegis reads
 the `agents:` and `queues:` maps and `default_agent`, and nothing in them is a
 default: an agent names its harness, model, effort and permission, a queue its
-agent and `max_parallel`, and one that does not is reported by name rather than
+agent, and one that does not is reported by name rather than
 filled in or dropped. A setting the loader filled in would be one nobody chose,
 with nothing to show it.
 
@@ -190,7 +269,12 @@ edits every key the readers take: the blocks that are values over defaults are
 drawn from `fields()`, a schema the wire carries, and the rest have controls of
 their own. `tests/test_config_coverage.py` takes the keys from the readers'
 declarations, so a key added to a reader fails until the form's document and
-the page carry it. Its `context:`
+the page carry it. The file is often shared through git by several servers, so
+what differs per server is committed under `hosts:`, a block per server name
+(`config.overlay`): the runtime fields read the merged mapping and the form's
+document the shared one, so a save never copies one server's values into all.
+An uncommitted edit was the alternative, and a git reset of a fraction of a
+second dropped it (#950). Its `context:`
 block is the one section with defaults: a wrong one keeps them all in force
 and `aegis doctor` names the mistake, because a typo there must never stop a
 `turn_end`.
@@ -224,6 +308,20 @@ relative, which is what made taking over the `aegis` name one directory move, an
 module imports `legacy/`, which is not packaged. `tests/test_imports.py` enforces
 both by AST.
 
+**Repository cleanup is a proposal until the person selects and approves.**
+`repo_gc.py` inventories recognized, Git-ignored rebuildable artifacts and records
+source and artifact metadata, exclusions, allocated bytes and a conservative
+hard-link estimate. `gc_ops.py` exposes proposal and read operations to agents;
+only the person's operation executes a fixed subset of the inventory. The `/gc`
+command calls the same proposal operation. Cards are full snapshots in transcript
+records, so their selection controls survive a restart; the running state is
+recorded before execution, preventing a second click or restart from replaying
+approval. Execution rescans current references and source and artifact metadata,
+skips changed candidates, refuses symlinked parent components, and reports disk
+space and tracked-file state. The explicit repository CLI scope uses the same
+scanner and executor with terminal selection and confirmation. Existing archived
+session collection keeps its scope (`gc.py`).
+
 ## Rules that span modules
 
 **The tabs are the server's; their order is the browser's.** The tab bar is the
@@ -238,7 +336,11 @@ context and cost change on nearly every line of a turn and are coalesced for
 250 ms. Publishing them per line doubled the server's cost per line. The
 cache counters (`tool_calls`, `cache_recent`, `compactions`) are coalesced the
 same way. They count only the main thread's events, like `context_tokens`,
-and one usage repeated across the lines of one call counts once (`cache.py`).
+and one usage repeated across the lines of one call counts once (`cache.py`). `turn_tokens`,
+the working row's new input and output for the turn, is coalesced with
+them and starts from zero each time the session turns working. A tool entry
+carries its activity from `usage/kinds.py`, the classifier the usage report
+uses, so the working row's verb for a call and the report agree on it.
 
 **A session's attention is decided in Python, from facts and the agent's own
 reports.** Working, error and waiting are facts the server holds: the turn, the
@@ -254,9 +356,12 @@ the click, so the main agent's card falls through to waiting on the run, and
 the click wakes it once to tell the person where the run next stops (#474); its plan comes from `plan_update`. `turn_end` refuses done
 while the plan has an item not done, because a done card offers to archive the
 session and the person should not have to read it to learn the task goes on.
-For the same reason it refuses done while a monitor, a callback queue task, a
+For the same reason it refuses done while a monitor, a live feed, a callback queue task, a
 background task or an approved run will still wake the session
 (`Registry.wakers`, #608); its children do not count, since they do not wake it.
+A done it accepts names, in its answer, what the session left in its repos
+(`Repos.pending`, #977): a nudge, not a gate, since a worktree or a draft
+branch may be left on purpose.
 Both are aegis records in the
 store, so the fold derives a session's `standing` and a refold gives the same
 card; the meta keeps it, so boot still reads no store. `attention.py` holds the
@@ -271,13 +376,22 @@ model that worked its answer out in its thinking believes it was shown, so it
 needs the fact; the opening, not a verdict, because a status line before a
 tool call is prose too and only the agent can tell it from its answer (#679).
 A queue worker hears `noted`, since its final message is its task's result. The brief rides in the report, and
-`session.handoff`, which only a person can call, starts the fresh session
-from it. The fold also
+`session.handoff`, through the chip, the menu, `/handoff` with an instruction or
+an agent's `session_handoff`, starts the fresh session from it, and refuses
+while `Registry.wakers` lists what a handoff cannot carry (a background task).
+A session in `/autohandoff` (its meta's `autohandoff`, a token count) is asked
+for the brief at every `turn_end` past that count, and the `turn_end` that
+carries one marks the handoff pending, as `session_handoff` does. The fold also
 times the plan from the records' `ts`: work is time inside a turn and after a
 turn that did not hand back to the person, idle is the rest, and each item gets
 the work done while it was `doing`. It accrues only at a plan record and at turn
 boundaries (`transcript/plan_clock.py`); the browser adds the time running since,
 so a turn's lines do not rewrite the meta.
+
+Every age the browser draws against a stamp from the server (idle time, the
+cold-cache notice, a monitor's start, the plan's running time) is measured on
+the server's clock: the welcome carries its time and `client/js/clock.js` keeps
+the offset, so a device whose clock is off by an hour draws no age wrong (#924).
 
 **What a person has read is the server's, shared by every browser.** A session
 keeps the ids of the agent messages no person has read, and when someone last
@@ -308,19 +422,41 @@ recap is sent to the agent. `/btw` is the same one-shot path's second caller
 the fold (`btw.py`), while a turn runs too, and the question and answer are two
 records, `btw` and `btw_answer`, that fold into one entry and never reach the
 agent.
+The third caller names groups (`group_names.py`, #1047): the registry calls
+`group_changed` with a group's key whenever its open members change, and the
+agent `group_names:` names writes its name and title after a 15 s quiet, once
+per membership. A name a person or an agent chose is pinned in `groups.json`
+and keeps; the call then sets only the title.
+
+**An @ line leaves its tab.** A person's line that starts with `@name`
+(`commands.split_mentions`) never reaches the agent of the tab it was typed
+in (`mentions.py`, #1083). A session's handle gets a note through
+`peer.handoff`, held while it is busy; an agent's name runs the line on the
+built-in `mention` queue, each task naming its agent; two or more names make a
+committee that the asking tab's agent merges in one turn, after the last
+answer or 30 minutes. The asking transcript is the only store: `mention`,
+`mention_answer`, `mention_merge` and `mention_carried` fold into one entry,
+and a restart rearms a waiting committee from it. A single answer reaches the
+tab's agent only on the person's next message, as a notice block after it, so
+it never starts a turn of its own.
 
 **One registry, every caller.** Every action is one registered operation with a
 pydantic params model. A websocket `call` is one projection of the registry, MCP
 tools are another, and plugins add operations to it. Nothing reaches the client as
 an action that is not an operation, so a subsystem cannot exist for agents and be
 missing from the UI. The retired September client died of the opposite: a protocol
-in which every subsystem needed its own fields.
+in which every subsystem needed its own fields. Under a host policy every call
+asks `can` before it runs: an operation that names a session asks `list`, `read`
+or `write` on it, and one that names none asks `spawn` when it starts work or
+`read`/`write` otherwise, with `session=None` (#993).
 
 **Agents call the same operations, as MCP tools named after them.** An operation
 marked for agents is served at `/mcp` under its name with the dot as an underscore,
 so `monitor.start` is `mcp__aegis__monitor_start`. The caller is the session whose
 token the request carries; the token is minted for each harness process and rides
-in the `X-Aegis-Session` header of its MCP config. No tool takes the caller's handle as an argument,
+in the `X-Aegis-Session` header of its MCP config. That endpoint is on the
+Server's own loopback listener only; the app a host mounts at its prefix leaves
+it out (#993). No tool takes the caller's handle as an argument,
 because an argument can be wrong and the token cannot.
 
 **The same operations run from the agent's shell.** aegis exports the endpoint
@@ -333,7 +469,59 @@ the primer alone moved Sonnet to a loop in none of nine live runs, and in the
 description in four of four. The cost is that every
 child of the agent inherits the token and can act as the agent. That is accepted:
 those children already run as the same user with the agent's files, and the
-token still dies with the harness process.
+token still dies with the harness process. Codex filters tokens from its
+shell environment, so `call_auth.CallAuth` creates a private temporary directory
+(mode 0700) and a credentials file (0600); only its path, `AEGIS_CALL_AUTH`,
+reaches the shell. `call._post` reads it when no token is in the environment.
+`CodexProcess` deletes it after a failed spawn, an exit or a stop, and a
+restart creates a new file. It grants the same session authority to processes
+of the same OS user; it is not a boundary between those processes.
+
+**A run is one blocking operation over a normal session.** `run`
+(`run_ops.py`) spawns a quiet session of an agent, sends one prompt through the
+same `Session.send` a person's message takes, waits for that turn's end, and
+reads the final assistant message from the fold. With a JSON Schema pasted
+into the prompt with one instruction, it parses the message (a lone fenced
+`json` block counts), validates it, and sends the error back in the same
+session up to `retries` times. Its exit code is the contract, so a failure
+returns as a result instead of raising: 10 for no message, 11 for no JSON, 12
+for a schema violation, 13 for a timeout, 14 for a failed harness or session.
+A run that never starts raises instead, and the CLI exits 15: a bad parameter,
+an agent outside the caller's scope, a closed quota or no connection, so a
+script can tell a refusal from a crash. The CLI calls it on the server's
+websocket as the root's admin; agents call it as the tool `run`. A run inside a
+run carries its depth in `AEGIS_RUN_DEPTH`: the child's environment gets the
+next depth, the server reads it back from the session's tag for a tool call,
+and depth 4 is refused. A run's permission is the lowest of the agent's own,
+`--permission` and the caller's, and it cannot run the caller's own agent
+unless asked. It is a normal session for usage and the journal; it closes when
+the run ends, success or failure, unless `keep` is set.
+
+**An attestation is one command the server runs and signs.** `attest`
+(`attest.py`, `attest_ops.py`) resolves one subject once, from a ref, a PR, a
+tag or a file, and runs an alias from the `attest:` config block in a detached
+worktree under the state root with a whitelisted environment. It records the
+exit, duration and output hash, then signs the canonical
+`aegis-attestation/v1` document with the server's Ed25519 key. The session never
+reads the private key; agent authority comes from its session token, and
+independence is decided from the journal's commit row, whose `log_id` is the
+session that wrote the commit. A required independence with no author refuses,
+because unknown is not independent. A command that fails is still attested: the
+document records the non-zero exit, and the CLI exits non-zero after writing
+`FILE` and `FILE.sig`. `ssh-keygen -Y verify` is the check; `aegis attest verify`
+only wraps it.
+
+**A session's other MCP servers are composed at each start (#960).**
+`App.mcp_for` reads the config in force, so an edit applies at the next start:
+the agent's `mcp:` names, from the file's map or `Server(mcp=...)`, then the
+policy's `mcp`, with `${VAR}` expanded from aegis's environment. Anything it
+cannot give (an unset variable, an unknown or doubled name, a transport the
+harness lacks) refuses the start into the transcript, as a refused policy
+spawn does. `Launch.mcp` stays aegis's own endpoint, which every driver treats
+apart (its token, `aegis call`'s variables, Claude's replaced tools), and the
+rest travel in `Launch.extra_mcp`. A driver that writes them into an argv or a
+file swaps each header and env value for a variable of the child's environment
+(`mcp_servers.by_ref`), as the session token already is.
 
 **A harness is a module behind one interface.** `Session` asks a `Process`
 (`harness.py`) to start, send, interrupt, set and end, and the fold reads each
@@ -372,19 +560,80 @@ so its chunk lines each carry the block's text so far as a keyed part and are
 stored — they are the only copy, and a fresh fold rebuilds exactly what
 streamed (`cursor/stream.py`).
 
-**Claude Code signs in with a token nobody refreshes.** Claude Code processes
-sharing one stored sign-in race to refresh its single-use token, and the losers
-are logged out. So every Claude Code process the server starts as itself
-(sessions, recaps, side notes) gets `CLAUDE_CODE_OAUTH_TOKEN` from a 0600 file
-(`claude/login.py`), read at each spawn, unless the server's environment or the
-pool file already sets it. A turn that fails to sign in (`Result.auth_failed`)
-raises one card, in the first failing session's transcript, which every later
-failure joins. Its field goes to the person-only `claude.token` operation, which
-checks the shape, asks Claude Code itself with one `claude -p` in a scratch
-config directory, writes the file and restarts the sessions on the card. aegis
-runs no step of the OAuth flow. The usage endpoint refuses that token, so each
-turn's `rate_limit_event` (`stream.RateLimit`) feeds `QuotaService.observe`, and
-once one has, an unauthorized fetch no longer marks the gauges failed.
+**Web agents share one driver and four page adapters.** `web_agent/process.py`
+implements the same Process contract as a lightweight asyncio task with no idle
+PID. Real Bash children use the normal launcher, cgroup and process group.
+`web_agent/providers.py` supplies provider selectors and a common DOM observer
+for Gemini, DeepSeek, Qwen and ChatGPT. `web_agent/terms.py` records each
+provider's terms assessment, and a blocked adapter is refused when an agent
+resolves, a session starts or resumes, and the Chrome bridge is asked to read
+its page; saved transcripts and stored sessions stay readable. Qwen reads the matching rendered message's original Markdown rather than
+Monaco's visual headers, line numbers and nonbreaking spaces; an editor without
+its original source is not executable. Send readiness includes stable
+coordinates after instant scrolling. No provider branch enters Session's turn
+state machine; `web_agent/stream.py` emits its existing typed events and the
+native transcript records connection status as one updating row.
+
+`web_agent/transport.py` binds each session to one exclusive, explicitly granted
+tab in the person's Chrome extension. Selecting the harness authorizes opening
+and assigning its own new provider tab with Scripts enabled through the
+existing extension protocol. Generic agent requests still need consent. Native submissions share an input
+lock, use trusted Chrome clicks after composer readiness, and separate Gemini
+Enter from settled insertion. Extension 0.5.3 activates the page through CDP
+focus emulation without switching the visible tab; pause and Scripts disabling
+remove that emulation. It
+retains subsequent grant revocation, Scripts disabling and manual
+ownership checks before observations and actions, pins the conversation URL and
+never accepts model-supplied JavaScript. New sessions require empty chats;
+resume requires the same conversation. A consent answer belongs to the bridge,
+not the model's inbox. Manual source messages have independent identities and
+fold as ExternalUser events without consuming pending composer input. Before
+a new task is submitted, the driver reconciles completed manual responses and
+their marked commands. Changed visible answers or a missing executable source stop execution. DeepSeek uses stable virtual-item keys; DeepSeek and ChatGPT
+declare partial rendered history, so eviction
+of older messages does not imply a changed conversation. The composer chooses the provider; actual models and
+modes stay in Chrome. The driver reports no guessed model identity, usage or cost.
+
+Web priming contains only the dedicated bridge brief, working directory and
+permission. It omits the normal coding-agent system prompt and automatic
+ancestor instruction loading; the task arrives separately and context is
+discovered on demand.
+
+Web sessions always disable automatic notices and knowledge hints, including
+when restoring older sessions. They receive no CPU, memory, disk, plan or idle
+reminders. A final response completes the turn without a `turn_end` call;
+explicit Bash, Aegis tools and queue/monitor replies remain available.
+
+Only one completed top-level Bash fence with the exact first nonblank line
+`# aegis: execute` requests local execution. The primer acknowledgement never
+executes. Read/write and disabled harness tools refuse Bash; auto/full allow it.
+The child gets a private CallAuth reference for that session's MCP, never the
+controller's credentials. Results carry stdout/stderr/exit code, with 64 KiB
+previews per stream and full private local output files; timeout is 120 seconds.
+`web_agent/ledger.py` atomically persists command and outbound-message phases.
+An uncertain command or submission stops for reconciliation, never blind replay.
+Interrupt kills the Bash process group and asks the provider to stop. Remaining
+group members are also stopped at normal command completion; the group identity
+outlives its Bash leader and output draining. Session updates follow pending
+manual results and precede the next composer task. Extra MCP
+transports, automatic web artifact import and provider-specific research events
+remain outside this first implementation.
+
+**Claude Code signs in with its own login.** aegis never collects, stores,
+reads or passes on a Claude.ai credential or session token. The sign-in card
+runs the published `claude auth login` in a terminal that stores nothing on
+disk; the person approves in the browser and types any code into that terminal,
+and Claude Code writes and refreshes its own credential. A turn that fails to
+sign in (`Result.auth_failed`) raises one card, in the first failing session's
+transcript, which every later failure joins. When the login's screen reports
+success, the card restarts the sessions on it. The card has no token field, no
+probe and no aegis-owned file; a server whose environment already sets
+`CLAUDE_CODE_OAUTH_TOKEN` or an API key passes it to its children unchanged.
+The gauges read only what the harness reports: each turn's `rate_limit_event`
+(`stream.RateLimit`) feeds `QuotaService.observe`, and no credential is read or
+endpoint called. Cursor and OpenCode Go report no quota through their harnesses
+and have no official command for it, so their providers carry no fetch and the
+gauges say unknown.
 
 **Where aegis has a tool, the harness's twin is off.** A Claude Code session
 with aegis's tools starts with `--disallowedTools` naming every Claude Code tool
@@ -469,6 +718,17 @@ as `steered`, and holds it otherwise. While messages are held, the `held` notice
 source gives the busy agent one warning per message, its sender and first line, on
 its next aegis tool result; the warnings end silently when the batch is sent.
 
+**A feed is a source that keeps waking its session** (`feeds.py`, #998): a file
+of lines or a command with a cursor, polled, with what it read and has not
+delivered kept as pending in `feeds.json`. A batch goes to `deliver` after a
+debounce when the session is idle, never mid-turn: at a turn's end
+`Registry.turn_ended` has each feed add one block to the held flush, before the
+flush task takes it, so bursts during a long turn arrive as one block per feed.
+The position is saved after the hand-off and a `sending` mark before it, so a
+crash in between sends that batch again marked `again` rather than losing it.
+A live feed counts in `Registry.wakers`, so `turn_end` refuses done; a local
+handoff moves the feeds to the successor instead of refusing.
+
 **aegis nudges an agent that drifts, once.** A live, idle session that is
 not a queue worker, whose card says done or review, gets an inbox message
 headed `> from aegis:nudge · plan|idle · …` when its plan has gone
@@ -484,22 +744,43 @@ never earns another and nothing loops.
 **A notice rides on what a session already receives; it never starts a
 turn.** `Notices` (`notices.py`), built beside `Nudges`, tells every live
 session once per episode that the disk, memory, CPU or quota is short, or
-that a person or an admin's agent announced something. It has two delivery
-points: `Session._send` appends the pending blocks to the next send (never to
-a `/` command), and `OpTool.run` appends them to the next successful aegis
-tool result, unless the call came through `aegis call`, whose output is
-parsed. A notice never goes into the system prompt: a changed
-`--append-system-prompt` would invalidate a resumed session's prompt cache.
+that a person or an admin's agent announced something. `Session._send` appends
+the pending blocks to the next send (never to a `/` command). During a turn,
+a harness with `steers_notices` (Claude Code) gets them from
+`Session._steer_owed`, which writes them to its stdin when the stream names a
+tool call: that result has yet to reach the model, so the write joins the next
+request instead of starting a turn, and it costs a stdin write only when
+something is owed, where a `PostToolUse` hook forks on every call. It writes
+nothing unless a turn is running, and no `send` record: the harness's echo is
+what the transcript keeps. Any other harness gets them from `OpTool.run`, on
+the next successful aegis tool result, unless the call came through `aegis
+call`, whose output is parsed. A notice never goes into the system prompt: a
+changed `--append-system-prompt` would invalidate a resumed session's prompt
+cache.
 What each session was told is `notices_sent` in its meta, so a restart
-neither repeats a notice nor forgets its clear; the episodes and the one
-asker per kind and owner live in memory. A 30 s loop turns the episodes so a
-notice at critical toasts while nobody is talking to anyone.
+neither repeats a notice nor forgets its clear. Disk, memory and CPU notices
+give every session, including workers, readings for the assigned task.
+The session's first turn defers disk, memory, CPU and quota at both delivery
+points. The transcript's last completed result restores startup state on
+resume. Announcements and notices about the session itself can still ride.
+Episodes and the quota asker per account and owner live in memory.
+A 30 s loop turns the episodes so a critical notice toasts even when no
+session is active.
+
+**A repository's know-how stays in its tree and is told once per session.**
+`knowledge/know_how.py` lists `know-how/*.md` at the git root a session first
+touches, read from the session's working directory and the paths its tool
+calls name, and owes it one block of each doc's `when:` line. The block rides
+with the notices (`Registry.notice_blocks`), and `Session.know_how_sent` keeps
+the main checkouts told, with catalog IDs for the touched worktree in the menu. A repository's docs are
+reviewed, shared and differ by branch. It ranks nothing, because the message a
+turn starts with predicts the doc read no better than chance.
 
 **Knowledge is per principal, on the server, found per message.** Each
 principal's skills and memories are Markdown files under
 `<state>/knowledge/<principal>/`, a git repository in which every change
 through aegis is one commit (`knowledge/`). The state directory is out of
-every member's reach, so ops read and write it for the caller's own principal
+reach of agents' own tools, so ops read and write it for the caller's own principal
 (`App.who`), and a name another principal holds answers like one that does
 not exist. `Session._send` asks `Host.knowledge_hint` for a block before the
 notice blocks; the registry ranks the session owner's items (or the admin's,
@@ -511,9 +792,9 @@ notice it never goes into the system prompt or onto a `/` command. Loading a
 skill (`skill_read` of its SKILL.md) is a fact about the session:
 `Session.skills` lists the loaded names in order, in the meta so a restart
 keeps them, and the card shows them. A skill's scripts (`skill_run`) and its
-MCP server (`skill_mcp.py`) run as the session's Linux user in a fresh copy of
+MCP server (`skill_mcp.py`) run in a fresh copy of
 its folder, which the server pipes to the launched shell as a tar, since the
-store is out of a member's reach. A skill's MCP tools stay behind the one
+store stays out of an agent's direct reach. A skill's MCP tools stay behind the one
 `skill_tool`: the endpoint is stateless and Codex does not re-read a tool list
 mid-session by default, so no tool is added to it per session. What an agent
 saves unasked is `status: proposed` in the file itself, so the index, the hint
@@ -531,18 +812,90 @@ The card ops act on the session owner's store and are refused
 computed on a save (in the background, so a hung read never holds or fails
 a committed save) and in a daily pass the App runs from boot, each bounded
 at 30 s per principal, through the
-principal's `as_user` runner, so the paths a memory quotes are looked for as
-the member and never on the event loop; they live in memory in `Knowledge`
+thread, so the paths a memory quotes are looked for off the event loop; they live in memory in `Knowledge`
 and in the usage db's `flags` table, so a restart logs no flag twice.
-The Knowledge view's ops (`knowledge.list`, `.get`, `.put`, `.history`,
+The personal knowledge ops (`knowledge.list`, `.get`, `.put`, `.history`,
 `.restore`, `.remove`) are a person's, never an agent's, and act on the
-caller's own store, an admin's included. A person's edit is saved approved,
-guarded by a stamp: the SHA-256 of the item's file when the view read it,
-checked under the store's lock, so an edit never overwrites a change it did
-not see.
+caller's own store, an admin's included. File-backed items carry a source ID
+derived from their canonical root and a path relative to that root. Each Git
+worktree is a distinct root. The pair identifies the entry across edits.
+`knowledge.get` accepts the entry ID or the historical personal name and reads
+directly from disk. The body, full file text and SHA-256 revision come from
+the same bytes. A person's edit is saved approved, guarded by that revision
+as its edit stamp and checked under the store's lock.
+`knowledge.worktree.read` applies the same identity and revision to a
+know-how document. The caller names a session they may read. Its working
+directory determines the Git worktree, and the file is read under that
+worktree's `know-how/` directory without following symlinks. The operation
+reads one file on demand and does not build an index.
+The catalog combines the caller's personal entries, the selected
+session's Git know-how, and the configured roots. The default roots are
+`.claude/skills` and `.codex/skills` under the configuration directory. An
+explicit source list replaces these defaults. The catalog checks session
+visibility and the host's root policy before requesting an external snapshot.
+`src/aegis/knowledge/sources.py` walks directory descriptors without following
+symlinks, records unreadable paths, and reuses parsed files with the same stat
+signature. A background task starts at server boot and scans the configured
+roots, the configuration checkout, and live session worktrees. It refreshes
+those roots and recently read worktrees on the service's five-second cadence,
+publishing a complete snapshot per root. A catalog read uses the last
+published snapshot or joins the initial scan for a new root. Source
+configuration is reread through Config; a removed root immediately stops
+contributing entries. Catalog reads leave skill execution to the explicit
+skill tools. Usage records and hint ranks use qualified IDs. Historic
+personal usage rows are resolved by principal, kind and name when queried.
+
+`knowledge.write` edits an existing catalog page in the calling agent's
+session context. Configured sources opt in, while the active worktree's
+know-how supports writes subject to host policy. A directory lock serializes Aegis
+writers. The write uses Linux atomic file exchange and inspects the
+displaced inode under an exclusive lease before retiring it. If the
+revision changed or an outside editor has the inode open, Aegis
+restores the displaced file and reports the other contents' recovery
+path. The source snapshot is invalidated so later reads and searches see
+the resulting bytes. Git review and attachments belong to the
+workspace. The dated `memory.remind` operation uses the same personal
+revision check, person-turn approval, history and Undo as `memory.save`,
+and returns the saved path.
+
+`knowledge.synthesize` uses the configured `knowledge-synthesis` queue.
+The queue counts the tool-free Claude Code subprocess as a worker. It hands
+the generator only the requester-visible text collected by BM25 and bounded
+link traversal. The structured result maps numbered claims to catalog IDs and
+revisions. A revision-qualified catalog read verifies the current source bytes.
+The task log keeps the result until the recipient inbox accepts it. Synthesis
+callbacks carry a stable queue task identity, so recovery can retry an
+unconfirmed delivery without creating a second inbox response. Saving a guide
+is an explicit Knowledge write.
+
+A catalog query scores one BM25 corpus containing only entries visible to the
+requester, with title and description weighted above the full body. The index
+and ranking run in a thread. The service keeps one combined index keyed by
+its visible items and their revisions, and checks permission before using it.
+The selected Git checkout and matching path rules boost scores. Result rows
+include the matching normalized terms and the context boost flag. Counts are
+computed before limiting the response. Agents and browsers read hits through
+the catalog's existing qualified ID operation. The personal tools and hint
+keep their separate indexes and optional vector ranking.
+
+A qualified catalog read also resolves Markdown wikilinks and looks up
+backlinks by entry ID. The graph is built off the event loop over the visible
+catalog, then cached against the same ordered items and revisions. New and
+changed snapshots rebuild the graph, including references that previously had
+no match. Resolution checks the referring page's source before looking in the
+rest of the visible catalog. Full entry IDs select a specific destination.
+Policy is checked again after graph construction, before returning a page.
+
+The browser's Knowledge view uses the catalog for search and qualified page
+reads. Its source and kind filters apply before ranking and limits. Link
+resolution and the local graph use the whole visible corpus, so filtering
+search results leaves navigation intact. The view keeps the query and
+filters when opening pages and carries the session context between them.
+Personal pages still use the store's edit, history, restore and removal
+operations. Links by personal name continue to work.
+
 `/setup`'s import (`knowledge.import`, `knowledge/importer.py`) reads each
-ticked source on the session user's `as_user` runner, so a member's files are
-read as the member and never on the event loop, and saves it with `fresh`,
+ticked source in a thread, never on the event loop, and saves it with `fresh`,
 which refuses a name any item holds. The ticks are the approval only in a
 turn the person began (`Session.person_turn`, which `/setup`'s line and an
 artifact's submit set): then one transcript card lists the items, each with
@@ -570,9 +923,14 @@ per level, with its own clear text; `info` items from every source make one
 `status` block that rides on prompts only, when its lines changed. An item with
 `wake` (the monitor warnings: stalled, broken, overdue) is delivered at once
 through the inbox to an idle owner, or at its turn's end, so a waiting agent is
-not left asleep until a monitor's timeout. What a session was told of these is
-`items_sent` in its meta, apart from `notices_sent`, whose keys the host kinds'
-restore reads; a compaction empties it so the fresh context is told again.
+not left asleep until a monitor's timeout. The `silence` source (`nudges.py`)
+counts the minutes since `read_at` in the standing, which the fold moves on the
+person's own message and on the agent's prose, and warns a running turn once
+per window; it is set only for a turn that has someone to write to, never for a
+queue worker, a workflow node or a product agent. What a session was told of
+these is `items_sent` in its meta, apart from `notices_sent`, whose keys the
+host kinds' restore reads; a compaction empties it so the fresh context is told
+again.
 While the server boots, `Notices` holds every per-session notice until each
 source has set its items (`boot_begin`, `boot_end` in `App.boot`), so a
 restart's continue neither forgets what a session was told nor says it tracks
@@ -677,7 +1035,28 @@ step is done, the refusal names the later steps that may still continue in it),
 and the card and the Fleet open it read-only. A step's `see` is a fixed path,
 resolved on the server from the run and the step by `workflow.see`, an
 operation not marked for agents, so the browser never names a path and no
-value filled in after approval chooses it. A step with `session: <id>`
+value filled in after approval chooses it. **A workflow card recaps its run
+above the steps (#1190).** The agent `recap:` names writes it (`workflow_recap.py`),
+from the run's logical tree only: every row with its description, state,
+outcome, error and wait, folded map items and earlier loop rounds included;
+never a prompt, command, arg, raw tool output or another run. For a worker
+that is running, paused or failed it also reads that session's last few
+visible rows (what the worker said, a tool's title and summary, a message it
+heard) and falls back to the recorded state when none are readable. The text
+is drawn as plain text. A browser reports an expanded card that
+intersects a visible tab as open, through `workflow.recap.open`,
+`workflow.recap.refresh`, `workflow.recap.reload` and `workflow.recap.close`,
+operations no agent reaches and which check that the caller may see the run's
+owner. The input is hashed, so a re-render, a fold or a second tab on the same
+state costs no call. One call per run is shared by every open view; a newer
+state that arrives during it is requested once after, an older answer never
+replaces a newer one, and the last successful text is kept per run in
+`<state>/workflow-recaps.json` across restarts. The reload operation forces
+one fresh call for the state already on screen, keeping the old text marked
+updating until it lands; a second click while it runs queues one more. The
+last view closing drops
+a queued refresh, a dispatched call may finish and be cached, and a failure
+is retried only after the view closes and reopens. A step with `session: <id>`
 is prompted again in an earlier step's session, through the lock and with no
 new slot, and is tagged with that session while it runs. The session stays
 open while a user may still run in it (a loop its owner is not in counts
@@ -704,7 +1083,7 @@ the version again, so a hand edit is caught too
 (`docs/superpowers/specs/2026-10-15-dynamic-workflows-design.html`).
 
 **Agents change only what they created.** An agent reads and messages any session
-it can see (and, through `peer_read`, the archived session it continues), and changes only its own monitors, its own session's names and the
+it can see (and, through `peer_read`, any archived session it can see), and changes only its own monitors, its own session's names and the
 tasks it enqueued. A session an agent spawns runs with at most the agent's own
 permission, so spawning is never a way to gain power. A session whose
 permission is read calls only the operations marked `read`: its own card and
@@ -714,49 +1093,22 @@ and follows a live `/permission`, and Claude Code is told to let every aegis
 tool through, because its plan mode refuses MCP calls an allow rule names
 (`ops.py`, `claude/process.py`).
 
-**A token is a principal, and a member changes only what it owns.** A server
-holds one token per person, linked server or job, each a name and a role
-(`tokens.py`): the token in `.aegis/state/token` is the admin's, the others are
-digests in `tokens.json`. Every session and queue task records its owner: the
-principal that started it, or the owner of the agent that did, so a member's
-agent cannot hand work to anyone else. An admin changes anything. A member reads
-everything and changes only what it owns; server settings, links, tokens and
-spawning on a linked server are for admins. Each operation declares `admin` or
-the param that names the session it changes, and `ops.Registry.call` checks both
-in one place. An agent acts as its session's owner with the owner's current role,
-and a link acts as the token it presented. A token revoked while its socket is
-open is refused at its next message, and reads nothing more. Outside the
-multi-user mode every harness runs as the server's Linux user, so a member's agent
-with shell access can read the admin token: roles stop accidents between
-colleagues, not a hostile member.
+**One token, one person.** A server has one token, in `.aegis/state/token`
+(`tokens.py`), and whoever holds it may do anything. Every session and queue
+task still records its owner, the server's person, because the host policy of
+the embeddable aegis (#957) keys its stores and its checks by that string. aegis
+3.0 removed the multi-user mode (#958): a state directory that still holds its
+`tokens.json`, or an `.aegis.yaml` with a `multi_user` block, refuses to start
+and says what to delete. Every process runs as the server's Linux user, through
+one launcher (`launch.py`).
 
-**In the multi-user mode a principal is a Linux user.** With `multi_user:` in
-`.aegis.yaml`, each token names a Linux user (`users.py`), and the server, an
-unprivileged user holding `CAP_SETUID`, `CAP_SETGID` and `CAP_SETPCAP` from its
-unit, starts every process through one launcher (`launch.py`): behind `setpriv`,
-switched to the owner's user with every capability dropped, with the owner's
-environment and the pool file's variables. Files the server opens for a person,
-it opens on a thread switched to that person (`as_user.py`), so the kernel checks
-every access. The state directory is mode 0700, out of every member's reach. A
-signal follows the same ownership rule: the launcher tries the signal directly,
-then, when Linux denies it, retries through `kill` as the process's recorded
-user (or as the server for server-owned processes). Harnesses, terminals,
-timeout cleanup, workflow commands and crash recovery all use this path.
-member sees only what it owns: one rule, `App.sees`, hides another's sessions,
-runs, tasks, schedules, journal rows and toasts at the three places data leaves
-the server (an op's params in `Registry.call`, each channel subscriber's view in
-`member_view.py`, and the lists ops return), and something hidden answers like
-something missing. The host work the mode needs is the help page `multi-user`,
-which `/multiuser` hands to the admin's agent as one turn (`multiuser.py`)
-(`docs/superpowers/specs/2026-10-21-linux-users-design.html`).
 **An agent suggests the configuration; a person writes it.** `config_suggest`
 records a card with the whole new `.aegis.yaml`, its diff and the file's stamp
-in the transcript, so it survives a restart; an admin's Apply writes that text
+in the transcript, so it survives a restart; a person's Apply writes that text
 through the stamp check (`config.write_text`) and wakes the agent
 (`config_suggest.py`). `/setup` hands the help page `setup` to the session's
 agent as one turn with the caller's last run, and `setup_record` keeps one
-record per principal under the state directory, which a member's agent cannot
-write itself (`setup.py`, `docs/superpowers/specs/2026-10-22-setup-onboarding-design.html`).
+record per principal under the state directory (`setup.py`, `docs/superpowers/specs/2026-10-22-setup-onboarding-design.html`).
 Closing is the one exception, and it asks for a second thought: `session_close`
 closes at once only a session the agent spawned, or a worker whose task it
 enqueued, whose attention is done. Anything else, the caller's own session
@@ -779,32 +1131,21 @@ sessions it watches.
 A person's `/spawn` makes nobody's child, but its first message carries the
 last turns of the tab it was typed in and that tab's handle, so the new agent
 can find the referent of a three-word task (`agent_ops.spawn_opening`).
-Across a plain link an agent never enqueues on or reads another server, and
-across a trusted one it does all of it (`agent_ops.across`): it hands off,
-to `handle@server`, and an admin's agent spawns, as the link's token there, so
-the far server's quota policy for that token decides (`app._spawn_far`). Its
+Across a link an agent does all of it (`agent_ops.across`): it hands off to
+`handle@server`, and it spawns, as the link's token there, so the far server's
+quota gate decides (`app._spawn_far`). Its
 permission is capped at the agent's, and the far session records where it came
 from as `spawned_from`, provenance the far side cannot check and never trusts.
 
-**A member spends the pool only below its lines.** A policy (`quota_gate.py`)
-gives each pool, `claude`, `opencode-go` or `codex`, a mode: closed, open, or
-lines, where each listed window of the pool's gauge has a launch line and a stop
-line. A member token takes its own policy or `default_policy` from
-`tokens.json`, a pool its policy does not name is closed, and so is a token with
-neither; an admin has none and is never gated. Below every launch line the owner
-may start harnesses; between the lines its running turns go on and nothing new
-starts; at a stop line aegis interrupts them. One question decides every start,
-`Registry.quota_hold`, asked by `session.spawn`, a queue's dispatch (a waiting
-task is skipped, never failed, so the next owner's runs), `Session.deliver`, a
-turn's end with held messages, a person's send, and the boot's continue: a
-message that may not start a turn is held with `held_for: "quota"`. After every
-reading and every minute `App.on_quota` pauses each working session whose gate
-says stopped (`quota_paused` in the meta, a `quota_paused` record) and continues
-each paused or holding one whose gate is open, with one `> from aegis:quota`
-message ahead of what it held. It is level-triggered, so a restart or a missed
-reading needs no memory, and only an open gate continues, so a gauge between the
-lines leaves a paused session paused and nothing flaps. A reading older than 15
-minutes closes the gate and stops nothing: a failed poll must not interrupt work.
+**The person's pause holds every start.** One question decides whether a
+session may start a turn, `Registry.quota_hold`, asked by `session.spawn`, a
+queue's dispatch (a waiting task is skipped, never failed), `Session.deliver`, a
+turn's end with held messages, a person's send, and the boot's continue: while
+every session is paused (`pause.py`) a message that may not start a turn is
+held. Quota lines per token left with the multi-user mode; a session a line
+paused before then is continued by `App.on_quota` at the next reading, with one
+`> from aegis:quota` message ahead of what it held. A schedule's own launch
+lines (`schedules.py`, `quota_gate.decide`) still hold its ticks.
 
 **A cascade picks a model at every start and falls only inside a turn.** An
 agent's `models:` is recorded on the spawn spec as `cascade` (unless the spawn
@@ -819,59 +1160,154 @@ idle: `cascade.classify` reads the harness's error text, a fall cools the model
 (or, for Claude Code's usage limit, the whole pool) and picks the next model
 below it, and the session switches with `configure`, records a `cascade` row
 and sends a continue prompt under an `aegis:cascade` header in the same turn, so `turn_ended`, a queue task and
-a workflow node see one turn ending with the last model's answer. Stop and close
-cancel a fall still switching and end the turn once; shutdown cancels it and
-leaves the turn working, so the next boot continues it. It never wraps to the
-top. The cooling table is in memory per server; one timer at its earliest
+a workflow node see one turn ending with the last model's answer.
+
+A quota or rate-limit failure is not an availability failure. `Fall.quota`
+marks it, and the turn may only continue on a model that `cascade.same_quota`
+proves draws on the failed model's pool; an OpenCode free model names no pool,
+so its quota is ambiguous and the turn stays on the model that failed, with a
+`cascade_blocked` row. That is the SCOPE-2 rule (CONSTITUTION.md): aegis may
+display a harness's quota, not pool it or switch to another quota to continue
+a task. A 5xx, an overload, a timeout or a model the provider no longer serves
+still falls across the cascade, and a new start or an explicit `/model` may
+choose any model because neither continues the failed turn. A restart replays
+a cut turn on its own model, and `App.on_quota` continues a gated session on
+the model it stopped on, so none of these paths picks another quota. Stop and
+close cancel a fall still switching and end the turn once; shutdown cancels it
+and leaves the turn working, so the next boot continues it. It never wraps to
+the top. The cooling table is in memory per server; one timer at its earliest
 end calls `App._release_held`, the same release `on_quota` ends with, so held
 queue tasks, schedule ticks and workflow nodes start when a model is free again.
 
-**A link is a client, and nothing travels from a linked server into an agent.**
-Alex's laptop must never run what someone else's token wrote, so a link only
-asks: it sends calls and subscriptions, and reads back `welcome`, `reply`,
-`snapshot`, `patch` and `error`, dropping anything else with a log line. It runs
-no request handler, so the linked server has no operation to call here and no
-route to this server's agents. The linked server is treated as hostile: an agent
-here sees only strings this server composed from far values it checked, a
-handle that passes `valid_handle`, a state from a fixed set, whether a handoff
-was held, and errors this server words from an allowlist of codes. Never a
-title, a transcript, a reply or an error message the far side wrote.
-`tests/test_links.py::test_a_hostile_far_server_puts_no_text_into_an_agent_here`
-holds it against a far server that puts a marker in everything. The same goes
-for the browser: a linked server's sent file reaches this origin only through
-`/via`, under headers this server decides from the file's name
-(`files.via_headers`), and the client rebuilds every far file link from a path
-of that one shape, since a page or a `javascript:` URL running on this origin
-holds the cookie that drives every agent here. A socket with no `Origin` is a
-program, never a browser, and only such a socket may say it is a link; a link
-socket keys subscriptions by `sid` and is not relayed on. "A link" means any
-holder of the token that says so: per-link credentials come with per-user
-tokens. Before a second person gets a token on a linked server, that server must run
-each person's sessions apart and let only a session's owner write to it, or one
-person could steer another's session into handing off (the links spec).
+A workflow node's own `retries` is another same-task start, so it follows the
+same rule. A node whose turn failed on a quota keeps the model it failed on:
+`NodeState.retry_model` is recorded with the retry and folded from the run log,
+and `_spawn_node` gives that one model to `start_spec`, which holds while it
+cools instead of taking the cascade's next model. A judge retried after a quota
+failure is pinned the same way. A non-quota failure keeps the ordinary cascade,
+and a manual retry or an edit clears the pin, because those are explicit
+choices.
 
-**A trusted link is a client both ways, between servers one person alone
-uses** (#684). A link added with `--trusted` asks for it in its `hello`, and the
-far server grants it in `welcome` only to its admin's own token while no other
-token exists there and it links no server of that name (`App.trust_refusal`).
-Granted, the near server's link also answers `rcall` with `rreply`, running the
-call as its admin acting through a link (`App.answer_link`), the same caller a
-link socket is on the far side, so every op keeps one rule for linked calls;
-and the far server keeps a `links.Backlink` for the socket, which agents and the
-router find by name like any link. The far server checks the rule again before
-every call back and ends the trust with a `trust` frame when it fails. A way
-back carries calls only: subscriptions are refused (`not_both_ways`), nothing is
-relayed to a third server, and the archive merges outbound links alone. On a
-plain link an `rcall` is dropped like any unknown frame. Text does travel over
-a trusted link: `session_list` passes the other server's entries whole,
-`peer_read` reads across it, and `agent_ops.far_error` passes its errors
-through, since the far server is this person's own. Acting goes the same way:
+**A link federates two servers** (#985). One socket, opened by the near server,
+carries both directions: the near server sends calls and subscriptions and reads
+`welcome`, `reply`, `snapshot`, `patch` and `error`, and it also answers the far
+server's `rcall` with `rreply`, running the call as a person acting through a
+link (`App.answer_link`), the same caller a link socket is on the far side, so
+every op keeps one rule for linked calls. The far server keeps a
+`links.Backlink` for the socket, which agents and the router find by name like
+any link, so a laptop behind NAT is reached without accepting a connection.
+Any other frame is dropped with a log line. Open-source aegis has no protection
+between linked servers, as it has none between people on one: linking servers
+is federating them, and a host that needs a wall between servers refuses links
+in its policy (`HostPolicy.identify` refuses a link credential by default). Both
+servers need 3.0: the hello says `both_ways` and the welcome says it back, and a
+server that lacks it fails the link as `too_old`, in either direction. One link
+joins a pair: a server refuses the hello of a server it links itself
+(`App.link_refusal`), checks that again before every call back, and ends the way
+back with an `unlink` frame when it fails or the link's token is revoked; the
+near server closes the socket, and its next hello names why.
+
+Across the link, agents act as at home (`agent_ops.across`): `session_list`
+passes the other server's entries whole, `peer_read` reads across it, and
+`agent_ops.far_error` passes the far server's errors through after its name.
 `queue@server` enqueues there with the agent as the task's `far_enqueuer`, and
 the result comes back through the link-only `queue.deliver`; `session_close`
 goes through the link-only `peer.close`, which applies the local two-step rule
 with `spawned_from` as the starter; `monitor_sessions` reads the far session
 list each interval (`App._far_list`), keeping the last reading while the link
-is down.
+is down. A schedule tool's `name@server` runs the operation on the far server,
+which keeps every rule because the near server names the calling agent in
+`from_agent`: a link call with one is an agent, born paused and refused an
+unpause or a fire while it waits, and a link call without one is a person, which
+is how a card's Unpause in a browser arrives. Ownership goes by the far
+session's log id, which survives a rename. The approval card stays in the near
+session's transcript and names the server; the client honours that name only
+for a session on its own server (`cardServer` in `app.js`), since a far
+transcript could otherwise aim a person's Unpause at another server.
+
+The way back also carries live views (#969): the far server lists it on `links`
+marked `back`, and a browser there subscribes down it as `rsub`, `runsub` and
+`rwatch`; the near server serves them as the `answer_link` caller
+(`App.serve_link`) and sends each frame back as `rframe`. Nothing is relayed to
+a third server, and the archive and files merge outbound links alone.
+
+The browser keeps its own wall, because it is about this origin, not about
+servers: a linked server's sent file reaches this origin only through `/via`,
+under headers this server decides from the file's name (`files.via_headers`),
+and the client rebuilds every far file link from a path of that one shape, since
+a page or a `javascript:` URL running on this origin holds the cookie that
+drives every agent here. A far server's workflow run reaches the client over its
+link the same way as its sessions, and the client routes a card's calls by the
+server its row came from, so a far run id can never take a row of this server's
+or another server's run and steer a call there. A socket with no `Origin` is a
+program, never a browser, and only such a socket may say it is a link; a link
+socket keys subscriptions by `sid` and is not relayed on.
+
+**Any link can be an exit** (#862, `exit.py`). A child named to exit gets the
+proxy variables for a listener on loopback, which opens one websocket per stream
+to the far server's `/tunnel`; the relay there connects to the target. A link's
+token already runs a shell there, so the relay adds no power. It asks
+`App.link_refusal` for every stream and connects only to public addresses, checked after resolving the name. A dead exit answers 502 and nothing
+falls back to the near server's own address. It covers what honours the proxy
+variables and nothing else.
+
+**A client is a set of mounts.** The page is not one client but as many mounts
+as it asks for: `mount()` (`js/mount.js`) builds one `.aegis` root inside the
+element the host named, and composes into it the parts its layout asks for.
+There are three layouts: `chat` is one session's transcript and, unless it is
+switched off, its composer; `tabs` is the same two under a strip of the sessions
+the policy lists for that caller, with a button that starts a new one; `full` is
+the standalone client's whole page. A host passes `theme`, `lang`, `labels`,
+`controls` and `composer` to any of them; `renderers` gives a host's own tool a
+card of its own, called when the call has finished and again on each update, and
+`transcribe` hands a dictation take's 16 kHz mono pieces to the host's speech
+service in place of the browser's. `sidebar: false` keeps a `full` mount's
+session panel out, for a host that wants only the transcript, and `page` — true
+only on `index.html` — lets the mount own the document's title, favicon, theme,
+URL hash, service worker and push, while false keeps all of those the host's.
+The standalone page is one mount too, adopting its empty `#a2` element
+(`adopt`). `layout: "full"` makes `js/layouts/full.js` build the netbanner, the
+boot view and the session view into that root, and loads `app.js` with a dynamic
+import that only a full mount pays for; `composeFull` composes the parts when it
+resolves, and the calls a host made while it loaded run then. `index.html` keeps
+only its head, the empty element and the module script. That mount owns the
+state its views share: every server's sessions, the links, each link's quota and
+host, the browser's tab order, the session shown and the transcripts kept for
+it. Its views are parts as well: the Fleet, the new-session form, Settings,
+Journal, Usage, Knowledge, Files, Schedules, Help, the terminal and the browser
+each build the `<main class="view">` they draw in and hand their module that
+node, so the router only chooses which one the root's `data-view` shows. The
+router and the key table stay in `app.js` until #1003 takes them out; nothing a
+chat or tabs mount needs is in it.
+A product chat may also switch off the composer's model, effort and permission
+chips (`controls: false`, #994).
+A part owns the markup it draws, looks every node up under its own element and
+never asks the page for an id, and every stylesheet a mount loads is scoped to
+`.aegis`, so a host page keeps its own `#tabs`, its own `#composer` and its own
+rules, and two mounts never see each other's nodes. One socket is shared by
+every mount on the page (`js/connection.js`, keyed by URL and token), a host's
+token rides in the hello (`protocol.js`), and the mount derives every address
+from its own module URL, so a host that serves the app under its prefix
+(`web.py`, `Server(prefix=...)`) configures nothing; `theme: "host"` loads no
+theme and leaves the variables to the host's own CSS. The handle is the whole
+contract a host sees: `on` for `connection`, `sessionChanged`, `turnStart`,
+`turnEnd`, `entry`, `fileSent` and `error`; `open`, `spawn`, `focus`, `send`,
+`destroy` and `el`.
+
+**A part's strings are keys in a table.** `js/labels/en.js` and
+`js/labels/es.js` hold the same keys, and a mount picks one with `lang` while
+`labels` replaces single entries. A key one table lacks falls back to English
+and is logged by name once, so a translation lag makes noise instead of an
+empty button. A part's markup stays in English and names its key beside it
+(`data-t`, and `data-t-title`, `data-t-aria` and `data-t-placeholder` for the
+attributes `applyLabels` fills); code that builds a string calls `t("part.thing",
+{ name })`. Counts, plurals and dates stay in code and only their nouns come
+from the table, so a translator moves the word, not the arithmetic. The
+standalone page is a mount like any other and takes `?lang=es` (or the
+`aegis.lang` it remembers), which is what makes the full layout's own chrome,
+Settings and the help pages read in Spanish too. A turn's cost is the mount's — the cumulative figure the
+patch that entered working carried, subtracted from the one it left with, null
+when the mount joined mid-turn — so no host re-derives it.
 
 **The client knows no subsystem by name.** Server state reaches the browser as
 named channels: a snapshot on subscribe, then numbered patches. A gap in the
@@ -924,6 +1360,17 @@ at once. The page redraws once a frame, and only the tab and card of a session
 that changed. Mounting a long transcript whole and rebuilding every tab per patch
 made typing cost grow with the transcript's length and the number of sessions
 (#157, #158).
+
+**The request nearest above the reading area stays over it.** The candidate is
+the user entry whose whole original row is nearest above the reading area's
+top, whether or not that row is mounted (`js/transcript.js`). Its text is drawn
+over the top of the pane; a row any part of which is in view is not a
+candidate, so reading under B shows A until B has wholly passed the top
+(#1198). The candidates are kept in transcript order and the last one above is
+found by binary search, never by walking the mounted rows on a scroll. An
+unmounted entry is above when it precedes the first mounted one: mounted rows
+are a suffix, so reopening a long transcript pins the newest request before its
+row mounts (#1196).
 
 **A sampler runs only while someone watches.** The host meters (`host.py`)
 and the network readings (`net/service.py`) read nothing while no browser
@@ -1060,7 +1507,8 @@ the one `keydown` listener that dispatches from it; app.js gives each id its run
 and a missing or extra one throws at boot. The `?` list and the command palette
 (`js/palette.js`, Ctrl+K or ⌘K) are drawn from the same registry, so neither can
 name an action that does nothing, and a new action shows in all three at once. The session switcher
-(`js/switcher.js`, Alt+P, #781) lists the metas the client already holds, every
+(`js/switcher.js`, Alt+P, #781; on a phone it fills the screen and has its own close
+button, #901) lists the metas the client already holds, every
 server's, and opens through the Fleet card's path (`openCard`), so it never waits on
 the network and a quiet session gets its tab back the same way. No
 other module listens for keys on the document. Chrome binds Ctrl+K to its address
@@ -1078,11 +1526,38 @@ second Ctrl+F, inside the bar, is the browser's again.
 
 **A theme is one CSS file over one markup.** The markup carries everything any
 theme might show, and the base stylesheet reads only CSS variables. A theme sets
-the variables and a few overrides that decide what shows. Every font a theme
-names is vendored in `fonts.css`, or the theme looks different on every
-machine. Anything a theme draws over the whole window, such as Phosphor's
-scanlines, is positioned against `#a2` and never the viewport, because the
-landing page applies the same rules to a window that sits inside a page.
+the variables on the mount's root, `.aegis[data-theme=x]`, and a few overrides
+that decide what shows. Every font a theme names is vendored in `fonts.css`, or
+the theme looks different on every machine. Anything a theme draws over the
+whole window, such as Phosphor's scanlines, is positioned against the root and
+never the viewport, because the landing page applies the same rules to a window
+that sits inside a page.
+
+**Codex asks its own account service about ChatGPT quota.** `quota.codex`
+registers beside the other providers and asks the installed app-server
+`account/read` (without refreshing) for the login and `account/rateLimits/read`
+for the windows, in one short `CodexProcess` probe that opens no thread and
+runs no inference. Codex owns authentication and refresh; aegis reads no
+credential or account file. The account identity is the email the app-server
+reports, hashed before it reaches the wire; a null email leaves it unknown,
+and a shared cache reading is adopted only for the same reported account. The
+existing quota service runs the blocking wrapper off the event loop, caches
+readings and reports failures. The payload's actual window duration maps the
+five-hour and weekly kinds, independent of whether they are primary or
+secondary. The `codex` bucket wins over the legacy view; other model buckets
+are not combined.
+
+**A quota projection runs at the current rate.** `quota.projection.Projector`
+keeps, per billing and window kind, an exponentially weighted rate of the
+percent's rise, with a half-life per window length (`config.quota_from`). It
+moves only when a reading changes the percent or the reset, the same rows the
+journal keeps in `usage_quota`, so a projector seeds itself by replaying seven
+half-lives of them through `Journal.quota_rows` and lands on the rate a live one
+holds. The rate carries across resets; inside a window the percent is a running
+maximum. With less than one half-life of history, `quota.core.window_pace`
+answers instead: the time left at the posterior mean of a Gamma prior centred on
+what finished windows spent, which `Quota._usual_spend` reads through
+`Journal.usual_spend` once per window.
 
 **The session panel is rows that open cards.** Each section of the panel is a
 compact row (`.prow`) that holds its own card (`.pcard`) in the markup, so the
@@ -1174,6 +1649,11 @@ view.** Two markdown-it renderers, configured alike, draw every Markdown body:
 one for agents' text, and one for the person's messages that keeps a typed line
 break. A table never breaks a word: it scrolls inside its row with its first
 column pinned, and under 600 px of width it draws as one card per table row.
+Live reply patches fade their new graphemes through `js/streaming.js`: absolute
+start times follow a replaced row, with at most 120 animated graphemes and
+300 ms of added delay. Snapshots, resumed history, hidden pages and reduced
+motion skip the fade. The entry data and Markdown remain whole for copying
+and searching; closing Markdown that changes earlier text is drawn immediately.
 The container query that decides this sits on the transcript's scroller `#tr`,
 the viewer's `.vbody` and the Help tab's page `.hpage`, never on a row: a size
 container inside the
@@ -1232,9 +1712,7 @@ longer have it, nothing is written and the answer is changed_on_disk with the
 disk's text, because agents write the files a person edits and
 last-write-wins would drop an agent's edit silently. A write goes through a
 temporary file in the same folder and `os.replace`, keeping the mode, and is
-logged with its author in `<state>/fs-log.jsonl`. Admins and members alike may
-write: every harness already runs as the server's user, so a member's agent
-could anyway. The picker's list is `fs_index.py`'s git-aware walk, run on
+logged with its author in `<state>/fs-log.jsonl`. The picker's list is `fs_index.py`'s git-aware walk, run on
 demand and never watched (#458). The tree lists one folder per `fs.list`, with
 one `git check-ignore` for the folder's innermost repository; a folder holding
 a repository shows although its parent ignores it, or `repos/` would hide every
@@ -1293,6 +1771,9 @@ root (`files.store_all`).
 A Read, Write or Edit row carries the path its tool used, and the person can
 ask for that file (`file.peek`): it is copied the same way, as it is at that
 moment, and its card opens inside the row. The agent never sees it.
+On a linked server's row the browser sends `file.peek` through the link:
+the far server copies its own file and the card fetches it under
+`/via/<server>`, so no server reads another's disk.
 Open natively runs the desktop's opener on the server, so it is a person's
 operation only, and only for a socket on loopback to a server with a desktop: a
 proxy's public name is a browser elsewhere, and an SSH tunnel to a headless box
@@ -1323,8 +1804,8 @@ the probe's answer is the fifth operation and names no artifact. Every payload
 is capped (state and data by size, a label by length, an error by truncation
 on both the wake and the probe) and emits are rate-limited, because the page
 is agent-written code whose answers land in the agent's context and on disk.
-A page's answer reaches the agent through the inbox like a monitor's wake, so
-a click mid-turn is held. A page lands only after the static checks and, when
+A historical artifact's answer reaches the agent through the inbox like a
+monitor's wake, so that submission is held mid-turn. A page lands only after the static checks and, when
 a browser has the transcript open, a hidden run there (`Board.probe`): a page
 that throws is a tool error, not a card; with no browser open it lands with
 `started` unset, and the first browser to mount it reports an error to the
@@ -1333,7 +1814,33 @@ Phone width toggle (`entries.phoneButton`): it narrows the frame to 390 px so
 the page's own media queries answer as on a phone, and the choice is a
 per-tab set of artifact ids, so every frame of one page agrees and a redrawn
 stage keeps it. It is client-only; agents are told to lay pages out for both
-widths because the person will look at both.
+widths because the person will look at both. `table.send` (#928) is the same
+bridge with a built-in page (`tables.py`, `client/js/table-artifact.js`): the
+agent passes columns and rows (or Markdown/HTML) and an optional edit policy;
+aegis writes the draft and lands it in one call, so filter/search/sort (and
+edits the policy allows) do not need a hand-rolled artifact.
+
+**New artifacts open a collaborative Canvas.** The artifact record versions the
+experience, so records without a Canvas version still use the original bridge.
+Canvas stores attributed, revisioned edits in a per-artifact document.
+Transcript notifications carry the revision, and mounted editors use it to
+read ordered operations. Text ranges rebase against intervening edits. The
+editor keeps a send and any later edits in order during a disconnect.
+Human sends capture a revision and a nonce and use the same path as a chat
+message. The send record carries the nonce across a restart. The host owns the
+editor, region overlay and Send action. The component runs in the existing HTML
+sandbox and may propose state and targets through the bridge. For Alt+Enter
+in that sandbox, the Canvas preview response runs a capture listener before
+author scripts. It binds native methods before author code can change them
+and keeps a random capability in its closure. The host pins the first
+capability from the fresh preview window, and checks it and frame focus
+before it calls the same send function as the host controls. Shortcut and
+state messages use the same posted-message queue, so preceding state
+proposals enter the document edit queue first. Replacing a component mounts
+a fresh preview window and preserves the editor. The original component's
+listener cannot observe keys in a nested document, and component-initiated
+navigation cannot replace the mounted window's capability. Ordinary HTML
+file previews keep their existing bridge and sandbox.
 
 **A secret crosses between an agent and a person without a transcript holding
 it.** `secret.send` reads the agent's file on the server, keeps a random pad of
@@ -1411,7 +1918,10 @@ in the tab that draws its window while every other place holds a line, as the
 viewer's hold does. Panes are placed by numbers inside one container and never
 moved in the DOM, because moving an iframe reloads its page. A file sent again
 from the same path is a new version of one file (`layout.file_key`), and its
-pane follows the newest.
+pane follows the newest. A layout names its panes by the ids the session's own
+server knows, so on a linked server's tab the client resolves them against
+that server: a docked file is drawn through `/via` like its card, and a docked
+browser is found and streamed on that server (#970).
 
 **Audio never leaves the browser.** Dictation transcribes in the page, with
 Cactus Whistle's WebAssembly build in two workers (`js/dictation.js`). The client
@@ -1425,10 +1935,39 @@ the model toward names it knows (`dictation.py`). The page keeps the files in
 Cache Storage under that pin and fills it once for both workers, because a
 phone's HTTP cache evicts 17.8 MB long before a year is up. Nothing carries samples, so
 dictation works through any proxy that serves the page, and the server pays
-nothing per word. A send from a box that got dictated text says so
+nothing per word. An artifact's frame has an opaque origin, so the microphone and
+Cache Storage refuse it even with `allow="microphone"`; `aegis.dictate` keeps both in
+the host page and hands the frame text over `postMessage` (`js/artifacts.js`). It
+starts only while `navigator.userActivation` says the person just clicked, and the
+bar that says it is on is the host's, out of the page's reach. A send from a box that got dictated text says so
 (`dictated`), and the server adds `dictation.NOTE` after the text for the
 agent; the fold strips that exact line off the person's row and marks it
 `detail.dictated`, so the transcript and the harness keep the same text.
+
+In the standalone session composer, a mic press starts capture before the
+gesture resolves. A tap feeds the draft via the dictation engine. The slide
+targets route the same stream to an audio attachment or realtime speech.
+Only the selected audio take leaves the browser. Its attachment upload carries
+`recorded_ms`, and the server rewrites it as mono 16 kHz Opus when `ffmpeg`
+is available (`recordings.py`).
+
+The page owns realtime capture independently of the composer it started in.
+`js/realtime.js` counts 16 kHz samples from first speech, closes a block at
+10 seconds of silence or 60 seconds of elapsed audio, and keeps collecting
+while the shared Whistle workers run. The page waits for each complete
+transcript in capture order and sends it with the original session key and a
+nonce. A failed recognition is retried once with the retained block. If the
+retry fails, the page keeps its samples and pauses delivery at that queue
+position until the person chooses Retry speech and recognition succeeds.
+A refused delivery likewise keeps the finalized payload and receipt at the
+head of the queue. The page lets the person retry delivery or select and copy
+unsent text. The controls remain available after the microphone stops.
+The page drains the mic before enqueueing the final block and capture-ended
+notification. `session.send` uses urgent human inbox delivery, so harnesses
+that steer can read the speech mid-turn and other harnesses keep it in the
+held queue. The transcript fold retains the message origin and capture state
+independently, keeps receipts with the send history and preserves each block
+in a held batch. The browser groups consecutive blocks of the same capture.
 
 Reading replies aloud follows the same rule the other way: the reply is already
 in the page, and it is spoken there (`js/speak.js`). The browser's own
@@ -1492,3 +2031,80 @@ split is by who is there to answer: a refusal nobody can answer would stop a
 nightly job over a warning. Nothing in it can stop a session for good, and the
 startup check only logs, because a server that will not start is worse than any
 version mismatch.
+
+
+Agent and queue descriptions are optional routing guidance in configuration,
+not session instructions. Settings preserves and edits them. `agents.list`
+and `queues.list` expose them before delegation; queue discovery respects the
+caller's queue scope and omits the internal mention queue. Agent pickers show
+the descriptions, and the primer points to discovery only when the session
+has both the discovery and delegation tools.
+
+## Shared model catalogue
+
+The `model-ranking` workflow publishes one public snapshot: daily Artificial
+Analysis scores and hourly models.dev provider offers. Each instance downloads
+it every 15 minutes, validates before atomic replacement and retains its last
+good file offline. Benchmark and provider refresh timestamps are independent.
+`models.catalog` reads advertised provider offers without logins; `models.list`
+continues to probe installed harnesses for locally usable models and prices.
+Catalogue data never grants credentials, quota or launch permission.
+
+The dedicated Models page joins the shared snapshot with local harness models
+through paginated `models.browse`, previews selections through `models.preview`,
+and writes one agent through the person-only `models.save` and the existing
+configuration writer. An agent's models can be a fixed list or a free-provider
+selector. `ModelCatalog` shares bounded-age local discovery between the page,
+launch gates and session turns. Selectors resolve before launch into a frozen
+cascade; the selector and observation time persist with the session. Every
+turn and model change revalidates free eligibility, without adding new models
+to an existing cascade. Failed refreshes do not renew metadata age.
+
+### Repository file pins
+
+A file pin is scoped by Git's common directory and named by its normalized
+repository-relative selector. The manifest stores the selected file bytes and
+explicit directory membership. A directory lock in Git metadata serializes
+manifest changes. Aegis publishes a replacement manifest only after writing
+and syncing the new data. The local Files operations and slash commands
+serialize pin changes and Files writes through one application lock.
+
+Files checks pins before saving, moving, deleting, creating or restoring
+entries. The Files editor shows the applicable pin and current checkout
+conflict, and local browser authorization covers both the editor and composer.
+The loopback CLI uses the browser protocol with an explicit admin credential
+file. Session MCP credentials carry a different identity and cannot mutate pins.
+
+Pin creation records the initial state of each linked worktree. Admission
+checks that state again before dispatch and records divergent members in
+the Git-common manifest, keyed by worktree identity and pin generation.
+Unlock invalidates admissions for that generation. Reconciliation visits
+clean, admitted members in the launch repository and linked worktrees.
+Workflow main shells, checks, branch probes and progress readers reconcile
+at their invocation boundaries, including after nonzero exit. Native
+sessions and workers also reconcile on normalized output, with turn
+completion waiting for the final scan. These scans describe filesystem
+changes independently of attribution.
+
+Replacement stages the complete member on the same filesystem and uses
+descriptor-relative Linux rename operations to publish it. A missing entry
+uses no-replace semantics. An existing entry is exchanged and its previous
+contents are inspected before cleanup. Unsafe entries and newly detected
+divergences are preserved. Reconciliation operates at dispatch boundaries,
+so direct writers and concurrent readers can still observe transient bytes.
+
+Each controlled shell can run under strace when a local probe confirms
+support. Positive fd writes to paths from the active pin generation count
+once per invocation, including self-restoring commands. A workflow run
+persists strikes in its event log and ends at three.
+
+Claude Code's Bash pre-tool hook, OpenCode's tool plugin and Codex's trusted
+Bash hook can launch the native wrapper in full-permission sessions. The
+session supervisor verifies the Unix socket peer's process ancestry. Each
+successful connection traces a separate child tree, and the invocation ID
+deduplicates evidence within that session. The wrapper waits for
+reconciliation and returns the first two notices in tool output. On the
+third, the supervisor ends the harness and active traced invocations and
+uses the worker exit path to report failure. Session metadata preserves the
+strike IDs. Direct writes, unsupported native tool paths and ambiguous
+trace rows remain reconciliation observations.

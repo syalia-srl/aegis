@@ -30,6 +30,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+from .launch import exit_proxy, resolve_via
 from .ops import OpError
 
 log = logging.getLogger("aegis.browsers")
@@ -167,6 +168,13 @@ class Browser:
             self.rev = self.events[-1]["rev"]
 
 
+def launch_proxy() -> dict[str, Any]:
+    """Chromium's argument for the exit in force (exit.py), or nothing. A proxy
+    named at launch holds until the browser restarts, like a child's variables."""
+    proxy = exit_proxy(resolve_via())
+    return {} if proxy is None else {"proxy": proxy}
+
+
 class Browsers:
     def __init__(
         self,
@@ -174,13 +182,11 @@ class Browsers:
         publish: Callable[[str, list[dict]], None],
         subscribers: Callable[[str], int],
         deliver: Deliver,
-        multi_user: bool = False,
     ) -> None:
         self.dir = state_root / "browsers"
         self._publish = publish
         self._subscribers = subscribers
         self._deliver = deliver
-        self._multi_user = multi_user
         self.open: dict[str, Browser] = {}
         self._pw: Any = None
         self._background: set[asyncio.Task] = set()
@@ -192,8 +198,6 @@ class Browsers:
 
     def available(self) -> str | None:
         """None when browsers work here, else why not."""
-        if self._multi_user:
-            return "browsers do not run in multi-user mode yet"
         if not available():
             return "browsers need the extra: pip install 'aegis-harness[browser]'"
         return None
@@ -336,6 +340,7 @@ class Browsers:
                     headless=True,
                     viewport={"width": b.meta["width"], "height": b.meta["height"]},
                     args=["--no-first-run", "--no-default-browser-check"],
+                    **launch_proxy(),
                 )
             except Exception as e:
                 raise OpError("spawn_failed", f"browser {b.meta['name']}: {e}") from e

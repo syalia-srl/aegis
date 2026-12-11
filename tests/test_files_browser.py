@@ -292,14 +292,14 @@ def test_on_a_phone_files_is_reached_from_the_journal_view(
     page,  # noqa: F811
 ):
     """The Journal view carries a way into Files on a phone, beside the
-    header's Files button (#586); on a desktop the link stays hidden."""
+    Files button in the header's menu (#586, #896); on a desktop the link stays
+    hidden."""
     page.goto(server.url)
     page.wait_for_selector("#a2[data-view=fleet]")
     page.click("#journal-btn")
     page.wait_for_selector("#a2[data-view=journal]")
     assert page.locator(".jfiles").is_hidden()
     page.set_viewport_size({"width": 390, "height": 800})
-    assert page.locator("#files-btn").is_visible()
     link = page.locator(".jfiles")
     box = link.bounding_box()
     assert box and box["height"] >= 44, box
@@ -552,4 +552,77 @@ def test_rows_carry_a_glyph_for_folders_and_each_file_kind(
     for name, want in KINDS.items():
         sel = f"#fpick .file-row[data-path='kinds/{name}']"
         assert glyph_of(page, sel) == f"#g-{want}", name
+    assert page.errors == []
+
+
+def test_file_lock_editor_and_shell(server, page, tmp_path):  # noqa: F811
+    import subprocess
+    import sys
+
+    from aegis.web import cookie_name
+
+    from .test_file_locks import git
+
+    git(tmp_path, "init")
+    path = tmp_path / "file.txt"
+    path.write_text("uncommitted\n")
+    state = tmp_path / ".aegis" / "state"
+    token = state / "token"
+    url = f"http://127.0.0.1:{server.port}/"
+    page.context.add_cookies(
+        [{"name": cookie_name(state), "value": token.read_text().strip(), "url": url}]
+    )
+    page.goto(url, wait_until="domcontentloaded")
+    page.wait_for_selector("#conn-dot.ready", state="attached")
+    page.evaluate("location.hash = '#files=file.txt'")
+    page.wait_for_selector(EDITOR)
+    lock = page.get_by_role("button", name="Lock", exact=True)
+    unlock = page.get_by_role("button", name="Unlock", exact=True)
+    lock.wait_for()
+    lock.click()
+    unlock.wait_for()
+    shots = os.environ.get("AEGIS_LOCK_SHOTS")
+    if shots:
+        page.screenshot(path=f"{shots}/editor-desktop.png")
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.screenshot(path=f"{shots}/editor-phone.png")
+        page.set_viewport_size({"width": 1280, "height": 800})
+    page.click(EDITOR)
+    page.keyboard.press("Control+End")
+    page.keyboard.type("edited")
+    assert page.locator(".fbar .save").is_disabled()
+    assert path.read_text() == "uncommitted\n"
+
+    def cli(verb, credential):
+        return subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "aegis",
+                verb,
+                "file.txt",
+                "--port",
+                str(server.port),
+                "--token-file",
+                str(credential),
+            ],
+            cwd=tmp_path,
+            env=server.environ(),
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+
+    bad = tmp_path / "wrong-token"
+    bad.write_text("not-the-browser-token")
+    assert cli("unlock", bad).returncode == 1
+    assert cli("unlock", token).stdout == "Unlocked file.txt\n"
+    lock.wait_for()
+    assert cli("lock", token).stdout == "Locked file.txt\n"
+    unlock.wait_for()
+    unlock.click()
+    lock.wait_for()
+    page.click(".fbar .save")
+    page.wait_for_function("document.querySelector('.fbar .dirty').hidden")
+    assert path.read_text() == "uncommitted\nedited"
     assert page.errors == []

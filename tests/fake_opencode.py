@@ -45,13 +45,22 @@ child it caused is gone. ``FAKE_OPENCODE_SLOW_START=<s>`` waits that long after
 it before listening. A prompt whose text is ``FAIL500`` is answered 500.
 ``FAKE_OPENCODE_EXHAUSTED=<id>,<id>`` names models (``provider/model``) whose
 every turn fails with Zen's ``429 FreeUsageLimitError``, as an exhausted free
-model's does. A prompt ``OVERFLOW`` fails its turn with a
+model's does. ``FAKE_OPENCODE_UNAVAILABLE=<id>,<id>`` names models whose every
+turn fails with a ``503 Service Unavailable``, a provider availability error
+that is not a quota one. A prompt ``OVERFLOW`` fails its turn with a
 ``ContextOverflowError``.
 """
 
 from __future__ import annotations
 
 import sys
+
+if sys.argv[1:3] == ["auth", "login"]:
+    # The sign-in card's login (#946): the recorded screens, from fake_login.py.
+    import os
+
+    login = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_login.py")
+    os.execv(sys.executable, [sys.executable, login, "opencode"])
 
 if sys.argv[1:2] == ["--version"]:
     # First, before the imports below: aegis reads this before every launch
@@ -97,10 +106,14 @@ PASSWORD = os.environ.get("OPENCODE_SERVER_PASSWORD")
 HOME = os.environ.get("FAKE_OPENCODE_HOME") or tempfile.gettempdir()
 LOG = os.environ.get("FAKE_OPENCODE_LOG")
 EXHAUSTED = {m for m in os.environ.get("FAKE_OPENCODE_EXHAUSTED", "").split(",") if m}
+UNAVAILABLE = {
+    m for m in os.environ.get("FAKE_OPENCODE_UNAVAILABLE", "").split(",") if m
+}
 LIMIT = {
     "type": "APIError",
     "message": "429 FreeUsageLimitError: free usage limit reached",
 }
+UNAVAILABLE_ERROR = {"type": "APIError", "message": "503 Service Unavailable"}
 OVERFLOW = {"type": "ContextOverflowError", "message": "prompt is too long"}
 COST = 0.002
 TOKENS = {
@@ -412,6 +425,16 @@ def run(s: Sess, text: str) -> None:
     st.end("stop")
 
 
+AUTH = {
+    "type": "provider.auth",
+    "message": "Invalid credential",
+    "status": 401,
+    "response": {
+        "body": '{"error":{"type":"authentication_error","message":"Invalid credential"}}'
+    },
+}
+
+
 def worker(s: Sess) -> None:
     while True:
         iid, text = s.inbox.get()
@@ -419,6 +442,15 @@ def worker(s: Sess) -> None:
         emit("session.execution.started", sessionID=s.id)
         emit("session.inbox.delivered", sessionID=s.id, inboxID=iid)
         model = f"{s.model['providerID']}/{s.model['id']}"
+        if text == "AUTHFAIL":
+            # What opencode 2.1.2 reports for a wrong key (#946).
+            drain(s)
+            emit("session.execution.failed", sessionID=s.id, error=AUTH)
+            continue
+        if model in UNAVAILABLE:
+            drain(s)
+            emit("session.execution.failed", sessionID=s.id, error=UNAVAILABLE_ERROR)
+            continue
         if model in EXHAUSTED or text == "OVERFLOW":
             drain(s)
             error = OVERFLOW if text == "OVERFLOW" else LIMIT

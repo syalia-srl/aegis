@@ -3,13 +3,13 @@ the person's side is called through the registry as the browser would."""
 
 import asyncio
 import json
+from pathlib import Path
 
 import httpx
 import pytest
 
-from aegis import artifacts
+from aegis import artifacts, dictation, files
 from aegis.ops import Caller, OpError
-from aegis.web import inject_point
 
 from .conftest import until
 from .test_agents import CONFIG, World, inbox, mcp, turn
@@ -66,31 +66,24 @@ async def test_create_send_read_update_close(world, tmp_path):
     async with httpx.AsyncClient() as c:
         r = await c.get(world.base + sent["url"])
     # The preview carries the pointing script (#479); the page is the agent's.
-    assert (
-        r.content == inject_point(PAGE.encode())
-        and r.headers["content-security-policy"] == "sandbox allow-scripts"
-    )
+    assert b"/static/js/canvas-page.js" in r.content
+    assert r.headers["content-security-policy"] == "sandbox allow-scripts"
 
-    assert ok(await turn(a, mcp("artifact_read", id=made["id"]))) == {
-        "status": "live",
-        "state": {"n": 0},
-        "events": [],
-        "submitted": None,
-        "label": None,
-        "errors": 0,
-    }
+    got = ok(await turn(a, mcp("artifact_read", id=made["id"])))
+    assert got["canvas"]["revision"] == 0 and got["state"] == {"n": 0}
+    assert got["status"] == "live"
     upd = ok(
-        await turn(
-            a, mcp("artifact_update", id=made["id"], state={"n": 2}, caption="now")
-        )
+        await turn(a, mcp("artifact_update", id=made["id"], state={"n": 2}, revision=0))
     )
-    assert upd["url"] == sent["url"]
-    assert arts(a)[0]["detail"]["state"] == {"n": 2} and arts(a)[0]["md"] == "now"
+    assert upd["revision"] == 1 and upd["state"] == {"n": 2}
+    ok(await turn(a, mcp("artifact_update", id=made["id"], caption="now")))
+    assert arts(a)[0]["md"] == "now"
 
     path.write_text(PAGE.replace("B</button>", "C</button>"))
     re = ok(await turn(a, mcp("artifact_update", id=made["id"], resend=True)))
     assert re["url"] != sent["url"] and arts(a)[0]["detail"]["url"] == re["url"]
-    assert arts(a)[0]["detail"]["state"] == {"n": 2}  # carried over
+    got = ok(await turn(a, mcp("artifact_read", id=made["id"])))
+    assert got["state"] == {"n": 2}
 
     assert (
         await turn(a, mcp("artifact_close", id=made["id"], label="never mind"))
@@ -104,18 +97,15 @@ async def test_create_send_read_update_close(world, tmp_path):
     assert said.startswith("mcp error: not_live")
 
 
-async def test_a_page_that_cannot_answer_is_refused_and_nothing_lands(world, tmp_path):
+async def test_plain_html_is_imported_even_without_widget_integration(world, tmp_path):
     a = await world.spawn()
     made = ok(await turn(a, mcp("artifact_create", title="T")))
-    path = tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
-    path.write_text("<h1>hi</h1>")
-    said = await turn(a, mcp("artifact_send", id=made["id"]))
-    assert said.startswith("mcp error: no_script") and arts(a) == []
-    path.write_text('<script src="/static/js/artifact.js"></script><h1>hi</h1>')
-    said = await turn(a, mcp("artifact_send", id=made["id"]))
-    assert said.startswith("mcp error: no_answer") and arts(a) == []
-    said = await turn(a, mcp("artifact_send", id="art-00000000"))
-    assert said.startswith("mcp error: no_artifact")
+    Path(made["path"]).write_text('<h1 id="title">Title</h1><p>Body</p>')
+    ok(await turn(a, mcp("artifact_send", id=made["id"])))
+    got = ok(await turn(a, mcp("artifact_read", id=made["id"])))
+    assert [
+        (b["target"], b["text"]) for b in got["canvas"]["blocks"] if "target" in b
+    ] == [("title", "Title"), ("@1", "Body")]
 
 
 async def test_a_failed_probe_deletes_the_snapshot_and_lands_nothing(
@@ -193,10 +183,12 @@ async def test_a_probe_nobody_answers_says_a_browser_was_watching(
 async def landed(world, tmp_path, page=PAGE):
     a = await world.spawn()
     made = ok(await turn(a, mcp("artifact_create", title="T")))
-    (
-        tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
-    ).write_text(page)
-    ok(await turn(a, mcp("artifact_send", id=made["id"])))
+    # Recreate a historical artifact record with the unversioned Board API.
+    draft = Path(made["path"])
+    draft.write_text(page)
+    (rec,) = files.store_all(world.app.roots.state_root, [draft], a.log_id)
+    artifact = a.artifacts.get(made["id"])
+    a.artifacts.land(artifact, rec["file_id"], rec["name"], None, None)
     return a, made["id"]
 
 
@@ -287,6 +279,81 @@ async def test_an_emit_wakes_the_agent_and_leaves_the_page_live(world, tmp_path)
     assert (
         ok(await turn(a, mcp("artifact_read", id=aid)))["events"][0]["name"] == "hover"
     )
+
+
+async def test_a_dictated_answer_carries_the_note(world, tmp_path):
+    a, aid = await landed(world, tmp_path)
+    await world.app.registry.call(
+        "artifact.submit",
+        {
+            "log_id": a.log_id,
+            "artifact_id": aid,
+            "data": {"q": "said"},
+            "label": "Done",
+            "dictated": True,
+        },
+    )
+    await until(lambda: inbox(a) and a.status == "idle", what="the wake")
+    assert dictation.NOTE in inbox(a)[0]["md"]
+
+
+async def test_an_upload_lands_in_the_inbox_as_an_event_and_wakes_the_agent(
+    world, tmp_path
+):
+    a, aid = await landed(world, tmp_path)
+    reg = world.app.registry
+    uid = (
+        await reg.call(
+            "attachment.begin", {"log_id": a.log_id, "name": "a.txt", "size": 2}
+        )
+    )["upload_id"]
+    await reg.call(
+        "attachment.put",
+        {"log_id": a.log_id, "upload_id": uid, "offset": 0, "data": "aGk="},
+    )
+    sent = await reg.call(
+        "artifact.upload", {"log_id": a.log_id, "artifact_id": aid, "upload_id": uid}
+    )
+    assert Path(sent["path"]).read_text() == "hi"
+    await until(lambda: inbox(a) and a.status == "idle", what="the wake")
+    (m,) = inbox(a)
+    assert m["title"].startswith(f"artifact:{aid} · upload")
+    assert sent["path"] in m["md"]
+    assert arts(a)[0]["status"] == "live"
+    read = ok(await turn(a, mcp("artifact_read", id=aid)))
+    assert read["events"][0]["name"] == "upload"
+    assert read["events"][0]["data"]["path"] == sent["path"]
+
+
+async def test_a_page_cannot_emit_the_upload_event_itself(world, tmp_path):
+    a, aid = await landed(world, tmp_path)
+    with pytest.raises(OpError) as e:
+        await world.app.registry.call(
+            "artifact.emit",
+            {"log_id": a.log_id, "artifact_id": aid, "name": "upload", "data": {}},
+        )
+    assert e.value.code == "bad_name"
+
+
+async def test_an_upload_over_the_rate_stays_staged_and_wakes_nobody(
+    world, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(artifacts, "EMITS_PER_MINUTE", 0)
+    a, aid = await landed(world, tmp_path)
+    reg = world.app.registry
+    uid = (
+        await reg.call(
+            "attachment.begin", {"log_id": a.log_id, "name": "a.txt", "size": 0}
+        )
+    )["upload_id"]
+    with pytest.raises(OpError) as e:
+        await reg.call(
+            "artifact.upload",
+            {"log_id": a.log_id, "artifact_id": aid, "upload_id": uid},
+        )
+    assert e.value.code == "rate_limited"
+    assert inbox(a) == []
+    await reg.call("attachment.drop", {"log_id": a.log_id, "upload_id": uid})
 
 
 async def test_caps_are_enforced_before_anything_reaches_the_agent(
@@ -443,3 +510,126 @@ async def test_a_restart_forgets_drafts_but_a_live_page_can_still_be_resent(
         await turn(a, mcp("artifact_update", id=aid, resend=True))
     )  # its working copy survived
     assert arts(a)[0]["detail"]["url"] == re["url"]
+
+
+async def test_table_send_lands_view_and_edit_tables(world, tmp_path):
+    a = await world.spawn()
+    view = ok(
+        await turn(
+            a,
+            mcp(
+                "table_send",
+                title="Scores",
+                columns=["name", "score"],
+                rows=[["Ada", "12"], ["Grace", "9"]],
+            ),
+        )
+    )
+    assert view["id"].startswith("art-") and view["started"] is None
+    (e,) = arts(a)
+    assert e["status"] == "live" and e["detail"]["state"]["edit"] is None
+    assert e["detail"]["state"]["rows"] == [["Ada", "12"], ["Grace", "9"]]
+    page = (
+        tmp_path / ".aegis" / "state" / "artifacts" / view["id"] / "index.html"
+    ).read_text()
+    assert "table-artifact.js" in page and "aegis.state(" in page
+
+    edit = ok(
+        await turn(
+            a,
+            mcp(
+                "table_send",
+                title="Edit me",
+                markdown="| n |\n|---|\n| 1 |\n| 2 |",
+                edit={"cells": True, "add_rows": True},
+                submit_label="Save",
+            ),
+        )
+    )
+    assert len(arts(a)) == 2
+    got = ok(await turn(a, mcp("artifact_read", id=edit["id"])))
+    assert got["state"]["edit"]["add_rows"] is True
+    assert got["state"]["submit_label"] == "Save"
+    params = {"log_id": a.log_id, "artifact_id": edit["id"]}
+    state = got["state"] | {"rows": [["1"], ["2"], ["3"]]}
+    await world.app.registry.call(
+        "canvas.edit",
+        params
+        | {
+            "since": 0,
+            "nonce": "00000000-0000-0000-0000-000000000001",
+            "edit": {"kind": "state", "block": "component", "value": state},
+        },
+    )
+    assert not inbox(a)
+    params |= {"revision": 1, "nonce": "00000000-0000-0000-0000-000000000002"}
+    receipt = await world.app.registry.call("canvas.send", params)
+    assert receipt["accepted"] and '"3"' in receipt["text"]
+    assert await world.app.registry.call("canvas.send", params) == receipt
+
+
+async def test_table_send_refuses_mixed_sources(world):
+    a = await world.spawn()
+    said = await turn(
+        a,
+        mcp(
+            "table_send",
+            title="Bad",
+            columns=["a"],
+            rows=[["1"]],
+            markdown="| a |\n|---|\n| 1 |",
+        ),
+    )
+    assert said.startswith("mcp error: bad_params")
+
+
+@pytest.mark.slow
+async def test_canvas_steers_an_active_codex_tool_in_order(
+    tmp_path, fake_claude, fake_codex
+):
+    (tmp_path / ".aegis.yaml").write_text(
+        "agents:\n  cx: {harness: codex, model: openai/gpt-5.2, effort: high, permission: full}\n"
+    )
+    world = await World(tmp_path, fake_claude, codex=fake_codex).start()
+    try:
+        # A fake Codex app-server receives turn/steer over its actual RPC pipe.
+        spawned = await world.app.registry.call("session.spawn", {"agent": "cx"})
+        agent = world.session(spawned["log_id"])
+        await turn(agent, mcp("table_send", title="Steer", columns=["Input"], rows=[]))
+        (card,) = arts(agent)
+        await agent.send("/busy 4")
+        await until(
+            lambda: any(
+                e["kind"] == "tool" and e["status"] == "running"
+                for e in agent.entries()
+            ),
+            what="active shell tool",
+        )
+        common = {"log_id": agent.log_id, "artifact_id": card["id"]}
+        for index, correction in enumerate(("FIRST-CORRECTION", "SECOND-CORRECTION")):
+            await world.app.registry.call(
+                "canvas.edit",
+                common
+                | {
+                    "since": index,
+                    "nonce": f"00000000-0000-0000-0000-00000000001{index}",
+                    "edit": {"kind": "text", "block": "intro", "text": correction},
+                },
+            )
+            sent = await world.app.registry.call(
+                "canvas.send",
+                common
+                | {
+                    "revision": index + 1,
+                    "nonce": f"00000000-0000-0000-0000-00000000002{index}",
+                },
+            )
+            assert sent["accepted"] and correction in sent["text"]
+            assert agent.status == "working"
+        await until(
+            lambda: agent.status == "idle", timeout=10, what="busy turn completion"
+        )
+        reply = [e["md"] for e in agent.entries() if e["kind"] == "prose"][-1]
+        assert reply.index("FIRST-CORRECTION") < reply.index("SECOND-CORRECTION")
+    finally:
+        await world.stop()

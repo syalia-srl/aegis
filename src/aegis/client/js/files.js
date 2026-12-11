@@ -22,6 +22,8 @@
 // anything else offers its size, a download and the desktop's app for it.
 
 import { fuzzy } from "./commands.js";
+import { annotatable, annotate } from "./annotations.js";
+import { pdfViewerSrc } from "./pdfview.js";
 import { Tray } from "./comments.js";
 import { ask, choose } from "./dialog.js";
 import { diffView } from "./diff.js";
@@ -32,6 +34,7 @@ import * as menu from "./menu.js";
 import { ago } from "./fleet.js";
 import { langName, paint } from "./highlight.js";
 import { docLocator, headingOf, offsetsIn, rangeAtPoint, rangeText, textLocator } from "./quote.js";
+import { rootOf } from "./root.js";
 
 // A tree row's caret: open or shut for a folder, empty for a file.
 function twisty(dir, open) {
@@ -670,11 +673,13 @@ export class Files {
     this.polling = false;
     this.kind = null; // the open file's kind, from fs.read
     this.tray = null; // the open file's comments
+    this.annotation = null; // the open image or PDF's drawing layer
     this.viewMode = null; // "view" or "src" for a kind with a rendered view
     box.innerHTML =
       '<div class="fbar"><button class="btn tbtn" type="button" title="Folders" aria-label="Folders"><svg class="ic i-folder" aria-hidden="true"><use href="#g-folder"/></svg></button>' +
       '<span class="crumbs"></span><span class="dirty" title="Unsaved changes" hidden><svg class="ic i-dot" aria-hidden="true"><use href="#g-dot"/></svg></span>' +
       '<span class="gap"></span><button class="btn pick" type="button" title="Open a file (Alt+O)">Alt+O</button>' +
+      '<button class="btn pin-file" type="button" hidden>Lock</button>' +
       '<button class="btn primary save" type="button" disabled>Save</button></div>' +
       '<div class="fbody"><nav class="ftree"></nav><div class="fmain">' +
       '<div class="fbanner" role="alert" hidden><span class="t"></span>' +
@@ -688,6 +693,7 @@ export class Files {
     this.tree = new FileTree(this.$(".ftree"), conn, this);
     this.$(".tbtn").addEventListener("click", () => this.drawer(!box.hasAttribute("data-drawer")));
     this.$(".pick").addEventListener("click", () => onPick());
+    this.$(".pin-file").addEventListener("click", () => this.togglePin());
     this.$(".save").addEventListener("click", () => this.save());
     // A selection in the editor or the rendered Markdown, and a right-click in
     // the latter: the editor keeps the browser's menu, with its paste.
@@ -797,6 +803,10 @@ export class Files {
   }
 
   close() {
+    this.pin = null;
+    this.$(".pin-file").hidden = true;
+    this.annotation?.destroy();
+    this.annotation = null;
     this.shown = null;
     this.ed?.destroy();
     this.ed = null;
@@ -820,7 +830,7 @@ export class Files {
 
   // Ask whether the open file moved on disk; see the module's comment.
   async poll() {
-    const shown = document.getElementById("a2")?.dataset.view === "files";
+    const shown = rootOf(this.box)?.dataset.view === "files";
     // A buffer keeps polling after its file was deleted (stat is null then),
     // so a file written again moves the banner to "changed".
     const idle = !this.path || (!this.ed && !this.stat);
@@ -832,6 +842,7 @@ export class Files {
     try {
       const st = await this.conn.call("fs.stat", { path }).catch((e) => e);
       if (stale()) return;
+      void this.refreshPin(path);
       if (st instanceof Error) {
         if (st.code === "not_found" && !this.ed) {
           this.close();
@@ -905,7 +916,16 @@ export class Files {
     this.hash = r.hash;
     this.stat = { size: r.size, mtime: r.mtime };
     this.kind = r.kind;
-    if (r.text === undefined) return pane.append(this.preview(r));
+    void this.refreshPin(path);
+    if (r.text === undefined) {
+      const stage = this.preview(r);
+      pane.append(stage);
+      if (this.point && annotatable(r.kind)) {
+        this.tray = new Tray(pane, `files:${path}:${r.hash}`, (text) => this.point.send(text), path);
+        this.annotation = annotate(stage, this.tray, { path, kind: r.kind });
+      }
+      return;
+    }
     this.readOnly = !!r.cut;
     if (r.cut) pane.append(el("p", "fnote", `Read-only: the first 2 MB of this ${size(r.size)} file.`));
     const rendered = ["markdown", "html", "image"].includes(r.kind);
@@ -983,6 +1003,10 @@ export class Files {
   // Rendered or Source, for a kind that has both.
   mode(m) {
     this.viewMode = m;
+    if (m !== "view") {
+      this.annotation?.destroy();
+      this.annotation = null;
+    }
     for (const b of this.box.querySelectorAll(".fstrip .btn")) b.setAttribute("aria-pressed", String(b.dataset.mode === m));
     this.$(".fview").hidden = m !== "view";
     this.$(".fed").hidden = m === "view";
@@ -1006,7 +1030,11 @@ export class Files {
     }
     const r = await this.conn.call("fs.ticket", { path }).catch(() => null);
     if (!r || path !== this.path) return;
-    box.replaceChildren(this.stage(this.kind === "html" ? "html" : "image", r.url, path));
+    const kind = this.kind === "html" ? "html" : "image";
+    const stage = this.stage(kind, r.url, path);
+    box.replaceChildren(stage);
+    this.annotation?.destroy();
+    this.annotation = annotate(stage, this.tray, { path, kind });
     menu.dropDetached(); // a page's menu or bar over the page drawn before
   }
 
@@ -1075,7 +1103,7 @@ export class Files {
       v.controls = true;
       v.preload = "metadata";
     }
-    v.src = url;
+    v.src = kind === "pdf" ? pdfViewerSrc(url) : url;
     box.append(v);
     return box;
   }
@@ -1117,9 +1145,42 @@ export class Files {
     this.load(w.path, w.line);
   }
 
+  async refreshPin(path) {
+    const pin = await this.conn.call("fs.lock", { path, action: "status" }).catch(() => null);
+    if (path !== this.path) return;
+    this.pin = pin;
+    const button = this.$(".pin-file");
+    button.hidden = !pin?.available;
+    button.disabled = !!pin?.locks.length && !pin.direct;
+    button.textContent = pin?.direct ? "Unlock" : pin?.locks.length ? "Locked" : "Lock";
+    button.title = pin?.conflicts.length
+      ? `Lock conflict: ${pin.conflicts.join(", ")}`
+      : pin?.locks.join(", ") || "Lock the current bytes on disk";
+    this.mark(this.dirty());
+  }
+
+  async togglePin() {
+    const path = this.path;
+    if (!path || !this.pin) return;
+    const action = this.pin.direct ? "unlock" : "lock";
+    if (action === "lock" && this.dirty()) {
+      if (!await ask("Lock the bytes on disk? Unsaved editor changes are excluded.", { ok: "Lock" })) return;
+      if (this.path !== path) return;
+    }
+    try {
+      const result = await this.conn.call("fs.lock", { path, action });
+      if (result.conflicts.length) {
+        this.toast(`Conflicting worktrees: ${result.conflicts.join(", ")}`, { kind: "error" });
+      }
+      await this.refreshPin(path);
+    } catch (e) {
+      this.toast(e.message, { kind: "error" });
+    }
+  }
+
   mark(dirty) {
     this.$(".dirty").hidden = !dirty;
-    this.$(".save").disabled = !this.ed || this.readOnly || !dirty;
+    this.$(".save").disabled = !this.ed || this.readOnly || !dirty || !!this.pin?.locks.length;
   }
 
   // True when the buffer is on disk afterwards.

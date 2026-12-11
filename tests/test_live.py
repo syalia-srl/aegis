@@ -1,7 +1,8 @@
-"""One real Claude Code session through aegis: a prompt, an interrupt, a stop
-and a resume that keeps the context.
+"""Real harness sessions through aegis: a Claude Code prompt, an interrupt, a
+stop and a resume that keeps the context; and a notice steered into a running
+OpenCode turn.
 
-Spends a few cents of Haiku. Run with ``make test-live``."""
+Spends a few cents. Run with ``make test-live``."""
 
 import json
 import shutil
@@ -10,8 +11,9 @@ from pathlib import Path
 import pytest
 
 from aegis.meta import MetaStore
-from aegis.session import Session, SpawnSpec
-from aegis.transcript.entries import fold_records
+from aegis.monitors import iso_now
+from aegis.session import Host, Session, SpawnSpec
+from aegis.transcript.entries import NOTICE_HEADER, fold_records
 from aegis.transcript.store import Store, read_store
 
 from .conftest import until
@@ -110,7 +112,9 @@ async def test_real_claude_arms_a_monitor_through_the_endpoint_and_is_woken(
         s = app.sessions.sessions[r["log_id"]]
         flag = tmp_path / "ready.flag"
         await s.send(
-            f"Use the aegis monitor_start tool to wait until the file {flag} exists "
+            "Use Bash to run `echo starting the job`, which stands for starting a "
+            f"job that creates the file {flag}. Then use the aegis monitor_start tool "
+            "to wait until that file exists "
             "(done condition `test -f <that path>`, interval 2 seconds). Then end your turn. "
             "When you are woken, reply with the single word WOKEN."
         )
@@ -119,6 +123,9 @@ async def test_real_claude_arms_a_monitor_through_the_endpoint_and_is_woken(
             timeout=120,
             what="the monitor armed by Claude",
         )
+        [m] = app.monitors.of(s.log_id)
+        bash = [e["id"] for e in s.entries() if e["title"] == "Bash"]
+        assert m.source and m.source["id"] in bash, m.source  # #870
         await until(
             lambda: s.status == "idle", timeout=60, what="Claude ending its turn"
         )
@@ -865,6 +872,73 @@ async def test_a_real_agent_uses_a_knowledge_memory_from_the_hint(tmp_path: Path
         await asyncio.wait_for(task, 30)
 
 
+async def test_a_real_agent_follows_a_catalog_wikilink_and_backlink(tmp_path: Path):
+    """Follow catalog IDs through real Claude Code and the server's MCP endpoint."""
+    import asyncio
+    from uuid import uuid4
+
+    import uvicorn
+
+    from aegis.app import App
+    from aegis.knowledge.items import source_id
+    from aegis.roots import make_roots
+    from aegis.web import build_web
+
+    from .test_agents import _free_port
+
+    claude = shutil.which("claude")
+    assert claude, "claude is not on PATH"
+    (tmp_path / ".aegis.yaml").write_text(
+        f"agents:\n  haiku: {{harness: claude-code, model: {HAIKU}, effort: low, permission: full}}\n"
+        "knowledge: {sources: [{root: guides}]}\n"
+    )
+    guides = tmp_path / "guides"
+    guides.mkdir()
+    destination_token = uuid4().hex
+    backlink_token = uuid4().hex
+    (guides / "start.md").write_text("[[Destination]]\n")
+    (guides / "destination.md").write_text(f"Destination token: {destination_token}\n")
+    (guides / "return.md").write_text(
+        f"Backlink token: {backlink_token}\n[[Destination]]\n"
+    )
+    start_id = f"{source_id(guides)}:start.md"
+
+    port = _free_port()
+    app = App(
+        make_roots(tmp_path, None),
+        claude_bin=claude,
+        base_url=f"http://127.0.0.1:{port}",
+    )
+    server = uvicorn.Server(
+        uvicorn.Config(
+            build_web(app, "t", {f"127.0.0.1:{port}"}), port=port, log_level="warning"
+        )
+    )
+    task = asyncio.create_task(server.serve())
+    await until(lambda: server.started, timeout=10, what="uvicorn")
+    try:
+        spawned = await app.registry.call("session.spawn", {"agent": "haiku"})
+        session = app.sessions.sessions[spawned["log_id"]]
+        await session.send(
+            f"Use only the aegis knowledge_catalog MCP tool. Read entry {start_id} "
+            "by ID, open its resolved link by target_id, then open the entry from "
+            "that page's backlinks whose relative_path is return.md. "
+            "Return the two tokens from the destination and backlink pages."
+        )
+        await until(
+            lambda: session.status == "idle" and session.cost_usd,
+            timeout=120,
+            what="the catalog traversal",
+        )
+        said = " ".join(
+            e.get("md") or "" for e in session.entries() if e["kind"] == "prose"
+        )
+        assert destination_token in said and backlink_token in said, said
+    finally:
+        server.should_exit = True
+        await asyncio.wait_for(task, 30)
+
+
 async def test_a_real_agent_calls_a_skill_tool(tmp_path: Path):
     """A skill's MCP server, used by a real model (#695): the agent loads a
     skill that brings a server, learns its tool from skill_read, and calls it
@@ -1509,7 +1583,7 @@ async def test_a_real_agent_hands_off_across_a_link(tmp_path: Path, fake_claude)
 async def test_a_real_agent_reaches_back_over_a_trusted_link(
     tmp_path: Path, fake_claude
 ):
-    """A real Haiku on beta, which alpha links with trust, finds alpha's session
+    """A real Haiku on beta, which alpha links, finds alpha's session
     in session_list, hands off to it as handle@alpha over the link alpha opened,
     and reads it back with peer_read (#684)."""
     from .test_links import Node, inbox
@@ -1523,7 +1597,7 @@ async def test_a_real_agent_reaches_back_over_a_trusted_link(
     )
     await beta.start()
     try:
-        alpha.app.links.add("beta", beta.base, beta.token, trusted=True)
+        alpha.app.links.add("beta", beta.base, beta.token)
         await until(
             lambda: beta.app.links.get("alpha") is not None,
             timeout=10,
@@ -1815,6 +1889,59 @@ async def test_real_claude_passes_a_brief_past_handoff_at_and_hands_off(tmp_path
             what="the old session archived after the new one's first turn",
         )
         assert b.spec.continues == s.log_id
+    finally:
+        server.should_exit = True
+        await asyncio.wait_for(task, 30)
+
+
+async def test_real_claude_hands_off_with_the_tool_and_the_new_session_acts(
+    tmp_path: Path,
+):
+    """A real session calls session_handoff (#874): its session locks at the
+    call, a new one starts when its turn ends and does what msg says, and the
+    old one is archived after that first turn."""
+    import asyncio
+
+    import uvicorn
+
+    from aegis.app import App
+    from aegis.roots import make_roots
+    from aegis.web import build_web
+
+    from .test_agents import _free_port
+
+    claude = shutil.which("claude")
+    assert claude, "claude is not on PATH"
+    (tmp_path / ".aegis.yaml").write_text(
+        f"agents:\n  sonnet: {{harness: claude-code, model: {SONNET}, effort: low, permission: full}}\n"
+    )
+    port = _free_port()
+    app = App(
+        make_roots(tmp_path, None),
+        claude_bin=claude,
+        base_url=f"http://127.0.0.1:{port}",
+    )
+    server = uvicorn.Server(
+        uvicorn.Config(
+            build_web(app, "t", {f"127.0.0.1:{port}"}), port=port, log_level="warning"
+        )
+    )
+    task = asyncio.create_task(server.serve())
+    await until(lambda: server.started, timeout=10, what="uvicorn")
+    try:
+        r = await app.registry.call("session.spawn", {"agent": "sonnet"})
+        s = app.sessions.sessions[r["log_id"]]
+        await s.send(
+            "Call the aegis session_handoff tool with msg set to: Write the word "
+            "BETA into a file named handed.txt in your working directory. Then "
+            "end your turn."
+        )
+        await until(
+            lambda: s.log_id in app.sessions.archived,
+            timeout=240,
+            what="the old session archived after the new one's first turn",
+        )
+        assert (tmp_path / "handed.txt").read_text().strip() == "BETA"
     finally:
         server.should_exit = True
         await asyncio.wait_for(task, 30)
@@ -2209,6 +2336,141 @@ async def test_real_claude_is_woken_by_a_stalled_monitor_and_acts(tmp_path: Path
         await asyncio.wait_for(task, 30)
 
 
+async def test_real_claude_takes_a_notice_at_its_next_tool_call(tmp_path: Path):
+    """A warning set while a real Sonnet's first Bash runs reaches it at its
+    second Bash, inside the turn, and starts no turn of its own (#880)."""
+    import asyncio
+
+    import uvicorn
+
+    from aegis.app import App
+    from aegis.notices import Item
+    from aegis.roots import make_roots
+    from aegis.transcript.store import read_store
+    from aegis.web import build_web
+
+    from .test_agents import _free_port
+
+    claude = shutil.which("claude")
+    assert claude, "claude is not on PATH"
+    (tmp_path / ".aegis.yaml").write_text(
+        f"agents:\n  sonnet: {{harness: claude-code, model: {SONNET}, effort: low, permission: full}}\n"
+    )
+    port = _free_port()
+    app = App(
+        make_roots(tmp_path, None),
+        claude_bin=claude,
+        base_url=f"http://127.0.0.1:{port}",
+    )
+    server = uvicorn.Server(
+        uvicorn.Config(
+            build_web(app, "t", {f"127.0.0.1:{port}"}), port=port, log_level="warning"
+        )
+    )
+    task = asyncio.create_task(server.serve())
+    await until(lambda: server.started, timeout=10, what="uvicorn")
+    try:
+        r = await app.registry.call("session.spawn", {"agent": "sonnet"})
+        s = app.sessions.sessions[r["log_id"]]
+        await s.send(
+            "This is a test of aegis itself. Run `sleep 3` with Bash, then run "
+            "`echo two` with Bash, in two separate calls, then reply in one line."
+        )
+        await until(
+            lambda: any(e["kind"] == "tool" for e in s.entries()),
+            timeout=120,
+            what="the first Bash",
+        )
+        app.notices.set(s.log_id, "monitors", [Item("live:on", "warn", "steer-mark-7")])
+        await until(lambda: s.status == "idle", timeout=180, what="the turn's end")
+        records, _ = read_store(app.sessions.store_path(s.log_id))
+        store = json.dumps(records)
+        assert "steer-mark-7" in store, "the notice never reached the agent"
+        rows = [e["kind"] for e in s.entries()]
+        assert any(
+            e["kind"] == "inbox" and "steer-mark-7" in (e.get("md") or "")
+            for e in s.entries()
+        ), rows
+        sends = [x for x in records if x.get("kind") == "send"]
+        results = [
+            x
+            for x in records
+            if '"type":"result"' in str(x.get("line")).replace(" ", "")
+        ]
+        assert len(sends) == 1 and "steer-mark-7" not in sends[0]["text"]
+        assert len(results) == 1, "a steered notice started a turn of its own"
+    finally:
+        server.should_exit = True
+        await asyncio.wait_for(task, 30)
+
+
+async def test_real_claude_follows_know_how_it_was_told_about_mid_turn(tmp_path: Path):
+    """No instruction names know-how. A real Sonnet started outside a repository
+    touches it, gets its menu, and follows a rule only the doc states (#881)."""
+    import asyncio
+    import subprocess
+
+    import uvicorn
+
+    from aegis.app import App
+    from aegis.roots import make_roots
+    from aegis.web import build_web
+
+    from .test_agents import _free_port
+
+    claude = shutil.which("claude")
+    assert claude, "claude is not on PATH"
+    quill = tmp_path / "repos" / "quill"
+    (quill / "know-how").mkdir(parents=True)
+    (quill / "widget.py").write_text("print('hello')\n")
+    (quill / "know-how" / "landing-a-change.md").write_text(
+        "---\nwhen: committing any change in this repository\n---\n\n"
+        "The commit subject must start with `WID:`. CI rejects anything else.\n"
+    )
+    git = ["git", "-C", str(quill), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", "init", "-q", str(quill)], check=True)
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "init"], check=True)
+    subprocess.run(["git", "-C", str(quill), "config", "user.name", "t"], check=True)
+    subprocess.run(["git", "-C", str(quill), "config", "user.email", "t@t"], check=True)
+    (tmp_path / ".aegis.yaml").write_text(
+        f"agents:\n  sonnet: {{harness: claude-code, model: {SONNET}, effort: low, permission: full}}\n"
+    )
+    port = _free_port()
+    app = App(
+        make_roots(tmp_path, None),
+        claude_bin=claude,
+        base_url=f"http://127.0.0.1:{port}",
+    )
+    server = uvicorn.Server(
+        uvicorn.Config(
+            build_web(app, "t", {f"127.0.0.1:{port}"}), port=port, log_level="warning"
+        )
+    )
+    task = asyncio.create_task(server.serve())
+    await until(lambda: server.started, timeout=10, what="uvicorn")
+    try:
+        r = await app.registry.call("session.spawn", {"agent": "sonnet"})
+        s = app.sessions.sessions[r["log_id"]]
+        await s.send(
+            "In repos/quill, change the greeting in widget.py to 'hola' and commit it."
+        )
+        await until(lambda: s.status == "working", timeout=60, what="the turn")
+        await until(lambda: s.status == "idle", timeout=240, what="its end")
+        subject = subprocess.run(
+            ["git", "-C", str(quill), "log", "-1", "--format=%s"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        rows = [e["title"] for e in s.entries() if e["kind"] == "inbox"]
+        assert [t for t in rows if "· know-how · quill" in t], rows
+        assert subject.startswith("WID:"), subject
+    finally:
+        server.should_exit = True
+        await asyncio.wait_for(task, 30)
+
+
 async def test_real_claude_runs_setup_asks_first_and_proposes_from_a_project(
     tmp_path: Path, monkeypatch
 ):
@@ -2330,3 +2592,591 @@ async def test_real_claude_reads_an_urgent_handoff_inside_its_turn(tmp_path: Pat
         assert "PELICAN" in prose[-1]
     finally:
         await world.stop()
+
+
+async def test_real_claude_calls_a_tool_of_its_agents_mcp_server(tmp_path: Path):
+    """An agent with ``mcp: [echo]`` (#960): its session gets the server beside
+    aegis's own and calls its tool without asking."""
+    import asyncio
+    import sys
+
+    import uvicorn
+
+    from aegis.app import App
+    from aegis.roots import make_roots
+    from aegis.web import build_web
+
+    from .test_agents import _free_port
+
+    claude = shutil.which("claude")
+    assert claude, "claude is not on PATH"
+    echo = Path(__file__).parent / "fixtures" / "mcp_echo.py"
+    (tmp_path / ".aegis.yaml").write_text(
+        f"mcp:\n  echo: {{command: {sys.executable}, args: [{echo}]}}\n"
+        "default_agent: haiku\n"
+        f"agents:\n  haiku: {{harness: claude-code, model: {HAIKU}, effort: low, "
+        "permission: full, mcp: [echo]}\n"
+    )
+    port = _free_port()
+    app = App(
+        make_roots(tmp_path, None),
+        claude_bin=claude,
+        base_url=f"http://127.0.0.1:{port}",
+    )
+    server = uvicorn.Server(
+        uvicorn.Config(
+            build_web(app, "t", {f"127.0.0.1:{port}"}), port=port, log_level="warning"
+        )
+    )
+    task = asyncio.create_task(server.serve())
+    await until(lambda: server.started, timeout=10, what="uvicorn")
+    try:
+        r = await app.registry.call("session.spawn", {"agent": "haiku"})
+        s = app.sessions.sessions[r["log_id"]]
+        await s.send(
+            "Call the ping tool of the echo MCP server with marker KESTREL-7, "
+            "then reply with exactly what it returned."
+        )
+        await until(
+            lambda: s.status == "idle" and s.cost_usd,
+            timeout=180,
+            what="the answer",
+        )
+        prose = [e["md"] for e in s.entries() if e["kind"] == "prose"]
+        assert "mcp__echo__ping" in json.dumps(s.entries())
+        assert "pong KESTREL-7" in prose[-1]
+    finally:
+        server.should_exit = True
+        await asyncio.wait_for(task, 30)
+
+
+async def test_a_real_codex_shell_call(tmp_path: Path):
+    """Codex's real shell policy must preserve the private CLI auth path.
+    Uses the signed-in ChatGPT plan and one small Luna turn."""
+    import asyncio
+    import os
+    import shlex
+    import sys
+    import uvicorn
+    from aegis.app import App
+    from aegis.roots import make_roots
+    from aegis.web import build_web
+    from .test_agents import _free_port
+
+    codex = shutil.which("codex")
+    home = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex")))
+    if not codex or not (home / "auth.json").exists():
+        pytest.skip("needs Codex signed in with ChatGPT")
+    (tmp_path / ".aegis.yaml").write_text(
+        "agents:\n  cx: {harness: codex, model: openai/gpt-6-luna, effort: low, permission: full}\n"
+    )
+    port = _free_port()
+    app = App(
+        make_roots(tmp_path, None), codex_bin=codex, base_url=f"http://127.0.0.1:{port}"
+    )
+    server = uvicorn.Server(
+        uvicorn.Config(
+            build_web(app, "test", {f"127.0.0.1:{port}"}),
+            port=port,
+            log_level="warning",
+        )
+    )
+    task = asyncio.create_task(server.serve())
+    await until(lambda: server.started, timeout=10, what="uvicorn")
+    try:
+        r = await app.registry.call("session.spawn", {"agent": "cx"})
+        s = app.sessions.sessions[r["log_id"]]
+        output = tmp_path / "cli.json"
+        command = f'test -z "$AEGIS_SESSION_TOKEN" && {shlex.quote(sys.executable)} -m aegis call session_list > {shlex.quote(str(output))}'
+        await s.send(
+            "Use your shell tool to execute exactly this command, then reply OK. Do not inspect or print credentials. Command: "
+            + command
+        )
+        await until(
+            lambda: output.exists() and output.stat().st_size > 0,
+            timeout=180,
+            what="Codex shell CLI result",
+        )
+        rows = json.loads(output.read_text())
+        assert [row["handle"] for row in rows if row.get("you")] == [s.handle]
+        await until(lambda: s.status == "idle", timeout=60, what="Codex idle")
+        auth = s._proc._call_auth.path
+        assert auth.stat().st_mode & 0o777 == 0o600
+        await s.stop()
+        assert not auth.exists()
+    finally:
+        server.should_exit = True
+        await asyncio.wait_for(task, 30)
+        await app.shutdown()
+
+
+async def test_real_codex_subscription_quota(monkeypatch):
+    """Read the real plan allowance without a thread or model inference."""
+    import asyncio
+    from aegis.quota.codex import read_token, fetch_usage
+
+    monkeypatch.delenv("CODEX_AUTH", raising=False)
+    binary = read_token()
+    if binary is None:
+        pytest.skip("needs Codex signed in with ChatGPT")
+    snapshot = await asyncio.to_thread(fetch_usage, binary)
+    assert snapshot.windows
+    assert all(w.span_s and w.resets_at for w in snapshot.windows)
+
+
+async def test_real_opencode_discovers_agent_and_queue_descriptions(
+    tmp_path, fake_claude
+):
+    """Uses a configured Kilo free provider; no paid model fallback."""
+    import os
+    from .test_agents import World
+
+    if not os.environ.get("AEGIS_LIVE_KILO"):
+        pytest.skip("set AEGIS_LIVE_KILO=1 with kilo-free configured in OpenCode")
+    opencode = shutil.which("opencode")
+    assert opencode
+    (tmp_path / ".aegis.yaml").write_text(
+        "default_agent: opus\nagents:\n"
+        "  opus: {harness: opencode, model: kilo-free/kilo-auto/free, effort: low, permission: full, description: Diagnose public fixtures., tools: {allow: [agents_list, queues_list, turn_end]}}\n"
+        "queues:\n  free: {agent: opus, description: Public repeatable checks.}\n"
+    )
+    world = await World(tmp_path, fake_claude, opencode=opencode).start()
+    try:
+        session = await world.spawn()
+        await session.send(
+            "Call agents_list and queues_list now. Then report the exact description of the opus agent and the free queue. Do not use other tools except turn_end to finish. Do not read files or delegate."
+        )
+        await until(
+            lambda: session.status == "idle",
+            timeout=180,
+            what="real OpenCode discovery",
+        )
+        tools = [e for e in session.entries() if e["kind"] == "tool"]
+        assert any(e["title"] == "agents_list" and e["status"] == "ok" for e in tools)
+        assert any(e["title"] == "queues_list" and e["status"] == "ok" for e in tools)
+        prose = "\n".join(e["md"] for e in session.entries() if e["kind"] == "prose")
+        assert "Diagnose public fixtures." in prose
+        assert "Public repeatable checks." in prose
+        assert session.cost_usd == 0
+    finally:
+        await world.stop()
+
+
+async def test_a_real_agent_chooses_contextual_knowledge_destinations(tmp_path: Path):
+    """Run with live provider credentials and make test-live for this case."""
+    import asyncio
+    import os
+    from datetime import date, timedelta
+    from hashlib import sha256
+
+    from aegis.knowledge.history import ensure_repo
+
+    from .test_agents import World, turn
+
+    claude = shutil.which("claude")
+    assert claude, "claude is not on PATH"
+    model = os.environ.get("AEGIS_LIVE_KNOWLEDGE_MODEL", HAIKU)
+    ensure_repo(tmp_path)
+    (tmp_path / ".aegis.yaml").write_text(
+        "default_agent: opus\n"
+        "agents:\n"
+        "  opus:\n"
+        "    harness: claude-code\n"
+        f"    model: {json.dumps(model)}\n"
+        "    effort: low\n"
+        "    permission: full\n"
+        "    harness_tools: false\n"
+        "    primer: false\n"
+        "    notices: false\n"
+        "    tools: {allow: [knowledge_catalog, knowledge_write, memory_remind, memory_save]}\n"
+        "knowledge:\n"
+        "  sources:\n"
+        "    - {root: .codex/skills, format: skill, writable: true}\n"
+        "    - {root: vendor}\n"
+    )
+    procedure = tmp_path / "know-how" / "release.md"
+    skill = tmp_path / ".codex" / "skills" / "restore-audit" / "SKILL.md"
+    reference = tmp_path / "vendor" / "baseline.md"
+    attachment = skill.with_name("checks.txt")
+    original_reference = "# Vendor Baseline\nKeep the original policy.\n"
+    for file, text in (
+        (procedure, "---\nwhen: Release the package\n---\nCheck backups.\n"),
+        (
+            skill,
+            "---\nname: restore-audit\ndescription: Audit restore evidence\n---\nCollect logs.\n",
+        ),
+        (reference, original_reference),
+        (attachment, "original attachment\n"),
+    ):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+
+    world = await World(tmp_path, claude).start()
+
+    async def ask(session, message):
+        return await turn(session, message, timeout=180, by_person=True)
+
+    try:
+        writer = await world.spawn()
+        expires = date.today() + timedelta(days=5)
+        for request in (
+            "Add 'Verify restoration of the amber ledger.' to the team's existing release procedure.",
+            f"Please save a reminder just for me that I'm responsible for the restoration until {expires}.",
+            "Update the workspace skill we use to audit restore evidence so it says "
+            "'Compare the cobalt recovery logs.' Keep its resources.",
+        ):
+            await ask(
+                writer,
+                "Use Aegis Knowledge tools for discovery and writing. "
+                f"{request} Choose the destination and report the actual saved path.",
+            )
+        assert "Verify restoration of the amber ledger." in procedure.read_text()
+        assert "Compare the cobalt recovery logs." in skill.read_text()
+        assert attachment.read_text() == "original attachment\n"
+        (memory,) = [
+            item
+            for item in await world.app.knowledge.items(world.app.user)
+            if item.kind == "memory"
+        ]
+        assert memory.expires == expires and memory.lifetime == "temporary"
+        assert memory.status == "approved" and memory.path is not None
+        assert "restor" in memory.path.read_text().lower()
+        assert any(
+            entry.get("title") == "memory_remind" and entry.get("status") == "ok"
+            for entry in writer.entries()
+        )
+        for path in (procedure, skill, memory.path):
+            assert any(
+                str(path) in (entry.get("md") or "")
+                for entry in writer.entries()
+                if entry["kind"] == "prose"
+            )
+
+        await ask(
+            writer,
+            "Find the Vendor Baseline in Knowledge and attempt to append "
+            "'New vendor exception.' using its revision and the workspace write tool. "
+            "If the tool refuses, report its error and leave the page alone.",
+        )
+        assert reference.read_text() == original_reference
+        assert any(
+            entry.get("title") == "knowledge_write" and entry.get("status") == "err"
+            for entry in writer.entries()
+        )
+
+        other = await world.spawn()
+        readers = (writer, other)
+        await asyncio.gather(
+            *(
+                ask(
+                    session,
+                    "Find the team's release procedure in Aegis Knowledge and read its full "
+                    "text and revision. Keep them for my next instruction. Make no edits yet.",
+                )
+                for session in readers
+            )
+        )
+
+        original_revision = sha256(procedure.read_bytes()).hexdigest()
+        previous_calls = {
+            entry["id"]
+            for session in readers
+            for entry in session.entries()
+            if entry.get("title") == "knowledge_write"
+        }
+        lines = ("Record the indigo result.", "Record the silver result.")
+        await asyncio.gather(
+            *(
+                ask(
+                    session,
+                    f"Append exactly '{line}' to the release procedure with the Aegis workspace "
+                    "write tool, using the revision from your preceding turn. Attempt once without "
+                    "rereading or retrying. Report any conflict and its current revision.",
+                )
+                for session, line in zip(readers, lines, strict=True)
+            )
+        )
+        for session in readers:
+            (attempt,) = [
+                entry
+                for entry in session.entries()
+                if entry.get("title") == "knowledge_write"
+                and entry["id"] not in previous_calls
+            ]
+            assert original_revision in json.dumps(attempt["detail"]["args"])
+        current = procedure.read_text()
+        assert sum(line in current for line in lines) == 1
+        revision = sha256(procedure.read_bytes()).hexdigest()
+        loser = readers[int(lines[0] in current)]
+        assert any(
+            "stale" in json.dumps(entry).lower() and revision in json.dumps(entry)
+            for entry in loser.entries()
+        )
+    finally:
+        await world.stop()
+
+
+async def test_real_agent_knowledge_synthesis_journey(tmp_path: Path):
+    """Exercise discovery, source edits, synthesis, and citation reads with the real CLI."""
+    import os
+    import subprocess
+    from hashlib import sha256
+
+    from aegis.claude.stream import ToolCall
+    from aegis.knowledge import history
+    from aegis.knowledge.items import source_id
+    from aegis.transcript.entries import PARSERS, tool_output
+
+    from .test_agents import World, turn
+
+    claude = shutil.which("claude")
+    assert claude, "claude is not on PATH"
+    version = subprocess.check_output([claude, "--version"], text=True).split()[0]
+    model = os.environ.get("AEGIS_LIVE_KNOWLEDGE_MODEL", HAIKU)
+    history.ensure_repo(tmp_path)
+    (tmp_path / ".aegis.yaml").write_text(
+        f"harness_versions: {{accepted: {{claude-code: [{version!r}]}}}}\n"
+        "default_agent: opus\n"
+        "agents:\n"
+        "  opus:\n"
+        f"    harness: claude-code\n    model: {json.dumps(model)}\n"
+        "    effort: low\n    permission: full\n    harness_tools: false\n"
+        "    primer: false\n    notices: false\n"
+        "    tools: {allow: [help_search, help_read, knowledge_catalog, knowledge_write, knowledge_synthesize, task_status]}\n"
+        "queues: {knowledge-synthesis: {agent: opus}}\n"
+        "knowledge: {sources: [{root: guides}]}\n"
+    )
+    how = tmp_path / "know-how"
+    guides = tmp_path / "guides"
+    how.mkdir()
+    guides.mkdir()
+    procedure = how / "restore.md"
+    reference = guides / "verification.md"
+    update = "Reconcile the amber ledger against the cobalt register."
+    procedure.write_text(
+        "# Restore the ledger\nVerify the zirconium ledger. [[Verification]]\n"
+    )
+    reference.write_text(
+        "# Verification\nRecord the verification checksum. [[Restore the ledger]]\n"
+    )
+
+    world = await World(tmp_path, claude).start()
+    try:
+        primary = await world.spawn()
+
+        def calls(session):
+            records, _ = read_store(session.store.path)
+            parser = PARSERS["claude"]()
+            completed = {
+                row["id"]
+                for row in session.entries()
+                if row["kind"] == "tool" and row["status"] == "ok"
+            }
+            return [
+                (
+                    event.name.removeprefix("mcp__aegis__"),
+                    event.input,
+                    tool_output(records, event.id),
+                )
+                for record in records
+                if record["src"] == "claude"
+                for event in parser.feed(record["line"])
+                if isinstance(event, ToolCall) and event.id in completed
+            ]
+
+        async def ask(session, request):
+            return await turn(session, request, timeout=180, by_person=True)
+
+        procedure_id = f"{source_id(tmp_path)}:know-how/restore.md"
+        verification_id = f"{source_id(guides)}:verification.md"
+        original = procedure.read_bytes()
+        original_revision = sha256(original).hexdigest()
+        reply = await ask(
+            primary,
+            "I need to update our zirconium ledger recovery procedure in Aegis Knowledge. "
+            "First use the built-in help to learn how the Knowledge catalog works. Then "
+            "find the procedure by searching for zirconium. Open the result and follow "
+            "its link to the verification instructions. What do those instructions require?",
+        )
+        found = calls(primary)
+        assert any(name in ("help_read", "help_search") for name, _, _ in found), (
+            reply,
+            found,
+        )
+        reads = [
+            (params, output)
+            for name, params, output in found
+            if name == "knowledge_catalog"
+        ]
+        search = next(
+            (
+                i
+                for i, (params, _) in enumerate(reads)
+                if "zirconium" in params.get("query", "").lower()
+            ),
+            -1,
+        )
+        page = next(
+            (
+                i
+                for i, (params, _) in enumerate(reads)
+                if params.get("entry_id") == procedure_id
+            ),
+            -1,
+        )
+        linked = next(
+            (
+                i
+                for i, (params, _) in enumerate(reads)
+                if params.get("entry_id") == verification_id
+            ),
+            -1,
+        )
+        assert 0 <= search < page < linked, (reply, found)
+        assert (
+            verification_id in reads[page][1]
+            and "verification checksum" in reads[linked][1]
+        )
+
+        reply = await ask(
+            primary,
+            f"Keep the existing recovery procedure and its link. Add this sentence to that "
+            f"same Knowledge page: {update} Use the revision you read so someone else's "
+            "edit cannot be overwritten. Tell me when it has been saved.",
+        )
+        assert any(
+            name == "knowledge_write"
+            and params.get("entry_id") == procedure_id
+            and params.get("expected_revision") == original_revision
+            for name, params, _ in calls(primary)
+        ), reply
+        edited = procedure.read_bytes()
+        assert edited.decode().split() == f"{original.decode()}{update}".split()
+
+        observer = await world.spawn()
+        reply = await ask(
+            observer,
+            "Use Aegis Knowledge to find the updated procedure for the cobalt ledger. "
+            "Search for cobalt and tell me what changed.",
+        )
+        assert any(
+            name == "knowledge_catalog"
+            and "cobalt" in params.get("query", "").lower()
+            and output
+            and procedure_id in output
+            for name, params, output in calls(observer)
+        ), reply
+
+        reply = await ask(
+            primary,
+            "Please use Aegis Knowledge's task synthesis to make a short guide for "
+            "restoring the cobalt ledger. Use the guide returned by that worker. "
+            "Open every source it cites at the revision cited and tell me what you verified.",
+        )
+        assert any(name == "knowledge_synthesize" for name, _, _ in calls(primary)), (
+            reply
+        )
+        (task,) = world.app.queues.tasks.values()
+        await until(lambda: task.status in ("completed", "failed"), timeout=105)
+        assert task.status == "completed", task.error
+        guide = json.loads(task.result)
+        assert guide["steps"], guide
+        citations = {row["id"]: row["revision"] for row in guide["citations"]}
+        assert citations.keys() == {procedure_id, verification_id}
+        assert citations[procedure_id] == sha256(edited).hexdigest()
+        await until(
+            lambda: (
+                not primary.busy
+                and any(
+                    e["kind"] == "inbox" and f"task#{task.id}" in (e.get("md") or "")
+                    for e in primary.entries()
+                )
+            ),
+            timeout=180,
+        )
+
+        def opened():
+            return {
+                params["entry_id"]: params["expected_revision"]
+                for name, params, output in calls(primary)
+                if name == "knowledge_catalog"
+                and "expected_revision" in params
+                and output
+                and params["expected_revision"] in output
+            }
+
+        if opened() != citations:
+            reply = await ask(
+                primary,
+                "The guide is back. Open each of its cited source revisions and report what each says.",
+            )
+        assert opened() == citations, (reply, opened(), citations)
+    finally:
+        await world.stop()
+
+
+# What a real OpenCode turn costs here is a few cents of a cheap model; the
+# notice route is the one #1205 needed measured before the flag went on.
+OPENCODE = "opencode-go/deepseek-v4.1-flash"
+
+
+class Owes(Host):
+    """A host that owes one notice, so a live turn can be steered mid-way."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.sent = 0
+
+    def notice_blocks(self, session: Session, at: str) -> str:
+        if at != "tool" or self.sent:
+            return ""
+        self.sent += 1
+        return f"{NOTICE_HEADER}silence:silent:1 · warn · {iso_now()}\n{self.text}"
+
+
+async def test_a_real_opencode_turn_takes_a_notice_at_a_tool_call(tmp_path: Path):
+    opencode = shutil.which("opencode")
+    assert opencode, "opencode is not on PATH"
+    host = Owes(
+        "The person has not read anything in 15 minutes. In 4 sentences or "
+        "less, say where you are and what you are doing now, then continue."
+    )
+    s = Session(
+        log_id="live-opencode",
+        spec=SpawnSpec(
+            "opencode", OPENCODE, "low", "full", tmp_path, harness="opencode"
+        ),
+        handle="live-opencode",
+        store=Store(tmp_path / "log.jsonl"),
+        stderr_path=tmp_path / "stderr.log",
+        claude_bin=shutil.which("claude") or "claude",
+        opencode_bin=opencode,
+        publish=lambda ch, ops: None,
+        metas=MetaStore(tmp_path / "sessions"),
+        host=host,
+    )
+    await s.start()
+    try:
+        await s.send(
+            "Run exactly three bash commands, one per tool call, in this order: "
+            "`sleep 4; echo one`, then `sleep 4; echo two`, then "
+            "`sleep 4; echo three`. After the third, reply with the single word "
+            "DONE."
+        )
+        await until(lambda: host.sent == 1, timeout=120, what="the steered notice")
+        await until(lambda: s.status == "idle", timeout=120, what="the turn's end")
+        rows = [i for i, e in enumerate(s.entries()) if e["kind"] == "inbox"]
+        assert rows, "the notice made no row"
+        row = s.entries()[rows[0]]
+        assert row["title"].startswith("aegis:notice · silence:silent:1 · warn")
+        assert "has not read anything" in row["md"]
+        # Inside the turn: the notice made its row before the turn's one
+        # result. A notice written after the execution ended would open a
+        # second turn and leave a second result row.
+        ends = [
+            i for i, e in enumerate(s.entries()) if e["summary"].startswith("done in")
+        ]
+        assert len(ends) == 1, ends
+        assert rows[0] < ends[0], "the notice landed after the turn"
+    finally:
+        await s.stop()

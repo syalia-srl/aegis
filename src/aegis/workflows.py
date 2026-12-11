@@ -41,10 +41,11 @@ import secrets
 import signal
 import time
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from . import file_lock_trace, file_locks
 from . import layout as canvas
 from . import launch, refs, restarts
 from .agents import PERMISSION_ORDER, resolve
@@ -145,7 +146,7 @@ async def run_sh(
     env: dict[str, str] | None = None,
     seen: dict | None = None,
     *,
-    user: str | None,
+    trace: file_lock_trace.Trace | None = None,
 ) -> tuple[int, str, str]:
     """An sh node's command under bash, with ``env`` (its values, see
     shell_command) added to the server's, in its own process group, so a
@@ -154,13 +155,13 @@ async def run_sh(
     soon as the group is empty. The SIGKILL goes even when bash has
     exited, since a member may ignore SIGTERM and outlive it."""
     proc = await launch.child(
-        ["bash", "-c", cmd],
+        trace.command if trace else ["bash", "-c", cmd],
         cwd=cwd,
         env={**os.environ, **(env or {})},
         stdout=launch.PIPE,
         stderr=launch.PIPE,
         new_session=True,
-        user=user,
+        via=launch.resolve_via(),
     )
     on_pid(proc.pid)
     try:
@@ -169,26 +170,25 @@ async def run_sh(
         )
         await proc.wait()
     except asyncio.CancelledError:
-        await _signal_group(proc.pid, signal.SIGTERM, user)
+        await _signal_group(proc.pid, signal.SIGTERM)
         end = time.monotonic() + 2
         while time.monotonic() < end and restarts.group_alive(proc.pid):
             await asyncio.sleep(0.05)
-        await _signal_group(proc.pid, signal.SIGKILL, user)
+        await _signal_group(proc.pid, signal.SIGKILL)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(asyncio.shield(proc.wait()), 2)
         raise
     return proc.returncode or 0, out, err
 
 
-async def _signal_group(pgid: int, sig: signal.Signals, user: str | None) -> None:
+async def _signal_group(pgid: int, sig: signal.Signals) -> None:
     try:
-        await launch.signal_process_async(pgid, sig, user=user, group=True)
+        await launch.signal_process_async(pgid, sig, group=True)
     except OSError as e:
         log.warning(
-            "workflow: could not send %s to group %s as %s: %s",
+            "workflow: could not send %s to group %s: %s",
             sig.name,
             pgid,
-            user,
             e,
         )
 
@@ -379,7 +379,7 @@ class Workflows:
                 # any pass, so a cut sh is never still running (spec §05).
                 for n in st.nodes.values():
                     if n.status == "running" and n.pid:
-                        restarts.end_group(n.pid, n.pstart, user=self.linux_user(st))
+                        restarts.end_group(n.pid, n.pstart)
                 try:
                     wf, errors = parse(st.text, self._agents())
                 except Exception as e:  # one run's text never stops the boot
@@ -538,22 +538,6 @@ class Workflows:
             lid = nxt if nxt != "starting" else None
         return last
 
-    def linux_user(self, st: RunState) -> str | None:
-        """The Linux user whose process group a persisted run may still own."""
-        lid, user, seen = st.owner, None, set()
-        while lid and lid not in seen:
-            seen.add(lid)
-            s = self._reg.sessions.get(lid)
-            if s is not None:
-                user, nxt = s.spec.linux_user, s.continued_by
-            else:
-                meta = self._reg.archived.get(lid)
-                if meta is None:
-                    break
-                user, nxt = meta.get("linux_user"), meta.get("continued_by")
-            lid = nxt if nxt != "starting" else None
-        return user
-
     def owns(self, log_id: str | None, st: RunState) -> bool:
         o = self.owner(st)
         return log_id == (o.log_id if o is not None else st.owner)
@@ -614,7 +598,15 @@ class Workflows:
         if detail:
             out["tree"] = self._rows(st, wf) if wf else []
             out["story"] = st.story
+            recaps = getattr(self._app, "workflow_recaps", None)
+            if recaps is not None:
+                out["recap"] = recaps.state(run, out)
         return out
+
+    def republish(self, run: str) -> None:
+        """Send one run's wire again at the next flush: its recap changed."""
+        if run in self.runs:
+            self._publish(run)
 
     def taken(self, run: str, to: str | None) -> dict:
         """The short reply to an answer or a stop: the run's status, the
@@ -1587,11 +1579,30 @@ class Workflows:
         if wf_ref.get("probe") == "judge":
             j = n.judges.get(wf_ref.get("round", ""), {}) if n is not None else {}
             if j.get("log_id") == s.log_id and "pass" not in j:
-                why = f"its judge's session exited with code {code}"
-                self._fail(st, wf_ref["node"], why)
+                why = (
+                    s.turn_failed
+                    if s.pin_limit
+                    else f"its judge's session exited with code {code}"
+                )
+                self._fail(
+                    st,
+                    wf_ref["node"],
+                    why or "its judge stopped",
+                    retry=not s.pin_limit,
+                    retry_model=s.spec.model if s.quota_blocked else None,
+                )
             return
         if n is not None and n.status == "running" and n.log_id == s.log_id:
-            self._fail(st, wf_ref["node"], f"its session exited with code {code}")
+            why = (
+                s.turn_failed if s.pin_limit else f"its session exited with code {code}"
+            )
+            self._fail(
+                st,
+                wf_ref["node"],
+                why or "its session stopped",
+                retry=not s.pin_limit,
+                retry_model=s.spec.model if s.quota_blocked else None,
+            )
 
     # -- the pass ---------------------------------------------------------------
     async def step(self) -> None:
@@ -2074,7 +2085,12 @@ class Workflows:
         if got == "done":
             self._log(st.run, {"ev": "node_done", "node": inst})
         elif got == "failed":
-            self._fail(st, inst, "its turn ended twice with no workflow_result")
+            self._fail(
+                st,
+                inst,
+                "its turn ended twice with no workflow_result",
+                retry_model=s.spec.model if s.quota_blocked else None,
+            )
         return got
 
     def _keep(self, st: RunState, wf: Workflow, node: Node, prefix: str) -> bool:
@@ -2082,7 +2098,7 @@ class Workflows:
         run in it. _close_spent closes it once none may."""
         owner = wf.by_key[wf.session_of.get(node.key, node.key)]
         return any(
-            self._may_run(st, wf, owner, wf.by_key[k], prefix, node)
+            self._may_run(st, wf, owner, wf.by_key[k], prefix)
             for k in wf.users.get(owner.key, [])
         )
 
@@ -2151,7 +2167,10 @@ class Workflows:
         if s is None:
             self._fail(st, inst, "the session it continues is gone", say, retry=False)
             return "failed"
-        if not self._reg.finished(s):
+        if not self._reg.finished(s) or self._reg.refuse_hold(s) is not None:
+            # Still in a turn, or its quota guard refuses a turn nobody
+            # started by hand (guards.py): it waits, as a spawn the gate
+            # holds does, for the gate's next change.
             self._queuing.add(inst)
             return "queued"
         try:
@@ -2267,6 +2286,101 @@ class Workflows:
             return "failed"
         return "running"
 
+    async def _owned_shell(
+        self, st: RunState, inst: str, cmd: str, cwd: str, pid, env, seen=None
+    ) -> tuple[int, str, str]:
+        root = Path(cwd).resolve()
+        if st.pin_strikes >= 3:
+            raise OpError(
+                "lock_strike_limit", "Workflow reached three file lock strikes."
+            )
+        if not file_locks.has_pins(root):
+            code, out, err = await run_sh(cmd, cwd, pid, env, seen)
+        else:
+            admission = asyncio.create_task(
+                asyncio.to_thread(file_locks.admit, root, controlled=True)
+            )
+            try:
+                admitted = await asyncio.shield(admission)
+            except asyncio.CancelledError:
+                # The worker thread cannot be cancelled while acquiring its claim.
+                if not admission.done():
+                    with contextlib.suppress(OSError, OpError):
+                        await asyncio.to_thread(file_locks.release, await admission)
+                elif not admission.cancelled() and admission.exception() is None:
+                    await asyncio.to_thread(file_locks.release, admission.result())
+                raise
+            interrupted = False
+            code, out, err = 0, "", ""
+            try:
+                if admitted.conflicts:
+                    raise OpError(
+                        "lock_conflict",
+                        f"Existing file lock conflict: {', '.join(admitted.conflicts)}",
+                    )
+                try:
+                    tracer = (
+                        await asyncio.to_thread(file_lock_trace.executable)
+                        if admitted.members
+                        else None
+                    )
+                    with file_lock_trace.command(
+                        ["bash", "-c", cmd], admitted.members, tracer
+                    ) as trace:
+                        try:
+                            code, out, err = await run_sh(
+                                cmd, cwd, pid, env, seen, trace=trace
+                            )
+                        except asyncio.CancelledError:
+                            interrupted = True
+                        writes = await asyncio.to_thread(trace.writes) if trace else []
+                        if writes:
+                            writes = await asyncio.to_thread(
+                                file_locks.active_writes, admitted, writes
+                            )
+                finally:
+                    after = await asyncio.to_thread(file_locks.reconcile, admitted)
+            finally:
+                await asyncio.to_thread(file_locks.release, admitted)
+            if after or writes:
+                status = f"Shell exited {code}. " if code else ""
+                detail = []
+                if after:
+                    observed = ", ".join(after) + ". Writer unknown"
+                    detail.append(observed)
+                    if st.status == "running":
+                        self.note(st.run, observed)
+                if writes:
+                    detail.append(f"Workflow command wrote {', '.join(writes)}")
+                    if st.pin_strikes < 3 and st.status == "running":
+                        self._log(
+                            st.run, {"ev": "pin_strike", "node": inst, "paths": writes}
+                        )
+                        if st.pin_strikes == 3:
+                            await asyncio.shield(
+                                self._end(
+                                    st,
+                                    "failed",
+                                    f"Third file lock strike at {inst}. {detail[-1]}.",
+                                )
+                            )
+                        else:
+                            await self._tell_owner(
+                                st,
+                                "file lock notice",
+                                f"File lock strike {st.pin_strikes}/3 at {inst}. {detail[-1]}.",
+                            )
+                    detail.append(f"Strike {st.pin_strikes}/3")
+                if interrupted:
+                    raise asyncio.CancelledError
+                raise OpError(
+                    "lock_write" if writes else "lock_conflict",
+                    f"{status}File lock conflict: {'. '.join(detail)}",
+                )
+            if interrupted:
+                raise asyncio.CancelledError
+        return code, out, err
+
     async def _run_sh(
         self,
         st: RunState,
@@ -2289,9 +2403,14 @@ class Workflows:
             if progress:
                 watch = asyncio.create_task(self._watch_progress(st, inst, *progress))
             seen = self._seen_out[(st.run, inst)] = {}
-            code, out, err = await run_sh(
-                cmd, self._cwd(st), pid, env, seen, user=self._user(st)
+            code, out, err = await self._owned_shell(
+                st, inst, cmd, self._cwd(st), pid, env, seen
             )
+        except OpError as e:
+            if st.status == "running":
+                self._fail(st, inst, str(e), retry=e.code == "lock_write")
+                self.changed()
+            return
         except ValueError:  # a NUL byte, from a value: every attempt would
             # fail the same way, so it fails once, never retried (below)
             code, out, err = None, "", NUL
@@ -2441,28 +2560,19 @@ class Workflows:
             return "running"
         return await self._check_judge(st, wf, node, prefix)  # task 7
 
-    def _user(self, st: RunState) -> str | None:
-        """The Linux user the run's commands run as: its owner's (users.py).
-        Raises PermissionError, which fails the step, rather than run as the
-        server when the owner is gone or has no user in multi-user mode."""
-        owner = self.owner(st)
-        if owner is None:
-            if self._reg.multi_user:
-                raise PermissionError("the workflow's owner is gone")
-            return None
-        return self._reg.user_for(owner.spec)
-
     async def _probe_sh(
-        self, cmd: str, cwd: str, env: dict[str, str], st: RunState
+        self, cmd: str, cwd: str, env: dict[str, str], st: RunState, inst: str
     ) -> tuple[int | None, str, str]:
         """An sh probe's exit code, stdout and stderr, run as an sh node is
         (its own process group, ended when its task is cancelled); the code
         is None when bash did not start or the probe ran too long."""
         try:
             return await asyncio.wait_for(
-                run_sh(cmd, cwd, lambda _: None, env, user=self._user(st)),
+                self._owned_shell(st, inst, cmd, cwd, lambda _: None, env),
                 CONDITION_LIMIT_S,
             )
+        except OpError as e:
+            return None, "", str(e)
         except TimeoutError:
             return None, "", f"took over {CONDITION_LIMIT_S:g}s"
         except OSError as e:
@@ -2479,7 +2589,7 @@ class Workflows:
     ) -> None:
         try:
             while True:
-                rc, out, err = await self._probe_sh(cmd, self._cwd(st), env, st)
+                rc, out, err = await self._probe_sh(cmd, self._cwd(st), env, st, inst)
                 self._readings[(st.run, inst)] = (
                     f"exit {rc if rc is not None else '?'} at {time.strftime('%H:%M')}"
                 )
@@ -2515,7 +2625,7 @@ class Workflows:
         """Run a progress command once and keep its number for the card. A
         reading that is no number keeps the last one: progress is for the
         person, and never fails the step (spec 2026-10-23, #682)."""
-        rc, out, _ = await self._probe_sh(cmd, self._cwd(st), env, st)
+        rc, out, _ = await self._probe_sh(cmd, self._cwd(st), env, st, inst)
         value = _percent(out) if rc == 0 else None
         if value is not None and value != self._percent.get((st.run, inst)):
             self._percent[(st.run, inst)] = value
@@ -2578,7 +2688,9 @@ class Workflows:
                 self._fail(st, inst, f"a reference has no value: {e}", retry=False)
                 return "failed"
             say = self._say(st, wf, node, prefix)
-            s = await self._spawn_node(st, wf, j["agent"], tag, f"Judge: {say}")
+            s = await self._spawn_node(
+                st, wf, j["agent"], tag, f"Judge: {say}", pin=n.retry_model
+            )
             if s is None:
                 self._queuing.add(inst)
                 return "queued"
@@ -2619,7 +2731,12 @@ class Workflows:
         if got == "done":
             return rec
         if got == "failed":
-            self._fail(st, inst, "its judge's turn ended twice with no verdict")
+            self._fail(
+                st,
+                inst,
+                "its judge's turn ended twice with no verdict",
+                retry_model=s.spec.model if s.quota_blocked else None,
+            )
         return got
 
     async def _probe(
@@ -2666,7 +2783,7 @@ class Workflows:
         self, st: RunState, inst: str, rnd: str, cmd: str, env: dict[str, str]
     ) -> None:
         try:
-            rc, out, err = await self._probe_sh(cmd, self._cwd(st), env, st)
+            rc, out, err = await self._probe_sh(cmd, self._cwd(st), env, st, inst)
             self._readings[(st.run, inst)] = (
                 f"exit {rc if rc is not None else '?'} at {time.strftime('%H:%M')}"
             )
@@ -2834,10 +2951,13 @@ class Workflows:
         tag: dict,
         title: str,
         cwd: str | None = None,
+        pin: str | None = None,
     ) -> Session | None:
         """The quiet session an agent node or a judge runs in, spawned with
         the main agent as its parent; None while the pool, the run's limits
-        or the quota gate have no room for it (the caller queues)."""
+        or the quota gate have no room for it (the caller queues). ``pin``
+        forces the model a quota-bound retry must stay on: the same task keeps
+        the same quota (SCOPE-2) instead of the cascade's next model."""
         owner = self.owner(st)
         assert owner is not None  # the caller failed the node already
         # An earlier attempt's session is archived when the next one spawns,
@@ -2865,7 +2985,12 @@ class Workflows:
             self._app._resolve_cwd(cwd, owner.spec.cwd),
             spawned_by=owner.log_id,
             owner=owner.spec.owner,
+            within=owner.spec.scope,
         )
+        if pin:
+            # One model, this one: start_spec's pick then holds while it cools
+            # instead of falling to a model that draws on another quota.
+            spec = replace(spec, model=pin, cascade=(pin,))
         spec, g = self._app.start_spec(spec)
         if not g.may_start:
             return (
@@ -2925,7 +3050,8 @@ class Workflows:
         tag: dict = {"run": st.run, "node": inst}
         if (tried := (st.nodes.get(inst) or NodeState()).attempts) > 0:
             tag["attempt"] = tried  # adoption after a crash finds this attempt
-        s = await self._spawn_node(st, wf, node.body["agent"], tag, say, cwd)
+        pin = (st.nodes.get(inst) or NodeState()).retry_model
+        s = await self._spawn_node(st, wf, node.body["agent"], tag, say, cwd, pin=pin)
         if s is None:
             return False
         if st.status != "running":  # stopped while it spawned: never prompted
@@ -3200,8 +3326,16 @@ class Workflows:
             wf = self.defs[run]
             if o["kind"] == "failed" and choice == "retry":
                 reset = self._reset_list(st, wf, to)
+                pin = (st.nodes.get(to) or NodeState()).retry_model
                 self._log(
-                    st.run, {"ev": "retried", "node": to, "reset": reset, "text": text}
+                    st.run,
+                    {
+                        "ev": "retried",
+                        "node": to,
+                        "reset": reset,
+                        "text": text,
+                        **({"retry_model": pin} if pin else {}),
+                    },
                 )
                 self.changed()
             elif (
@@ -3448,16 +3582,20 @@ class Workflows:
         retry: bool = True,
         by: str = "",
         tail: str = "",
+        retry_model: str | None = None,
     ) -> None:
         """Fail one node, or send it back to pending while it has retries
         left. ``retry`` False marks a failure a retry would only repeat (a
         reference with no value, a cut command). ``by`` main marks a failure
-        the main agent caused itself, so it is not told of it."""
+        the main agent caused itself, so it is not told of it. ``retry_model``
+        is the model a quota-bound failure must stay on, so no retry continues
+        the same task on another quota (SCOPE-2)."""
         rec = (
             {"ev": "failed", "node": node, "error": why}
             | ({"say": say} if say else {})
             | ({"by": by} if by else {})
             | ({"tail": tail} if tail else {})
+            | ({"retry_model": retry_model} if retry_model else {})
         )
         self._forget_probes(st.run, node)
         wf = self.defs.get(st.run)

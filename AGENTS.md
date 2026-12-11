@@ -4,7 +4,9 @@ aegis is a web-native workplace for coding agents. `aegis serve` runs Claude Cod
 OpenCode and Codex sessions on one machine and serves them to browser tabs: a Fleet view, shared tabs,
 a transcript per session, and an archive. Agents in it get aegis's tools over MCP:
 monitors, queues of workers, handoffs, reading a peer, and an inbox that delivers
-what those produce. It is published on PyPI as `aegis-harness`, and it is the
+what those produce. It is one person's server: open-source aegis has no
+multi-user mode, and a program that wants several people builds that on the
+host policy (#957). It is published on PyPI as `aegis-harness`, and it is the
 workplace Alex and his agents use for multi-agent work in this workspace.
 
 Until 2.0 aegis was a terminal app. That tree lives under `legacy/` as reference:
@@ -15,6 +17,41 @@ never import it. Its design is `legacy/DESIGN.md`.
 you.** This file changes when aegis's goals change. Nothing in it should be made
 false by a commit that adds a module, a tool or a test.
 
+## Constitutional verification
+
+Read the root `CONSTITUTION.md` before planning a change. Three signed acts hold
+it, and nothing else: the maintainer signs a change to the constitution text, a
+reviewer signs every merge, and a reviewer signs every release.
+
+- **The text changes only with the maintainer's signature.** An amendment
+  commits the new text with `.constitution/approval.sig` over the transition from
+  the base text and one receipt under `.constitution/history/` per earlier step.
+  The gate verifies the chain from the base revision with the base's checker and
+  its `maintainer.allowed_signers`, so a candidate cannot enroll its own key.
+- **The authority is the maintainer's, not the candidate's.** The gate accepts
+  `.constitution/trust/aegis.pub` only with `.constitution/trust/aegis.pub.sig`,
+  a signature under namespace `constitution-authority` by the principal
+  `maintainer`, whose fingerprint must be
+  `SHA256:5Z52zZT/q6oQi/vesjHIGUNfrqkbakpVNjQh39EINpM`. The gate workflow pins
+  that constant; on the founding pull request the reviewer compares it in the
+  candidate's workflow with the one in `docs/constitution.md`. A rotation is a
+  normal pull request carrying the new line and a new signature from the
+  maintainer.
+- **Every merge carries one reviewer artifact.** `.constitution/review.json` and
+  its `.sig` are an `aegis attest` document naming this repository, this pull
+  request, the verdict `pass`, the `reviewer` issuer and one commit: the head, or
+  the head's parent when the last commit adds only the artifact and its
+  signature. Produce it with the `constitution-check` alias. The gate never runs
+  the reviewer and never reads the note.
+- **Every release carries one more.** `.constitution/release.json` and its
+  `.sig` in the tagged tree, claim `constitution-release`, the same signature,
+  subject and issuer rules, verified before anything is published.
+
+`verify-article` in `scripts/constitution` is the reviewer's tool, not a gate
+step: it runs the mechanical check behind one article ID on the candidate, and
+the gate never calls it. The commands, the mechanically checkable articles, the
+artifact commit rule and the bootstrap path are in `docs/constitution.md`.
+
 ## What done means
 
 A change is done when:
@@ -23,7 +60,7 @@ A change is done when:
    test files you touched and their neighbours while you iterate, plus
    `make lint-docs` when a doc or help page changed. The whole suite is CI's
    job, not yours;
-2. CI is green on the PR. It runs the fast and multi-user suites with
+2. CI is green on the PR. It runs the fast suite with
    format, lint, typecheck, rift and the changelog check, and compares the
    bench of the PR's base and head in its job summary. Copy that table into
    the PR body: CI warns on a regression and never fails on one, so a reader

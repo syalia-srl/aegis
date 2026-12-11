@@ -1,7 +1,7 @@
 ---
 title: Reading a transcript
 kind: concept
-when: reading what an agent did, its tool rows and replies, the files it sent and the paths it named
+when: reading what an agent did, its tool rows and replies, the files it sent and the paths it named, or where to dock a file or a page beside it
 hints:
   - Fold the tool rows to read only the agent's replies. #folding
   - Click a path in a reply to open that file at that line. #paths-in-replies
@@ -11,7 +11,62 @@ hints:
 A session's transcript is everything that happened in it, one row per thing:
 your messages, the agent's replies and thinking, a row for each tool call with
 its result, the messages other sessions and monitors sent it, and the files
-and pages it sent you. Select a row with j and k, or the arrow keys.
+and pages it sent you. Select a row with j and k, or with ↑ and ↓.
+
+## The request above the transcript
+
+The message whose whole row is nearest above the top of the transcript stays
+over the top while you read below it: the message you are reading under, not
+the newest one. With three messages A, B and C in that order, the header shows
+A while B is in view and changes to B only once B has wholly passed the top.
+Scrolling back up takes it through the earlier messages one at a time; at the
+top it is gone. Tool rows, the agent's replies and notifications never take its
+place.
+
+A message you send while reading history waits below the reading area and does
+not disturb the header, or your place. Once its row passes above the top it
+takes over, closed.
+
+A pin in the transcript margin marks the header. It renders Markdown like the
+original request. A short message shows in one
+line. A longer one shows two lines with Show more at the end of the preview.
+Press it, or Tab to it and press Enter or Space, to open the whole
+message in place, up to half the transcript's height; a longer paste scrolls
+inside it. Show less closes it again and leaves your reading position where it
+was. An attachment sent with no text is named by its file.
+
+The header leaves a message as soon as any part of its row is back in view,
+handing over to the one before it; above every message there is no header.
+Open the original row to use its attachments, copy the whole request, or quote
+it. Links and code or table copy controls are available when the full Markdown
+is shown. Reopening a transcript at its tail shows the
+header even when the request's row is still above the mounted part of the
+transcript.
+
+## While the agent works
+
+While a turn runs, the last row of the transcript shows that the agent is
+working. Its verb types out, and a thin cursor blinks after it. Then it erases
+the verb and types the next one. Beside it are the seconds since the turn
+started and two token counts for this turn: ↑ counts the new input fed to the
+model (your message, tool results, files read), and ↓ counts what the model
+wrote. ↑ leaves out the cached context that the model rereads on every call.
+Both counts start at zero with each turn and flash when a call adds to them.
+Esc Esc interrupts the turn: one Esc arms it and the row says
+"Esc again to interrupt" for a second. With reduced motion set in your system, the row keeps
+one verb and stops moving.
+
+While a tool call runs, the working row shows that call instead of its
+asterisk: the call's icon pulses and the verb says what kind of work it is,
+so you see it even when its run of rows is folded.
+The verbs come from the call itself, with no model involved: reading for
+reads, searches and shell commands that change nothing; editing; testing for
+test runners, linters and CI checks; debugging for a test or a read while the
+last shell command failed; server work such as ssh, docker or systemctl;
+committing; the web; other agents; showing you a page or a file; and
+bookkeeping such as the plan. A call that ends at once keeps the row for
+about three seconds after it started, so you can see it go by; then the
+asterisk and the general verbs come back.
 
 ## Tool rows
 
@@ -22,7 +77,9 @@ way an editor does:
 - A file the agent read shows its last 40 lines, numbered and coloured by the
   file's language. A file it wrote shows the same way. Show the file, on a
   row that read, wrote or edited a file, adds a card with the whole file as it
-  is now; Open on the card shows it.
+  is now; Open on the card shows it. On a session of a linked server the
+  button reads Fetch the file from <server>: that server copies its own file
+  and the card shows it through the link.
 - A shell command is coloured.
 - An edit shows the old and new lines side by side when the transcript is at
   least 680 px wide, and as one compact column when it is narrower, with the
@@ -49,6 +106,12 @@ Replies and your own messages are Markdown. A code block shows its language
 and is coloured in the theme's own palette. A wide table scrolls sideways with
 its first column pinned, and in a narrow transcript each row becomes a small
 card. Task lists show checkboxes.
+
+While a reply streams, new letters fade in smoothly instead of appearing a
+word at a time. The animation catches up during bursts and adds at most about
+300 ms to the display. Earlier letters keep their progress as more tokens
+arrive. Opening an existing transcript shows it immediately. With reduced
+motion set in your system, new text appears without animation.
 
 Each code block and each table has a copy button, shown when you hover it or
 select its row. A table pastes as Markdown into a chat and as cells into a
@@ -111,8 +174,13 @@ an address that opens the session at that row, selected and in view.
 A file an agent sends with `file_send`, a file you attach to your message, and
 a page it sends with `artifact_send` arrive as a card in the transcript. A
 local file path the agent links in a reply opens the same viewer when you click
-it. Open shows the item inside aegis, over the transcript and the message box,
-and leaves the tabs and the session panel usable. Markdown renders in the
+it. When the card holds several files and that row is selected, Left and Right
+move through them and wrap from the last back to the first, the same way the
+‹ › buttons and a sideways swipe do. The same keys do this while the set is
+open in the viewer. They leave the picture where it is while the message box
+is focused, and on a card that holds one file. Open shows the item inside
+aegis, over the transcript and the message box, and leaves the tabs and the
+session panel usable. Markdown renders in the
 theme, source shows with line numbers and syntax colours, PDFs, HTML and images
 fill the view, and media plays. A live page runs there and answers the agent
 from there.
@@ -124,9 +192,9 @@ desktop.
 
 ## The canvas
 
-A page, a sent or attached file, or a local file opened from a reply can stay
-on screen beside the transcript instead of scrolling away with its card or
-viewer. Dock, on its card or on the viewer's bar, opens it in a pane to the
+Dock a page, a sent or attached file, or a local file opened from a reply,
+and it stays on screen beside the transcript instead of scrolling away with
+its card or viewer. Dock, on its card or on the viewer's bar, opens it in a pane to the
 right of the transcript. The card keeps one line,
 docked · show, and Show outlines the pane; Open on a docked card outlines it
 too. The panes and the transcript make up the session's canvas, columns of

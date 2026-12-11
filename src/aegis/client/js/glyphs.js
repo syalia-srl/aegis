@@ -3,7 +3,7 @@
 // badges come first; Python decides a session's attention, this only maps it
 // to a symbol and a word. A new symbol needs a row on help/icons.md, and
 // nothing outside this file draws SVG of its own (tests/test_glyphs.py). Drawn in currentColor; the knocked-out glyph inside a badge
-// uses --knock, which base.css sets to the theme's background.
+// uses --knock, which client.css sets to the theme's background.
 
 import { MARK } from "./mark.js";
 
@@ -11,6 +11,7 @@ const NS = "http://www.w3.org/2000/svg";
 const K = 'style="stroke:var(--knock)" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"';
 
 const SPRITE = `<defs>
+<symbol id="g-models" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="8" height="8" rx="1.5"/><path d="M6 1.5V4M10 1.5V4M6 12v2.5M10 12v2.5M1.5 6H4M1.5 10H4M12 6h2.5M12 10h2.5"/></symbol>
 <symbol id="g-need" viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="4" fill="currentColor"/><path d="M6.2 5.9a1.8 1.8 0 1 1 2.5 1.65c-.5.2-.7.55-.7 1.05" ${K}/><circle cx="8" cy="11.1" r="1" style="fill:var(--knock)"/></symbol>
 <symbol id="g-err" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" ${K}/></symbol>
 <symbol id="g-rev" viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="4" fill="currentColor"/><path d="M3.4 8s1.8-3 4.6-3 4.6 3 4.6 3-1.8 3-4.6 3S3.4 8 3.4 8z" style="fill:var(--knock)"/><circle cx="8" cy="8" r="1.3" fill="currentColor"/></symbol>
@@ -33,9 +34,9 @@ const SPRITE = `<defs>
 <symbol id="g-sparkle" viewBox="0 0 16 16" fill="currentColor"><path d="M7 1.8l1.2 3.4 3.4 1.2-3.4 1.2L7 11 5.8 7.6 2.4 6.4l3.4-1.2z"/><path d="M12.2 9.6l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z"/></symbol>
 <symbol id="g-btw" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.9 5.9a2.1 2.1 0 1 1 2.9 1.95c-.55.22-.8.6-.8 1.15v.5"/><circle cx="8" cy="11.9" r=".75" fill="currentColor" stroke="none"/></symbol>
 <symbol id="g-send" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 3v4.6a2 2 0 0 1-2 2H3.8M6.6 6.8L3.8 9.6l2.8 2.8"/></symbol>
-<symbol id="g-stop" viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9" rx="1.8" fill="currentColor"/></symbol>
 <symbol id="g-prompt" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 3.5L10 8l-4.5 4.5"/></symbol>
 <symbol id="g-think" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v11M3.24 5.25l9.52 5.5M3.24 10.75l9.52-5.5"/></symbol>
+<symbol id="g-pin" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="m10 2 4 4-2 .5-2 2v2l-1 1-4.5-4.5 1-1h2l2-2L10 2ZM7 9.5 3 13.5"/></symbol>
 <symbol id="g-caret-r" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"><path d="M6 4.5l4.5 3.5L6 11.5z"/></symbol>
 <symbol id="g-caret-d" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"><path d="M4.5 6h7L8 10.5z"/></symbol>
 <symbol id="g-left" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5L5.5 8l4.5 4.5"/></symbol>
@@ -80,6 +81,11 @@ const SPRITE = `<defs>
 <symbol id="g-trash" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 4.5h10.4M6.2 4.5V3a.8.8 0 0 1 .8-.8h2a.8.8 0 0 1 .8.8v1.5M4.2 4.5l.6 8.4a1 1 0 0 0 1 .9h4.4a1 1 0 0 0 1-.9l.6-8.4M6.8 7v4.2M9.2 7v4.2"/></symbol>
 <symbol id="g-link" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.9.9M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.9-.9"/></symbol>
 <symbol id="g-comment" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8l-3 2.5v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z"/></symbol>
+<symbol id="g-point" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="3.2"/><circle cx="8" cy="8" r="1.15" fill="currentColor" stroke="none"/></symbol>
+<symbol id="g-region" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2.8" y="3.2" width="10.4" height="9.6" rx="1.2"/></symbol>
+<symbol id="g-draw" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 11.2c1.2-3.2 2.2-3.4 3.2-.6 1 2.6 1.8 2.8 2.8.2 1-2.4 1.8-2.6 2.6.2 1 2.2 1.6 1.4 1.8-1.2"/></symbol>
+<symbol id="g-highlight" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M3 10.8h10" stroke-width="3.4" opacity=".4"/><path d="M3.2 10.8h9.6" stroke-width="1.2"/></symbol>
+<symbol id="g-mark-arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 12.4L12.4 3.2M7.2 3.2h5.2v5.2"/></symbol>
 <symbol id="g-quiet" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8s2-3.6 5.5-3.6c.9 0 1.7.2 2.4.6M13.5 8s-.8 1.4-2.3 2.5M6.2 11.2c.6.3 1.2.4 1.8.4 1.1 0 2-.3 2.8-.8M2.5 13.5l11-11"/></symbol>
 <symbol id="g-unquiet" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8s2-3.6 5.5-3.6S13.5 8 13.5 8s-2 3.6-5.5 3.6S2.5 8 2.5 8z"/><circle cx="8" cy="8" r="1.6"/></symbol>
 <symbol id="g-interrupt" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.8"/><path d="M6.5 5.8v4.4M9.5 5.8v4.4"/></symbol>
@@ -91,6 +97,8 @@ const SPRITE = `<defs>
 <symbol id="g-archive" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.8" width="12" height="3.2" rx=".8"/><path d="M3.2 6v6.4a1 1 0 0 0 1 1h7.6a1 1 0 0 0 1-1V6M6.5 8.6h3"/></symbol>
 <symbol id="g-dot" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.4" fill="currentColor"/></symbol>
 <symbol id="g-pip" viewBox="0 0 16 16"><circle cx="8" cy="8" r="1.5" fill="currentColor"/></symbol>
+<symbol id="g-menu" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></symbol>
+<symbol id="g-fleet" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></symbol>
 <symbol id="g-panel" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10 2.5v11"/></symbol>
 <symbol id="g-clip" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 4.5 5.8 9.2a1.5 1.5 0 0 0 2.1 2.1l5-5a3 3 0 0 0-4.2-4.2l-5 5a4.5 4.5 0 0 0 6.4 6.4l4.2-4.2"/></symbol>
 <symbol id="g-mic" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5" fill="currentColor"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5V15" fill="none"/></symbol>
@@ -100,6 +108,11 @@ const SPRITE = `<defs>
 <symbol id="g-h-opencode" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 2.5H5A1.5 1.5 0 0 0 3.5 4v2.5L2 8l1.5 1.5V12A1.5 1.5 0 0 0 5 13.5h.5M10.5 2.5h.5A1.5 1.5 0 0 1 12.5 4v2.5L14 8l-1.5 1.5V12a1.5 1.5 0 0 1-1.5 1.5h-.5"/></symbol>
 <symbol id="g-h-codex" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8l5.4 3.1v6.2L8 14.2l-5.4-3.1V4.9z"/><circle cx="8" cy="8" r="2"/></symbol>
 <symbol id="g-h-cursor" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3.5 2.5l9 5.2-4 1-1.8 3.8z"/></symbol>
+<symbol id="g-h-pi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4.5h11M6 4.5v8M10.5 4.5v6.5c0 1 .5 1.5 1.5 1.5"/></symbol>
+<symbol id="g-h-web-gemini" viewBox="0 0 16 16"><use href="#g-globe"/></symbol>
+<symbol id="g-h-web-deepseek" viewBox="0 0 16 16"><use href="#g-globe"/></symbol>
+<symbol id="g-h-web-qwen" viewBox="0 0 16 16"><use href="#g-globe"/></symbol>
+<symbol id="g-h-web-chatgpt" viewBox="0 0 16 16"><use href="#g-globe"/></symbol>
 <symbol id="g-e-low" viewBox="0 0 16 16" fill="currentColor"><rect x="1.6" y="10.5" width="1.6" height="3" rx=".5"/><rect x="4.4" y="8.5" width="1.6" height="5" rx=".5" opacity=".3"/><rect x="7.2" y="6.5" width="1.6" height="7" rx=".5" opacity=".3"/><rect x="10.0" y="4.5" width="1.6" height="9" rx=".5" opacity=".3"/><rect x="12.8" y="2.5" width="1.6" height="11" rx=".5" opacity=".3"/></symbol>
 <symbol id="g-e-medium" viewBox="0 0 16 16" fill="currentColor"><rect x="1.6" y="10.5" width="1.6" height="3" rx=".5"/><rect x="4.4" y="8.5" width="1.6" height="5" rx=".5"/><rect x="7.2" y="6.5" width="1.6" height="7" rx=".5" opacity=".3"/><rect x="10.0" y="4.5" width="1.6" height="9" rx=".5" opacity=".3"/><rect x="12.8" y="2.5" width="1.6" height="11" rx=".5" opacity=".3"/></symbol>
 <symbol id="g-e-high" viewBox="0 0 16 16" fill="currentColor"><rect x="1.6" y="10.5" width="1.6" height="3" rx=".5"/><rect x="4.4" y="8.5" width="1.6" height="5" rx=".5"/><rect x="7.2" y="6.5" width="1.6" height="7" rx=".5"/><rect x="10.0" y="4.5" width="1.6" height="9" rx=".5" opacity=".3"/><rect x="12.8" y="2.5" width="1.6" height="11" rx=".5" opacity=".3"/></symbol>
@@ -126,8 +139,13 @@ export const LABEL = {
   done: "done",
 };
 
-export function installGlyphs() {
-  if (document.getElementById("glyphs")) return;
+// The sprite goes inside the mount that draws it, so a mount's icons are
+// removed with it. Idempotent per root: a second call for the same root is a
+// no-op, while another mount on the page gets its own sprite (the ids repeat
+// between them, as every other id does; a <use> finds the first one, and they
+// are the same symbols).
+export function installGlyphs(root = document.body) {
+  if (root.querySelector(":scope > #glyphs")) return;
   const svg = document.createElementNS(NS, "svg");
   svg.id = "glyphs";
   svg.setAttribute("width", "0");
@@ -135,7 +153,7 @@ export function installGlyphs() {
   svg.setAttribute("aria-hidden", "true");
   svg.style.position = "absolute";
   svg.innerHTML = SPRITE;
-  document.body.prepend(svg);
+  root.prepend(svg);
 }
 
 export function glyph(attention) {
@@ -186,7 +204,7 @@ export function entryIcon(name) {
 // The Gorgoneion (mark.js) in the theme: the head and serpents in
 // currentColor, the eye knocked out in the background. The favicon keeps
 // its fixed amber; a page copy follows the theme, and moves (#348): the eye,
-// drawn 1.2 times the favicon's, looks left, right and blinks (base.css),
+// drawn 1.2 times the favicon's, looks left, right and blinks (client.css),
 // and each serpent bends so its tip crosses from one side of its body to
 // the other, the six out of phase so the wave travels round the head.
 const BEAT = 4.5; // seconds per serpent bend
@@ -242,7 +260,7 @@ export function gorgoneion() {
     p.setAttribute("class", "serpent");
     p.setAttribute("fill", "currentColor");
     p.setAttribute("d", d);
-    // SMIL ignores CSS, so reduced motion is honoured here and not in base.css.
+    // SMIL ignores CSS, so reduced motion is honoured here and not in client.css.
     if (!STILL.matches) {
       const anim = document.createElementNS(NS, "animate");
       anim.setAttribute("attributeName", "d");

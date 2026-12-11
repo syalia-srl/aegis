@@ -22,19 +22,25 @@ string (the Workspace's own form), and a nested ``provider:`` mapping whose
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from ruamel.yaml import YAML, YAMLError
 
 from .claude.process import PERMISSION_MODE, REPLACED_TOOLS
+from .guards import AGENT_ACTIONS, Guard
+from .harness import terms_refusal
+from . import budgets, guards
 from .ops import OpError
+from . import scopes
 from .roots import CONFIG_FILE
-from .session import SpawnSpec
+from .scopes import Scope
+from .web_agent.providers import PROVIDERS as WEB_PROVIDERS
+from .session import SWITCHES, SpawnSpec
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-HARNESSES = ("claude-code", "opencode", "codex", "cursor")
+HARNESSES = ("claude-code", "opencode", "codex", "cursor", "pi", *WEB_PROVIDERS)
 SUPPORTED_HARNESSES = HARNESSES
 FIELDS = ("harness", "model", "effort", "permission")
 # Least to most: an agent spawns sessions with at most its own permission.
@@ -69,12 +75,31 @@ class Agent:
     permission: str
     priming: str | None = None
     keep_harness_tools: tuple[str, ...] = ()
+    # A linked server to exit through, or "off"; blank: the server's exit_via.
+    exit: str = ""
+    # The MCP servers the agent attaches, by name, from the mcp: map (#960).
+    mcp: tuple[str, ...] = ()
     # Why this agent cannot be spawned as written; None when it can.
     error: str | None = None
     # The cascade, head first; (model,) for a one-model agent.
     models: tuple[str, ...] = ()
     # Models ``models:`` listed more than once; the repeats are dropped.
     repeated: tuple[str, ...] = ()
+    # A product agent's switches (session.SWITCHES, #983).
+    harness_tools: bool = True
+    isolated: bool = False
+    primer: bool = True
+    notices: bool = True
+    # What its sessions may use (scopes.py, #1066), and its tools: block as
+    # the file writes it; the scope that allows everything without one.
+    scope: Scope = scopes.ANY
+    tools: dict = field(default_factory=dict)
+    # Its quota guard (guards.py, #1067); None: unguarded.
+    guard: Guard | None = None
+    # Its spending caps (budgets.py, #1068); (): no cap.
+    budget: tuple[budgets.Cap, ...] = ()
+    description: str = ""
+    model_selector: dict = field(default_factory=dict)
 
     @property
     def enabled(self) -> bool:
@@ -85,12 +110,14 @@ class Agent:
             "name": self.name,
             "harness": self.harness,
             "model": self.model,
-            "models": list(self.models),
+            "models": self.model_selector or list(self.models),
             "effort": self.effort,
             "permission": self.permission,
             "enabled": self.enabled,
             "error": self.error,
             "has_priming": bool(self.priming),
+            **({"description": self.description} if self.description else {}),
+            **({"tools": self.tools} if self.tools else {}),
         }
 
 
@@ -111,33 +138,91 @@ def _agent(name: str, raw: Any) -> Agent:
         d |= {k: v for k, v in provider.items() if k != "name"}
         if provider.get("name"):
             d["harness"] = provider["name"]
-    models, repeated, models_error = _models(d)
+    selector = dict(d["models"]) if isinstance(d.get("models"), dict) else {}
+    selector_error = None
+    if selector:
+        providers = selector.get("providers")
+        if set(selector) != {"providers", "free"} or selector.get("free") is not True:
+            selector_error = "a model selector needs providers and free: true only"
+        elif (
+            not isinstance(providers, list)
+            or not providers
+            or not all(isinstance(p, str) and p and "/" not in p for p in providers)
+        ):
+            selector_error = "model providers must be a nonempty list of provider IDs"
+        elif d.get("model") not in (None, ""):
+            selector_error = "give model or models, not both"
+        elif d.get("harness") != "opencode":
+            selector_error = "free-provider selectors currently require OpenCode"
+    models, repeated, models_error = (
+        _models({k: v for k, v in d.items() if k != "models"})
+        if selector
+        else _models(d)
+    )
     if models:
         d["model"] = models[0]
     values = {f: "" if d.get(f) in (None, "") else str(d[f]) for f in FIELDS}
-    missing = [f for f in FIELDS if not values[f]]
+    missing = [f for f in FIELDS if not values[f] and not (f == "model" and selector)]
     if missing:
         verb = "is" if len(missing) == 1 else "are"
         error: str | None = f"{', '.join(missing)} {verb} missing"
     else:
         error = next((e for f in FIELDS if (e := _invalid(f, values[f]))), None)
         error = error or next(
-            (e for m in models or (values["model"],)
+            (e for m in models or ((values["model"],) if values["model"] else ())
              if (e := _model_error(values["harness"], m))),
             None,
         )  # fmt: skip
-    error = models_error or error
+    error = selector_error or models_error or error
     priming = d.get("priming")
     keep, keep_error = _keep(d.get("keep_harness_tools"))
+    mcp = d.get("mcp")
+    mcp_ok = mcp is None or (
+        isinstance(mcp, list) and all(isinstance(n, str) and n for n in mcp)
+    )
+    mcp_error = None if mcp_ok else "mcp must be a list of MCP server names"
+    scope, scope_error = scopes.parse(d.get("tools"))
+    guard, guard_error = guards.parse(d.get("quota"), AGENT_ACTIONS)
+    budget, budget_error = budgets.parse(d.get("budget"))
+    switches = {k: d.get(k, default) for k, default in SWITCHES.items()}
+    switch_error = next(
+        (f"{k} must be true or false" for k, v in switches.items()
+         if not isinstance(v, bool)),
+        None,
+    )  # fmt: skip
     return Agent(
         name=str(name),
+        model_selector=dict(selector),
         **values,
         priming=str(priming) if priming else None,
+        description=str(d.get("description") or "").strip(),
         keep_harness_tools=keep,
-        error=error or keep_error,
+        exit=str(d.get("exit") or ""),
+        mcp=tuple(mcp) if mcp_ok and mcp else (),
+        error=error
+        or keep_error
+        or mcp_error
+        or switch_error
+        or scope_error
+        or guard_error
+        or budget_error,
         models=models or ((values["model"],) if values["model"] else ()),
         repeated=repeated,
+        harness_tools=_flag(switches, "harness_tools"),
+        isolated=_flag(switches, "isolated"),
+        primer=_flag(switches, "primer"),
+        notices=_flag(switches, "notices"),
+        scope=scope,
+        tools=scopes.form(d.get("tools")),
+        guard=guard,
+        budget=budget,
     )
+
+
+def _flag(switches: dict, key: str) -> bool:
+    """A switch as the file has it, or its default when it is not a bool."""
+    v = switches[key]
+    return v if isinstance(v, bool) else SWITCHES[key]
 
 
 def _models(d: dict) -> tuple[tuple[str, ...], tuple[str, ...], str | None]:
@@ -221,9 +306,11 @@ def resolve(
     spawned_by: str | None = None,
     group: str | None = None,
     owner: str | None = None,
+    within: Scope | None = None,
 ) -> SpawnSpec:
     """The spec a spawn runs: the agent's fields, each replaced by its override
-    when one is given. The priming is always the agent's."""
+    when one is given. The priming is always the agent's. Its scope is the
+    agent's met with ``within``, the scope of the session that starts it."""
     name = name or default
     if not name:
         raise OpError("no_agent", "no agent given and no default_agent in .aegis.yaml")
@@ -239,11 +326,17 @@ def resolve(
         if overrides.get(f) not in (None, "") and overrides[f] != fields[f]
     )
     fields |= {f: str(overrides[f]) for f in overridden}
+    if agent.model_selector and "harness" in overridden:
+        raise OpError("bad_model", "a free-provider agent cannot change its harness")
     if fields["harness"] not in SUPPORTED_HARNESSES:
         raise OpError(
             "harness_unsupported", f"{fields['harness']} is not supported yet"
         )
-    if err := _model_error(fields["harness"], fields["model"]):
+    if refusal := terms_refusal(fields["harness"]):
+        raise OpError("terms_blocked", refusal)
+    if not agent.model_selector and (
+        err := _model_error(fields["harness"], fields["model"])
+    ):
         raise OpError("bad_model", err)
     # An explicit model is the person's choice: it runs alone, with no cascade.
     own = not {"model", "harness"} & set(overridden)
@@ -257,9 +350,12 @@ def resolve(
         harness=fields["harness"],
         priming=agent.priming,
         keep_harness_tools=agent.keep_harness_tools,
+        **{k: getattr(agent, k) for k in SWITCHES},
         cascade=cascade,
+        model_selector=dict(agent.model_selector),
         overridden=overridden,
         spawned_by=spawned_by,
         group=group,
         owner=owner,
+        scope=agent.scope.meet(within),
     )

@@ -15,6 +15,9 @@ stdout. The text of a prompt picks a script:
                    of reading it, dup repeats the usage on a tool line.
     [[slow]]       anywhere in a prompt: wait 1.5 s before answering.
     /md TEXT       TEXT as the reply, each literal \\n a newline, then a result.
+    /json TEXT     TEXT as the reply, ignoring a schema instruction after it.
+    /jsonschema A => B
+                   A as the first reply; B when a run retries a schema failure.
     /notice        three system notices and nothing else.
     /big           a Read whose result is 2 MB on one line.
     /exit N        a few stderr lines, then exit with code N.
@@ -25,6 +28,7 @@ stdout. The text of a prompt picks a script:
                    --include-partial-messages each word is a stream_event delta
                    as Claude 2.1.291 sends it; without, the text arrives whole.
     /argv          text "argv: <JSON of the process's argv after the binary>".
+    /env NAME      text "env NAME=<value>": what the child inherited.
     /mcp T JSON    call tool T of the aegis MCP server named in --mcp-config with
                    arguments JSON, as a tool call and its result, then a result.
     /script JSON   a list of steps in one turn: ["sleep", N] waits N seconds
@@ -68,21 +72,23 @@ prove a resumed process has its earlier context.
 ``-p PROMPT`` one-shot (``--output-format json``, which a session's ``-p``
 never has): prints a JSON envelope whose structured output is a recap built
 from the prompt; ``FAKE_CLAUDE_ONESHOT=fail|garbage|empty|slow`` makes it exit
-1, print non-JSON, print an envelope with a cost and no answer, or sleep 120 s
+1, print non-JSON, print an envelope with a cost and no answer (after
+``FAKE_CLAUDE_ONESHOT_SLEEP`` seconds, when set), or sleep 120 s
 (``FAKE_CLAUDE_ONESHOT_SLEEP`` seconds, when set) before answering. Each one-shot appends a line to
 ``$FAKE_CLAUDE_HOME/oneshot.log`` and writes its pid to
 ``$FAKE_CLAUDE_HOME/oneshot.pid``, so a test can count calls and find the child.
-Without ``--json-schema`` it is the sign-in check (claude/login.py): it logs
-its ``CLAUDE_CONFIG_DIR`` to ``$FAKE_CLAUDE_HOME/probe.log`` and answers ok.
 
-A ``CLAUDE_CODE_OAUTH_TOKEN`` starting ``sk-ant-oat01-bad`` is refused: a turn
-ends with Claude Code's two 401 lines, the check with an error result.
+A ``CLAUDE_CODE_OAUTH_TOKEN`` starting ``sk-ant-oat01-bad``, or
+``FAKE_CLAUDE_AUTH_FAIL=1``, refuses the sign-in: a turn ends with Claude
+Code's two 401 lines.
 ``FAKE_CLAUDE_RATE_LIMIT=<fraction>`` adds a ``rate_limit_event`` to each turn,
 the five-hour window at that utilization.
 
 A ``--json-schema`` with an ``answer`` property is a side note: it gets
 ``{"answer": "btw of: <question>"}``, and ``needs_more`` when the question
 carries ``[[more]]``.
+A schema with a ``title`` property is a group's name: ``crew-of-<n>`` for
+n members, and ``group of <their sorted handles>``.
 
 With ``FAKE_CLAUDE_REPLAY=<store file>``, the first prompt instead replays the
 Claude lines of an aegis store, ``FAKE_CLAUDE_PACE`` seconds apart (default
@@ -94,6 +100,13 @@ line per tool call written, for the bench.
 from __future__ import annotations
 
 import sys
+
+if sys.argv[1:3] == ["auth", "login"]:
+    # The sign-in card's login (#946): the screens, from fake_login.py.
+    import os
+
+    login = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_login.py")
+    os.execv(sys.executable, [sys.executable, login])
 
 if sys.argv[1:2] == ["--version"]:
     # First, before the imports below: aegis reads this before every launch
@@ -140,6 +153,8 @@ def _arg(flag: str) -> str | None:
 
 OUT = threading.Lock()
 inbox: queue.Queue = queue.Queue()
+NOTICE_HEADER = "> from aegis:notice · "
+STEER_WAIT_S = 0.03
 interrupted = threading.Event()
 state: dict = {
     "cost": 0.0,
@@ -153,6 +168,7 @@ SCRIPTS = (
     "busy",
     "deafsleep",
     "fail",
+    "apierror",
     "notice",
     "big",
     "exit",
@@ -161,8 +177,11 @@ SCRIPTS = (
     "mcp",
     "bgtask",
     "argv",
+    "env",
     "bash",
     "md",
+    "json",
+    "jsonschema",
     "split",
     "read",
     "readn",
@@ -288,6 +307,15 @@ def mcp_call(tool: str, arguments: dict) -> tuple[bool, str]:
 
 def prompts_file() -> str:
     return os.path.join(HOME, f"{SESSION_ID}.prompts")
+
+
+# ``run_ops.schema_instruction`` appends this after a schema run's prompt; a
+# fake script's argument ends where it begins.
+RUN_INSTRUCTION = "\n\nReturn exactly one JSON object that matches this JSON Schema"
+
+
+def without_run_instruction(text: str) -> str:
+    return text.split(RUN_INSTRUCTION, 1)[0]
 
 
 def earlier_prompts() -> list[str]:
@@ -453,7 +481,20 @@ def tool_id() -> str:
     return f"toolu_fake_{state['tool']}"
 
 
+def read_steered_notices() -> None:
+    """As the real CLI reads what reached stdin by the tool boundary and echoes
+    it. A model takes seconds to ask again; this gives aegis a moment to write."""
+    time.sleep(STEER_WAIT_S)
+    with inbox.mutex:
+        notices = [t for t in inbox.queue if str(t).startswith(NOTICE_HEADER)]
+        for t in notices:
+            inbox.queue.remove(t)
+    for t in notices:
+        echo(t)
+
+
 def tool_output(tid: str, text: str, is_error: bool = False) -> None:
+    read_steered_notices()
     emit(
         {
             "type": "user",
@@ -482,27 +523,10 @@ def wait(seconds: float) -> bool:
 
 
 def bad_token() -> bool:
-    """A token the fake refuses, as the real CLI refuses a revoked one."""
-    return os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").startswith("sk-ant-oat01-bad")
-
-
-def probe() -> None:
-    """The sign-in check (claude/login.py): one request, a JSON result."""
-    sys.stdin.read()
-    with open(os.path.join(HOME, "probe.log"), "a") as f:
-        f.write(f"{os.environ.get('CLAUDE_CONFIG_DIR', '')}\n")
-    if bad_token():
-        print(
-            json.dumps(
-                {
-                    "type": "result",
-                    "is_error": True,
-                    "result": "Failed to authenticate. API Error: 401 Invalid bearer token",
-                }
-            )
-        )
-        sys.exit(1)
-    print(json.dumps({"type": "result", "is_error": False, "result": "ok"}))
+    """A sign-in the fake refuses, as the real CLI refuses a revoked one."""
+    return os.environ.get("FAKE_CLAUDE_AUTH_FAIL") == "1" or os.environ.get(
+        "CLAUDE_CODE_OAUTH_TOKEN", ""
+    ).startswith("sk-ant-oat01-bad")
 
 
 def run(text: str) -> None:
@@ -615,6 +639,14 @@ def run(text: str) -> None:
     before = earlier_prompts()
     with open(prompts_file(), "a") as f:
         f.write(json.dumps(text) + "\n")
+    # A schema retry carries this marker; answer with the correction the test
+    # asked for, not the prompt echo. `/jsonschema FIRST => SECOND` sets it.
+    if "AEGIS-RUN-RETRY" in text:
+        reply = state.get("json_retry")
+        if reply is not None:
+            assistant({"type": "text", "text": reply})
+            result()
+            return
     if word in ("/busy", "/deafsleep"):
         state["deaf"] = word == "/deafsleep"
         tid = tool_id()
@@ -758,6 +790,18 @@ def run(text: str) -> None:
     elif word == "/md":
         assistant({"type": "text", "text": arg.replace("\\n", "\n")})
         result()
+    elif word == "/json":
+        # The reply a run's schema test wants: the arg before the schema
+        # instruction, as JSON text, with literal \n made newlines.
+        body = without_run_instruction(arg).replace("\\n", "\n").strip()
+        assistant({"type": "text", "text": body})
+        result()
+    elif word == "/jsonschema":
+        # `/jsonschema FIRST => SECOND`: FIRST now, SECOND on a schema retry.
+        first, _, second = without_run_instruction(arg).partition(" => ")
+        state["json_retry"] = (second or first).replace("\\n", "\n").strip()
+        assistant({"type": "text", "text": first.replace("\\n", "\n").strip()})
+        result()
     elif word == "/split":
         # Two replies with a tool call between them: one turn's messages.
         first, _, second = arg.partition(" || ")
@@ -894,6 +938,14 @@ def run(text: str) -> None:
     elif word == "/argv":
         assistant({"type": "text", "text": "argv: " + json.dumps(sys.argv[1:])})
         result()
+    elif word == "/env":
+        assistant(
+            {
+                "type": "text",
+                "text": f"env {arg.strip()}={os.environ.get(arg.strip(), '')}",
+            }
+        )
+        result()
     elif word == "/recall":
         assistant({"type": "text", "text": "earlier: " + " | ".join(before)})
         result()
@@ -905,6 +957,31 @@ def run(text: str) -> None:
         # A turn that costs ``arg`` dollars, by Claude's running total.
         assistant({"type": "text", "text": f"cost {arg}"})
         result(cost=float(arg))
+    elif word == "/apierror":
+        # As Claude Code does when it gives up on the API (#1099): a synthetic
+        # assistant line, then an error result carrying the same words.
+        text = "API Error: Couldn't connect through your proxy (ERR_PROXY_TUNNEL)"
+        emit(
+            {
+                "type": "assistant",
+                "message": {
+                    "model": "<synthetic>",
+                    "content": [{"type": "text", "text": text}],
+                },
+            }
+        )
+        emit(
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": True,
+                "terminal_reason": "api_error",
+                "result": text,
+                "duration_ms": 50,
+                "total_cost_usd": round(state["cost"], 4),
+                "num_turns": 1,
+            }
+        )
     elif word == "/exit":
         sys.stderr.write("fatal: something broke\nsecond line\n")
         sys.stderr.flush()
@@ -977,6 +1054,7 @@ def oneshot() -> None:
         print("not json")
         return
     if mode == "empty":
+        time.sleep(float(os.environ.get("FAKE_CLAUDE_ONESHOT_SLEEP", "0")))
         print(json.dumps({"type": "result", "result": "", "total_cost_usd": 0.004}))
         return
     if mode == "slow":
@@ -990,6 +1068,64 @@ def oneshot() -> None:
         ]
         q = asked[-1] if asked else ""
         out = {"answer": f"btw of: {q}", "needs_more": "[[more]]" in q}
+    elif "text" in schema.get("properties", {}):
+        # A workflow's recap (#1190): a paragraph shaped by the run's own
+        # states and waits, so a test can tell which state a call answered.
+        steps = [ln for ln in prompt.splitlines() if re.match(r"^\s*- \[", ln)]
+        done = sum(1 for ln in steps if "[done]" in ln)
+        failed = [ln for ln in steps if "[failed]" in ln]
+        running = [ln for ln in steps if "[running]" in ln]
+        status = next(
+            (
+                ln.split(": ", 1)[1]
+                for ln in prompt.splitlines()
+                if ln.startswith("status: ")
+            ),
+            "",
+        )
+        waits = [
+            ln[2:] for ln in prompt.splitlines() if ln.startswith("- ") and ": " in ln
+        ]
+        if status in ("done", "failed", "stopped", "rejected"):
+            what = f"The run ended {status}"
+            if failed:
+                what += f" with a failed step: {failed[0].split('] ', 1)[-1]}"
+            out_text = f"{what}. {done} of {len(steps)} steps finished."
+        elif waits:
+            out_text = (
+                f"The run is waiting: {waits[0]}. "
+                f"{done} of {len(steps)} steps finished."
+            )
+        elif running:
+            out_text = (
+                f"The run is working on {running[0].split('] ', 1)[-1]}. "
+                f"{done} of {len(steps)} steps finished."
+            )
+        else:
+            out_text = f"The run has {len(steps)} steps and {done} finished."
+        out = {"text": out_text}
+    elif "steps" in schema.get("properties", {}):
+        pages = json.loads(prompt)["pages"]
+        refs = list(range(1, len(pages) + 1))
+        out = {
+            "steps": [{"text": "Combine the restoration checks.", "sources": refs}],
+            "contradictions": [
+                {"text": "The retention policies disagree.", "sources": refs}
+            ]
+            if all(word in prompt for word in ("seven days", "thirty days"))
+            else [],
+            "gaps": [],
+        }
+    elif "title" in schema.get("properties", {}):
+        # A group's name (group_names.py): one word per member, and a title
+        # that lists the handles, so a test reads which members it saw.
+        handles = [
+            ln[2:].split(":", 1)[0] for ln in prompt.splitlines() if ln.startswith("- ")
+        ]
+        out = {
+            "name": f"crew-of-{len(handles)}",
+            "title": "group of " + ", ".join(sorted(handles)),
+        }
     else:
         lines = [ln for ln in prompt.splitlines() if ln.startswith("user: ")]
         last = lines[-1].removeprefix("user: ") if lines else "nothing"
@@ -1012,9 +1148,6 @@ def oneshot() -> None:
 
 def main() -> None:
     if "-p" in sys.argv and _arg("--output-format") == "json":
-        if "--json-schema" not in sys.argv:
-            probe()
-            return
         oneshot()
         return
     t = threading.Thread(target=worker, daemon=True)

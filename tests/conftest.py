@@ -120,6 +120,32 @@ async def cmdline(pid: int) -> list[bytes]:
     return path.read_bytes().split(b"\0")
 
 
+@pytest.fixture
+def installed_harnesses(monkeypatch):
+    """Name the harness executables the quota seam finds, never the host's.
+
+    The providers ask ``shutil.which`` at call time, both for
+    ``QuotaProvider.available`` and for Codex's probe, so a dev machine's
+    installed Codex/Claude/OpenCode would otherwise decide the wire. Every test
+    starts with none, and a test calls this with the basenames that exist
+    before the App's first quota tick. It lives here, not in one test module,
+    because every module that imports that module's ``world`` fixture resolves
+    this name too (#1223)."""
+    from types import SimpleNamespace
+
+    from aegis.quota import codex as quota_codex
+    from aegis.quota import core as quota_core
+
+    stub = SimpleNamespace(which=lambda name: None)
+    monkeypatch.setattr(quota_core, "shutil", stub)
+    monkeypatch.setattr(quota_codex, "shutil", stub)
+
+    def install(*names: str) -> None:
+        stub.which = lambda name: f"/usr/bin/{name}" if name in names else None
+
+    return install
+
+
 @pytest.fixture(autouse=True)
 def _no_real_quota(tmp_path_factory, monkeypatch):
     """No test reads the real OAuth token or the machine's quota cache. Reading
@@ -131,14 +157,18 @@ def _no_real_quota(tmp_path_factory, monkeypatch):
     off = tmp_path_factory.mktemp("quota")
     monkeypatch.setenv("CLAUDE_CREDS", str(off / "claude-credentials.json"))
     monkeypatch.setenv("CLAUDE_CONFIG", str(off / "claude.json"))
+    monkeypatch.setenv("CODEX_AUTH", str(off / "codex-auth.json"))
     monkeypatch.setenv("OPENCODE_AUTH", str(off / "opencode-auth.json"))
     monkeypatch.setenv("AEGIS_QUOTA_CACHE", str(off / "cache"))
-    # Nor the Claude token the machine's sessions sign in with (claude/login.py).
-    monkeypatch.setenv("AEGIS_CLAUDE_TOKEN_FILE", str(off / "claude-oauth-token"))
     monkeypatch.setenv("AEGIS_DICTATION_DIR", str(off / "dictation"))
+    # Nor the machine's pdf.js: PDFs open in the browser's viewer unless a
+    # test asks for the `pdfjs` fixture (pdfjs.py).
+    monkeypatch.setenv("AEGIS_PDFJS_DIR", str(off / "pdfjs"))
     # The network probes need no credentials, so only a switch keeps a test's
     # `aegis serve` off the network (net/service.py).
     monkeypatch.setenv("AEGIS_NET_PROBES", "offline")
+    # No nightly model ranking download (ranking.py).
+    monkeypatch.setenv("AEGIS_MODELS_URL", "")
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -224,12 +254,6 @@ def pytest_addoption(parser):
         help="run tests marked canary (the real harnesses against a fake model)",
     )
     parser.addoption(
-        "--run-multiuser",
-        action="store_true",
-        default=False,
-        help="run tests marked multiuser (creates Linux users; needs sudo and systemd)",
-    )
-    parser.addoption(
         "--max-unmarked-duration",
         type=float,
         default=None,
@@ -244,9 +268,6 @@ def pytest_collection_modifyitems(config, items):
     skips = {
         "live": pytest.mark.skip(reason="live: pass --run-live (make test-live)"),
         "canary": pytest.mark.skip(reason="canary: pass --run-canary (make canary)"),
-        "multiuser": pytest.mark.skip(
-            reason="multiuser: pass --run-multiuser (make test-multiuser)"
-        ),
     }
     for marker, skip in skips.items():
         if config.getoption(f"--run-{marker}"):
@@ -375,3 +396,34 @@ else:
         return _launch(self, *args, **kwargs)
 
     BrowserType.launch = _launch_in_a_slot
+
+
+@pytest.fixture(scope="session")
+def _pdfjs_cache() -> Path:
+    """Mozilla's viewer, downloaded once per machine into the test cache and
+    checked against its pinned hash. A test that needs it skips offline."""
+    from aegis import pdfjs
+
+    base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    where = base / "aegis-tests" / "pdfjs" / pdfjs.VERSION
+    if not (where / "web" / "viewer.html").is_file():
+        saved = os.environ.get("AEGIS_PDFJS_DIR")
+        os.environ["AEGIS_PDFJS_DIR"] = str(where)
+        try:
+            pdfjs.install()
+        except Exception as exc:  # noqa: BLE001 — no network: skip, do not fail
+            pytest.skip(f"pdf.js is not installed and could not be downloaded: {exc}")
+        finally:
+            if saved is None:
+                os.environ.pop("AEGIS_PDFJS_DIR", None)
+            else:
+                os.environ["AEGIS_PDFJS_DIR"] = saved
+    return where
+
+
+@pytest.fixture
+def pdfjs(_pdfjs_cache, monkeypatch) -> Path:
+    """The server a test starts after this serves pdf.js. Name it before
+    `server` in the test's arguments, so the server inherits it."""
+    monkeypatch.setenv("AEGIS_PDFJS_DIR", str(_pdfjs_cache))
+    return _pdfjs_cache

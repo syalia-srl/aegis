@@ -17,12 +17,31 @@ class Ops:
     def artifact(self) -> _artifact: ...
     @property
     def attachment(self) -> _attachment: ...
+    async def attest(
+        self,
+        *,
+        alias: str,
+        cwd: str | None = ...,
+        ref: str | None = ...,
+        pr: int | None = ...,
+        tag: str | None = ...,
+        file: str | None = ...,
+        verdict: str = ...,
+        note: str | None = ...,
+        out: str | None = ...,
+        evidence: builtins.list[str] = ...,
+        timeout_s: int | None = ...,
+        expires_hours: int = ...,
+    ) -> Any:
+        """Run one alias from attest.commands at one fixed subject and sign a canonical aegis-attestation/v1 document with the server's key. Resolve --ref, --pr, --tag or --file once; run the command in a detached worktree with a whitelisted environment; record its exit, duration and output hash. Refuse before signing when the caller's agent is not on the alias, when independence is required and the journal's author is the caller's session or unknown, and when the subject moved. A failed command is still an attestation with a non-zero result. Writes --out and --out.sig."""
     @property
     def browser(self) -> _browser: ...
     @property
     def btw(self) -> _btw: ...
     @property
-    def claude(self) -> _claude: ...
+    def canvas(self) -> _canvas: ...
+    @property
+    def chrome(self) -> _chrome: ...
     @property
     def commands(self) -> _commands: ...
     @property
@@ -30,9 +49,17 @@ class Ops:
     @property
     def dictation(self) -> _dictation: ...
     @property
+    def feed(self) -> _feed: ...
+    @property
     def file(self) -> _file: ...
     @property
     def fs(self) -> _fs: ...
+    @property
+    def gc(self) -> _gc: ...
+    @property
+    def group(self) -> _group: ...
+    @property
+    def harness(self) -> _harness: ...
     @property
     def help(self) -> _help: ...
     @property
@@ -44,7 +71,11 @@ class Ops:
     @property
     def link(self) -> _link: ...
     @property
+    def mcp(self) -> _mcp: ...
+    @property
     def memory(self) -> _memory: ...
+    @property
+    def mention(self) -> _mention: ...
     async def meta(self) -> Any:
         """How aegis works for you, and its tools."""
     @property
@@ -66,9 +97,26 @@ class Ops:
     @property
     def queue(self) -> _queue: ...
     @property
+    def queues(self) -> _queues: ...
+    @property
     def quota(self) -> _quota: ...
     @property
     def recap(self) -> _recap: ...
+    async def run(
+        self,
+        *,
+        agent: str,
+        prompt: str | None = ...,
+        cwd: str | None = ...,
+        schema: str | None = ...,
+        timeout_s: int = ...,
+        retries: int = ...,
+        permission: str | None = ...,
+        keep: bool = ...,
+        allow_self: bool = ...,
+        depth: int = ...,
+    ) -> Any:
+        """Start a fresh session of an agent, send one prompt and wait for its final message. With a schema, return one JSON object that matches it, retrying in the same session with the validation error. Returns exit 0 (valid or non-empty text), 10 (no final message), 11 (not JSON), 12 (schema violation after retries), 13 (timeout), 14 (harness or session failure), the value, the session, the agent, the model, the duration and the schema's SHA-256. The session closes when the run ends, success or failure, unless keep is true. A run refused before it starts (a bad parameter, the agent outside the caller's scope, a closed quota) raises instead, and the CLI exits 15. A run inside a run stops at depth 3 (AEGIS_RUN_DEPTH); an agent cannot run itself unless allow_self is true."""
     @property
     def schedule(self) -> _schedule: ...
     @property
@@ -80,9 +128,13 @@ class Ops:
     @property
     def setup(self) -> _setup: ...
     @property
+    def signin(self) -> _signin: ...
+    @property
     def skill(self) -> _skill: ...
     @property
     def speech(self) -> _speech: ...
+    @property
+    def table(self) -> _table: ...
     @property
     def task(self) -> _task: ...
     @property
@@ -102,7 +154,7 @@ class Ops:
 
 class _agents:
     async def list(self) -> Any:
-        """The agents you can spawn, each a preset of harness, model, effort and permission. session_spawn starts one and can override those."""
+        """The agents you can spawn, each a preset of harness, model, effort and permission, with descriptions explaining when to choose each. session_spawn starts one and can override those."""
 
 class _archive:
     async def list(
@@ -122,9 +174,15 @@ class _artifact:
     async def create(
         self, *, title: str, caption: str | None = ..., state: Any = ...
     ) -> Any:
-        """Start an interactive page for the person: a decision to make, values to tune, a form, a visualization to play with. Writes a working skeleton and returns its path and text; edit that file with your Edit tool, then artifact_send. The page talks to aegis through `window.aegis`: `aegis.ready((state, theme) => ...)` runs once the host has handed over the state and the theme's CSS variables; `aegis.state(obj)` keeps state silently for you to artifact_read; `aegis.emit(name, obj)` wakes you and leaves the page live; `aegis.submit(obj, label)` wakes you with the answer and closes the page, the card collapsing to `label`; `aegis.onState(fn)` hears your artifact_update; `aegis.onStatus(fn)` hears `{status, refused}`, where `refused` is `{code, message}` when the server refused the last submit (the card shows the person the message), also on `<html data-refused>`. Answers reach you as a user turn headed `> from artifact:<id> · submit|<event>|error · …` with the JSON in a code block. Rules the checks cannot catch: an event name is one word, `[a-z][a-z0-9_-]{0,31}`, never `submit`, `error` or `close`; state, event data and the submit's data are at most 64 KB each; at most 20 emits a minute; a submit's label is one line of at most 140 characters. Keep the skeleton's script tag and stylesheet link, or drop the stylesheet for your own look."""
+        """Create a draft HTML component for a collaborative Canvas. Writes a working skeleton and returns its path and text. Edit the file, then call artifact_send. The host provides Markdown, annotations and Send to Agent. Use window.aegis.ready(fn) to receive component state and theme, aegis.state(value) to persist controls silently, and aegis.onState(fn) to receive updates. The host sends human messages after a deliberate gesture. Use file_send for final presentations."""
     async def emit(
-        self, *, log_id: str, artifact_id: str, name: str, data: Any = ...
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        name: str,
+        data: Any = ...,
+        dictated: bool = ...,
     ) -> Any:
         """artifact.emit"""
     async def error(
@@ -141,28 +199,44 @@ class _artifact:
         stack: str = ...,
     ) -> Any:
         """artifact.probed"""
-    async def read(self, *, id: str) -> Any:
-        """The page's status (draft, live, submitted, closed), its latest state, its last 20 events, the submit's data and label, and `errors`: how many script errors aegis heard after the first, which woke you and was the only one to (a browser forwards a frame's first error only, so a loop in one frame counts once at most). Wakes nobody."""
-    async def send(self, *, id: str, dock: str | None = ...) -> Any:
-        """Land the draft in your transcript. The page is checked and, when the person's browser has this transcript open, run hidden there first: a page that throws is refused with `page_error` and the message, and nothing is shown, so edit the draft and send again. `started` is true when the page ran, null when it landed untried (a script error then reaches your inbox when someone opens it). `watching` says why: false when no browser had your transcript on screen (the person will see the card when they open your tab), true when one had it but did not answer within 3 s. Only then write your message, which may refer to the card above it, and end the turn with turn_end(needs_you) when the page asks something. With dock, the page also opens beside the transcript."""
+    async def read(
+        self, *, id: str, since: int = ..., through: int | None = ...
+    ) -> Any:
+        """Read an artifact and its Canvas document, revision, component state and attributed edits. Pass since for operations after a known revision and through for the snapshot at a captured revision. Historical artifacts return their original state and events."""
+    async def send(
+        self, *, id: str, markdown: str = ..., dock: str | None = ...
+    ) -> Any:
+        """Open a collaborative Canvas in the transcript. Pass markdown to seed the document, and dock to place it beside the transcript. A watching browser probes the sandboxed component before it lands. A page that throws is refused with page_error. A result with started null landed without a completed probe."""
     async def state(self, *, log_id: str, artifact_id: str, state: Any = ...) -> Any:
         """artifact.state"""
     async def submit(
-        self, *, log_id: str, artifact_id: str, data: Any = ..., label: str
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        data: Any = ...,
+        label: str,
+        dictated: bool = ...,
     ) -> Any:
         """artifact.submit"""
     async def update(
         self,
         *,
         id: str,
+        revision: int | None = ...,
+        edit: dict[str, Any] | None = ...,
         state: Any = ...,
         caption: str | None = ...,
         resend: bool = ...,
     ) -> Any:
-        """Change a live page: push `state` into it, change its caption, or with `resend` snapshot the edited draft again and swap the page (the state carries over unless `state` is also given)."""
+        """Apply a scoped edit to a Canvas at a known revision. Text offsets are Unicode code points. A stale overlapping change reports a conflict. Component state accepts an optional path into the value. A caption change or renderer resend keeps the Canvas document."""
+    async def upload(self, *, log_id: str, artifact_id: str, upload_id: str) -> Any:
+        """Move a file the page uploaded (attachment.begin and .put) into the session's inbox and wake the agent with its path. It counts as an event, and the count comes first, so a refused file stays staged and reaches nobody. The page gets the record, for the person to see."""
 
 class _attachment:
-    async def begin(self, *, log_id: str, name: str, size: int) -> Any:
+    async def begin(
+        self, *, log_id: str, name: str, size: int, recorded_ms: int | None = ...
+    ) -> Any:
         """Start uploading a file to a session: its upload id. The file waits, staged, until a session.send names it (attachments.py)."""
     async def drop(self, *, log_id: str, upload_id: str) -> Any:
         """Forget an upload the person removed before sending."""
@@ -202,6 +276,8 @@ class _browser:
         """Give the page to the person, with what they should do (pass a captcha, sign in, try a step), then end your turn. You are woken with > from browser:<id> · back, and what they did, when they give it back."""
     async def input(self, *, id: str, events: builtins.list[dict[str, Any]]) -> Any:
         """browser.input"""
+    async def list(self) -> Any:
+        """Every browser you may use: the server's (kind server) and the tabs of the person's own browser they gave you (kind person, id chrome:<name>). Their tabs arrive through aegis's own Chrome extension (Settings → Chrome), not any other: when none is listed, ask for one with browser_request."""
     async def nav(
         self,
         *,
@@ -211,15 +287,23 @@ class _browser:
     ) -> Any:
         """browser.nav"""
     async def open(
-        self, *, url: str, profile: str | None = ..., dock: str | None = ...
+        self,
+        *,
+        url: str,
+        profile: str | None = ...,
+        dock: str | None = ...,
+        where: Literal["server", "person"] = ...,
+        why: str = ...,
     ) -> Any:
-        """Start a browser on the server and load a URL. It docks beside your transcript (dock=) and shows as a tab, where the person watches and clicks in it; you hold the page until you hand it over. Its profile keeps sign-ins between opens."""
+        """Start a browser on the server and load a URL. It docks beside your transcript (dock=) and shows as a tab, where the person watches and clicks in it; you hold the page until you hand it over. Its profile keeps sign-ins between opens. With where="person", ask the person to open the URL in a new tab of their own browser instead, through aegis's own Chrome extension (Settings → Chrome)."""
     async def press(
         self, *, browser: str | None = ..., key: str, target: str | None = ...
     ) -> Any:
         """Press a key or chord on an element, or on whatever has focus."""
     async def reopen(self, *, id: str) -> Any:
         """browser.reopen"""
+    async def request(self, *, match: str, why: str = ...) -> Any:
+        """Ask the person for one of the tabs open in their own browser, with their sign-ins. Say what you want in match and why. End your turn: you are woken with granted, naming the tab's id, or denied. You never learn which other tabs exist. It goes through aegis's own Chrome extension; chrome_unavailable means the person has not paired it (Settings → Chrome) or their browser is closed."""
     async def resize(
         self, *, browser: str | None = ..., width: int, height: int
     ) -> Any:
@@ -251,9 +335,49 @@ class _btw:
     async def cancel(self, *, log_id: str, id: str) -> Any:
         """Cancel a running side note; its block keeps the question, folded."""
 
-class _claude:
-    async def token(self, *, log_id: str, id: str, secret: str) -> Any:
-        """The sign-in card's field (claude/login.py): check a setup-token, keep it, restart the sessions that failed to sign in."""
+class _canvas:
+    async def edit(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        since: int = ...,
+        nonce: str,
+        edit: dict[str, Any],
+    ) -> Any:
+        """canvas.edit"""
+    async def read(self, *, log_id: str, artifact_id: str, since: int = ...) -> Any:
+        """canvas.read"""
+    async def send(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        since: int = ...,
+        nonce: str,
+        revision: int,
+        attachments: builtins.list[str] = ...,
+        untested: Literal["once", "always"] | None = ...,
+    ) -> Any:
+        """canvas.send"""
+
+class _chrome:
+    async def answer(self, *, request: str, give: bool) -> Any:
+        """Give or refuse an agent's request for a tab, from its card."""
+    async def code(self) -> Any:
+        """A one-time code the extension's popup trades for its device token, valid ten minutes."""
+    async def focus(self, *, tab: str, log_id: str) -> Any:
+        """Show a session's granted tab in the person's Chrome window."""
+    async def release(self, *, tab: str) -> Any:
+        """Give a tab the person holds back to its agents: Done after a handover, Resume after a pause."""
+    async def revoke(self, *, tab: str, log_id: str | None = ...) -> Any:
+        """Disconnect an agent from a shared tab, or with no log_id stop sharing the tab."""
+    async def scripts(self, *, tab: str, on: bool) -> Any:
+        """Let the agents on a shared tab run scripts in it (browser_eval), or stop them."""
+    async def theme(self, *, vars: dict[str, str]) -> Any:
+        """The CSS variables of the theme the person picked, for the extension's popup."""
+    async def unpair(self, *, id: str) -> Any:
+        """Forget a paired browser: its token stops working and its socket closes."""
 
 class _commands:
     async def list(self, *, log_id: str) -> Any:
@@ -283,7 +407,31 @@ class _dictation:
     async def prepare(self) -> Any:
         """The engine and model the browser transcribes with, on disk and verified, and the words to bias it toward (dictation.py)."""
 
+class _feed:
+    async def cancel(self, *, name: str) -> Any:
+        """Remove a feed. Items still waiting are not sent."""
+    async def list(self) -> Any:
+        """Your feeds, with their state, what waits and what was delivered."""
+    async def pause(self, *, name: str) -> Any:
+        """Stop a feed waking you. It keeps reading, and what came while it was paused goes as the next batch when you feed_resume it."""
+    async def resume(self, *, name: str) -> Any:
+        """Start a paused feed again, its error count cleared."""
+    async def send(self, *, name: str) -> Any:
+        """A person's Send now: what waits goes without the debounce, or when the session's turn ends."""
+    async def start(
+        self,
+        *,
+        name: str,
+        source: dict[str, Any],
+        debounce_s: float = ...,
+        max_items: int = ...,
+        cwd: str | None = ...,
+    ) -> Any:
+        """Start a feed: a file that grows, or a command with a cursor, read every interval_s. Each batch of new items wakes you as one message `> from feed:<name> · batch#<n> · …`, after debounce_s with no new item, or when your turn ends if you are working. aegis keeps the cursor; the feed stays until feed_cancel or your session closes. Use it instead of re-arming a monitor on a file that grows."""
+
 class _file:
+    async def fetch(self, *, file_id: str, name: str, offset: int = ...) -> Any:
+        """Up to FETCH_CHUNK bytes of a sent file from ``offset``, base64, and its whole size: how a server this one linked reads a file here through its ``/via``, having no route to this server (#1103). Only over a link; a browser here has ``/files``."""
     async def open(self, *, file_id: str, name: str) -> Any:
         """Open a sent file in the desktop's app for it. Only for a person whose browser runs on the server's desktop; never an agent tool, or an agent could launch apps on that desktop."""
     async def peek(
@@ -313,12 +461,20 @@ class _fs:
         """Every listed file under the root with its mtime in ms, newest first."""
     async def list(self, *, dir: str = ..., ignored: bool = ...) -> Any:
         """One folder's entries, folders first, each alphabetical; ignored ones only when asked for, except a folder holding a repository."""
+    async def lock(
+        self,
+        *,
+        path: str,
+        action: Literal["status", "lock", "unlock"],
+        cwd: str | None = ...,
+    ) -> Any:
+        """Read or change the file's repository pin."""
     async def mkdir(self, *, path: str) -> Any:
         """Create a folder; refuses a name that exists."""
     async def move(self, *, path: str, to: str) -> Any:
         """Rename or move a file or folder; refuses a target that exists."""
     async def open(self, *, path: str) -> Any:
-        """Open a file in the desktop's app for it, as file.open does for a sent file: only from a browser on the server's desktop, and never in multi-user mode, whose server has no person at its desktop."""
+        """Open a file in the desktop's app for it, as file.open does for a sent file: only from a browser on the server's desktop."""
     async def read(self, *, path: str) -> Any:
         """A file's kind, size, mtime and hash, its text when it is text, and a ticket URL for every kind a browser element draws itself."""
     async def restore(self, *, trash_id: str) -> Any:
@@ -329,6 +485,33 @@ class _fs:
         """A ticket URL for one file, such as an image a Markdown file links to."""
     async def write(self, *, path: str, content: str, base: str | None) -> Any:
         """Save a text file, only if it still has the hash ``base``; a null base creates it and refuses a file that exists."""
+
+class _gc:
+    async def decide(
+        self,
+        *,
+        log_id: str | None = ...,
+        id: str,
+        approve: bool,
+        paths: builtins.list[str] = ...,
+    ) -> Any:
+        """gc.decide"""
+    async def propose(
+        self, *, log_id: str | None = ..., path: str | None = ..., days: int = ...
+    ) -> Any:
+        """Inspect rebuildable files in inactive repositories and show a selection card in your transcript. This deletes nothing. Only the person's click can approve the displayed selection; you cannot approve it through MCP. Return includes the inventory and exclusions. End your turn; approval or cancellation wakes you with > from gc:<id>."""
+    async def read(self, *, log_id: str | None = ..., id: str) -> Any:
+        """Read your cleanup proposal, its inventory and the person's outcome. Does not change the selection or approve deletion."""
+
+class _group:
+    async def rename(self, *, group: str, name: str) -> Any:
+        """Rename a group: every browser draws its members under the new name. An empty, multi-line or 61-character name is refused."""
+    async def set(self, *, log_ids: builtins.list[str], group: str | None = ...) -> Any:
+        """Move sessions into a group, into a fresh one with group "new", or out of their group with null. This server's sessions only, and only your own. Returns the group's key, null when they left."""
+
+class _harness:
+    async def status(self) -> Any:
+        """Each harness with a sign-in: installed, its version, signed in and until when."""
 
 class _help:
     async def dismiss(self, *, what: Literal["tutorial", "whats_new"]) -> Any:
@@ -411,8 +594,20 @@ class _knowledge:
         """knowledge.card.undo"""
     async def card_unimport(self, *, log_id: str, id: str, name: str) -> Any:
         """Undo one item of an import card: its import commit is reverted, so it leaves aegis. Its original is wherever it then was."""
-    async def get(self, *, name: str) -> Any:
-        """One item for the view: its file's whole text, the stamp an edit sends back, and a skill's files."""
+    async def catalog(
+        self,
+        *,
+        log_id: str | None = ...,
+        entry_id: str | None = ...,
+        expected_revision: str | None = ...,
+        query: str | None = ...,
+        limit: int = ...,
+        source_id: str | None = ...,
+        kind: Literal["all", "skill", "memory", "flagged"] = ...,
+    ) -> Any:
+        """Search or list visible knowledge entries, or read one by qualified ID. For an agent's own worktree, omit log_id."""
+    async def get(self, *, name: str | None = ..., entry_id: str | None = ...) -> Any:
+        """Read a personal knowledge item by ID or name, with its edit stamp."""
     async def history(self, *, name: str) -> Any:
         """The commits that changed an item, newest first, a deleted one's included."""
     async def import_(
@@ -443,6 +638,20 @@ class _knowledge:
         duplicates: bool = ...,
     ) -> Any:
         """How your skills and memories are used: per item, how often it was hinted, read, invoked or run, when it was last used, and its flags (expired, or stale:<path> for a quoted path that is gone). unused_days keeps only the items not used in that many days, flag only the items with that flag. never_recalled marks an item hinted at least 10 times and never read or invoked. duplicates adds the pairs of likely duplicates (checks.duplicates), each pair once."""
+    async def synthesize(
+        self, *, log_id: str | None = ..., task: str, context: str = ...
+    ) -> Any:
+        """Start a read-only Knowledge worker for a task. The queue result has steps, citations, contradictions, gaps and limits. Open a citation with knowledge_catalog and its entry_id and expected_revision. Use task_cancel to stop the worker."""
+    async def worktree_read(
+        self,
+        *,
+        log_id: str,
+        entry_id: str | None = ...,
+        relative_path: str | None = ...,
+    ) -> Any:
+        """Read a know-how document in a session's Git worktree, by ID or path."""
+    async def write(self, *, entry_id: str, expected_revision: str, text: str) -> Any:
+        """Edit an existing workspace page chosen by its catalog ID. Follow the person's destination, or infer it from their conversation, audience, existing entries and repo conventions. Ask when the choice changes who can use the entry and both destinations remain plausible. Pass the revision you read and report the returned path. Use memory_save for personal reminders. Follow the repo's review flow for its files."""
 
 class _layout:
     async def dock(self, *, log_id: str, pane: str, where: str) -> Any:
@@ -464,43 +673,91 @@ class _layout:
         """layout.undock"""
 
 class _link:
-    async def add(
-        self, *, url: str, token: str, name: str | None = ..., trusted: bool = ...
-    ) -> Any:
+    async def add(self, *, url: str, token: str, name: str | None = ...) -> Any:
         """Link another aegis server: connect once with its token, take the name it gives itself, and keep the link in links.json."""
+    async def exit(self, *, name: str | None = ...) -> Any:
+        """Make a link this server's exit, or stop exiting: what aegis starts from now on reaches the internet from there (exit.py)."""
     async def incoming(self) -> Any:
-        """The servers that linked this one with trust, so their agents reach this one over their link."""
+        """The servers that linked this one, so their agents reach this one over their link, and what each took as an exit."""
     async def list(self) -> Any:
         """The servers this one links, with their state; never their tokens."""
     async def remove(self, *, name: str) -> Any:
         """link.remove"""
-    async def trust(self, *, name: str, trusted: bool) -> Any:
-        """Ask a link for trust (both ways, agents unrestricted), or stop asking. The link reconnects; the far server decides."""
+
+class _mcp:
+    async def test(self, *, entry: dict[str, Any]) -> Any:
+        """Connect to an MCP server as the Settings form holds it, saved or not, and name its tools. Runs a stdio server's command on this machine."""
 
 class _memory:
     async def delete(self, *, name: str) -> Any:
         """Delete a memory that is no longer true. The deletion is kept in the store's history: deleting an approved memory puts a card in your transcript that lets the person undo it, and the Knowledge view restores it from its history."""
     async def read(self, *, names: builtins.list[str]) -> Any:
         """Read one or more memories in full, by name: the ones the hint on your message names, or memory_search's hits."""
+    async def remind(
+        self,
+        *,
+        name: str,
+        description: str,
+        body: str,
+        expires: str,
+        expected_revision: str | None = ...,
+    ) -> Any:
+        """Save a private expiring reminder when the person says "remind me" or asks you to keep something for them through a date. Use the date as expires. Report the saved path. A request in the person's turn saves with Undo. A new reminder from a worker or wake stays proposed."""
     async def save(
         self,
         *,
         name: str,
         description: str,
         body: str,
+        expected_revision: str | None = ...,
         type: Literal["user", "feedback", "project", "reference"] = ...,
         lifetime: Literal["permanent", "temporary"] = ...,
         expires: str | None = ...,
         paths: builtins.list[str] = ...,
         asked: bool = ...,
     ) -> Any:
-        """Save a memory: one fact that later sessions should know, such as who the person is, how they want you to work, or where something runs. Saving an existing name replaces that memory. Set asked: true when the person's message that began this turn asked you to remember it; it is then saved at once, with a card that lets them undo it. Otherwise a new memory is proposed: a card in your transcript asks the person to approve it, and it is not hinted until then; a change to an approved one applies at once, and its card lets the person undo it."""
+        """Save a personal memory. Use memory_remind for a reminder the person directly requests through a date. For a revision-checked memory save, use null for a new memory or the current catalog revision for an update. Report the returned path."""
     async def search(self, *, query: str, limit: int = ...) -> Any:
         """Search your memories (facts about the person, their projects and how they want you to work) with your own words. Returns the best names with their description, score, status and flags; read one with memory_read. Proposed and expired memories are included and marked."""
 
+class _mention:
+    async def reply(self, *, id: str, text: str) -> Any:
+        """Answer an @ mention that asked you: a note whose last line names `mention_reply id=...`. The person reads your text in the session they typed the note in, and a committee waits for it there; it starts no turn anywhere."""
+    async def skip(self, *, log_id: str, id: str) -> Any:
+        """Skip a committee's merge before it goes out; its answers stay."""
+
 class _models:
+    async def browse(
+        self,
+        *,
+        harness: str = ...,
+        providers: builtins.list[str] = ...,
+        price: Literal["all", "free", "paid", "unknown"] = ...,
+        usable: bool = ...,
+        search: str = ...,
+        offset: int = ...,
+        limit: int = ...,
+    ) -> Any:
+        """Public provider offers joined with this harness's local usability, with server-side filters, stable paging and exclusion reasons."""
+    async def catalog(
+        self,
+        *,
+        provider: str | None = ...,
+        free: bool | None = ...,
+        offset: int = ...,
+        limit: int = ...,
+    ) -> Any:
+        """Public provider offers, scores and free status from the shared catalogue. These are advertised offers, not a claim that this machine has credentials or quota. Filter by provider or free status; paginate with offset and limit. Unknown free status is null."""
     async def list(self) -> Any:
         """Every model the installed harnesses can run, with its rank among its harness's models, Artificial Analysis's Coding and Intelligence Indexes, its price in and out per million tokens, the agents that name it (at: its index in the agent's models, 0 first) and the epoch it stops cooling, or null. Models in use come first, then by Intelligence Index, the Coding Index breaking ties; those with no Intelligence Index last."""
+    async def preview(
+        self, *, harness: str = ..., models: builtins.list[str] | dict[str, Any] = ...
+    ) -> Any:
+        """Resolve a fixed model list or a free-provider rule against local availability, prices and host policy, without saving or launching."""
+    async def save(
+        self, *, agent: dict[str, Any], stamp: str | None = ..., replace: bool = ...
+    ) -> Any:
+        """Create or edit one agent after validating its model selection; save through the existing configuration writer and stale-write check."""
 
 class _monitor:
     async def cancel(self, *, monitor_id: str) -> Any:
@@ -523,6 +780,7 @@ class _monitor:
         done: str,
         fail: str | None = ...,
         progress: str | None,
+        source: str | None,
         interval_s: float = ...,
         timeout_s: float = ...,
         cwd: str | None = ...,
@@ -552,7 +810,7 @@ class _peer:
     async def close(
         self, *, target: str, token: str | None = ..., sender: dict[str, Any]
     ) -> Any:
-        """session_close from an agent on a server linked with trust, under the same rule as here: a session it started closes at once when done, any other on a second call with the token it was given."""
+        """session_close from an agent on a linked server, under the same rule as here: a session it started closes at once when done, any other on a second call with the token it was given."""
     async def deliver(
         self,
         *,
@@ -566,9 +824,9 @@ class _peer:
     async def handoff(
         self, *, target: str, context: str, interrupt: bool = ..., urgent: bool = ...
     ) -> Any:
-        """Give another session context or an instruction; it arrives as a user turn headed `> from agent:<you>`. A busy target gets it when its turn ends, and is told meanwhile who waits; urgent reaches it inside the turn instead, at its next tool step, and interrupt cuts that turn first. `handle@server` reaches a session on a server this one links; nothing there can reach you back, unless the link is trusted."""
+        """Give another session context or an instruction; it arrives as a user turn headed `> from agent:<you>`. A busy target gets it when its turn ends, and is told meanwhile who waits; urgent reaches it inside the turn instead, at its next tool step, and interrupt cuts that turn first. `handle@server` reaches a session on a server this one links."""
     async def read(self, *, target: str, last: int = ..., tools: bool = ...) -> Any:
-        """The last entries of another session's transcript, one line each. `handle@server` reads a session on a server this one links with trust."""
+        """The last entries of another session's transcript, one line each. `handle@server` reads a session on a server this one links."""
 
 class _plan:
     async def update(self, *, items: builtins.list[dict[str, Any]]) -> Any:
@@ -614,13 +872,17 @@ class _queue:
         outcome: Literal["ok", "error"],
         body: str,
     ) -> Any:
-        """A task's result from a server linked with trust, for the agent here that enqueued it. Only that link may call it; the header is composed here from values checked here."""
+        """A task's result from a linked server, for the agent here that enqueued it. Only that link may call it; the header is composed here from values checked here."""
     async def enqueue(self, *, queue: str, payload: str, callback: bool = ...) -> Any:
-        """Hand a self-contained task to a fresh worker on a queue. Returns at once with the task id; the worker's final message reaches your inbox when it finishes (with callback). Keep working meanwhile. `queue@server` enqueues on a server linked with trust; the result still reaches your inbox, and the task id comes back as `task-id@server`."""
+        """Hand a self-contained task to a fresh worker on a queue. Returns at once with the task id; the worker's final message reaches your inbox when it finishes (with callback). Keep working meanwhile. `queue@server` enqueues on a linked server; the result still reaches your inbox, and the task id comes back as `task-id@server`. A queue past its max_pending refuses with queue_full; one whose quota guard is closed refuses with queue_closed, or takes the task with a warning that it waits."""
+
+class _queues:
+    async def list(self) -> Any:
+        """The configured queues, their descriptions, worker agents and priorities. Read this before queue_enqueue to choose where a task belongs. Only queues within your session's scope are listed."""
 
 class _quota:
     async def read(self) -> Any:
-        """How much of each subscription window is left: per provider, each window's percent used, severity, projected percent at reset and reset time (epoch seconds). Reads the last reading; never asks the vendor, so calling it costs nothing."""
+        """How much of each subscription window is left: per provider, each window's percent used, severity, projected percent at reset, the rate behind it (points per hour, or null for the window average) and reset time (epoch seconds). Reads the last reading; never asks the vendor, so calling it costs nothing."""
 
 class _recap:
     async def request(self, *, log_id: str, force: bool = ...) -> Any:
@@ -635,26 +897,26 @@ class _schedule:
         check: dict[str, Any] | None = ...,
         fire: dict[str, Any],
         prompt: str,
-        quota: dict[str, dict[str, int | Literal["pace"]]] = ...,
+        quota: dict[str, dict[str, int | Literal["pace"] | dict[str, Any]]] = ...,
         name: str,
     ) -> Any:
-        """Fire a prompt on a clock: every 5m, a cron line, or once at a time, into a new session from an agent or into an existing session's inbox. With a bash check, a tick fires only when the check exits 0 with a stdout different from the last fire's, and that stdout is appended to the prompt. You own what you create; schedule_delete removes it. A schedule you create or change waits, paused, until a person approves it from the card under your call."""
+        """Fire a prompt on a clock: every 5m, a cron line, or once at a time, into a new session from an agent or into an existing session's inbox. With a bash check, a tick fires only when the check exits 0 with a stdout different from the last fire's, and that stdout is appended to the prompt. You own what you create; schedule_delete removes it. A schedule you create or change waits, paused, until a person approves it from the card under your call. `name@server` makes it on a linked server: it lives and ticks there, its runs start there, and a directory or a session in it is that server's."""
     async def delete(self, *, name: str) -> Any:
-        """Delete a schedule you own. A live run keeps going."""
+        """Delete a schedule you own. A live run keeps going. `name@server` is one on a linked server."""
     async def fire(self, *, name: str) -> Any:
-        """Fire a schedule you own now, skipping its clock and its check. The overlap rule still holds: with a live run, wait holds it and skip drops it. A schedule that fires a workflow fires only on its clock for an agent: the person approved the clock, not runs on demand."""
+        """Fire a schedule you own now, skipping its clock and its check. The overlap rule still holds: with a live run, wait holds it and skip drops it. A schedule that fires a workflow fires only on its clock for an agent: the person approved the clock, not runs on demand. `name@server` is one on a linked server, and its run starts there."""
     async def list(self) -> Any:
-        """Every schedule on this server: its clock, layers and owner, its next tick, its live runs, and whether it is paused."""
+        """Every schedule on this server: its clock, layers and owner, its next tick, its live runs, and whether it is paused. An agent also gets each linked server's, named `name@server` and with `server`."""
     async def pause(self, *, name: str) -> Any:
-        """Stop a schedule you own from ticking until it is resumed."""
+        """Stop a schedule you own from ticking until it is resumed. `name@server` is one on a linked server."""
     async def pools(self) -> Any:
         """The pools a schedule's quota lines may name, with their windows, and the lines a schedule gets when it names none: for the view's editor."""
     async def resume(self, *, name: str, workflow: str | None = ...) -> Any:
-        """Start a paused schedule again from now, its error count cleared. The ticks that fell during the pause do not fire."""
+        """Start a paused schedule again from now, its error count cleared. The ticks that fell during the pause do not fire. `name@server` is one on a linked server; one waiting for a person stays a person's to unpause there too."""
     async def runs(
         self, *, name: str, offset: int = ..., limit: int = ..., quiet: bool = ...
     ) -> Any:
-        """One schedule's fires and ticks, newest first, a page at a time. The ticks that changed nothing are left out unless you pass quiet."""
+        """One schedule's fires and ticks, newest first, a page at a time. The ticks that changed nothing are left out unless you pass quiet. `name@server` reads one on a linked server."""
     async def test(
         self,
         *,
@@ -664,7 +926,7 @@ class _schedule:
         cwd: str | None = ...,
         name: str | None = ...,
     ) -> Any:
-        """Try a clock and a check without saving anything: the next three ticks, and whether the check would fire now and why."""
+        """Try a clock and a check without saving anything: the next three ticks, and whether the check would fire now and why. With `name@server` both are tried on a linked server."""
     async def update(
         self,
         *,
@@ -673,10 +935,10 @@ class _schedule:
         check: dict[str, Any] | None = ...,
         fire: dict[str, Any],
         prompt: str,
-        quota: dict[str, dict[str, int | Literal["pace"]]] = ...,
+        quota: dict[str, dict[str, int | Literal["pace"] | dict[str, Any]]] = ...,
         name: str,
     ) -> Any:
-        """Replace a schedule you own with a new definition. It applies from the next tick; a live run is not touched."""
+        """Replace a schedule you own with a new definition. It applies from the next tick; a live run is not touched. `name@server` is one on a linked server."""
 
 class _secret:
     async def provide(self, *, log_id: str, id: str, secret: str) -> Any:
@@ -702,12 +964,16 @@ class _server:
         """The pause in force (pause.py), or null."""
     async def resume(self) -> Any:
         """Resume every session the pause held, and the work it held."""
+    async def update(self) -> Any:
+        """Upgrade aegis with the installer that owns it, check the new build, and restart onto it (self_update.py). Progress is on the update channel."""
     async def version(self) -> Any:
         """server.version"""
 
 class _session:
     async def autoclose(self, *, log_id: str, on: bool) -> Any:
         """session.autoclose"""
+    async def autohandoff(self, *, log_id: str, on: bool, at: int | None = ...) -> Any:
+        """Turn a session's autohandoff on or off (#1019): past ``at`` tokens of context, its turn_end with a brief continues it fresh."""
     async def close(self, *, handle: str | None = ..., token: str | None = ...) -> Any:
         """Close a session: its tab goes away and it stays in the archive. A session you spawned, or whose queue task you enqueued, closes at once when its attention is done; any other, your own included, is refused with a one-time token and what to weigh first, and closes on a second call that passes the token."""
     async def configure(
@@ -719,16 +985,34 @@ class _session:
         permission: Literal["read", "write", "full", "auto"] | None = ...,
     ) -> Any:
         """session.configure"""
-    async def handoff(self, *, log_id: str) -> Any:
-        """Continue a session's work in a fresh one: the same agent, folder, model and effort, opened with its handoff brief and last turns. The old session is archived when the new one finishes its first turn."""
+    async def group(
+        self,
+        *,
+        handles: builtins.list[str] | None = ...,
+        name: str | None = ...,
+        group: str | None = ...,
+    ) -> Any:
+        """Put sessions in one group of the tab bar, or give a group a new name. A group holds any number of your sessions and has no head: what a member spawns joins it by itself. With handles and a new name they get a group called that; with the name of one you have, they join it; with no name they leave theirs. With group and name and no handles, rename that group. Groups are flat, and a session is in at most one."""
+    async def handoff(
+        self,
+        *,
+        agent: str | None = ...,
+        msg: str | None = ...,
+        host: str | None = ...,
+        model: str | None = ...,
+        effort: Literal["low", "medium", "high", "xhigh", "max"] | None = ...,
+        permission: Literal["read", "write", "full", "auto"] | None = ...,
+        cwd: str | None = ...,
+    ) -> Any:
+        """Continue your work in a new session and end this one: from this call nobody can write to it. The new session starts when your turn ends, with `msg`, your turn_end brief and your last turns, so end your turn right after this call. Pass `agent` to continue on another agent, with at most your permission, and `host` to continue on a linked server. Your monitors, feeds, queue tasks, the schedules that fire into you and a workflow you own follow the new session, which they wake from then on. Refused while a background task or a held message waits for you, and across a link while any of those, or an open session you started, does."""
     async def interrupt(self, *, log_id: str) -> Any:
         """session.interrupt"""
     async def kills(self, *, log_id: str) -> Any:
         """What Sleep would end with the process, one plain line each: what a park waits for, the stray processes included (park.kills). Asked when Sleep is chosen, since the /proc scan is too dear per publish."""
     async def list(self) -> Any:
-        """The open sessions on this server, each with its state, what it needs (attention and its line, what it waits on), its plan and what it is doing now, its model (`model` as configured, `model_id` as the harness resolved it, null until it has), spend, and `load`: the CPU in cores over the last minute and the RAM in GB of it and everything it started, null while it has no process; then each linked server's by handle and state alone, as `handle@server`: reach one with peer_handoff. A server linked with trust lists its sessions in full, with `server`."""
+        """The open sessions on this server, each with its state, what it needs (attention and its line, what it waits on), its plan and what it is doing now, its model (`model` as configured, `model_id` as the harness resolved it, null until it has), spend, and `load`: the CPU in cores over the last minute and the RAM in GB of it and everything it started, null while it has no process; then each linked server's sessions in full, with `server`: reach one as `handle@server`."""
     async def quiet(self, *, handle: str | None = ...) -> Any:
-        """Hide a session's tab while it works: it stays in the Fleet, dimmed, and its tab comes back by itself when its turn ends done, review, needs_you or error. Only a working or waiting session can be quiet. Use it for a session doing background work the person need not watch, your own included."""
+        """Put a session in the background, in any state: its tab hides and it stays in the Fleet, dimmed. Its tab comes back by itself when a turn ends done, review, needs_you or error, and hides again when the next turn starts, until the person unquiets it. Use it for a session doing background work the person need not watch, your own included."""
     async def read(self, *, log_id: str, ids: builtins.list[str]) -> Any:
         """A person read these agent messages, on any browser."""
     async def rename(
@@ -755,6 +1039,8 @@ class _session:
         nonce: str | None = ...,
         untested: Literal["once", "always"] | None = ...,
         dictated: bool = ...,
+        realtime: dict[str, Any] | None = ...,
+        canvas: bool = ...,
     ) -> Any:
         """session.send"""
     async def spawn(
@@ -769,7 +1055,7 @@ class _session:
         prompt: str | None = ...,
         quiet: bool = ...,
     ) -> Any:
-        """Start a new session from an agent, overriding its harness, model, effort or permission if you need to, and send it `prompt` as its first message. Its permission can be at most yours. Returns its log id and handle. It does not report back: read it with peer_read, message it with peer_handoff. With agent@server it starts on that linked server, as this server's link there, and that server's quota policy for the link decides; you can hand off to it, not read it."""
+        """Start a new session from an agent, overriding its harness, model, effort or permission if you need to, and send it `prompt` as its first message. Its permission can be at most yours. Returns its log id and handle. It does not report back: read it with peer_read, message it with peer_handoff. With agent@server it starts on that linked server, as this server's link there, and that server's quota gate decides."""
     async def stop(self, *, log_id: str) -> Any:
         """session.stop"""
     async def unquiet(self, *, log_id: str) -> Any:
@@ -793,6 +1079,18 @@ class _setup:
         knowledge: Literal["native", "side-by-side"] | None = ...,
     ) -> Any:
         """Save what this /setup run applied and declined, for the person whose session this is, so their next run proposes only what is new. Call it once, at the end of a run (help_read setup record)."""
+
+class _signin:
+    async def answer(self, *, log_id: str, id: str, secret: str) -> Any:
+        """Type the code the sign-in page gave into the waiting login."""
+    async def cancel(self, *, log_id: str, id: str) -> Any:
+        """Stop the login; the sessions keep waiting."""
+    async def choose(self, *, log_id: str, id: str, option: str) -> Any:
+        """Pick one of the login's offered options."""
+    async def open(self, *, harness: str = ...) -> Any:
+        """Open a sign-in card for a harness in your transcript, to renew its sign-in before it expires or when the person asks. aegis runs the harness's own login; the person answers the card, never you. Returns the card's id at once; when the sign-in is done you are woken with `> from aegis:login · renewed`. Only claude-code has a sign-in today."""
+    async def start(self, *, log_id: str, harness: str) -> Any:
+        """Open a sign-in card in this session's transcript, or name the one open."""
 
 class _skill:
     async def delete(self, *, name: str) -> Any:
@@ -830,13 +1128,29 @@ class _speech:
     async def prepare(self) -> Any:
         """Phonon's package and model, on disk and verified, for a browser that opted in to it (speech.py)."""
 
+class _table:
+    async def send(
+        self,
+        *,
+        title: str,
+        columns: builtins.list[Any] | None = ...,
+        rows: builtins.list[Any] | None = ...,
+        markdown: str | None = ...,
+        html: str | None = ...,
+        edit: dict[str, Any] | bool | None = ...,
+        caption: str | None = ...,
+        dock: str | None = ...,
+        submit_label: str = ...,
+    ) -> Any:
+        """Land a built-in interactive table for the person. Pass columns and rows, or a Markdown/HTML table; they get filter, search and sort. Omit edit (or pass false) for a view-only table; pass true or an object to let them edit cells and/or add or remove rows and columns as you allow. The Canvas toolbar sends Markdown and table changes. Returns the same shape as artifact_send (id, url, started, watching); use artifact_read / artifact_update / artifact_close on the id. With dock, the page also opens beside the transcript."""
+
 class _task:
     async def cancel(self, *, task_id: str) -> Any:
         """Cancel a task you enqueued: drop it if pending, stop and archive its worker if running."""
     async def resume(self, *, task_id: str) -> Any:
         """Put a failed or cancelled task's worker back to work, with its conversation intact."""
     async def status(self, *, task_id: str) -> Any:
-        """A task's status, its worker, and its result once finished. `task-id@server` reads one on a server linked with trust."""
+        """A task's status, its worker, and its result once finished. `task-id@server` reads one on a linked server."""
 
 class _term:
     async def close(self, *, id: str) -> Any:
@@ -855,19 +1169,6 @@ class _term:
         """Start a terminal from a profile, in its folder or in ``cwd``; the caller owns it."""
 
 class _token:
-    async def add(
-        self,
-        *,
-        name: str,
-        role: Literal["admin", "member"] = ...,
-        linux_user: str | None = ...,
-        no_linux_user: bool = ...,
-    ) -> Any:
-        """Mint a token; the only time it is shown."""
-    async def list(self) -> Any:
-        """The tokens that may use this server, the admin's first, the policy of every member without its own, the pools a policy names, and each member's gate on each pool now."""
-    async def policy(self, *, name: str, policy: dict[str, Any] | None) -> Any:
-        """Set a member's quota policy, or with name * the default one. The gate applies it at the next reading."""
     async def revoke(self, *, name: str) -> Any:
         """End a token. The admin's is replaced, and the new one returned to whoever revoked it, so that browser can sign in again. Its devices stop hearing pushes (push.py)."""
 
@@ -893,7 +1194,7 @@ class _turn:
 
 class _usage:
     async def import_(self, *, people: builtins.list[str] | None = ...) -> Any:
-        """Count once the sessions Claude Code ran outside aegis: each person's ~/.claude/projects, read as their Linux user, as mode outside. Messages aegis already counts are skipped, and a file already imported is not read again. Claude Code purges its files after 30 days, so run it soon after upgrading, on each server."""
+        """Count once the sessions Claude Code ran outside aegis: each person's ~/.claude/projects, as mode outside. Messages aegis already counts are skipped, and a file already imported is not read again. Claude Code purges its files after 30 days, so run it soon after upgrading, on each server."""
     async def page(
         self,
         *,
@@ -970,6 +1271,14 @@ class _workflow:
         """Give an early output while your node keeps working, as a workflow node: a step waiting on it starts now. Each name once. Your first message names the outputs other steps wait on."""
     async def read(self, *, id: str) -> Any:
         """A saved workflow for Settings → Workflows: its file's text, to export, and its steps as the card draws them. A person's: an agent reads the file itself."""
+    async def recap_close(self, *, run: str, view: str) -> Any:
+        """A card left the viewport or its tab: the last one drops what was queued for the run."""
+    async def recap_open(self, *, run: str) -> Any:
+        """An expanded workflow card is visible: its recap, or the one already saved, marked updating while a call runs."""
+    async def recap_refresh(self, *, run: str, view: str) -> Any:
+        """A visible card's run changed: share the call in flight, or answer the newest state once."""
+    async def recap_reload(self, *, run: str) -> Any:
+        """A person asked the card to regenerate its recap now: a fresh call even when the saved text answers the same state, and the old text stays visible until the new one lands."""
     async def reject(self, *, run: str) -> Any:
         """workflow.reject"""
     async def result(self, *, value: Any, summary: str, node: str | None = ...) -> Any:
