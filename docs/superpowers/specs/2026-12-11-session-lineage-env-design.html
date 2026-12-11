@@ -175,10 +175,10 @@ pre{font-family:var(--font-mono);font-size:12px;line-height:1.55;background:var(
     <tr><td><code>AEGIS_SPAWNED_FROM</code></td><td><code>handle@server</code> (or <code>person@server</code>) on a linked server that asked for it</td><td>a spawn arrived over a link</td><td><code>spec.spawned_from</code></td></tr>
     <tr><td><code>AEGIS_QUEUE_TASK</code></td><td>the queue task id</td><td>a queue worker</td><td><code>worker.task_id</code></td></tr>
     <tr><td><code>AEGIS_WORKFLOW_RUN</code></td><td>the workflow run id</td><td>a workflow node's session</td><td><code>workflow.run</code></td></tr>
-    <tr><td><code>AEGIS_SCHEDULE_RUN</code></td><td><code>&lt;name&gt;#&lt;run&gt;</code></td><td>a session a schedule started, and the sessions it starts in turn (they inherit <code>schedule</code>, <code>app.py:3314</code>)</td><td><code>schedule.name</code>, <code>schedule.run</code></td></tr>
+    <tr><td><code>AEGIS_SCHEDULE_RUN</code></td><td><code>&lt;name&gt;#&lt;run&gt;</code></td><td>a session a schedule started, and the sessions it starts with session_spawn (they inherit <code>schedule</code>, <code>app.py:3314</code>); a node of a workflow a schedule launched. Not a queue worker it enqueues (<code>queues.py:586</code>) nor its continuation after a handoff (<code>app.py:2971</code>): they spawn without <code>schedule</code> and carry <code>AEGIS_QUEUE_TASK</code> or <code>AEGIS_CONTINUES</code> instead</td><td><code>schedule.name</code>, <code>schedule.run</code>; for a workflow node, the run's <code>origin</code> when <code>origin.by == "schedule"</code> (<code>workflows.py:256</code>)</td></tr>
   </tbody>
 </table>
-<p>A session the person opened from the interface has none of the six. A session may carry several: a node of a scheduled workflow has <code>AEGIS_WORKFLOW_RUN</code>, <code>AEGIS_SPAWNED_BY</code> and <code>AEGIS_SCHEDULE_RUN</code>.</p>
+<p>A session the person opened from the interface has none of the six. A session may carry several: a node of a scheduled workflow has <code>AEGIS_WORKFLOW_RUN</code>, <code>AEGIS_SPAWNED_BY</code> and <code>AEGIS_SCHEDULE_RUN</code>. A node is spawned without <code>schedule</code> (<code>workflows.py:2883</code>), and giving it one would also bring the schedule's <code>spawn: false</code> (<code>ops.NO_SPAWN</code>) onto it, so its <code>AEGIS_SCHEDULE_RUN</code> comes from the run's origin, not from a <code>schedule</code> on the node.</p>
 
 <h2 id="decisions"><span class="n">04</span>Decisions</h2>
 <table>
@@ -188,7 +188,7 @@ pre{font-family:var(--font-mono);font-size:12px;line-height:1.55;background:var(
     <tr><td>Add <code>AEGIS_SPAWNED_BY</code></td><td>delfoss#67: an agent-spawned session's first order is not the person's.</td><td>David</td></tr>
     <tr><td>Add <code>AEGIS_SCHEDULE_RUN</code> and <code>AEGIS_SPAWNED_FROM</code></td><td>The two other starts whose first message is not the person's and which <code>spawned_by</code> misses. Queue workers, workflow nodes and continuations already have their own variable.</td><td>David</td></tr>
     <tr><td>Log ids, never handles</td><td>A handle can be renamed; the log id is the key every aegis record uses.</td><td>proposed</td></tr>
-    <tr><td>Absent when not applicable, never empty</td><td>One test (<code>"X" in env</code>) for a hook. aegis removes all six from the environment it passes on before it sets the ones that apply, so a server that itself runs inside a session (<code>bin/aegis-dev</code>) does not leak its own lineage into its sessions.</td><td>proposed</td></tr>
+    <tr><td>Absent when not applicable, never empty</td><td>One test (<code>"X" in env</code>) for a hook. aegis removes all six from the environment it passes on before it sets the ones that apply, so a server that itself runs inside a session (<code>bin/aegis-dev</code>) does not leak its own lineage into its sessions. That holds for a <code>Launch</code> without a log id too (quota and catalog probes), which today gets the base unchanged (<code>harness.py:138</code>): <code>session_env</code> strips the six there as well, and may still return None (inherit) when none of them is in the environment.</td><td>proposed</td></tr>
     <tr><td>Read at every process start</td><td>The values come from the session's state at each start (first start, resume, restart), like <code>AEGIS_SESSION</code>. After a parent hands off, aegis re-parents its children (<code>registry.py:318</code>), so a child's next start names the new parent; until then it names the old one. Documented as "as of the process's last start".</td><td>proposed</td></tr>
     <tr><td>Every Claude Code session id a session used: not exposed</td><td>The upstream issue mentions it; delfoss pairs the aegis log id with the Claude Code id itself from its <code>session-start</code> hook (<code>AEGIS_SESSION</code> plus the hook's <code>session_id</code>), so it is not needed.</td><td>proposed</td></tr>
   </tbody>
@@ -202,7 +202,7 @@ pre{font-family:var(--font-mono);font-size:12px;line-height:1.55;background:var(
 </ul>
 
 <h2 id="fits"><span class="n">06</span>How it fits</h2>
-<pre>Session._start  ── builds lineage {AEGIS_CONTINUES: …, …} from
+<pre>Session._start_process  ── builds lineage {AEGIS_CONTINUES: …, …} from
                    spec.continues / spawned_by / spawned_from,
                    worker["task_id"], workflow["run"], schedule
         │
@@ -219,7 +219,7 @@ claude / codex / opencode / cursor / pi / web child → its hooks and shells</pr
 <ul>
   <li>The six names live as constants beside <code>SESSION_VAR</code> in <code>harness.py</code>, with a tuple of them for the stripping.</li>
   <li>Order: lineage is set after <code>launch.env</code>, so a host's spawn cannot forge it. Whether the strip also covers <code>launch.env</code> is the builder's call; the simplest form strips the base and lets lineage win.</li>
-  <li>Codex: <code>codex/config.py:102</code> already passes every <code>AEGIS_</code> variable through to the Codex shell, so no change there. The builder checks the other harnesses' shells do the same.</li>
+  <li>Codex: its shell gets the child's environment through <code>shell_environment_policy</code>; aegis only sets <code>exclude</code> (<code>codex/config.py:168</code>, the MCP token and the person's own excludes via <code>codex/process.py:557</code>), so the six pass unless the person's Codex config sets <code>inherit</code> or <code>include_only</code> to leave them out, which <code>person_excludes</code> does not read. (<code>codex/config.py:102</code> is a refusal to give an MCP server an <code>AEGIS_</code> variable, not the pass-through.) The builder confirms this with a Codex run and checks the other harnesses' shells pass them too.</li>
   <li>Other <code>Launch(…)</code> builders (<code>workflows.py:283</code> grants, quota probes, the drivers' catalog probes) pass no lineage and keep the default.</li>
   <li>DESIGN.md: one line where it describes a session's process environment, if it does.</li>
 </ul>
@@ -234,7 +234,7 @@ claude / codex / opencode / cursor / pi / web child → its hooks and shells</pr
 <h2 id="testing"><span class="n">08</span>Testing</h2>
 <ul>
   <li>Unit, <code>session_env</code>: the six are stripped from a base that carries them; set ones appear; lineage wins over <code>launch.env</code>.</li>
-  <li>Real-app tests in the shape AGENTS.md prefers: the fake claude (<code>tests/fake_claude.py</code>) reports its environment's <code>AEGIS_*</code> names, and a test reads them for one session of each kind: a person's session (none), a continuation, an agent spawn, a queue worker, a workflow node (and a reused node keeps the run), a scheduled session. <code>AEGIS_SPAWNED_FROM</code> by a linked-server test if one exists cheaply, else by the unit test on <code>Session</code>'s mapping.</li>
+  <li>Real-app tests in the shape AGENTS.md prefers: the fake claude (<code>tests/fake_claude.py</code>) reports its environment's <code>AEGIS_*</code> names, and a test reads them for one session of each kind: a person's session (none), a continuation, an agent spawn, a queue worker, a workflow node (and a reused node keeps the run), a scheduled session, and a node of a workflow a schedule launched (carries <code>AEGIS_SCHEDULE_RUN</code>). A probe <code>Launch</code> without a log id, under a base that carries the six, gets none of them. <code>AEGIS_SPAWNED_FROM</code> by a linked-server test if one exists cheaply, else by the unit test on <code>Session</code>'s mapping.</li>
   <li>Run the touched test files and their neighbours; CI does the rest.</li>
 </ul>
 
@@ -250,6 +250,7 @@ claude / codex / opencode / cursor / pi / web child → its hooks and shells</pr
 <ul>
   <li>The field's name on <code>Launch</code> and whether <code>Session</code> computes the mapping in a helper method.</li>
   <li>How the fake claude exposes its environment to a test.</li>
+  <li>How <code>Session</code> reaches a workflow run's origin for <code>AEGIS_SCHEDULE_RUN</code> (a field on the node's <code>workflow</code> tag, or a lookup in the engine).</li>
   <li>Whether the far handoff (<code>_start_far_handoff</code>) sets <code>continues</code> on the far side; the variable mirrors whatever the spec holds.</li>
 </ul>
 </main>
