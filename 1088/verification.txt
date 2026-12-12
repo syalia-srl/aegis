@@ -1,0 +1,46 @@
+PR #1240 at 8edb272f11875efddc6d5e5c8ebddc885ec31455
+Base c8999f7485a6d536dd05c4915629f1a26f35584c
+
+$ uv run pytest -o addopts="" -q tests/test_secrets_browser.py::test_a_secret_card_keeps_reveal_when_the_device_clock_is_ahead
+.                                                                        [100%]
+1 passed in 15.57s
+
+Temporary mutation: use Date.now() / 1000 in the expiry comparison, then run the same test.
+E       AssertionError: secret
+E         32 B · expired
+E         Expired before it was revealed. Ask the agent to send it again.
+E       assert 0 == 1
+1 failed in 9.13s
+
+$ make gates (with the Makefile-pinned Rift v0.9.0)
+uv run ruff format --check src/ tests/ scripts/
+683 files already formatted
+uv run python scripts/changelog.py check
+129 fragment(s), all valid
+uvx --from git+https://github.com/apiad/rift@v0.9.0 rift check .
+   Updating https://github.com/apiad/rift (v0.9.0)
+    Updated https://github.com/apiad/rift (c7145e73f452636514b8a04bb783e5787f52937c)
+
+rift check — 
+aegis worktree
+
+✓  every file path named in the docs exists
+✓  every know-how doc carries a single-line when: in its frontmatter
+✓  AGENTS.md names no individual know-how doc
+✓  AGENTS.md and DESIGN.md carry no status log
+✓  every agent tool is named on a help page
+✓  every tool a help page names exists
+✓  every aegis command is named on a help page
+✓  every command a help page names exists
+✓  every subcommand cli.py declares is on the commands page
+✓  every aegis subcommand a help page names exists
+✓  every file path a help page names exists
+✓  a fragment that adds or changes a feature names its help page
+✓  the help page a fragment names exists
+✓  models.json is refreshed: run scripts/refresh-model-ranking with AA_API_KEY
+
+14 rules: 0 errors · 0 warnings · 14 pass
+uv run ty check src/
+All checks passed!
+uv run ruff check src/ tests/ scripts/
+All checks passed!
