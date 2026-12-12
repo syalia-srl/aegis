@@ -1379,11 +1379,11 @@ def check_harness1(ctx: Context) -> Result:
                 if fault:
                     status, reason = fault
                     return Result("HARNESS-1", status, reason, command, evidence)
-            if consumer_problem:
-                raise CheckError(f"{label}: {consumer_problem}")
             status, details = _check_ranking_attribution(package)
             if status == "fail":
                 return Result("HARNESS-1", status, details, command, evidence)
+            if consumer_problem:
+                raise CheckError(f"{label}: {consumer_problem}")
             evidence.append(details)
     except (
         CheckError,
