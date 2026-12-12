@@ -225,7 +225,7 @@ with connect(endpoint, proxy=None) as conn:
 """
 
 
-def verify(archive, version, mode, browser, other_python):
+def verify(archive, version, browser, other_python):
     with tempfile.TemporaryDirectory(prefix=".verify-", dir=archive.parent) as temp:
         work = Path(temp)
         for directory in ("home", "tmp", "bin"):
@@ -334,41 +334,7 @@ def verify(archive, version, mode, browser, other_python):
         aegis = work / "venv/bin/aegis"
         if last_line != f"aegis {version}":
             raise RuntimeError(f"Expected aegis {version}, got {last_line}")
-        if mode == "tui":
-            workspace = work / "workspace"
-            workspace.mkdir()
-            config = [aegis, "config", "agent"]
-            for args, expected in [
-                (["list"], "no agents declared"),
-                (
-                    [
-                        "add",
-                        "offline",
-                        "--provider",
-                        "opencode",
-                        "--model",
-                        "local/test",
-                    ],
-                    "added agent",
-                ),
-                (["list"], "local/test"),
-            ]:
-                result = subprocess.run(
-                    deny + config + args,
-                    env=env,
-                    cwd=workspace,
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                    timeout=15,
-                )
-                if expected not in result.stdout:
-                    raise RuntimeError(f"TUI config command did not report {expected}")
-            print(
-                "TUI CLI: listed an empty workspace, added an agent, and read it back"
-            )
-        else:
-            smoke(browser, work, env, aegis, python)
+        smoke(browser, work, env, aegis, python)
         print(f"{len(list((bundle / 'wheels').glob('*.whl')))} wheels verified")
 
 
@@ -379,14 +345,12 @@ if __name__ == "__main__":
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("archive", type=Path)
         parser.add_argument("version")
-        parser.add_argument("--mode", choices=("web", "tui"), default="web")
         parser.add_argument("--chromium", type=Path)
         parser.add_argument("--other-python", type=Path)
         args = parser.parse_args()
         verify(
             args.archive.resolve(),
             args.version,
-            args.mode,
             args.chromium,
             args.other_python,
         )

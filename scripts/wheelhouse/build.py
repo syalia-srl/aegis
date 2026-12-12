@@ -105,7 +105,7 @@ def fetch_wheel(package, hashes, ranks, destination):
     return path
 
 
-def build(root_wheel, project, output, mode):
+def build(root_wheel, project, output):
     if (
         sys.implementation.name != "cpython"
         or sys.version_info[:2] != (3, 13)
@@ -230,15 +230,7 @@ def build(root_wheel, project, output, mode):
             )
         (bundle / "requirements.txt").write_text("\n".join(requirements) + "\n")
         (bundle / "COMPONENTS.txt").write_text("\n\n".join(components) + "\n")
-        guide = Path(__file__).with_name("README.txt").read_text()
-        if mode == "tui":
-            guide = guide.split("[Web startup]", 1)[0] + (
-                "In the intended workspace, run aegis to open the terminal UI.\n"
-                "Run aegis config agent --help for scriptable configuration.\n"
-            )
-        else:
-            guide = guide.replace("[Web startup]\n", "")
-        (bundle / "README.txt").write_text(guide)
+        shutil.copyfile(Path(__file__).with_name("README.txt"), bundle / "README.txt")
         archive = stage / f"{label}.tar.gz"
         with tarfile.open(archive, "w:gz", compresslevel=6) as tar:
             tar.add(bundle, arcname=label)
@@ -259,14 +251,12 @@ if __name__ == "__main__":
         "project", type=Path, help="directory with matching pyproject.toml and uv.lock"
     )
     parser.add_argument("output", type=Path)
-    parser.add_argument("--mode", choices=("web", "tui"), default="web")
     args = parser.parse_args()
     try:
         build(
             args.wheel.resolve(),
             args.project.resolve(),
             args.output.resolve(),
-            args.mode,
         )
     except (ValueError, KeyError) as error:
         parser.exit(1, f"Wheelhouse build failed: {error}\n")

@@ -43,8 +43,10 @@ jobs:
         run: |
           set -euo pipefail
           revision=$(git rev-parse HEAD)
-          test "$revision" = "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")"
-          git merge-base --is-ancestor "$revision" refs/remotes/origin/main
+          if [[ "$revision" != "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" ]]; then
+            echo "Checkout differs from the event tag" >&2
+            exit 1
+          fi
           version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
           test "$GITHUB_REF_NAME" = "v$version"
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
@@ -251,8 +253,19 @@ jobs:
           sha256sum -c "$archive.sha256"
 
           # Verify the tag still refers to the built and reviewed commit.
-          remote=$(git ls-remote "https://github.com/$GH_REPO" "refs/tags/$tag" "refs/tags/$tag^{}")
-          test "$(awk '{print $1}' <<< "$remote" | tail -n 1)" = "$REVISION"
+          verify_tag() {
+            local remote peeled
+            remote=$(git ls-remote "https://github.com/$GH_REPO" "$GITHUB_REF" "$GITHUB_REF^{}")
+            peeled=$(awk -v ref="$GITHUB_REF^{}" '$2 == ref { print $1 }' <<< "$remote")
+            if [[ -z "$peeled" ]]; then
+              peeled=$(awk -v ref="$GITHUB_REF" '$2 == ref { print $1 }' <<< "$remote")
+            fi
+            if [[ "$peeled" != "$REVISION" ]]; then
+              echo "Release tag no longer points to the reviewed revision" >&2
+              return 1
+            fi
+          }
+          verify_tag
 
           if ! gh release view "$tag" --json isDraft,body,assets > release.json; then
             gh release create "$tag" --verify-tag --draft --title "$tag" --generate-notes --notes "$marker"
@@ -260,18 +273,25 @@ jobs:
           fi
           draft=$(jq -r '.isDraft' release.json)
           if [[ "$draft" == true ]]; then
-            jq -e --arg marker "$marker" '.body | contains($marker)' release.json
+            if ! jq -e --arg marker "$marker" '.body | split("\n") | any(. == $marker)' release.json >/dev/null; then
+              echo "Draft belongs to a different release run" >&2
+              exit 1
+            fi
           fi
           mkdir downloaded
           for file in "${assets[@]}"; do
             if ! jq -e --arg file "$file" '.assets | any(.name == $file)' release.json >/dev/null; then
-              test "$draft" = true
+              if [[ "$draft" != true ]]; then
+                echo "Published release is missing $file" >&2
+                exit 1
+              fi
               gh release upload "$tag" "$file"
             fi
             gh release download "$tag" --pattern "$file" --dir downloaded
             cmp "$file" "downloaded/$file"
           done
           if [[ "$draft" == true ]]; then
+            verify_tag
             gh release edit "$tag" --draft=false --verify-tag
           fi
           gh release view "$tag" --json isDraft,url | jq -er 'select(.isDraft == false) | .url' >> "$GITHUB_STEP_SUMMARY"

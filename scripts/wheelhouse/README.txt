@@ -39,7 +39,6 @@ environment. Switch launchers after checking the new version. Retain the
 previous environment and matching state for rollback. To remove Aegis,
 delete its virtual environment. Keep the workspace and its state.
 
-[Web startup]
 Bring a browser and an agent CLI configured to use a reachable local
 model. In a new workspace run aegis init, then aegis doctor and aegis
 serve. Preserve existing workspace configuration. Open the authenticated

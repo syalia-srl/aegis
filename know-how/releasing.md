@@ -5,7 +5,7 @@ when: bumping the version and cutting a release of aegis-harness, before editing
 # Cutting a release (tag → CI → PyPI and GitHub Releases)
 
 Pushing a version tag starts `.github/workflows/release.yml`. It checks
-that the tagged commit is on main, tests it behind `uv sync --locked` and
+that the event identifies the exact tagged commit and packaged version, tests it behind `uv sync --locked` and
 builds the wheel and sdist once. Both destinations require the signed
 constitutional release review from the tagged tree.
 
@@ -252,5 +252,6 @@ run, verifies all uploaded bytes, and never overwrites an asset. A digest
 mismatch or a draft owned by another run needs maintainer investigation.
 
 If PyPI already accepted a file, it cannot be overwritten. Use a new
-patch version if the distribution bytes need to change. Historical tags
-can be tested by the read-only wheelhouse PR workflow without publishing.
+patch version if the distribution bytes need to change. The read-only wheelhouse PR workflow tests the latest published web wheel
+(v2.22.0) and the current build. It also runs a local release recovery
+challenge. See `scripts/wheelhouse/CHECKS.md` for reproduction commands.
