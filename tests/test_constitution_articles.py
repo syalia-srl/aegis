@@ -121,6 +121,41 @@ def repo(path: Path) -> Path:
             "unresolved",
             "model 'default' value 'aa' has no unambiguous producer witness",
         ),
+        (
+            "split moved association",
+            "pass",
+            "observed packaged catalogue through ranking and annotate",
+        ),
+        (
+            "split false source",
+            "fail",
+            "data/extra.json: model 'default' value 'aa' declares 'Artificial Analysis'; producer scripts/refresh-model-ranking",
+        ),
+        (
+            "split correct override",
+            "pass",
+            "observed packaged catalogue through ranking and annotate",
+        ),
+        (
+            "split false override",
+            "fail",
+            "data/extra.json: model 'default' value 'aa' declares 'Artificial Analysis'; producer scripts/refresh-model-ranking",
+        ),
+        (
+            "split ambiguous copies",
+            "unresolved",
+            "effective packaged model 'default' value 'aa' matches multiple inputs",
+        ),
+        (
+            "split synthesized record",
+            "unresolved",
+            "effective packaged model 'default' value 'aa' matches no input record",
+        ),
+        (
+            "split independent association",
+            "pass",
+            "observed packaged catalogue through ranking and annotate",
+        ),
         ("independent mapping producer", "pass", "Independent model mapping"),
         (
             "restore packaged global aa",
@@ -257,7 +292,7 @@ def test_harness1_catalogue_coverage(
         "changed packaged association",
         "independent mapping producer",
     }
-    if case in packaged_cases:
+    if case in packaged_cases or case.startswith("split "):
         data = json.loads((ROOT / "src/aegis/data/models.json").read_text())
         if case == "restore packaged global aa":
             del data["models"]["default"]["sources"]["aa"]
@@ -301,6 +336,40 @@ def test_harness1_catalogue_coverage(
             if case != "unconsumed producer output":
                 code = code.replace('"models.json"', f'"{catalogue}"')
             producer.write_text(code)
+        if case.startswith("split "):
+            original = data["models"]["default"]
+            extra = {"models": {"default": json.loads(json.dumps(original))}}
+            if case in {"split moved association", "split false source"}:
+                del data["models"]["default"]
+            if case in {
+                "split false source",
+                "split correct override",
+                "split false override",
+            }:
+                extra["models"]["default"]["sources"]["aa"] = "Artificial Analysis"
+            if case == "split synthesized record":
+                extra["models"]["default"]["price_in"] = 37
+            if case == "split independent association":
+                extra = {
+                    "models": {
+                        "external-model": {
+                            "aa": "claude-opus-5-5",
+                            "intelligence": 31,
+                            "source": "Independent benchmark publisher",
+                            "sources": {"aa": "Independent model mapping"},
+                        }
+                    },
+                    "offers": {
+                        "external/offer": {
+                            "provider": "external",
+                            "aa": "claude-opus-5-5",
+                            "free": None,
+                            "source": "Independent public offers",
+                            "sources": {"aa": "Independent offer mapping"},
+                        }
+                    },
+                }
+            (package / "data/extra.json").write_text(json.dumps(extra))
         (package / "data" / catalogue).write_text(json.dumps(data))
     if case.endswith("decoy"):
         decoy = public if case == "permitted decoy" else private
@@ -378,6 +447,22 @@ def test_harness1_catalogue_coverage(
             read = "nightly = _read(_downloaded)"
             assert read in code
             code = code.replace(read, "nightly = None")
+        if case.startswith("split "):
+            block = (
+                '    extra = json.loads(resources.files("aegis").joinpath("data/extra.json").read_text())\n'
+                '    data["models"] = data["models"] | extra.get("models", {})\n'
+                '    data["offers"] = data.get("offers", {}) | extra.get("offers", {})\n'
+            )
+            if case == "split correct override":
+                block = block.replace(
+                    'data["models"] | extra.get("models", {})',
+                    'extra.get("models", {}) | data["models"]',
+                )
+            if case == "split synthesized record":
+                block += '    data["models"]["default"]["price_out"] = 51\n'
+            guard = "    return Ranking.from_dict(data)\n"
+            assert guard in code
+            code = code.replace(guard, block + guard)
         ranking_py.write_text(code)
 
     tests = candidate / "tests"
@@ -402,6 +487,9 @@ def test_harness1_catalogue_coverage(
         "packaged snapshot",
         "packaged date refresh",
         "packaged population refresh",
+        "split moved association",
+        "split correct override",
+        "split independent association",
     }:
         assert any(
             reason in item and "model associations" in item
@@ -476,6 +564,23 @@ def test_new_generated_associations_require_independent_producer_evidence() -> N
         "reviewed benchmark output",
         "reviewed mapped output",
     }
+
+    origins = {
+        ("models", "benchmark-id"): "data/models.json",
+        ("models", "harness/model"): "data/models.json",
+        ("offers", "provider/model"): "data/extra.json",
+    }
+    fault, _ = checks._packaged_association_producer(
+        data, proof, origins=origins, produced="data/models.json"
+    )
+    assert fault is None
+    data["offers"]["provider/model"]["sources"]["aa"] = "Artificial Analysis"
+    fault, _ = checks._packaged_association_producer(
+        data, proof, origins=origins, produced="data/models.json"
+    )
+    assert fault and fault[0] == "fail"
+    assert "data/extra.json: offer 'provider/model' value 'aa'" in fault[1]
+    assert "establishes 'Aegis model catalogue mapping'" in fault[1]
 
 
 def test_harness2_passes_on_this_candidate() -> None:

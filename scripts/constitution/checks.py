@@ -341,39 +341,56 @@ PACKAGE_LAYOUTS = (Path("src/aegis"), Path("aegis"))
 # environment override. Audit reads so we can compare the actual file paths with
 # the resource declarations, including additional or unexercised inputs.
 _RANKING_READS = """
+import asyncio
+import copy
 import json
 from pathlib import Path
 import sys
 from importlib import resources
+from types import SimpleNamespace
 
 package = Path(sys.argv[1])
 sys.path.insert(0, str(package.parent))
 import aegis.ranking as ranking
+from aegis.config_ops import register_config_ops
+from aegis.ops import Registry
 
 if Path(ranking.__file__).resolve() != package / "ranking.py":
     raise RuntimeError("ranking loader was imported from outside the candidate")
 
-# Load the resource machinery before recording catalogue reads.
+# Capture the input at the real construction boundary after the loader has
+# applied precedence. Reading the declared resources yourself cannot show it.
 resources.files("aegis")
 reads = set()
+effective = []
+from_dict = ranking.Ranking.from_dict
+
+def capture(cls, data, *args, **kwargs):
+    effective.append(copy.deepcopy(data))
+    return from_dict(data, *args, **kwargs)
 
 def record(event, args):
     if event == "open" and isinstance(args[0], str):
         reads.add(str(Path(args[0]).resolve()))
 
+ranking.Ranking.from_dict = classmethod(capture)
 sys.addaudithook(record)
 loaded = ranking.ranking()
 observed = sorted(reads)
-associations = 0
+if len(effective) != 1 or not isinstance(effective[0], dict):
+    raise RuntimeError("could not observe one effective packaged catalogue at Ranking.from_dict")
+data = effective[0]
 
 def named(value):
     if isinstance(value, list) and len(value) == 1:
         return named(value[0])
     return value.strip() if isinstance(value, str) else None
 
-for path in observed:
-    data = json.loads(Path(path).read_text())
-    records = {key: record for key, record in data.get("models", {}).items() if record.get("aa")}
+def check_consumers():
+    records = {key: record for key, record in (data.get("models") or {}).items() if record.get("aa")}
+    model_ids = {key for key, score in loaded.models.items() if score.aa}
+    if model_ids != records.keys():
+        raise RuntimeError(f"packaged model aa associations differ from the effective input: {sorted(model_ids ^ records.keys())}")
     models = [ranking.Model(key, key, key, "", ()) for key in records]
     for model in ranking.annotate(models):
         key = model.value
@@ -395,8 +412,42 @@ for path in observed:
                 raise RuntimeError(f"packaged model {key!r} lost its {field} value or source")
         if (model.intelligence is None) != (model.rank is None):
             raise RuntimeError(f"packaged model {key!r} lost its score or rank")
-        associations += 1
-print(json.dumps({"reads": observed, "associations": associations}))
+
+    offers = {key: record for key, record in (data.get("offers") or {}).items() if record.get("aa")}
+    if offers or loaded.offers:
+        app = SimpleNamespace(registry=Registry())
+        register_config_ops(app)
+
+        async def catalog():
+            rows = {}
+            offset = 0
+            while offset is not None:
+                result = await app.registry.call("models.catalog", {"offset": offset, "limit": 200})
+                rows.update({row["value"]: row for row in result["models"]})
+                offset = result["next_offset"]
+            return rows
+
+        rows = asyncio.run(catalog())
+        offer_ids = {key for key, row in rows.items() if row.get("aa")}
+        if offer_ids != offers.keys():
+            raise RuntimeError(f"packaged offer aa associations differ from the effective input: {sorted(offer_ids ^ offers.keys())}")
+        for key, entry in offers.items():
+            row = rows.get(key, {})
+            source = named(entry.get("sources", {}).get("aa"))
+            if row.get("aa") != entry["aa"] or row.get("sources", {}).get("aa") != source or not source:
+                raise RuntimeError(f"packaged offer {key!r} did not retain its declared aa association through models.catalog")
+    return len(records), len(offers)
+
+problem = None
+try:
+    models, offers = check_consumers()
+except Exception as error:
+    models = offers = 0
+    problem = str(error)
+print(json.dumps({
+    "reads": observed, "effective": data, "models": models,
+    "offers": offers, "consumer_problem": problem,
+}))
 """
 
 
@@ -779,7 +830,9 @@ def _catalogue_paths(ctx: Context) -> dict[Path, set[Path]]:
     return packages
 
 
-def _check_ranking_reads(package: Path, paths: set[Path]) -> str:
+def _check_ranking_reads(
+    package: Path, paths: set[Path]
+) -> tuple[dict[str, Any], str, str | None]:
     result = subprocess.run(
         [sys.executable, "-I", "-B", "-c", _RANKING_READS, str(package)],
         cwd=package.parent,
@@ -800,7 +853,13 @@ def _check_ranking_reads(package: Path, paths: set[Path]) -> str:
             f"expected {expected}, observed {observed}"
         )
 
-    return f"observed packaged catalogue through ranking and annotate; checked {probe['associations']} model associations"
+    return (
+        probe["effective"],
+        "observed packaged catalogue through ranking and annotate; "
+        f"checked {probe['models']} model associations and "
+        f"{probe['offers']} offer associations through models.catalog after the loader merged its inputs",
+        probe["consumer_problem"],
+    )
 
 
 # An external value may be public only when it names where it came from. These
@@ -1139,8 +1198,43 @@ def _ranking_producer_output(
     return path
 
 
+def _association_origins(
+    data: dict[str, Any], resources: dict[str, dict[str, Any]]
+) -> dict[tuple[str, str], str]:
+    """Find a unique source record for each effective association.
+
+    Exact record comparison supports either override order. If a custom
+    merge synthesizes a record or identical copies obscure its origin,
+    the reads alone cannot establish provenance.
+    """
+    origins = {}
+    for collection, kind in (("models", "model"), ("offers", "offer")):
+        for name, record in (data.get(collection) or {}).items():
+            if not record.get("aa"):
+                continue
+            matches = [
+                path
+                for path, resource in resources.items()
+                if isinstance(records := resource.get(collection), dict)
+                and records.get(name) == record
+            ]
+            if len(matches) != 1:
+                reason = (
+                    "matches multiple inputs" if matches else "matches no input record"
+                )
+                raise CheckError(
+                    f"effective packaged {kind} {name!r} value 'aa' {reason}; origin is unresolved"
+                )
+            origins[collection, name] = matches[0]
+    return origins
+
+
 def _packaged_association_producer(
-    data: dict[str, Any], proof: dict[str, Any]
+    data: dict[str, Any],
+    proof: dict[str, Any],
+    *,
+    origins: dict[tuple[str, str], str] | None = None,
+    produced: str | None = None,
 ) -> tuple[tuple[str, str] | None, list[str]]:
     """Compare continuing pairs independently of the snapshot's other values.
 
@@ -1156,6 +1250,7 @@ def _packaged_association_producer(
                     (witness["association_source"], witness["revision"])
                 )
 
+    witnessed_ids = {(collection, name) for collection, name, _ in witnesses}
     unresolved = []
     verified = set()
     for collection, kind in (("models", "model"), ("offers", "offer")):
@@ -1163,7 +1258,13 @@ def _packaged_association_producer(
             alias = record.get("aa")
             if not isinstance(alias, str) or not alias:
                 continue
+            identity = (collection, name)
+            origin = origins[identity] if origins is not None else None
+            if origin != produced and identity not in witnessed_ids:
+                continue
             label = f"{kind} {name!r} value 'aa'"
+            if origin:
+                label = f"{origin}: {label}"
             matches = witnesses.get((collection, name, alias), [])
             if len({source for source, _ in matches}) != 1:
                 unresolved.append(
@@ -1217,9 +1318,10 @@ def check_harness1(ctx: Context) -> Result:
             Path(__file__).with_name("ranking-producer-evidence.json").read_bytes()
         )
         produced = _ranking_producer_output(ctx, proof, paths)
+        resources = {}
         for path in sorted(paths):
-            relative = path.relative_to(ctx.root)
-            if path.resolve() != path or ".." in relative.parts:
+            relative = str(path.relative_to(ctx.root))
+            if path.resolve() != path or ".." in Path(relative).parts:
                 raise CheckError(f"{relative}: catalogue is not a candidate-local file")
             try:
                 data = json.loads(path.read_bytes())
@@ -1227,24 +1329,58 @@ def check_harness1(ctx: Context) -> Result:
                 raise CheckError(
                     f"{relative}: cannot read the provider catalogue: {exc}"
                 ) from exc
-            fault = _catalog_fault(data)
-            if fault:
-                status, reason = fault
+            if not isinstance(data, dict):
+                raise CheckError(f"{relative}: provider catalogue is not an object")
+            account = _account_information(data)
+            if account:
+                reason = "the provider catalogue carries account information that must come from the installed harness: "
                 return Result(
-                    "HARNESS-1", status, f"{relative}: {reason}", command, evidence
+                    "HARNESS-1",
+                    "fail",
+                    f"{relative}: {reason}{', '.join(account[:6])}",
+                    command,
+                    evidence,
                 )
-            catalogue = cast(dict[str, Any], data)
-            evidence.append(_catalog_evidence(str(relative), catalogue))
-            if path == produced:
-                fault, producers = _packaged_association_producer(catalogue, proof)
-                evidence.extend(f"{relative}: {producer}" for producer in producers)
+            resources[relative] = data
+            if not packages:
+                fault = _catalog_fault(data)
                 if fault:
                     status, reason = fault
                     return Result(
                         "HARNESS-1", status, f"{relative}: {reason}", command, evidence
                     )
+                evidence.append(_catalog_evidence(relative, data))
         for package, declared in packages.items():
-            evidence.append(_check_ranking_reads(package, declared))
+            effective, observed, consumer_problem = _check_ranking_reads(
+                package, declared
+            )
+            if consumer_problem is None:
+                evidence.append(observed)
+            paths = [str(path.relative_to(ctx.root)) for path in sorted(declared)]
+            label = ", ".join(paths)
+            fault = _catalog_fault(effective)
+            if fault:
+                status, reason = fault
+                return Result(
+                    "HARNESS-1", status, f"{label}: {reason}", command, evidence
+                )
+            evidence.append(_catalog_evidence(label, effective))
+            origins = _association_origins(
+                effective, {path: resources[path] for path in paths}
+            )
+            if produced in declared:
+                fault, producers = _packaged_association_producer(
+                    effective,
+                    proof,
+                    origins=origins,
+                    produced=str(produced.relative_to(ctx.root)),
+                )
+                evidence.extend(producers)
+                if fault:
+                    status, reason = fault
+                    return Result("HARNESS-1", status, reason, command, evidence)
+            if consumer_problem:
+                raise CheckError(f"{label}: {consumer_problem}")
             status, details = _check_ranking_attribution(package)
             if status == "fail":
                 return Result("HARNESS-1", status, details, command, evidence)

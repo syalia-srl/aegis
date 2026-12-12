@@ -244,7 +244,12 @@ so instead of pretending:
 the ranking loader with synthetic cached, override and retrieved snapshots.
 For the catalogue bound to the registered ranking producer, it checks each
 model or offer association against independent evidence of that producer's
-output. Snapshot dates, row order and other records do not affect that check.
+output. It observes the effective catalogue after the ranking loader applies
+merges and overrides, then checks the associations through their consumers.
+A witnessed association remains in scope if it moves to another resource.
+The verifier requires a uniquely identifiable input record for each effective
+association. It reports unresolved if the merge obscures the winning origin.
+Snapshot dates, row order and other records do not affect producer evidence.
 For a new or changed association, record the producer's reviewed output and
 its revision in `scripts/constitution/ranking-producer-evidence.json`. The
 command returns unresolved if that witness is missing or ambiguous.
