@@ -82,6 +82,12 @@ export function attach(root, provider, opts = {}) {
   };
   // The release's mousedown would focus what is under the finger, which
   // closes the menu through its focusout.
+  // Opening the menu can move the chip when the phone's composer blurs.
+  // Stop the release's compatibility mouse events even if they would land
+  // outside this root after that move.
+  const onTouchEnd = (ev) => {
+    if (swallow) ev.preventDefault();
+  };
   const onMouseDown = (ev) => {
     if (swallow) ev.preventDefault();
   };
@@ -96,6 +102,7 @@ export function attach(root, provider, opts = {}) {
   root.addEventListener("pointermove", onMove);
   root.addEventListener("pointerup", stop);
   root.addEventListener("pointercancel", stop);
+  root.addEventListener("touchend", onTouchEnd, { passive: false });
   root.addEventListener("mousedown", onMouseDown, true);
   root.addEventListener("click", onClick, true);
   return () => {
@@ -106,6 +113,7 @@ export function attach(root, provider, opts = {}) {
     root.removeEventListener("pointermove", onMove);
     root.removeEventListener("pointerup", stop);
     root.removeEventListener("pointercancel", stop);
+    root.removeEventListener("touchend", onTouchEnd);
     root.removeEventListener("mousedown", onMouseDown, true);
     root.removeEventListener("click", onClick, true);
   };
