@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from .test_browser import EXPECTED_CONSOLE, PNG, _artifact, spawn, turns_done
-from .test_browser import browser, server  # noqa: F401
+from .test_browser import browser, historical_server, server  # noqa: F401
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
@@ -607,7 +607,16 @@ def test_a_long_press_inside_a_page_on_a_phone(server, page, browser):  # noqa: 
     frame = frame_of(phone, ".row.file iframe")
     frame.locator("#p1").scroll_into_view_if_needed()
     box = frame.locator("#p1").bounding_box()
+    # The pinned request can cover the first lines of a scrolled frame.
+    phone.locator("#tr").evaluate(
+        "(tr, y) => tr.scrollTop += y - tr.getBoundingClientRect().top - tr.clientHeight / 2",
+        box["y"] + box["height"] / 2,
+    )
+    box = frame.locator("#p1").bounding_box()
     point = {"x": box["x"] + 8, "y": box["y"] + box["height"] / 2}
+    assert phone.evaluate(
+        "p => document.elementFromPoint(p.x, p.y)?.matches('.row.file iframe')", point
+    )
     cdp = ctx.new_cdp_session(phone)
     cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
     phone.wait_for_selector(".cmenu [data-id=ask]", timeout=3000)
@@ -986,11 +995,14 @@ def test_a_page_with_its_own_right_click_keeps_it(server, page):  # noqa: F811
     assert page.errors == []
 
 
-def test_a_note_being_typed_keeps_the_focus_through_a_resend(server, page):  # noqa: F811
-    page.goto(server.url)
+def test_a_note_being_typed_keeps_the_focus_through_a_resend(historical_server, page):  # noqa: F811
+    page.goto(historical_server.url)
     sid = spawn(page)
     aid, _ = _artifact(
-        page, server, ("<h3>Pick</h3><p id=q>mango</p>", "aegis.state({});"), 0
+        page,
+        historical_server,
+        ("<h3>Pick</h3><p id=q>mango</p>", "aegis.state({});"),
+        0,
     )
     page.locator(".row.artifact .fbar .view").last.click()
     frame = frame_of(page, "#viewer iframe[data-artifact]")
@@ -999,7 +1011,7 @@ def test_a_note_being_typed_keeps_the_focus_through_a_resend(server, page):  # n
     pick(page, "comment")
     page.keyboard.type("ri")
     other = page.context.new_page()
-    other.goto(f"{server.url.split('#')[0]}#s={sid}")
+    other.goto(f"{historical_server.url.split('#')[0]}#s={sid}")
     other.fill(
         "#input", f"/mcp artifact_update {json.dumps({'id': aid, 'resend': True})}"
     )

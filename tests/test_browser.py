@@ -7142,8 +7142,9 @@ def test_returning_to_a_tab_receives_only_what_changed(server, page):
 # checked without the 17.8 MB model.
 
 
-@pytest.fixture
-def dict_server(tmp_path: Path, fake_claude: str, fake_opencode: str):
+def _dict_server(
+    tmp_path: Path, fake_claude: str, fake_opencode: str, *, historical: bool
+):
     from aegis.dictation import PINS, pin_id
 
     d = tmp_path / "dictation" / pin_id()
@@ -7152,12 +7153,22 @@ def dict_server(tmp_path: Path, fake_claude: str, fake_opencode: str):
     for p in PINS:
         (d / p.name).write_bytes(stub if p.name == "needle.js" else b"stub")
     (tmp_path / ".aegis.yaml").write_text(CONFIG)
-    s = Server(tmp_path, fake_claude, fake_opencode)
+    s = Server(tmp_path, fake_claude, fake_opencode, historical=historical)
     s.env["AEGIS_DICTATION_DIR"] = str(d.parent)
     s.args = ["--name", "demo"]
     s.start()
     yield s
     s.stop()
+
+
+@pytest.fixture
+def dict_server(tmp_path: Path, fake_claude: str, fake_opencode: str):
+    yield from _dict_server(tmp_path, fake_claude, fake_opencode, historical=False)
+
+
+@pytest.fixture
+def historical_dict_server(tmp_path: Path, fake_claude: str, fake_opencode: str):
+    yield from _dict_server(tmp_path, fake_claude, fake_opencode, historical=True)
 
 
 def run_dictation(pg, body: str):
@@ -9647,7 +9658,7 @@ def test_folding_a_side_note_leaves_another_sessions_alone(btw_server, page):
 
 CASCADE = (
     "default_agent: free\nagents:\n"
-    "  free: {harness: opencode, models: [opencode/a, opencode/b, opencode/c], effort: high, permission: full}\n"
+    "  free: {harness: opencode, models: [opencode-go/a, opencode-go/b, opencode-go/c], effort: high, permission: full}\n"
 )
 
 
@@ -9655,7 +9666,7 @@ CASCADE = (
 def cascade_server(tmp_path: Path, fake_claude: str, fake_opencode: str):
     (tmp_path / ".aegis.yaml").write_text(CASCADE)
     s = Server(tmp_path, fake_claude, fake_opencode)
-    s.env["FAKE_OPENCODE_EXHAUSTED"] = "opencode/a"
+    s.env["FAKE_OPENCODE_EXHAUSTED"] = "opencode-go/a"
     yield s.start()
     s.stop()
 
@@ -9664,14 +9675,14 @@ def test_card_shows_the_cascade_position(cascade_server, page):
     page.goto(cascade_server.url)
     spawn(page, "hello")
     text = page.text_content("#entries")
-    assert "cascade: opencode/a failed (APIError: 429 FreeUsageLimitError" in text
-    assert "Continuing on opencode/b." in text
+    assert "cascade: opencode-go/a failed (APIError: 429 FreeUsageLimitError" in text
+    assert "Continuing on opencode-go/b." in text
     page.hover("#p-session")
     page.wait_for_selector("#p-session .pcard", state="visible")
-    assert page.inner_text("#s-model") == "opencode/b · 2 of 3"
+    assert page.inner_text("#s-model") == "opencode-go/b · 2 of 3"
     page.click("#tab-fleet")
     page.wait_for_selector("#a2[data-view=fleet]")
-    assert "opencode/b · 2 of 3" in page.inner_text(".card .ln")
+    assert "opencode-go/b · 2 of 3" in page.inner_text(".card .ln")
     assert page.errors == []
 
 
