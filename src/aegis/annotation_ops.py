@@ -8,20 +8,23 @@ same kinds the person can mark: image, PDF and HTML.
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import mimetypes
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, cast
+from urllib.parse import unquote, urlsplit
+from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from . import attachments, files
+from . import attachments, files, pdfjs
 from .fs_paths import resolve
 from .ops import Caller, OpError
 
 if TYPE_CHECKING:
+    from playwright.async_api import Page, Route
+
     from .app import App
 
 # Fixed render size so a crop does not depend on the person's pane.
@@ -69,6 +72,66 @@ def _clip(box: dict[str, float], region: Region) -> Clip:
     }
 
 
+async def _render_pdf(page: Page, path: Path, p: AnnotationView, dest: Path) -> None:
+    # Serve this document and the installed renderer inside Chromium's context.
+    # Headless Chromium treats a direct PDF navigation as a download.
+    origin = "https://annotation.invalid"
+    root = pdfjs.root().resolve()
+
+    async def serve(route: Route) -> None:
+        requested = urlsplit(route.request.url)
+        if f"{requested.scheme}://{requested.netloc}" != origin:
+            await route.abort()
+            return
+        if requested.path == "/":
+            await route.fulfill(
+                content_type="text/html",
+                body='<body style="margin:0"><canvas style="display:block"></canvas>',
+            )
+            return
+        if requested.path == "/document.pdf":
+            await route.fulfill(path=path, content_type="application/pdf")
+            return
+        asset = (root / unquote(requested.path).lstrip("/")).resolve()
+        if not asset.is_relative_to(root) or not asset.is_file():
+            await route.fulfill(status=404)
+            return
+        await route.fulfill(path=asset)
+
+    await page.context.route("**/*", serve)
+    await page.goto(origin)
+    box = await page.evaluate(
+        """async ({number, scale}) => {
+            const pdfjs = await import("/build/pdf.mjs");
+            pdfjs.GlobalWorkerOptions.workerSrc = "/build/pdf.worker.mjs";
+            const pdf = await pdfjs.getDocument({
+                url: "/document.pdf",
+                cMapUrl: "/web/cmaps/",
+                standardFontDataUrl: "/web/standard_fonts/",
+                iccUrl: "/web/iccs/",
+                wasmUrl: "/web/wasm/",
+            }).promise;
+            if (number > pdf.numPages) {
+                return {pages: pdf.numPages};
+            }
+            const sheet = await pdf.getPage(number);
+            const viewport = sheet.getViewport({scale});
+            const canvas = document.querySelector("canvas");
+            canvas.width = Math.ceil(viewport.width);
+            canvas.height = Math.ceil(viewport.height);
+            await sheet.render({canvas, viewport}).promise;
+            return {x: 0, y: 0, width: canvas.width, height: canvas.height};
+        }""",
+        {"number": p.page or 1, "scale": PDF_SCALE},
+    )
+    if "pages" in box:
+        raise OpError("bad_params", f"PDF has {box['pages']} pages")
+    await page.set_viewport_size({"width": box["width"], "height": box["height"]})
+    await page.screenshot(
+        path=str(dest), clip=_clip(box, p.region) if p.region else box
+    )
+
+
 def register_annotation_ops(app: App) -> None:
     r = app.registry
 
@@ -105,13 +168,11 @@ def register_annotation_ops(app: App) -> None:
                 "playwright install chromium",
             ) from e
 
-        uri = path.resolve().as_uri()
         async with async_playwright() as pw:
             browser = await pw.chromium.launch()
             try:
                 page = await browser.new_page(
                     viewport={"width": VIEW_W, "height": VIEW_H},
-                    device_scale_factor=PDF_SCALE if preview == "pdf" else 1,
                 )
                 if preview == "image":
                     mime = mimetypes.guess_type(path.name)[0] or "image/png"
@@ -164,25 +225,7 @@ def register_annotation_ops(app: App) -> None:
                         return
                     await page.screenshot(path=str(dest), full_page=False)
                     return
-                page_n = p.page or 1
-                await page.goto(
-                    f"{uri}#page={page_n}",
-                    wait_until="load",
-                    timeout=30_000,
-                )
-                await asyncio.sleep(0.6)
-                if p.region:
-                    await page.screenshot(
-                        path=str(dest),
-                        clip={
-                            "x": p.region.x * VIEW_W,
-                            "y": p.region.y * VIEW_H,
-                            "width": max(1.0, p.region.width * VIEW_W),
-                            "height": max(1.0, p.region.height * VIEW_H),
-                        },
-                    )
-                else:
-                    await page.screenshot(path=str(dest), full_page=False)
+                await _render_pdf(page, path, p, dest)
             finally:
                 await browser.close()
 
@@ -202,7 +245,12 @@ def register_annotation_ops(app: App) -> None:
             raise OpError("bad_params", "css applies only to HTML files")
         if p.page is not None and preview != "pdf":
             raise OpError("bad_params", "page applies only to PDF files")
-        dest = out_dir(caller) / f"{time.strftime('%Y%m%d-%H%M%S')}-{path.stem}.png"
+        if preview == "pdf" and not pdfjs.installed():
+            raise OpError(
+                "pdfjs_unavailable", "Install PDF rendering with aegis pdfjs install"
+            )
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        dest = out_dir(caller) / f"{stamp}-{uuid4().hex}-{path.stem}.png"
         try:
             await render(path, preview, p, dest)
         except OpError:

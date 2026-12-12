@@ -1890,6 +1890,13 @@ simply has no menu. Comments on files and pages live in
 the browser's storage until sent, and the server never sees them
 (`client/js/comments.js`).
 
+**Visual marks carry file addresses.** The annotation tray stores normalized
+coordinates, a sheet number for PDFs, or an HTML element's CSS locator.
+`annotation_view` resolves that file within the caller's root and renders the
+marked place at a fixed size in headless Chromium. For PDFs it uses the
+installed pdf.js bundle and exposes the resolved document and bundle to that
+browser context for the duration of the render.
+
 **A card's Open shows its file or its page over the transcript, and a page
 runs in one place.** The viewer (`client/js/viewer.js`) covers the session's
 column, transcript and composer, and leaves the tabs and the panel in reach;

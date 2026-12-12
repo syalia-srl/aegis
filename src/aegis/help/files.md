@@ -189,7 +189,8 @@ element, and a list of points for a stroke or an arrow.
 An agent can identify the same place at any display size. To see the place,
 it calls `annotation_view` with that file and the region, sheet number or CSS
 from the JSON; the tool renders at a fixed size, so the person's pane does not
-matter, and returns a PNG path. On a docked file, Send writes that message
+matter, and returns a PNG path. PDF crops also require `aegis pdfjs install`.
+On a docked file, Send writes that message
 into the session's composer. Unsent annotations stay only in this browser and
 are restored after a reload, like text comments.
 

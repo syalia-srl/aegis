@@ -1,6 +1,8 @@
 """annotation.view: a fixed-size crop of an annotated image, PDF or HTML."""
 
+import json
 from pathlib import Path
+from struct import unpack
 
 import pytest
 
@@ -8,6 +10,7 @@ from aegis.app import App
 from aegis.ops import Caller, OpError
 from aegis.roots import make_roots
 
+from .test_agents import mcp, turn, world  # noqa: F401
 from .test_browser import PNG
 
 CONFIG = (
@@ -87,4 +90,45 @@ async def test_annotation_view_refuses_unsupported_kinds(app, tmp_path):
             "annotation.view",
             {"path": "note.txt"},
             Caller("agent", log_id=lid),
+        )
+
+
+@pytest.mark.slow
+async def test_annotation_view_renders_and_crops_a_pdf_page(pdfjs, world, tmp_path):  # noqa: F811
+    fixture = Path(__file__).with_name("report-annotation.pdf")
+    (tmp_path / fixture.name).write_bytes(fixture.read_bytes())
+    reviewer = await world.app.registry.call("session.spawn", {"agent": "reviewer"})
+    session = world.session(reviewer["log_id"])
+
+    async def render(page, region=None):
+        reply = await turn(
+            session, mcp("annotation_view", path=fixture.name, page=page, region=region)
+        )
+        assert reply.startswith("mcp ok: "), reply
+        out = json.loads(reply.removeprefix("mcp ok: "))
+        assert out["kind"] == "pdf"
+        return Path(out["path"])
+
+    first_path = await render(1)
+    first = first_path.read_bytes()
+    second_path = await render(2)
+    second = second_path.read_bytes()
+    assert second != first
+    crop = await render(2, {"x": 0, "y": 0, "width": 0.5, "height": 0.5})
+    width, height = unpack(">II", second[16:24])
+    crop_width, crop_height = unpack(">II", crop.read_bytes()[16:24])
+    assert abs(crop_width * 2 - width) <= 2
+    assert abs(crop_height * 2 - height) <= 2
+    assert first_path.read_bytes() == first
+    assert second_path.read_bytes() == second
+
+
+async def test_annotation_view_explains_how_to_enable_pdf(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("AEGIS_PDFJS_DIR", str(tmp_path / "missing"))
+    (tmp_path / "report.pdf").touch()
+    with pytest.raises(OpError, match="aegis pdfjs install"):
+        await app.registry.call(
+            "annotation.view",
+            {"path": "report.pdf"},
+            Caller("agent", log_id=await spawn(app)),
         )
