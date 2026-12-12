@@ -119,7 +119,7 @@ def smoke(browser, work, env, aegis, python):
 
         def entry():
             with urlopen(url, timeout=1) as response:
-                return b'id="tab-fleet"' in response.read()
+                return b"/static/js/app.js" in response.read()
 
         until(entry)
         auth_url = next(
@@ -143,11 +143,28 @@ def smoke(browser, work, env, aegis, python):
                 f"--user-data-dir={profile}",
                 "about:blank",
             ]
-            with process(
-                commands, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            # Chrome's launcher needs system utilities. The pip and CLI checks
+            # still use the empty PATH and run under the socket filter.
+            with (
+                (work / "chromium.stderr").open("w+") as log,
+                process(
+                    commands,
+                    env={**env, "PATH": "/usr/bin:/bin"},
+                    stdout=subprocess.DEVNULL,
+                    stderr=log,
+                ) as chromium,
             ):
                 port_file = profile / "DevToolsActivePort"
-                debug_port = until(lambda: port_file.read_text().splitlines())[0]
+
+                def debug_port_file():
+                    if chromium.poll() is not None:
+                        log.seek(0)
+                        raise RuntimeError(
+                            f"Chromium exited ({chromium.returncode}):\n{log.read()}"
+                        )
+                    return port_file.read_text().splitlines()
+
+                debug_port = until(debug_port_file)[0]
                 with urlopen(
                     f"http://127.0.0.1:{debug_port}/json/list", timeout=3
                 ) as response:
