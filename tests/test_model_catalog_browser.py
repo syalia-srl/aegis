@@ -17,6 +17,7 @@ def catalog_server(tmp_path: Path, fake_claude, fake_opencode):
     (tmp_path / ".aegis.yaml").write_text(CONFIG)
     data = {
         **RANKING,
+        "catalog_source": "Synthetic offers",
         "catalog_refreshed": "2026-11-24T12:00:00+00:00",
         "offers": {
             "unconnected/sample": {

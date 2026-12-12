@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 import time
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -22,12 +22,20 @@ from . import service
 from .doctor import Found, detect, doctor, propose
 from .agents import agents_from
 from .doctor_watch import DoctorWatch
-from .ranking import ranking
+from .ranking import price_source, ranking
 
 if TYPE_CHECKING:
     from .app import App
 
 DETECT_TTL_S = 60.0
+
+
+_UNKNOWN_BENCHMARK: dict[str, Any] = {
+    "rank": None,
+    "intelligence": None,
+    "coding": None,
+    "sources": {},
+}
 
 
 class CatalogParams(BaseModel):
@@ -152,28 +160,21 @@ def register_config_ops(app: App) -> None:
         machine has credentials or quota. Filter by provider or free status;
         paginate with offset and limit. Unknown free status is null."""
         rk = ranking()
-        scored_ids = {s.aa for s in rk.models.values() if s.intelligence is not None}
-        by_slug = {s.aa: s for s in rk.models.values()}
-        ordered = sorted(
-            scored_ids,
-            key=lambda k: (by_slug[k].intelligence or 0, by_slug[k].coding or 0),
-            reverse=True,
-        )
-        ranks = {slug: i + 1 for i, slug in enumerate(ordered)}
+        benchmarks = rk.catalogue_benchmarks()
         rows = []
         for value, offer in rk.offers.items():
             if p.provider is not None and offer["provider"] != p.provider:
                 continue
             if p.free is not None and offer["free"] is not p.free:
                 continue
-            score = by_slug.get(offer.get("aa") or "")
+            benchmark = benchmarks.get(value)
+            scores = benchmark.wire() if benchmark else _UNKNOWN_BENCHMARK
             rows.append(
                 {
                     "value": value,
                     **offer,
-                    "rank": ranks.get(offer.get("aa")),
-                    "intelligence": score.intelligence if score else None,
-                    "coding": score.coding if score else None,
+                    **scores,
+                    "sources": {**offer.get("sources", {}), **scores["sources"]},
                 }
             )
         rows.sort(key=lambda m: (m["rank"] is None, m["rank"] or 0, m["value"]))
@@ -182,7 +183,7 @@ def register_config_ops(app: App) -> None:
             "refreshed": rk.refreshed,
             "catalog_refreshed": rk.catalog_refreshed,
             "source_url": rk.url,
-            "catalog_source_url": "https://models.dev/api.json",
+            "catalog_source_url": rk.catalog_url,
             "total": len(rows),
             "next_offset": end if end < len(rows) else None,
             "models": rows[p.offset : end],
@@ -297,16 +298,7 @@ def register_config_ops(app: App) -> None:
         rows = []
         provider_names = {}
         values = set(rk.offers) | set(local) if p.harness == "opencode" else set(local)
-        by_slug = {score.aa: score for score in rk.models.values()}
-        ordered = sorted(
-            (s for s in by_slug.values() if s.intelligence is not None),
-            key=lambda s: (
-                -(s.intelligence or 0),
-                -(s.coding if s.coding is not None else -1),
-                s.aa,
-            ),
-        )
-        ranks = {s.aa: i + 1 for i, s in enumerate(ordered)}
+        benchmarks = rk.catalogue_benchmarks()
         for value in sorted(values):
             if not app.offers(caller, harness=p.harness, model=value):
                 continue
@@ -323,14 +315,17 @@ def register_config_ops(app: App) -> None:
                 if m
                 else offer.get("free")
             )
-            if m is not None and m.price_source == "Artificial Analysis list price":
+            if m is not None and any(
+                key in m.sources for key in ("price_in", "price_out")
+            ):
                 free = None
             why = (
                 app.model_catalog.reason({"providers": [provider], "free": True}, value)
                 if p.harness == "opencode"
                 else None
             )
-            score = rk.score(value)
+            benchmark = benchmarks.get(value)
+            scores = benchmark.wire() if benchmark else _UNKNOWN_BENCHMARK
             rows.append(
                 {
                     "value": value,
@@ -339,9 +334,11 @@ def register_config_ops(app: App) -> None:
                     "free": free,
                     "price_in": m.price_in if m else offer.get("price_in"),
                     "price_out": m.price_out if m else offer.get("price_out"),
-                    "intelligence": score.intelligence if score else None,
-                    "coding": score.coding if score else None,
-                    "rank": ranks.get(score.aa) if score else None,
+                    **scores,
+                    "sources": {
+                        **(m.sources if m else offer.get("sources", {})),
+                        **scores["sources"],
+                    },
                     "available": m is not None and m.can_agent,
                     "can_agent": m.can_agent if m else offer.get("tool_call"),
                     "eligible": m is not None and why is None,
@@ -352,10 +349,10 @@ def register_config_ops(app: App) -> None:
                     )
                     or ("Connect this provider to use it" if m is None else ""),
                     "window": m.window if m else None,
-                    "source_url": offer.get("source_url", rk.url),
-                    "price_source": (m.price_source or "local harness")
+                    "source_url": offer.get("source_url"),
+                    "price_source": m.price_source
                     if m
-                    else "models.dev",
+                    else price_source(offer.get("sources", {})),
                 }
             )
         query = p.search.strip().lower()
@@ -430,4 +427,9 @@ def register_config_ops(app: App) -> None:
             )
         )
         rk = ranking()
-        return {"refreshed": rk.refreshed, "source_url": rk.url, "models": rows}
+        return {
+            "refreshed": rk.refreshed,
+            "source_url": rk.url,
+            "score_source": rk.score_source,
+            "models": rows,
+        }
