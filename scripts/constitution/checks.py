@@ -10,6 +10,7 @@ which is exactly why only a reviewer runs it, on a checkout it chose.
 
 from __future__ import annotations
 
+import ast
 import io
 import json
 import os
@@ -334,10 +335,115 @@ def check_scope1(ctx: Context) -> Result:
     )
 
 
-MODEL_DATA_CANDIDATES = (
-    "src/aegis/data/models.json",
-    "aegis/data/models.json",
-)
+PACKAGE_LAYOUTS = (Path("src/aegis"), Path("aegis"))
+
+# Run the default packaged fallback without a downloaded snapshot or an
+# environment override. Audit reads so we can compare the actual file paths with
+# the resource declarations, including additional or unexercised inputs.
+_RANKING_READS = """
+import json
+from pathlib import Path
+import sys
+from importlib import resources
+
+package = Path(sys.argv[1])
+sys.path.insert(0, str(package.parent))
+import aegis.ranking as ranking
+
+if Path(ranking.__file__).resolve() != package / "ranking.py":
+    raise RuntimeError("ranking loader was imported from outside the candidate")
+
+# Load the resource machinery before recording catalogue reads.
+resources.files("aegis")
+reads = set()
+
+def record(event, args):
+    if event == "open" and isinstance(args[0], str):
+        reads.add(str(Path(args[0]).resolve()))
+
+sys.addaudithook(record)
+ranking.ranking()
+print(json.dumps(sorted(reads)))
+"""
+
+
+def _ranking_resources(loader: Path) -> set[Path]:
+    """Resolve literal resource declarations, and refuse unsupported lookups."""
+    tree = ast.parse(loader.read_bytes(), filename=str(loader))
+    resources = {
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name) and node.id == "resources"
+    }
+    paths: set[Path] = set()
+    for node in ast.walk(tree):
+        match node:
+            case ast.Call(
+                func=ast.Attribute(
+                    value=ast.Call(
+                        func=ast.Attribute(
+                            value=ast.Name(id="resources") as name, attr="files"
+                        ),
+                        args=[ast.Constant(value="aegis")],
+                        keywords=[],
+                    ),
+                    attr="joinpath",
+                ),
+                args=[ast.Constant(value=str() as relative)],
+                keywords=[],
+            ):
+                resource = Path(relative)
+                if resource.is_absolute() or ".." in resource.parts:
+                    raise CheckError(
+                        f"catalogue resource is outside the package: {relative}"
+                    )
+                paths.add(loader.parent / resource)
+                resources.discard(name)
+    if resources or not paths:
+        raise CheckError("cannot resolve all ranking catalogue resource declarations")
+    return paths
+
+
+def _catalogue_paths(ctx: Context) -> dict[Path, set[Path]]:
+    """Identify packaged inputs in each supported source layout."""
+    packages = {}
+    for layout in PACKAGE_LAYOUTS:
+        package = ctx.root / layout
+        loader = package / "ranking.py"
+        if loader.is_file():
+            packages[package] = _ranking_resources(loader)
+    if (
+        not packages
+        and ctx.base
+        and any(
+            git_blob(ctx.root, ctx.base, str(layout / "ranking.py")) is not None
+            for layout in PACKAGE_LAYOUTS
+        )
+    ):
+        raise CheckError("the candidate is missing the base revision's ranking loader")
+    return packages
+
+
+def _check_ranking_reads(package: Path, paths: set[Path]) -> None:
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", _RANKING_READS, str(package)],
+        cwd=package.parent,
+        env={},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if result.returncode:
+        summary = result.stderr.strip().splitlines()[-1:] or ["no output"]
+        raise CheckError(f"ranking catalogue probe failed: {summary[0]}")
+    observed = json.loads(result.stdout)
+    expected = sorted(str(path) for path in paths)
+    if observed != expected:
+        raise CheckError(
+            "ranking catalogue reads do not match the declared resources: "
+            f"expected {expected}, observed {observed}"
+        )
+
 
 # An external value may be public only when it names where it came from. These
 # keys would describe a provider account rather than public metadata, so they
@@ -579,30 +685,56 @@ def _catalog_evidence(label: str, data: dict[str, Any]) -> str:
 
 def check_harness1(ctx: Context) -> Result:
     evidence: list[str] = []
-    problem: tuple[str, str] | None = None
-    status = "fail"
-    for relative in MODEL_DATA_CANDIDATES:
-        path = ctx.root / relative
-        if not path.is_file():
-            continue
-        try:
-            data = json.loads(path.read_text())
-        except (OSError, ValueError) as exc:
-            problem = (
-                "unresolved",
-                f"{relative}: cannot read the provider catalogue: {exc}",
+    command = _command("HARNESS-1")
+    try:
+        packages = _catalogue_paths(ctx)
+        if packages:
+            paths = set().union(*packages.values())
+        else:
+            # Before the ranking loader, the conventional catalogue was optional.
+            paths = set()
+            for layout in PACKAGE_LAYOUTS:
+                directory = ctx.root / layout / "data"
+                legacy = directory / "models.json"
+                if legacy.is_file():
+                    paths.add(legacy)
+                unexplained = sorted(set(directory.rglob("*.json")) - {legacy})
+                if unexplained:
+                    names = ", ".join(
+                        str(path.relative_to(ctx.root)) for path in unexplained
+                    )
+                    raise CheckError(
+                        f"no ranking loader to resolve packaged JSON: {names}"
+                    )
+        for path in sorted(paths):
+            relative = path.relative_to(ctx.root)
+            if path.resolve() != path or ".." in relative.parts:
+                raise CheckError(f"{relative}: catalogue is not a candidate-local file")
+            try:
+                data = json.loads(path.read_bytes())
+            except (OSError, ValueError) as exc:
+                raise CheckError(
+                    f"{relative}: cannot read the provider catalogue: {exc}"
+                ) from exc
+            fault = _catalog_fault(data)
+            if fault:
+                status, reason = fault
+                return Result(
+                    "HARNESS-1", status, f"{relative}: {reason}", command, evidence
+                )
+            evidence.append(
+                _catalog_evidence(str(relative), cast(dict[str, Any], data))
             )
-            break
-        fault = _catalog_fault(data)
-        if fault:
-            status, reason = fault
-            problem = (status, f"{relative}: {reason}")
-            break
-        evidence.append(_catalog_evidence(relative, cast(dict[str, Any], data)))
-    if problem:
-        return Result(
-            "HARNESS-1", problem[0], problem[1], _command("HARNESS-1"), evidence
-        )
+        for package, declared in packages.items():
+            _check_ranking_reads(package, declared)
+    except (
+        CheckError,
+        OSError,
+        ValueError,
+        SyntaxError,
+        subprocess.TimeoutExpired,
+    ) as exc:
+        return Result("HARNESS-1", "unresolved", str(exc), command, evidence)
     ok, tail = _run_tests(
         [
             "tests/test_harness.py",
@@ -616,10 +748,10 @@ def check_harness1(ctx: Context) -> Result:
     if not ok:
         return Result("HARNESS-1", "fail", tail, _command("HARNESS-1"), evidence)
     reason = (
-        "public provider metadata names its source for every value and the "
+        "packaged provider metadata names its source for every value and the "
         "adapter tests still report unknown values when the harness omits them"
         if evidence
-        else "no public provider metadata ships; the adapter tests still report "
+        else "no packaged provider catalogue found; the adapter tests still report "
         "unknown values when the harness omits them"
     )
     return Result(

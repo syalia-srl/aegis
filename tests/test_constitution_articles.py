@@ -67,6 +67,108 @@ def repo(path: Path) -> Path:
     return path
 
 
+@pytest.mark.parametrize(
+    ("case", "status", "reason"),
+    [
+        ("permitted", "pass", "data/models.json"),
+        (
+            "canonical violation",
+            "fail",
+            "data/models.json: the provider catalogue carries account information",
+        ),
+        (
+            "renamed violation",
+            "fail",
+            "data/catalogue.json: the provider catalogue carries account information",
+        ),
+        (
+            "permitted decoy",
+            "fail",
+            "data/catalogue.json: the provider catalogue carries account information",
+        ),
+        ("violating decoy", "pass", "data/catalogue.json"),
+        ("unread resource", "unresolved", "reads do not match"),
+        ("missing resource", "unresolved", "cannot read the provider catalogue"),
+        (
+            "dynamic resource",
+            "unresolved",
+            "cannot resolve all ranking catalogue resource declarations",
+        ),
+        ("legacy layout", "pass", "aegis/data/models.json"),
+        ("no catalogue", "pass", "no packaged provider catalogue found"),
+        ("no loader", "unresolved", "no ranking loader to resolve packaged JSON"),
+    ],
+)
+def test_harness1_catalogue_coverage(
+    tmp_path: Path, case: str, status: str, reason: str
+) -> None:
+    candidate = repo(tmp_path / "repo")
+    legacy = case in {"legacy layout", "no catalogue", "no loader"}
+    package = candidate / ("aegis" if legacy else "src/aegis")
+    (package / "data").mkdir(parents=True)
+    (package / "__init__.py").touch()
+    catalogue = (
+        "catalogue.json"
+        if case
+        in {"renamed violation", "permitted decoy", "violating decoy", "no loader"}
+        else "models.json"
+    )
+    public = {"source": "Synthetic public list", "models": {"example": {"price_in": 1}}}
+    private = {**public, "quota": {"remaining": 17}}
+    if case not in {"missing resource", "no catalogue"}:
+        data = (
+            private
+            if case.endswith("violation") or case == "permitted decoy"
+            else public
+        )
+        (package / "data" / catalogue).write_text(json.dumps(data))
+    if case.endswith("decoy"):
+        decoy = public if case == "permitted decoy" else private
+        (package / "data/models.json").write_text(json.dumps(decoy))
+    if not legacy:
+        path = f'"data/{catalogue}"'
+        loader = f'resources.files("aegis").joinpath({path}).read_text()'
+        if case == "dynamic resource":
+            loader = loader.replace(path, "name")
+        if case == "unread resource":
+            loader = f"None if True else {loader}"
+        (package / "ranking.py").write_text(
+            "from importlib import resources\n"
+            f"name = {path}\n"
+            "def ranking():\n"
+            f"    return {loader}\n"
+        )
+
+    tests = candidate / "tests"
+    tests.mkdir()
+    for name in (
+        "harness",
+        "quota_harness_sources",
+        "quota_claude",
+        "quota_opencode",
+        "quota_codex",
+    ):
+        (tests / f"test_{name}.py").write_text("def test_adapter(): pass\n")
+
+    process = article("HARNESS-1", candidate)
+
+    assert process.returncode == (0 if status == "pass" else 1), (
+        process.stderr or process.stdout
+    )
+    reported = payload(process)
+    assert reported["status"] == status
+    if status == "pass" and case != "no catalogue":
+        assert "names its source for every value" in reported["reason"]
+        assert any(
+            reason in item and "Synthetic public list" in item
+            for item in reported["evidence"]
+        )
+    else:
+        assert reason in reported["reason"]
+    if status == "fail":
+        assert "quota" in reported["reason"]
+
+
 def test_harness2_passes_on_this_candidate() -> None:
     process = article("HARNESS-2", ROOT)
 
