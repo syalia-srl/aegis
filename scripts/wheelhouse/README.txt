@@ -17,8 +17,10 @@ Use the archive's actual filename and version tag:
             --source-ref "refs/tags/$tag" || exit 1
     done
 
-On the disconnected host, verify the transferred bytes, then extract:
+Transfer both files. On the disconnected host, set archive to the
+filename again, verify the transferred bytes and extract the package.
 
+    archive=aegis-harness-VERSION-cp313-linux-x86_64-gnu.tar.gz
     sha256sum -c "$archive.sha256" && tar -xzf "$archive"
     cd "${archive%.tar.gz}"
 
@@ -44,11 +46,17 @@ model. In a new workspace run aegis init, then aegis doctor and aegis
 serve. Preserve existing workspace configuration. Open the authenticated
 loopback URL privately and keep credentials with the CLI.
 
-For offline operation set these keys in .aegis.yaml:
+To disable network measurements, set this in .aegis.yaml before
+starting the server:
 
-    model_ranking: false
     network:
       enabled: false
+
+On versions that support model_ranking, add this at the top level
+to disable ranking downloads. Skip it on v2.22.0, which already
+uses the ranking bundled with the package.
+
+    model_ranking: false
 
 Use host network controls if egress must be blocked. Cold-cache repository
 mapping may need separately provisioned grammars. Browser automation,
