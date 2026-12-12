@@ -12,25 +12,25 @@ def screen_of(name: str, upto: str | None = None) -> str:
     return s.text()
 
 
-def test_the_paste_prompt_matches_link_with_the_url():
+def test_the_login_url_is_a_handoff_not_a_card_field():
     rule, found = load_recipes()["claude-code"].match(
-        screen_of("claude/setup-token.jsonl", "Paste")
+        screen_of("claude/auth-login.jsonl", "Paste")
     )
-    assert (rule.name, rule.step) == ("link", "paste")
+    assert (rule.name, rule.step) == ("link", "open_url")
     assert found["url"].endswith("state=" + RECORDED_STATE)
 
 
-def test_the_end_matches_token():
-    rule, found = load_recipes()["claude-code"].match(
-        screen_of("claude/setup-token.jsonl")
-    )
-    assert (rule.name, rule.step) == ("token", "checking")
-    assert found["token"].startswith("sk-ant-oat01-FAKE") and len(found["token"]) == 108
+def test_a_successful_login_is_done_and_no_rule_captures_a_token():
+    r = load_recipes()["claude-code"]
+    rule, found = r.match(screen_of("claude/auth-login.jsonl"))
+    assert (rule.name, rule.step) == ("done", "done")
+    assert found == {}
+    assert not [rule for rule in r.rules if "token" in rule.capture]
 
 
 def test_a_wrong_code_matches_error():
     rule, _ = load_recipes()["claude-code"].match(
-        screen_of("claude/setup-token-bad-code.jsonl")
+        screen_of("claude/auth-login-bad-code.jsonl")
     )
     assert (rule.name, rule.step) == ("error", "failed")
 

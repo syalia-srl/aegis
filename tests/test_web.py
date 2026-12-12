@@ -237,6 +237,10 @@ def test_agents_list(project, fake_claude):
         {"name": "codex", "supported": True},
         {"name": "cursor", "supported": True},
         {"name": "pi", "supported": True},
+        {"name": "web-gemini", "supported": True},
+        {"name": "web-deepseek", "supported": True},
+        {"name": "web-qwen", "supported": True},
+        {"name": "web-chatgpt", "supported": True},
     ]
     assert r["models"] == {
         "claude-code": ["opus", "claude-sonnet-5"],
@@ -244,6 +248,10 @@ def test_agents_list(project, fake_claude):
         "codex": [],
         "cursor": [],
         "pi": [],
+        "web-gemini": [],
+        "web-deepseek": [],
+        "web-qwen": [],
+        "web-chatgpt": [],
     }
     assert r["cwd"] == str(project)
 
@@ -1253,9 +1261,13 @@ def test_the_artifact_script_and_stylesheet_are_served(project, fake_claude):
     js = c.get("/static/js/artifact.js")
     assert js.status_code == 200 and "javascript" in js.headers["content-type"]
     assert "ui/initialize" in js.text and "aegis/submit" in js.text
+    assert 'setProperty(k, v, "important")' in js.text
+    assert "color-scheme" in js.text
     css = c.get("/static/css/artifact.css")
     assert css.status_code == 200 and "text/css" in css.headers["content-type"]
     assert "var(--accent)" in css.text
+    assert "button.secondary" in css.text and "var(--ink)" in css.text
+    assert "button.primary" in css.text
 
 
 def test_a_revoked_token_is_refused_at_its_next_message(project, fake_claude):

@@ -9,9 +9,9 @@ resolves a ``/`` line first, ``commands.py``), ``session.read``,
 ``quota.read``, ``transcript.detail``, ``transcript.search``, ``transcript.output``, and ``config.read``, ``config.write``,
 ``config.detect``, ``config.doctor`` and ``config.propose`` (``config_ops.py``),
 and ``artifact.create``, ``artifact.send``, ``artifact.read``,
-``artifact.update``, ``artifact.close``, ``artifact.state``, ``artifact.emit``,
-``artifact.submit``, ``artifact.error`` and ``artifact.probed``
-(``artifact_ops.py``),
+``artifact.update``, ``artifact.close``, ``table.send``, ``artifact.state``,
+``artifact.emit``, ``artifact.submit``, ``artifact.error`` and
+``artifact.probed`` (``artifact_ops.py``),
 and ``journal.search``, ``journal.note`` and ``journal.rows`` (``journal/ops.py``),
 and ``help.search``, ``help.read`` and ``help.pages`` (``help_ops.py``),
 and ``schedule.list``, ``schedule.runs``, ``schedule.create``,
@@ -71,11 +71,11 @@ from .agent_ops import (
     spawn_opening,
     spawn_tail,
 )
+from .gc_ops import register_gc_ops
 from .annotation_ops import register_annotation_ops
 from .artifact_ops import register_artifact_ops
 from .config_suggest import register_config_suggest
 from .secret_ops import register_secret_ops
-from .claude import login as claude_login
 from .signin.core import SignIns
 from .signin.recipes import load_recipes
 from .agents import (
@@ -86,12 +86,20 @@ from .agents import (
     model_suggestions,
     resolve,
 )
-from .cascade import Cooling, Fall, classify, pick
+from .cascade import Cooling, Fall, Step, classify, pick, same_quota
 from .cgroups import SessionCgroups
 from .channels import Channels, Throttle
 from .claude.process import PERMISSION_MODE, ControlError
-from .config import CONTEXT_DEFAULTS, Config, Snapshot, accept_version, write_host
+from .config import (
+    CONTEXT_DEFAULTS,
+    DEFAULT_KNOWLEDGE_SOURCES,
+    Config,
+    Snapshot,
+    accept_version,
+    write_host,
+)
 from .harness import harness_for
+from .model_catalog import ModelCatalog
 from .config_ops import register_config_ops
 from .doctor_watch import DoctorWatch
 from .confirm import Confirmations
@@ -107,6 +115,8 @@ from .feeds import Feeds
 from .monitors import Monitors, iso_now
 from .names import valid_handle
 from .notice_ops import register_notice_ops
+from .run_ops import register_run_ops
+from .attest_ops import register_attest_ops
 from .notices import Notices
 from .nudges import Nudges
 from . import park
@@ -114,9 +124,11 @@ from .park import Parker, Watchers
 from .push import register_push_ops
 from .queues import Queues
 from .journal.ops import register_journal_ops
+from .journal.paths import place
 from .journal.service import Journal
 from .knowledge.know_how import KnowHow
-from .knowledge.service import Knowledge
+from .knowledge.service import SCAN_EVERY_S, Knowledge
+from .knowledge.sources import Source
 from .knowledge.items import NAME_RE, Item
 from .skill_mcp import SkillServers
 from .knowledge_ops import (
@@ -129,7 +141,7 @@ from .knowledge_ops import (
 from .repos.service import Repos
 from .layout_ops import register_layout_ops
 from .fs_ops import register_fs_ops
-from . import fs_paths, fs_trash
+from . import file_locks, fs_paths, fs_trash
 from .schedule_ops import register_schedule_ops
 from .schedules import Schedules
 from .workflow_ops import register_workflow_ops
@@ -147,6 +159,7 @@ from .btws import SideNotes
 from .mentions import Mentions
 from .group_names import GroupNames
 from .recaps import Recaps
+from .workflow_recap import WorkflowRecaps
 from . import host_tokens
 from .policy_events import EventPump
 from .policy import (
@@ -189,6 +202,9 @@ KNOWLEDGE_CHECK_TIMEOUT_S = 30.0
 LOG_ID = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{6}$")
 # How many nonced sends the server remembers, across every session.
 SEND_NONCES = 512
+# The bytes of a sent file one file.fetch returns: base64 in one frame, well
+# under the 16 MiB a link socket's far end accepts.
+FETCH_CHUNK = 4 * 1024 * 1024
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 Permission = Literal["read", "write", "full", "auto"]
@@ -256,6 +272,11 @@ class SpawnParams(_Strict):
     )
 
 
+class RealtimeInput(_Strict):
+    id: str = Field(min_length=1, max_length=64)
+    state: Literal["open", "closing", "ended"]
+
+
 class SendParams(_Strict):
     log_id: str
     text: str = ""
@@ -272,10 +293,26 @@ class SendParams(_Strict):
     # The box got dictated text since the last send: the agent reads the text
     # with dictation.NOTE after it (#579).
     dictated: bool = False
+    realtime: RealtimeInput | None = None
+    canvas: bool = False
 
     @model_validator(mode="after")
     def _says_something(self) -> "SendParams":
-        if not self.text and not self.attachments:
+        if self.realtime:
+            if (
+                self.attachments
+                or self.dictated
+                or self.expect_rev is not None
+                or not self.nonce
+            ):
+                raise ValueError(
+                    "realtime input needs a nonce and takes no attachments or draft metadata"
+                )
+            if bool(self.text.strip()) != (self.realtime.state != "ended"):
+                raise ValueError(
+                    "realtime blocks need text, and capture-ended has none"
+                )
+        elif not self.text and not self.attachments:
             raise ValueError("a message needs text or attachments")
         return self
 
@@ -425,6 +462,12 @@ class FileRef(_Strict):
     name: str
 
 
+class FileChunk(_Strict):
+    file_id: str
+    name: str
+    offset: int = Field(0, ge=0)
+
+
 class StatParams(_Strict):
     log_id: str
     entry_id: str
@@ -548,6 +591,7 @@ class App:
         self._config_task: asyncio.Task | None = None
         self._versions_task: asyncio.Task | None = None
         self._knowledge_task: asyncio.Task | None = None
+        self._knowledge_sources_task: asyncio.Task | None = None
         # Checks a save started in the background, held so none is collected.
         self._knowledge_soon: set[asyncio.Task] = set()
         self._background: set[asyncio.Task] = set()
@@ -586,7 +630,7 @@ class App:
             self.terminals,
             self._sign_in_recipes,
             lambda text, s: self.toast(text, "error", source=s),
-            {"claude-code": self._check_claude_token, "opencode": self._check_opencode},
+            {"opencode": self._check_opencode},
         )
         self.journal = Journal(
             roots.state_root,
@@ -606,7 +650,21 @@ class App:
         reg.knowledge = self.knowledge
         # knowledge.know_how too.
         if self.config.current().knowledge["know_how"]:
-            reg.know_how = KnowHow()
+            private = roots.state_root.resolve()
+
+            def notice_source(session, root: Path) -> bool:
+                view = self.view_of(session.log_id)
+                key = session.spec.owner or self.user
+                if root.is_relative_to(private):
+                    return False
+                if view is None or (key != self.user and key not in self.whos):
+                    return False
+                who = self.whos.get(key)
+                return self.policy.can(
+                    who, "read", view
+                ) and self.policy.knowledge_source(who, view, root)
+
+            reg.know_how = KnowHow(notice_source)
         self.skill_servers = SkillServers()
         reg.skill_servers = self.skill_servers
         reg.principal_of = lambda s: s.spec.owner or self.user
@@ -642,6 +700,7 @@ class App:
             self.versions.running["version"], self.publish
         )
         self.recaps = Recaps(self)
+        self.workflow_recaps = WorkflowRecaps(self)
         self.group_names = GroupNames(self)
         self.sessions.group_changed = self.group_names.changed
         self.side_notes = SideNotes(self)
@@ -713,6 +772,7 @@ class App:
         # Models that fell, and the one timer that releases held work when the
         # first of them is free again (cascade.py).
         self.cooling = Cooling()
+        self.model_catalog = reg.model_catalog = ModelCatalog(self)
         self._cool_timer: asyncio.TimerHandle | None = None
         self._cool_at: float | None = None
         reg.start_spec = self.start_spec
@@ -745,9 +805,11 @@ class App:
         register_config_suggest(self)
         self.setup_records = setup.register_setup(self)
         register_artifact_ops(self)
+        register_gc_ops(self)
         register_annotation_ops(self)
         self.secrets = self.sessions.secrets = register_secret_ops(self)
         register_layout_ops(self)
+        self.file_writes = asyncio.Lock()
         self.fs_index, self.fs_tickets = register_fs_ops(self)
         register_term_ops(self)
         register_browser_ops(self)
@@ -758,6 +820,8 @@ class App:
         register_help_ops(self)
         register_knowledge_ops(self)
         register_notice_ops(self)
+        register_run_ops(self)
+        register_attest_ops(self)
         register_schedule_ops(self)
         register_workflow_ops(self)
         self.mcp_server, self.mcp_app = build_mcp(
@@ -776,17 +840,6 @@ class App:
             if (r := recipes.get(harness)) is not None and r.cmd[0] == name:
                 r.cmd = [binary, *r.cmd[1:]]
         return recipes
-
-    async def _check_claude_token(self, found: dict) -> str | None:
-        """A Claude setup-token, from the login's screen or pasted: its shape,
-        then one request with it; kept at mode 0600 when it signs in."""
-        token = found["token"].strip()
-        if why := claude_login.shape_error(token):
-            return why
-        if why := await claude_login.probe(self.claude_bin, token):
-            return f"Claude Code refused it: {why}"
-        await asyncio.to_thread(claude_login.write_token, token)
-        return None
 
     async def _check_opencode(self, found: dict) -> str | None:
         """OpenCode stores a key without trying it: one short standalone turn
@@ -1297,6 +1350,32 @@ class App:
         and its turns meet the agent's on_closed (guard_turn)."""
         if self.paused is not None:
             return spec, Gate("stopped", pause.WHY)
+        if spec.model_selector:
+            catalog = self.model_catalog
+            candidates = [
+                m
+                for m in catalog.candidates(spec.model_selector)
+                if catalog.permits(spec, m)
+            ]
+            if not candidates:
+                return spec, Gate(
+                    "closed",
+                    catalog.error
+                    or "No eligible free models match the selected providers",
+                )
+            if not spec.cascade:
+                if spec.model and spec.model not in candidates:
+                    return spec, Gate(
+                        "closed",
+                        catalog.reason(spec.model_selector, spec.model)
+                        or "Model is outside the free-only rule",
+                    )
+                spec = dataclasses.replace(
+                    spec,
+                    model=spec.model or candidates[0],
+                    cascade=tuple(candidates) if not spec.model else (spec.model,),
+                    models_observed_at=catalog.observed_at,
+                )
         if guarded:
             # A budget holds every model alike: read once, before the pick;
             # only a stop line on the spec's model outranks it (guard).
@@ -1306,6 +1385,8 @@ class App:
                 return spec, q if q.state == "stopped" else b
 
         def gate(m: str) -> Gate:
+            if spec.model_selector and (why := self.model_catalog.restriction(spec, m)):
+                return Gate("closed", why)
             return self.quota_guard(spec, queue, m) if guarded else Gate("open")
 
         if spec.model not in spec.cascade:
@@ -1317,23 +1398,49 @@ class App:
             return spec, Gate("closed", why)
         return dataclasses.replace(spec, model=model), Gate("open")
 
-    def cascade_next(self, s, text: str) -> tuple[str | None, float] | None:
+    def cascade_next(self, s, text: str) -> Step | None:
         """A cascade's turn failed: cool its model and pick the next one below
-        it, with the gate of the session's owner (Host.cascade_next)."""
+        it, with the gate of the session's owner (Host.cascade_next).
+
+        A quota or rate-limit failure (``Fall.quota``) may not continue this
+        turn on a model that draws on another quota (SCOPE-2). Only a model
+        provably in the failed model's pool is a candidate; when none is, the
+        step is blocked and the turn ends on the model it failed on, not on
+        another provider's quota. An availability failure still falls across
+        the cascade, because no quota is being switched."""
         spec = s.spec
         fall = classify(spec.harness, text)
         if fall is None:
             return None
         until = self.cool(spec.harness, spec.model, fall)
+        models = spec.cascade
+        after = spec.cascade.index(spec.model)
+        if fall.quota:
+            below = spec.cascade[after + 1 :]
+            models = tuple(m for m in below if same_quota(spec.harness, spec.model, m))
+            after = -1
+            if not models and below:
+                return Step(
+                    None,
+                    until,
+                    "a quota failure may not continue on a model that draws on "
+                    "another quota",
+                )
+            # No model below at all is the ordinary exhausted cascade.
         model, _ = pick(
-            spec.cascade,
-            spec.cascade.index(spec.model),
+            models,
+            after,
             spec.harness,
-            lambda m: self.gate(spec.owner, spec.harness, m),
+            lambda m: (
+                Gate("closed", why)
+                if spec.model_selector
+                and (why := self.model_catalog.restriction(spec, m))
+                else self.gate(spec.owner, spec.harness, m)
+            ),
             self.cooling,
             time.time(),
         )
-        return model, until
+        return Step(model, until)
 
     def cool(self, harness: str, model: str, fall: Fall) -> float:
         """Cool a model that fell, and arm the timer that releases what it
@@ -1886,6 +1993,7 @@ class App:
         # Before any session starts its own: the OpenCode servers a server or
         # test that is gone left behind (#620).
         opencode_sweep.sweep()
+        self.model_catalog.start()
         self._config_task = asyncio.create_task(self.config.watch())
         # Before any session starts, so every harness child gets its cgroup.
         self.sessions.cgroups = SessionCgroups.setup(
@@ -1957,7 +2065,8 @@ class App:
         self._versions_task = asyncio.create_task(self._startup_versions())
         # The knowledge flags, at boot and then daily, off the loop.
         self._knowledge_task = asyncio.create_task(self._knowledge_checks())
-        # The nightly model ranking, at boot and then daily (ranking.py).
+        self._knowledge_sources_task = asyncio.create_task(self._knowledge_sources())
+        # The shared model catalogue, at boot and every 15 minutes (ranking.py).
         self._ranking_task = asyncio.create_task(self._ranking_downloads())
         # In the background too, for the new tab's doctor row (doctor_watch.py).
         self.doctor_watch.start()
@@ -1991,6 +2100,7 @@ class App:
                 )
 
     async def shutdown(self) -> None:
+        await self.model_catalog.stop()
         stopping_at = restarts.stopping(self.roots.state_root)
         await self.events.close()
         await self.push.sender.stop()
@@ -2004,6 +2114,10 @@ class App:
             self._versions_task.cancel()
         if self._knowledge_task is not None:
             self._knowledge_task.cancel()
+        if self._knowledge_sources_task is not None:
+            self._knowledge_sources_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._knowledge_sources_task
         for task in list(self._knowledge_soon):
             task.cancel()
         await self.doctor_watch.stop()
@@ -2025,6 +2139,7 @@ class App:
         await self.monitors.shutdown()
         await self.feeds.shutdown()
         await self.recaps.shutdown()
+        await self.workflow_recaps.shutdown()
         await self.group_names.shutdown()
         if self.sessions.sign_in is not None:
             await self.sessions.sign_in.shutdown()
@@ -2102,6 +2217,66 @@ class App:
         self._knowledge_soon.add(task)
         task.add_done_callback(self._knowledge_soon.discard)
 
+    async def knowledge_source_settings(self) -> tuple[Path, list[Source]]:
+        private = await asyncio.to_thread(self.roots.state_root.resolve)
+        configured = [
+            Source(
+                Path("/", *(self.roots.config_root / setting.root).parts[1:]),
+                setting.format,
+                setting.include,
+                setting.exclude,
+                private=private,
+                optional=setting in DEFAULT_KNOWLEDGE_SOURCES,
+                writable=setting.writable,
+            )
+            for setting in self.config.current().knowledge["sources"]
+        ]
+        configured = [
+            source for source in configured if not source.root.is_relative_to(private)
+        ]
+        self.knowledge.sources.configure(configured)
+        return private, configured
+
+    async def _refresh_knowledge_sources(self) -> int:
+        directories = {str(self.roots.config_root)}
+        directories.update(str(s.spec.cwd) for s in self.sessions.sessions.values())
+
+        def worktrees() -> set[Path]:
+            return {
+                Path(top) for directory in directories if (top := place(directory)[2])
+            }
+
+        tops = await asyncio.to_thread(worktrees)
+        private, configured = await self.knowledge_source_settings()
+        sources = set(configured) | self.knowledge.sources.worktrees()
+        sources.update(
+            Source(
+                top / "know-how",
+                "know-how",
+                worktree=top,
+                private=private,
+                writable=True,
+            )
+            for top in tops
+            if not (top / "know-how").is_relative_to(private)
+        )
+        await asyncio.gather(
+            *(self.knowledge.refresh_source(source) for source in sources)
+        )
+        return len(sources)
+
+    async def _knowledge_sources(self) -> None:
+        first = True
+        while True:
+            try:
+                count = await self._refresh_knowledge_sources()
+                if first:
+                    log.info("knowledge source startup scan finished (%d roots)", count)
+                    first = False
+            except Exception:
+                log.exception("could not refresh knowledge sources")
+            await asyncio.sleep(SCAN_EVERY_S)
+
     async def _knowledge_checks(self) -> None:
         """The daily pass: every principal's memories flagged once at boot,
         then every ``KNOWLEDGE_CHECK_S``. Never fails the server, and one
@@ -2117,8 +2292,8 @@ class App:
             await asyncio.sleep(KNOWLEDGE_CHECK_S)
 
     async def _ranking_downloads(self) -> None:
-        """Download the nightly model ranking at boot and then daily, an hour
-        later after a failure, while ``model_ranking`` is on. Never fails
+        """Download the shared model catalogue at boot and every 15 minutes,
+        retrying after a failure, while ``model_ranking`` is on. Never fails
         the server."""
         path = self.roots.state_root / "models.json"
         while True:
@@ -2409,8 +2584,30 @@ class App:
             return reg.rename(s.log_id, arg, None)
         if name == "title":
             return reg.rename(s.log_id, None, arg)
+        if name == "gc":
+            if arg and (not arg.isdigit() or int(arg) < 1):
+                raise OpError("bad_params", "usage: /gc [days], with days >= 1")
+            return await self.registry.call(
+                "gc.propose",
+                {"log_id": s.log_id, "days": int(arg) if arg else 30},
+                caller,
+            )
         if name == "btw":
             return self.side_notes.ask(s, arg)
+        if name in ("lock", "unlock"):
+            if caller.is_agent or caller.link:
+                raise OpError("forbidden", "file locks require a local person")
+            try:
+                async with self.file_writes:
+                    return await asyncio.to_thread(
+                        file_locks.change,
+                        s.spec.cwd.resolve(),
+                        arg,
+                        name,
+                        guard=self.roots.state_root.resolve(),
+                    )
+            except (OSError, ValueError) as e:
+                raise OpError("file_lock_error", str(e)) from e
         if name == "help":
             return None  # the client opens its menu or the Help tab; nothing goes to claude
         if name == "tutorial":
@@ -2993,7 +3190,8 @@ class App:
         @r.op("agents.list", agent=True, read=True, access="read")
         async def agents_list(_, caller):
             """The agents you can spawn, each a preset of harness, model, effort
-            and permission. session_spawn starts one and can override those."""
+            and permission, with descriptions explaining when to choose each.
+            session_spawn starts one and can override those."""
             agents, default = self._agents()
             agents = [
                 a
@@ -3002,7 +3200,7 @@ class App:
                     caller,
                     agent=a.name,
                     harness=a.harness,
-                    model=a.model,
+                    **({} if a.model_selector else {"model": a.model}),
                     effort=a.effort,
                     permission=a.permission,
                 )
@@ -3164,6 +3362,51 @@ class App:
             s = reg.open(p.log_id)
             s.check_lock()  # before a / command or an upload acts on it
             s.check_handed_off()
+            if p.canvas:
+                if caller.is_agent or p.nonce is None or p.realtime is not None:
+                    raise OpError(
+                        "bad_params", "Canvas delivery requires a person and a nonce"
+                    )
+                if p.nonce in s.fold().canvas_receipts:
+                    return
+            if p.realtime is not None:
+                if caller.is_agent:
+                    raise OpError(
+                        "forbidden", "realtime input comes from the person's microphone"
+                    )
+                assert p.nonce is not None
+                if p.nonce in s.fold().realtime_receipts or any(
+                    (message.get("realtime") or {}).get("nonce") == p.nonce
+                    for message in s.held
+                ):
+                    return
+                await self.resume_one(s)
+                state = p.realtime.state
+                text = p.text.strip()
+                if state == "ended":
+                    header = "> from person:microphone · realtime capture ended"
+                    body = "Realtime microphone capture ended. Continue as the person’s task calls for."
+                else:
+                    header = f"> from person:microphone · realtime transcript · capture {state}"
+                    body = (
+                        "The person's speech is arriving in blocks. Respond quickly when useful. "
+                        "You may wait silently for more context or queue small work as appropriate. "
+                        "Follow the person's task and allow for transcription errors.\n\n"
+                        + text
+                    )
+                await s.deliver(
+                    header,
+                    body,
+                    urgent=True,
+                    by_person=True,
+                    realtime={
+                        "id": p.realtime.id,
+                        "state": state,
+                        "text": text,
+                        "nonce": p.nonce,
+                    },
+                )
+                return
             # A message written offline carries the transcript's revision as the
             # writer saw it: if anything a person reads has happened since, it
             # goes back to ask instead of answering a question no longer asked.
@@ -3244,6 +3487,7 @@ class App:
                     typed=text,
                     attached=sent,
                     by_person=not caller.is_agent,
+                    canvas_nonce=p.nonce if p.canvas else None,
                 )
                 self.mentions.carried(s, carried)
                 if not_saved:
@@ -3707,6 +3951,26 @@ class App:
                 files.open_natively(path)
             except (files.FileError, OSError) as e:
                 raise OpError("open_failed", str(e)) from e
+
+        @r.op("file.fetch", FileChunk)
+        async def file_fetch(p: FileChunk, caller):
+            """Up to FETCH_CHUNK bytes of a sent file from ``offset``, base64,
+            and its whole size: how a server this one linked reads a file
+            here through its ``/via``, having no route to this server
+            (#1103). Only over a link; a browser here has ``/files``."""
+            if caller.link is None:
+                raise OpError("not_linked", "only a linked server reads files this way")
+            path = files.find(self.roots.state_root, p.file_id, p.name)
+            if path is None:
+                raise OpError("no_file", f"no sent file {p.name!r}")
+
+            def read() -> tuple[int, bytes]:
+                with path.open("rb") as f:
+                    f.seek(p.offset)
+                    return path.stat().st_size, f.read(FETCH_CHUNK)
+
+            size, data = await asyncio.to_thread(read)
+            return {"size": size, "data": base64.b64encode(data).decode("ascii")}
 
         async def root_path(path: Path, caller) -> dict:
             """``{"root_path": ...}``, the file relative to the viewer's Files

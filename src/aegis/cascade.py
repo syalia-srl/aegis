@@ -22,6 +22,14 @@ or auth error, and anything unrecognized stay, because the next model would
 fail the same way or a real defect would hide behind a weaker model. The stay
 patterns are checked first. Codex has no patterns yet, so nothing on it falls.
 
+A quota or rate-limit failure is different from an availability failure: it
+may not continue the same turn on a model that draws on another quota
+(SCOPE-2, CONSTITUTION.md). ``Fall.quota`` marks it, and ``same_quota`` answers
+whether two models provably share one pool. Only a provable pool may take the
+turn; an OpenCode free model maps to no pool, so its quota is ambiguous and
+the turn stays. A 5xx, an overload, a timeout or a model the provider no longer
+serves is an availability failure: another model or provider may recover it.
+
 A ``pool`` failure is the account's, not the model's: Claude Code's usage
 limit cools every model that draws on the claude pool. The pool of an OpenCode
 model with no quota pool is its provider prefix (``opencode``).
@@ -55,6 +63,24 @@ class Fall:
     # ``|<epoch>``); it outranks retry_after_s. Not part of equality: two
     # falls of one kind are the same answer whenever their limit resets.
     until: float | None = field(default=None, compare=False)
+    # True when the account's quota or rate limit failed, not the model's
+    # availability. Such a fall may not cross to another quota (SCOPE-2).
+    quota: bool = False
+
+
+@dataclass(frozen=True)
+class Step:
+    """What a failed turn does next.
+
+    ``model`` is the model it falls to, or None. ``blocked`` is why a quota
+    failure may not fall at all: the turn stays on its model instead of
+    continuing on another quota (SCOPE-2). A blocked step is not an exhausted
+    cascade; the models below it are there, they just draw on another quota.
+    """
+
+    model: str | None
+    until: float
+    blocked: str = ""
 
 
 # Zen's free usage limit: see the findings at the top of this docstring.
@@ -73,23 +99,38 @@ _STAY = [
         r"invalid request|\b400\b",
     )
 ]
-_PROVIDER: list[tuple[re.Pattern[str], Scope]] = [
-    (re.compile(p, re.I), "model")
+# A usage cap or a rate limit: continuing on another provider would switch
+# quota (SCOPE-2), so only a provable same-pool model may take the turn.
+_QUOTA = [
+    re.compile(p, re.I)
     for p in (
+        r"FreeUsageLimit",
         r"\b429\b|rate.?limit|too many requests",
+    )
+]
+_CLAUDE_LIMIT = re.compile(
+    r"usage limit|weekly limit|hit your limit|\d-hour limit", re.I
+)
+# The model or its provider is unavailable, but its quota is not exhausted:
+# another model or provider may recover the same turn.
+_PROVIDER = [
+    re.compile(p, re.I)
+    for p in (
         r"\b5\d\d\b|overloaded|unavailable|timed? ?out|deadline exceeded",
         # Only a not-found that names the model: a lost session stays.
         r"ModelNotFound|\bmodel\b.*\bnot.?found",
     )
 ]
-_FALL: dict[str, list[tuple[re.Pattern[str], Scope]]] = {
-    "opencode": [(re.compile(r"FreeUsageLimit", re.I), ZEN_FREE_SCOPE), *_PROVIDER],
+_FALL: dict[str, list[tuple[re.Pattern[str], Scope, bool]]] = {
+    "opencode": [
+        *((p, "model", True) for p in _QUOTA),
+        (_CLAUDE_LIMIT, "model", True),
+        *((p, "model", False) for p in _PROVIDER),
+    ],
     "claude-code": [
-        (
-            re.compile(r"usage limit|weekly limit|hit your limit|\d-hour limit", re.I),
-            "pool",
-        ),
-        *_PROVIDER,
+        (_CLAUDE_LIMIT, "pool", True),
+        *((p, "model", True) for p in _QUOTA),
+        *((p, "model", False) for p in _PROVIDER),
     ],
 }
 _RETRY = re.compile(r"retry(?:[ -]after)?:? (?:in )?(\d+(?:\.\d+)?) ?s", re.I)
@@ -100,7 +141,7 @@ def classify(harness: str, text: str) -> Fall | None:
     """The fall a failed turn's error text asks for, or None to stay."""
     if any(p.search(text) for p in _STAY):
         return None
-    for pattern, scope in _FALL.get(harness, ()):
+    for pattern, scope, quota in _FALL.get(harness, ()):
         if pattern.search(text):
             retry = _RETRY.search(text)
             epoch = _EPOCH.search(text)
@@ -108,8 +149,20 @@ def classify(harness: str, text: str) -> Fall | None:
                 scope,
                 float(retry.group(1)) if retry else None,
                 float(epoch.group(1)) if epoch else None,
+                quota,
             )
     return None
+
+
+def same_quota(harness: str, failed: str, candidate: str) -> bool:
+    """Whether ``candidate`` provably draws on the same quota as ``failed``.
+
+    Only a pool ``quota_gate`` can name counts. An OpenCode free model has no
+    such pool, so its quota is ambiguous and nothing is provably the same;
+    that is what keeps a Zen 429 from continuing on another provider's model.
+    """
+    pool = pool_for(harness, failed)
+    return pool is not None and pool_for(harness, candidate) == pool
 
 
 def _pool(harness: str, model: str) -> str:

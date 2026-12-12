@@ -141,7 +141,7 @@ async def test_commands_list_puts_aegis_first_and_hides_what_it_shadows(app):
     lid = await spawn(app)
     r = await app.registry.call("commands.list", {"log_id": lid})
     names = [c["name"] for c in r["commands"]]
-    assert names[:25] == [
+    assert names[:28] == [
         "model",
         "effort",
         "permission",
@@ -153,6 +153,7 @@ async def test_commands_list_puts_aegis_first_and_hides_what_it_shadows(app):
         "autoclose",
         "autohandoff",
         "restart",
+        "gc",
         "btw",
         "feedback",
         "setup",
@@ -165,6 +166,8 @@ async def test_commands_list_puts_aegis_first_and_hides_what_it_shadows(app):
         "announce",
         "archive",
         "close",
+        "lock",
+        "unlock",
         "help",
         "tutorial",
     ]

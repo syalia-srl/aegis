@@ -54,6 +54,9 @@
 /* Embedded, the root fills the box the host gave mount(), not the viewport
    (m5): the page's own height and scrollbars are the host's. */
 .a2[data-layout=full][data-page=false]{height:100%}
+.a2[data-layout=full].sessions-left{grid-template-columns:232px minmax(0,1fr)}
+.a2.sessions-left>:is(.tabs,.netbanner){grid-column:1/-1}
+.a2.sessions-left>main.view{grid-column:2}
 /* A full layout a host asked for without its session panel (sidebar:false,
    m6): one column, no grip, and no dead side button in the navigator. */
 .a2[data-layout=full][data-sidebar=none] .v-session{grid-template-columns:minmax(0,1fr)}
@@ -110,6 +113,8 @@
 /* top bar */
 .a2 .tabs{display:flex;align-items:stretch;gap:2px;padding:6px 8px 0;background:var(--chrome);border-bottom:1px solid var(--rule);font-family:var(--font-chrome)}
 .a2 .tab{position:relative;display:flex;align-items:center;gap:8px;padding:7px 12px;font-size:12.5px;white-space:nowrap;color:var(--muted);border-radius:var(--r) var(--r) 0 0}
+.a2 :where(button).tab{background:none;border:0;font-family:var(--font-chrome);text-align:left}
+.a2 .tab:focus-visible{outline:2px solid var(--strong);outline-offset:-2px}
 .a2 .tab.on{background:var(--bg);color:var(--strong);box-shadow:inset 0 2px 0 var(--accent)}
 .a2 .tabs .gap{flex:1}
 .a2 .tabs{min-width:0}
@@ -165,7 +170,15 @@
 @media (pointer:coarse){.a2 .tabcard .acts button{width:44px;height:44px}}
 .a2 .tab{cursor:pointer;user-select:none}
 .a2 .tab .tname{max-width:22ch;overflow:hidden;text-overflow:ellipsis}
-.a2 .tab.home{font-weight:500}
+.a2 .tab.home{background:none;border:0;font:inherit;font-size:12.5px;font-weight:500}
+.a2 .tab.home.on{background:var(--bg)}
+.a2 .sessions-toggle{align-self:center;padding-inline:8px}
+.a2 .sessions-toggle .ic{transform:scaleX(-1)}
+.a2 .tabs[data-phone=true] .hdr-burger{display:grid}
+.a2 .tabs[data-phone=true] .tab.home{display:none}
+.a2 .tabs[data-phone=false] .hdr-burger{display:none}
+.a2 .tabs[data-phone=false] .tab.home{display:flex}
+@media (pointer:coarse){.a2 .sessions-toggle{min-height:44px}}
 /* New session reads as an action, not as one more tab (#906). */
 .a2 .new-session{flex:none;align-self:center;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;margin:0 6px 6px;padding:0 11px 0 9px;font-family:var(--font-chrome);font-size:12.5px;font-weight:500;white-space:nowrap;color:var(--strong);background:var(--accent-soft);border:1px solid var(--accent);border-radius:var(--r);cursor:pointer}
 .a2 .new-session .plus{font-size:17px;line-height:1}
@@ -175,6 +188,10 @@
 .a2 .tab.asleep{opacity:.6}
 .a2 .tab.dragging{opacity:.35}
 .a2 .tab.drop{box-shadow:inset 2px 0 0 var(--accent)}
+.a2 .tab.drop.drop-after{box-shadow:inset -2px 0 0 var(--accent)}
+.a2 .vertical .tab.drop{box-shadow:inset 0 2px 0 var(--accent)}
+.a2 .vertical .tab.drop.drop-after{box-shadow:inset 0 -2px 0 var(--accent)}
+.a2 .tablist.vertical.drop-gap{box-shadow:none;background-image:linear-gradient(var(--accent),var(--accent));background-repeat:no-repeat;background-size:100% 2px;background-position:0 var(--drop-gap-y)}
 .a2 .tabs .servers{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--faint);padding:0 10px;margin-bottom:6px}
 /* The header's buttons are bare icons at every width (#586): no box, a tint on hover. */
 .a2 .keys-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:30px;height:28px;background:none;border:1px solid transparent;border-radius:var(--r);color:var(--muted);font-family:var(--font-mono);font-size:11.5px;padding:0 4px;margin:0 1px 6px;cursor:pointer}
@@ -421,6 +438,29 @@
    foot, and without it covers the last row. */
 .a2 .tr{overflow-y:auto;padding:18px 22px 52px;position:relative}
 .a2 .tr:before{content:"";display:var(--thread);position:absolute;left:32px;top:24px;bottom:0;width:1px;background:var(--rule)}
+/* The latest request, over the top of the reading area while its row is
+   above it (#1196). Absolute, never in the scroll flow: showing it moves
+   nothing below and keeps the reader's place. */
+.a2 .reqpin{position:absolute;inset:0 0 auto;z-index:2;display:grid;grid-template-columns:var(--row-cols);column-gap:10px;padding:8px 22px;background:var(--bg);border-bottom:1px solid var(--rule);color:var(--strong)}
+.a2 .reqpin .t{display:var(--time)}
+.a2 .reqpin-glyph{text-align:center;color:var(--accent);line-height:1.55}
+.a2 .reqpin-glyph .ic{width:14px;height:14px;vertical-align:-2px}
+.a2 .reqpin-text{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;column-gap:8px;min-width:0;font:calc(var(--prose-size) * .92)/1.55 var(--font-prose);white-space:pre-wrap;overflow-wrap:anywhere}
+.a2 .reqpin-more:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.a2 .reqpin-text.expanded{grid-template-rows:minmax(0,auto);overflow:hidden}
+.a2 .reqpin-text.expanded .reqpin-msg{max-height:100%;overflow:auto;overscroll-behavior:contain}
+.a2 .reqpin-msg{display:block}
+.a2 .reqpin-msg .md{white-space:normal}
+.a2 .reqpin-msg.clamp{max-height:2lh;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.a2 .reqpin-more{display:inline-flex;align-items:center;gap:4px;padding:4px 0;border:0;background:none;font:11px var(--font-chrome);color:var(--accent);white-space:nowrap;justify-self:end;cursor:pointer}
+.a2 .reqpin-more .ic{width:12px;height:12px}
+.a2 .reqpin-text.expanded .reqpin-more .ic{transform:rotate(180deg)}
+.a2 .reqpin-more:hover{text-decoration:underline}
+@media (max-width:640px){
+  .a2 .reqpin{padding:6px 12px 7px}
+  .a2 .reqpin-text{grid-template-columns:minmax(0,1fr)}
+  .a2 .reqpin-text.expanded{grid-template-rows:minmax(0,auto) auto}
+}
 .a2 .row{display:grid;grid-template-columns:var(--row-cols);column-gap:10px;margin:0 0 9px;min-width:0}
 .a2 .row .t{display:var(--time);width:38px;font-family:var(--font-mono);font-size:11px;color:var(--faint);line-height:1.9}
 .a2 .row .g{text-align:center;line-height:1.6;color:var(--faint);font-size:13px;position:relative;z-index:1;background:var(--bg);align-self:start}
@@ -441,6 +481,9 @@
 .a2 .row.user.pending .body:after{content:"not read yet";display:block;font-size:11px;color:var(--faint);margin-top:4px;font-family:var(--font-chrome)}
 .a2 .row.user .body .dictated{font-size:11px;color:var(--faint);margin-top:4px;font-family:var(--font-chrome)}
 .a2 .row.prose .body{font-family:var(--font-prose);font-size:var(--prose-size);line-height:1.55;color:var(--ink);overflow-wrap:anywhere}
+.a2 .row.prose .stream-char{animation:stream-char-in .12s linear both;animation-delay:var(--stream-delay)}
+@keyframes stream-char-in{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.a2 .row.prose .stream-char{animation:none}}
 .a2 .row.prose .g{color:var(--ink)}
 /* reading: the margin mark on agent messages */
 /* The read mark and the read-aloud chip side by side, centred on the first
@@ -585,6 +628,8 @@
 .a2 .row.think summary{cursor:pointer}
 .a2 .row.think .md{font-family:var(--font-prose);font-size:14px;color:var(--muted);margin-top:4px}
 .a2 .row.sys{color:var(--faint);font-size:11.5px}
+.a2 .row.web-connection .body{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.a2 .row.web-connection.needs_you .g{color:var(--warn)}
 /* the prose view: a run of work as one line, on the run's first row (js/transcript.js) */
 .a2 #entries.prose-view .row[data-fold=in]:not(.run-open){display:none}
 .a2 #entries.prose-view .row[data-fold=head]:not(.run-open)>:not(.runline){display:none}
@@ -679,6 +724,33 @@
 .a2 .mic[data-state=listening]{color:var(--on-accent);background:var(--err);border-color:transparent;box-shadow:0 0 0 calc(var(--level,0) * 6px) color-mix(in srgb,var(--err) 35%,transparent)}
 .a2 .mic[data-state=finishing]{color:var(--err);border-color:var(--err)}
 .a2 .mic:disabled{opacity:.35;cursor:default}
+.a2 .mic-chooser{position:relative;display:inline-flex}
+.a2 .mic-chooser>.mic:first-child{border-radius:6px 0 0 6px}
+.a2 .mic-chooser .mic-options{border-radius:0 6px 6px 0;border-left:0;padding:5px 4px}
+.a2 .mic-options .ic{width:10px}
+.a2 .mic-targets{position:absolute;right:0;bottom:calc(100% + 8px);z-index:5;display:grid;gap:4px;width:max-content;padding:5px;background:var(--raised);border:1px solid var(--rule);border-radius:var(--r);box-shadow:0 3px 14px #0004}
+.a2 .mic-targets[hidden]{display:none}
+.a2 .mic-targets .btn{min-height:42px;padding:4px 14px;text-align:left}
+.a2 .mic-targets .btn:is(.on,:focus-visible){color:var(--on-accent);background:var(--accent);border-color:var(--accent)}
+.a2 .realtime-status{display:flex;align-items:center;gap:10px;padding:5px 12px;background:var(--accent-soft);color:var(--strong);border-left:2px solid var(--accent);font:12px var(--font-chrome)}
+.a2 .realtime-status[hidden]{display:none}
+.a2 .realtime-status [role=status]{min-width:0;margin-right:auto;overflow-wrap:anywhere}
+.a2 .realtime-status .btn{flex:none}
+.a2 .realtime-status .btn[hidden]{display:none}
+.a2 .realtime-unsent{box-sizing:border-box;width:100%;resize:vertical;padding:8px;background:var(--bg);color:var(--ink);border:1px solid var(--rule);border-radius:var(--r);font:inherit}
+@media(max-width:520px){
+  .a2 .realtime-status:has(#realtime-view:not([hidden])){flex-wrap:wrap}
+  .a2 .realtime-status:has(#realtime-view:not([hidden])) [role=status]{flex-basis:100%}
+}
+.a2[data-layout=full]:has(>.realtime-status:not([hidden])){grid-template-rows:auto auto minmax(0,1fr)}
+.a2[data-layout=full]:has(>.realtime-status:not([hidden])):has(>.netbanner:not([hidden])){grid-template-rows:auto auto auto minmax(0,1fr)}
+.a2[data-view=window]:has(>.realtime-status:not([hidden])){grid-template-rows:auto minmax(0,1fr)}
+.a2[data-view=window]:has(>.realtime-status:not([hidden])):has(>.netbanner:not([hidden])){grid-template-rows:auto auto minmax(0,1fr)}
+.a2 .voice-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.a2 .voice-block .runline .rs{white-space:normal;overflow-wrap:anywhere;color:var(--ink)}
+.a2 #entries .voice-block[data-fold=in]:not(.run-open){display:none}
+.a2 #entries .voice-block[data-fold=head]:not(.run-open)>:not(.runline){display:none}
+
 /* Hold the mic to record (record.js, #932): the press must stay a press on a
    touch screen, not a scroll, a text selection or the long-press menu. The bar
    covers the box while a take runs; --lift (0..1) follows the slide to lock. */
@@ -1050,6 +1122,12 @@
 .a2 .wfcard .wfarg>.md .fence pre{max-height:24em;overflow:auto}
 .a2 .wfcard[data-status=armed]{border-color:var(--warn)}
 .a2 .wfcard .wflede{padding:8px 12px;font-family:var(--font-prose);font-size:14.5px;border-bottom:1px solid var(--rule)}
+.a2 .wfcard .wfrecap{position:relative;margin:0;padding:9px 38px 9px 12px;font-family:var(--font-prose);font-size:14.5px;line-height:1.55;border-left:2px solid var(--accent);border-bottom:1px solid var(--rule);background:var(--accent-soft)}
+.a2 .wfcard .wfrecap .mark{margin-left:8px;font-family:var(--font-mono);font-size:10.5px;color:var(--muted);white-space:nowrap}
+.a2 .wfcard .wfrecap .reload{position:absolute;right:6px;bottom:6px;display:grid;place-items:center;width:28px;height:28px;padding:0;border:1px solid transparent;border-radius:var(--r);background:none;color:var(--muted);cursor:pointer}
+.a2 .wfcard .wfrecap .reload:hover{color:var(--accent);border-color:var(--rule);background:var(--surface)}
+.a2 .wfcard .wfrecap .reload:disabled{opacity:.5;cursor:progress}
+@media(pointer:coarse){.a2 .wfcard .wfrecap .reload{width:44px;height:44px}}
 .a2 .wfcard .story{padding:8px 12px;border-bottom:1px solid var(--rule);font-size:13px}
 .a2 .wfcard .story .line{display:flex;gap:8px;padding:2px 0}
 .a2 .wfcard .story .tm{font-family:var(--font-mono);font-size:11px;color:var(--faint);flex:none;width:38px}
@@ -1938,6 +2016,29 @@
    usage column and the open item takes the list's place. */
 .a2[data-view=knowledge] .v-knowledge{display:flex;flex-direction:column;overflow:auto}
 .a2 .knowledge{max-width:1180px;width:100%;margin:0 auto;padding:22px 28px 32px;font-size:13px}
+.a2 .knowledge .kfilters{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.a2 .knowledge .kfilter{min-width:0;max-width:100%;padding:6px 8px;border:1px solid var(--rule);border-radius:var(--r);background:var(--bg);color:var(--ink);font:inherit}
+.a2 .knowledge .kfilter .menu{width:max-content;max-width:min(55ch, calc(100vw - 32px))}
+.a2 .knowledge .kfilter .opt{white-space:normal;overflow-wrap:anywhere}
+.a2 .knowledge .kerrors{overflow-wrap:anywhere}
+.a2 .knowledge .kconnections{display:grid;gap:8px}
+.a2 .knowledge .kconnections h3{margin:4px 0;font-size:13px}
+.a2 .knowledge .kconnections ul{padding-left:20px;margin:0}
+.a2 .knowledge .kconnections li+li{margin-top:4px}
+.a2 .knowledge .kconnections li .kmeta{display:block}
+.a2 .knowledge .knode{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left}
+.a2 .knowledge .kchoice{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0}
+.a2 .knowledge .kgraph{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;align-items:center;padding:8px;border:1px solid var(--rule);border-radius:var(--r)}
+.a2 .knowledge :is(.kbranch,.kcenter){overflow-wrap:anywhere}
+.a2 .knowledge .kbranch{display:grid;gap:4px;min-width:0}
+.a2 .knowledge .kbranch:not(:has(button)){display:none}
+.a2 .knowledge .kbranch .knode{justify-content:center;border-color:var(--rule)}
+.a2 .knowledge .kcenter{position:relative;padding:6px;text-align:center;border:1px solid var(--accent);border-radius:var(--r);background:var(--accent-soft)}
+.a2 .knowledge .kgraph:has(.incoming button) .kcenter::before,.a2 .knowledge .kgraph:has(.outgoing button) .kcenter::after{content:"";position:absolute;top:50%;width:8px;border-top:1px solid var(--accent)}
+.a2 .knowledge .kcenter::before{right:100%}
+.a2 .knowledge .kcenter::after{left:100%}
+.a2 .knowledge .kdetail .md{overflow-wrap:anywhere}
+.a2 .knowledge .kdetail .md pre{overflow:auto}
 .a2 .knowledge .kpanes{display:flex;gap:18px;align-items:flex-start;margin-top:14px}
 .a2 .knowledge .klist{flex:1 1 0;min-width:0;border:1px solid var(--rule);border-radius:var(--r-lg);overflow:hidden;background:var(--bg)}
 .a2 .knowledge .klist .empty{padding:24px 14px;color:var(--muted);text-align:center}
@@ -1957,10 +2058,10 @@
 .a2 .knowledge .fl.exp{color:var(--err)}
 .a2 .knowledge .kdetail{flex:1.4 1 0;min-width:0;display:flex;flex-direction:column;gap:8px;border:1px solid var(--rule);border-radius:var(--r-lg);background:var(--surface);padding:12px 14px}
 .a2 .knowledge .khead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.a2 .knowledge .kback{display:none}
+.a2 .knowledge .kback{display:inline-flex;align-items:center}
 .a2 .knowledge .kback .ic{width:14px;height:14px;margin-right:4px}
 .a2 .knowledge .ktitle{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-width:0}
-.a2 .knowledge .kname{font-family:var(--font-mono);font-size:14px;color:var(--strong);overflow-wrap:anywhere}
+.a2 .knowledge .kname{margin:0;font-weight:500;font-family:var(--font-mono);font-size:14px;color:var(--strong);overflow-wrap:anywhere}
 .a2 .knowledge .kkind{font-family:var(--font-mono);font-size:11px;color:var(--faint)}
 .a2 .knowledge .kdesc{color:var(--ink)}
 .a2 .knowledge .kmeta{font-family:var(--font-mono);font-size:11px;color:var(--muted);overflow-wrap:anywhere}
@@ -1978,11 +2079,11 @@
 .a2 .knowledge .kvnow{font-family:var(--font-mono);font-size:10.5px;color:var(--ok)}
 @media (max-width:640px){
   .a2 .knowledge{padding:12px 12px 24px}
+  .a2 .knowledge .kfilters{flex-direction:column;align-items:flex-start}
   .a2 .krow{grid-template-columns:18px minmax(0,1fr) auto}
   .a2 .krow .use{display:none}
   .a2 .knowledge[data-open="1"] .ktop,.a2 .knowledge[data-open="1"] .klist{display:none}
   .a2 .knowledge[data-open="1"] .kpanes{margin-top:0}
-  .a2 .knowledge .kback{display:inline-flex;align-items:center}
   .a2 .knowledge .kdetail{padding:10px}
   .a2 .knowledge .ked{height:52vh}
 }
@@ -2360,6 +2461,16 @@
 .a2 .tab .l2{display:grid;line-height:1.2}
 .a2 .tab .tt{font:10.5px/1.25 var(--font-ui);opacity:.75;width:0;min-width:100%;overflow:hidden;text-overflow:ellipsis}
 .a2 .tab .tt:empty{display:none}
+.a2 .tablist.vertical{min-width:0;min-height:0;flex-direction:column;overflow:hidden auto;mask-image:none;scrollbar-width:thin;padding:4px 5px;background:var(--chrome);border-right:1px solid var(--rule)}
+.a2 .tablist.vertical::-webkit-scrollbar{display:block}
+.a2 .tablist.vertical .tblock{flex-direction:column;min-width:0}
+.a2 .tablist.vertical .tblock.grp{margin:3px 0;border-radius:var(--r)}
+.a2 .tablist.vertical .tab{min-width:0;min-height:30px;border-radius:var(--r);font-family:var(--font-chrome);text-align:left}
+.a2 .tablist.vertical .tab .l2{min-width:0}
+.a2 .tablist.vertical .tab :is(.hn,.tname){max-width:none;overflow:hidden;text-overflow:ellipsis}
+.a2 .tablist.vertical .tab .tt{width:auto;min-width:0}
+@media (pointer:coarse){.a2 .tablist.vertical .tab{min-height:44px}}
+
 /* The new tab's directory line names the server once one is linked. */
 .a2 .spawn .cwdline{display:flex;align-items:center;justify-content:center;gap:6px;width:100%}
 .a2 .spawn .cwdline .cwd{flex:1;min-width:0}
@@ -2667,6 +2778,62 @@
 .a2 .visual-annotations .mark{position:absolute;inset:0;width:100%;height:100%;overflow:visible;color:var(--accent);pointer-events:none}
 .a2 .visual-annotations .vpin::before{position:absolute;left:-9px;top:-9px}
 .a2 .visual-annotations .vpin.draw::before,.a2 .visual-annotations .vpin.arrow::before{left:var(--nx);top:var(--ny);transform:translate(-110%,-20%)}
+
+/* Routing guidance is edited separately from the worker's system prompt. */
+.a2 .set-description{width:100%;min-width:0;box-sizing:border-box;resize:vertical;background:var(--bg);border:1px solid var(--rule);border-radius:var(--r);padding:7px 9px;font-family:var(--font-ui);font-size:13px;line-height:1.5;color:var(--ink)}
+.a2 .set-description:focus{outline:none;border-color:var(--accent)}
+.a2 .set-agent > .set-description{grid-column:2}
+@media(max-width:640px){.a2 .set-agent > .set-description{grid-column:1/-1}}
+
+/* The dedicated Models page; all styles remain inside the mounted client. */
+.a2[data-view=models] .v-models{display:flex;flex-direction:column;overflow:auto}
+.a2 .models-page{padding:24px;max-width:1500px;width:100%;margin:0 auto;min-width:0}
+.a2 .mdl-heading,.a2 .mdl-toolbar{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.a2 .mdl-heading h1{font:500 25px var(--font-ui);color:var(--strong)}
+.a2 .mdl-layout{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:24px;margin-top:20px}
+.a2 .mdl-browse{min-width:0}.a2 .mdl-builder{background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-lg);padding:18px;min-width:0;align-self:start}
+.a2 .models-page button,.a2 .models-page input,.a2 .models-page select,.a2 .models-page textarea{font:13px var(--font-ui);color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:var(--r);padding:9px;min-width:0;max-width:100%}
+.a2 .models-page button{cursor:pointer;min-height:40px}.a2 .models-page button:hover{border-color:var(--accent)}.a2 .models-page button:disabled{opacity:.4;cursor:default}
+.a2 .models-page .mdl-primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.a2 .mdl-field{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted);margin:10px 0}
+.a2 .mdl-field input,.a2 .mdl-field select,.a2 .mdl-field textarea{width:100%}.a2 .mdl-field input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
+.a2 .mdl-filters{display:grid;grid-template-columns:minmax(100px,1fr) minmax(100px,1fr);gap:10px}.a2 .mdl-filters>input{width:100%}.a2 .mdl-toolbar{margin:14px 0;font-size:12px}
+.a2 .mdl-row{display:grid;grid-template-columns:20px minmax(0,1fr) 85px 90px;gap:12px;padding:14px 0;align-items:center;border-top:1px solid var(--rule);font-size:13px}
+.a2 .mdl-row input{accent-color:var(--accent)}.a2 .mdl-model strong{display:block;font-weight:500;color:var(--strong)}.a2 .mdl-model code,.a2 .mdl-model small{display:block;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.a2 .mdl-score,.a2 .mdl-price,.a2 .mdl-free{text-align:right;font:11px var(--font-mono)}.a2 .mdl-free,.a2 .mdl-feedback{color:var(--ok)}.a2 .mdl-muted{font-size:12px;color:var(--muted);overflow-wrap:anywhere}.a2 .mdl-error,.a2 .mdl-warning{color:var(--warn)}
+.a2 .mdl-selection{border-top:1px solid var(--rule);margin-top:16px;padding-top:12px;overflow-wrap:anywhere}.a2 .mdl-choice{display:flex;gap:5px;flex-wrap:wrap;margin:9px 0}.a2 .mdl-choice code{width:100%;font:11px var(--font-mono);overflow-wrap:anywhere}.a2 .mdl-choice button{font-size:11px;padding:5px 9px}
+.a2 .mdl-review{background:var(--surface);color:var(--ink);border:1px solid var(--rule);border-radius:var(--r-lg);padding:22px;width:min(850px,calc(100% - 28px));max-height:85dvh;overflow:auto;overflow-wrap:anywhere}.a2 .mdl-review::backdrop{background:#0009}.a2 .mdl-comparison{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}.a2 .mdl-compare-card{border:1px solid var(--rule);padding:12px;border-radius:var(--r);font-size:12px}.a2 .mdl-compare-card code{overflow-wrap:anywhere}
+@media(max-width:900px){.a2 .mdl-layout{grid-template-columns:1fr}}
+@media(max-width:640px){.a2 .models-page{padding:16px 12px}.a2 .mdl-layout{gap:16px}.a2 .mdl-row{grid-template-columns:20px minmax(0,1fr) 70px;gap:8px}.a2 .mdl-score{grid-column:3;grid-row:1}.a2 .mdl-free,.a2 .mdl-price{grid-column:3;grid-row:2}.a2 .mdl-model{grid-row:span 2}.a2 .mdl-row>input{grid-row:span 2}.a2 .mdl-review{padding:16px}.a2 .mdl-comparison{grid-template-columns:1fr}}
+@media(pointer:coarse){.a2 .models-page button,.a2 .models-page select,.a2 .models-page input:not([type=checkbox]){min-height:44px}}
+
+.a2 .mdl-field pick-chip{width:100%}.a2 .mdl-providers{max-height:140px;overflow:auto;border:1px solid var(--rule);border-radius:var(--r);padding:6px;margin-top:6px}.a2 .mdl-provider{display:flex;align-items:center;gap:8px;min-height:32px;font-size:12px;color:var(--ink);overflow-wrap:anywhere}.a2 .mdl-provider input[type=checkbox]{width:17px;height:17px;flex-shrink:0}
+
+.a2 .mdl-provider-field{border:0;padding:0;margin:10px 0;min-width:0}.a2 .mdl-provider-field legend{font-size:12px;color:var(--muted);margin-bottom:5px}
+
+.a2 .mdl-session-rule{font-size:11px;color:var(--muted);overflow-wrap:anywhere;margin:8px 0}.a2 .mdl-session-rule summary{cursor:pointer;color:var(--accent)}
+
+.a2 .models-page .pick{display:block;width:100%}.a2 .models-page .pick>input{width:100%;padding-right:24px}.a2 .mdl-model code{background:none;padding:0}
+
+/* Canvas controls live outside the component's sandbox. */
+.a2 .stage.canvas-stage{display:block;height:auto;min-width:0}
+.a2 .canvas-controls{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;background:var(--raised);border-bottom:1px solid var(--rule)}
+.a2 .canvas-block{padding:10px 12px;border-bottom:1px solid var(--rule)}
+.a2 .canvas-stage textarea{display:block;box-sizing:border-box;width:100%;padding:8px;background:var(--surface);color:var(--ink);border:1px solid var(--rule);border-radius:var(--r);font:inherit;resize:vertical}
+.a2 .canvas-stage [hidden]{display:none}
+.a2 .canvas-preview{overflow-wrap:anywhere}
+.a2 .canvas-component{position:relative}
+.a2 .canvas-stage .canvas-component iframe{display:block;width:100%;height:280px;border:0;background:var(--bg)}
+.a2 .canvas-stage.phone .canvas-component iframe{width:390px;max-width:100%;margin-inline:auto}
+.a2 .canvas-annotation{position:absolute;inset:0;width:100%;border:2px solid var(--accent);background:var(--accent-soft);color:var(--ink);cursor:crosshair}
+.a2 .canvas-comments{display:flex;flex-wrap:wrap;gap:8px;padding-inline:12px}
+@media (pointer:coarse){.a2 .canvas-stage .btn{min-height:44px}}
+.a2 .canvas-markers{position:absolute;inset:0;pointer-events:none}
+.a2 .canvas-pin{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;background:var(--raised);border:1px solid var(--accent)}
+.a2 .canvas-annotation{touch-action:none}
+.a2 .canvas-comment-row{flex:1 1 16rem;min-width:0;overflow-wrap:anywhere}
+.a2 .canvas-stage.phone .canvas-component{width:min(390px,100%);margin-inline:auto}
+.a2 .acard:has(>.canvas-stage){overflow:clip}
 /* Aizome: indigo-dyed cloth; cotton-white sashiko stitches for the thread and rules, seigaiha waves in the panel. */
 .a2[data-theme=aizome]{
   --bg:#15213f;--chrome:#0f1832;--side:#121d39;--surface:#1b2a4f;--raised:#22335d;--rule:#33477a;
@@ -2742,6 +2909,22 @@
 .a2[data-theme=blueprint] .md h1,.a2[data-theme=blueprint] .md h2,.a2[data-theme=blueprint] .md h3{font-size:1.2em;border-bottom:1px solid var(--rule);padding-bottom:3px}
 .a2[data-theme=blueprint] .composer .box{border-color:#fff;background:rgba(14,61,120,.6)}
 .a2[data-theme=blueprint] .md pre,.a2[data-theme=blueprint] .diff{border:1px solid var(--rule);background:rgba(10,48,96,.6)}
+/* Cobalt: a neutral graphite dark theme with a blue accent and brighter thinking text. */
+.a2[data-theme=cobalt]{
+  --bg:#111111;--chrome:#090909;--side:#0d0d0e;--surface:#191919;--raised:#202020;--rule:#323232;
+  --ink:#ededed;--strong:#fff;--muted:#c3c3c3;--faint:#a3a3a3;
+  --accent:#5b9dff;--accent-soft:rgba(91,157,255,.18);--on-accent:#06101f;
+  --ok:#78d6a1;--err:#ff8f86;--err-bg:#281416;--warn:#f2b45e;--comms:#b9a6ff;
+  --add-bg:#142019;--del-bg:#281416;
+  --h-kw:#7fb7ff;--h-str:#8fdcae;--h-num:#f2b45e;--h-com:#8f929b;--h-fn:#e0e6f2;--h-type:#c9b3ff;--h-var:#d0d0d0;--h-meta:#a8abb3;
+  --font-ui:'Inter',sans-serif;--font-prose:'SS4',serif;--font-mono:'JBM',monospace;
+  --font-chrome:'JBM',monospace;--font-head:'JBM',monospace;
+  --prose-size:16.5px;--r:6px;--r-lg:10px;--time:none;--thread:block;--row-cols:22px 1fr;--fill:var(--accent);
+}
+.a2[data-theme=cobalt] .side .title{font-family:var(--font-ui)}
+/* Thinking is body text here, not a whisper: brighter and not italic. */
+.a2[data-theme=cobalt] .row.think{color:var(--muted)}
+.a2[data-theme=cobalt] .row.think .md{color:var(--ink);font-style:normal}
 /* Electric: ultraviolet night; the thread is a lit trace and the glyphs are its nodes. */
 .a2[data-theme=electric]{
   --bg:#07071c;--chrome:#050514;--side:#06061a;--surface:#0d0d2b;--raised:#14143a;--rule:#23235a;

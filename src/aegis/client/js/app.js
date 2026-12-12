@@ -37,6 +37,7 @@ import { clampToRow, insertIntoComposer, quoted, rangeText } from "./quote.js";
 import { closeMonitorCard, tickMonitors } from "./monitors.js";
 import { CallTitle } from "./toolverb.js";
 import { closeFeedCard, tickFeeds } from "./feeds.js";
+import { Models } from "./model_catalog.js";
 import { Settings } from "./settings.js";
 import { Journal } from "./journal.js";
 import { Usage } from "./usage.js";
@@ -113,6 +114,43 @@ const setHash = (hash, push = false) => {
 // A host's document is not ours to rename: the page's title is off limits.
 const setTitle = page ? setPageTitle : () => {};
 
+const TAB_ORIENTATION = "aegis.session-tabs.orientation";
+const TAB_COLLAPSED = "aegis.session-tabs.collapsed";
+let orientation = "horizontal";
+let sessionsCollapsed = false;
+if (page) {
+  try {
+    const savedOrientation = localStorage.getItem(TAB_ORIENTATION);
+    const savedCollapse = localStorage.getItem(TAB_COLLAPSED);
+    if (savedOrientation === "vertical") orientation = "vertical";
+    sessionsCollapsed = savedCollapse === "true";
+  } catch {
+    // Both preferences use their defaults when either read fails.
+  }
+}
+const saveTabPreference = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // The current page keeps the choice even when storage is unavailable.
+  }
+};
+const sessionTabs = page ? {
+  get hasHeader() { return route().view !== "window"; },
+  get orientation() { return orientation; },
+  set orientation(value) {
+    orientation = value;
+    saveTabPreference(TAB_ORIENTATION, value);
+    header.placeTabs();
+  },
+  get collapsed() { return sessionsCollapsed; },
+  toggle() {
+    sessionsCollapsed = !sessionsCollapsed;
+    saveTabPreference(TAB_COLLAPSED, String(sessionsCollapsed));
+    header.placeTabs();
+  },
+} : null;
+
 const phoneHeader = matchMedia("(max-width:760px)"); // the one-row header (client.css)
 
 // Every node below is found under the root the mount built; the page keeps no
@@ -123,6 +161,7 @@ const $ = (id) => byId(root, id);
 // owns the strip's folds, the quiet marks and the switcher. The page hands it
 // the actions only the router and the Fleet know.
 const header = new HeaderPart(app, root, {
+  sessionTabs,
   open: (id) => openSession(id),
   openCard: (key) => openCard(key),
   close: (id) => closeById(id),
@@ -240,6 +279,7 @@ const THEMES = [
   { value: "solari", label: "Solari" },
   { value: "aizome", label: "Aizome" },
   { value: "poster", label: "Poster" },
+  { value: "cobalt", label: "Cobalt" },
 ];
 function setTheme(name) {
   // A host's page keeps its own theme attribute and favicon (m5); the mount
@@ -289,7 +329,7 @@ const browserTab = new BrowserTab(browserPart.host, browserSources);
 // reload of the Files view keeps it.
 let lastShown = sessionStorage.getItem("aegis.lastShown");
 let warmed = null; // the parked (asleep, idle) session whose first keystroke asked for session.warm
-let landUnread = null; // the tab Alt+J opened, whose transcript lands on its first unread
+let landLast = null; // the tab Alt+J opened, whose transcript lands on its last message (#1095)
 let unsubTranscript = null;
 let workingSince = null;
 // The turn's new input and output tokens (session.turn_tokens), which the
@@ -334,6 +374,7 @@ artifacts.setup({
   toast: (message) => toast(message, { kind: "error" }),
   waitOnline: () => waitOnline(),
   local: (key) => !app.forKey(key).server,
+  confirmVersion: (details) => untestedAsk(details),
 });
 const pointing = { items: (ctx) => pointItems(ctx), send: (key, text) => toComposer(key, text) };
 const viewer = new Viewer($("viewer"), { entry: (id) => transcript.entries.get(id), point: pointing });
@@ -443,6 +484,7 @@ const copyDeps = {
   detail: (id) => app.callFor(app.state.shown, "transcript.detail", { ids: [id] }).then((got) => got[0]),
 };
 installCopy($("entries"), copyDeps);
+installCopy(transcript.pin, copyDeps);
 installCopy($("viewer"), copyDeps);
 const find = new Find($("find"), transcript, (q) => app.callFor(app.state.shown, "transcript.search", { q }).then((r) => r.ids));
 $("find-prev").append(icon("up"));
@@ -560,13 +602,13 @@ const isTool = (m) => m.kind === "term" || m.kind === "browser";
 
 // -- routing: #fleet, #new[?<fill>], #settings, #journal, #usage, #knowledge[=<name>], #files[=<path>[:line]], #schedules, #help[=<page>], #s=<key>, #t=<key>, #read=<key>, #w=<n>:<key>, #g=<group key> --
 // A help ref is URI-encoded; a hand-typed malformed one is a page name nobody has.
-const unhash = (s) => {
+function unhash(s) {
   try {
     return decodeURIComponent(s);
   } catch {
     return s;
   }
-};
+}
 function route(hash = hashNow()) {
   const h = hash.slice(1);
   // A row's link (its menu's Copy link) names the entry to reveal after "&at=".
@@ -586,10 +628,14 @@ function route(hash = hashNow()) {
   // "new?" is read once by render, which drops it from the URL.
   if (h === "new") return { view: "spawn" };
   if (h.startsWith("new?")) return { view: "spawn", fill: new URLSearchParams(h.slice(4)) };
+  if (h === "models") return { view: "models" };
   if (h === "settings") return { view: "settings" };
   if (h === "journal") return { view: "journal" };
   if (h === "usage") return { view: "usage" };
-  if (h === "knowledge" || h.startsWith("knowledge=")) return { view: "knowledge", id: unhash(h.slice(10)) };
+  if (h === "knowledge" || h.startsWith("knowledge=")) {
+    const [id, context] = h.slice(10).split("&context=");
+    return { view: "knowledge", id: unhash(id), context: context === undefined ? undefined : unhash(context) };
+  }
   if (h === "files" || h.startsWith("files=")) return { view: "files", id: unhash(h.slice(6)) };
   if (h === "schedules") return { view: "schedules" };
   if (h === "help" || h.startsWith("help=")) return { view: "help", id: unhash(h.slice(5)) };
@@ -639,7 +685,9 @@ if (!page) {
 }
 
 function show(view, text) {
+  const windowChanged = (root.dataset.view === "window") !== (view === "window");
   root.dataset.view = view;
+  if (windowChanged) header.placeTabs();
   if (text) $("boot-text").textContent = text;
 }
 
@@ -805,9 +853,12 @@ listen(document, "visibilitychange", () => {
   app.conn.retryNow();
   if (app.conn.open) checkPush(); // otherwise the connect does
 });
+const modelsView = new Models(app.conn, views.models);
+teardown.push(() => modelsView.destroy());
 const settings = new Settings(app.conn, views.settings, {
   themes: THEMES,
   setTheme,
+  sessionTabs,
   speaker,
   lastSession: () => lastShown,
   openSession: (id) => openSession(id),
@@ -822,7 +873,10 @@ const journal = new Journal(app.conn, views.journal, {
 // The Knowledge view routes its rows and Back through the URL, so the
 // browser's Back closes an open item.
 const knowledgeView = new Knowledge(app.conn, views.knowledge, {
-  onOpen: (name) => go(`#knowledge=${encodeURIComponent(name)}`),
+  onOpen: (id, context) => {
+    const suffix = context ? `&context=${encodeURIComponent(context)}` : "";
+    go(`#knowledge=${encodeURIComponent(id)}${suffix}`);
+  },
   onBack: () => go("#knowledge"),
 });
 // Alt+O's picker opens a file in the Files view; Shift+Enter in a new browser tab.
@@ -1455,7 +1509,7 @@ function render() {
   root.dataset.mode = r.view === "read" ? "read" : "live";
   // Quota rows redraw on a quota patch, the timer, or a change of view; never
   // on a sessions patch, which would take the hover tooltip with them.
-  const viewKey = `${r.view}:${r.id || ""}`;
+  const viewKey = `${r.view}:${r.context || ""}:${r.id || ""}`;
   const newView = viewKey !== quotaDrawnFor;
   quotaDrawnFor = viewKey;
   if (r.view === "fleet") {
@@ -1479,6 +1533,12 @@ function render() {
     if (newView) spawn.loadHints();
     spawn.focus();
     setTitle("New session · aegis");
+  } else if (r.view === "models") {
+    watchHost(null);
+    follow(null);
+    show("models");
+    if (newView) modelsView.open();
+    setTitle("Models · aegis");
   } else if (r.view === "settings") {
     watchHost(null);
     follow(null);
@@ -1501,8 +1561,9 @@ function render() {
     watchHost(null);
     follow(null);
     show("knowledge");
-    if (newView) knowledgeView.show(r.id);
-    setTitle(`${r.id || "Knowledge"} · aegis`);
+    knowledgeView.contexts(local().filter((s) => !s.stale && !isTool(s)));
+    if (newView) knowledgeView.show(r.id, r.context);
+    setTitle("Knowledge · aegis");
   } else if (r.view === "files") {
     watchHost(null);
     follow(null);
@@ -1786,8 +1847,8 @@ function follow(id) {
         if (!placed) {
           transcript.setSince(sinceText(app.state.sessions.get(id)));
           askRecap(false); // the server decides whether it is worth one
-          if (landUnread === id) transcript.firstUnread();
-          landUnread = null;
+          if (landLast === id) transcript.lastMessage();
+          landLast = null;
           if (landEntry && landEntry.key === id) transcript.reveal(landEntry.id);
           landEntry = null;
         }
@@ -1865,8 +1926,11 @@ function renderMeta(s) {
   drawReplies(s);
   drawCold(s);
   drawClosing(s);
-  $("chip-model").replaceChildren(factIcon("h", s.harness), s.model);
-  $("chip-model").title = s.model_id || "";
+  const web = s.harness?.startsWith("web-");
+  $("chip-model").replaceChildren(factIcon("h", s.harness), web ? s.harness_label : s.model);
+  $("chip-model").title = web ? app.t("composer.webModel") : s.model_id || "";
+  $("chip-model").classList.toggle("click", !web);
+  $("chip-effort").hidden = web;
   $("chip-effort").replaceChildren(factIcon("e", s.effort), `${s.effort} effort`);
   $("chip-perm").replaceChildren(factIcon("p", s.permission), s.permission);
   const working = s.state === "working";
@@ -2207,8 +2271,8 @@ function nextNeed() {
   const r = route();
   const i = r.view === "session" ? list.findIndex((m) => m.key === r.id) : -1;
   const id = list[(i + 1) % list.length].key;
-  if (list[i]?.key === id) return transcript.firstUnread(); // the only one, and open
-  landUnread = id;
+  if (list[i]?.key === id) return transcript.lastMessage(); // the only one, and open
+  landLast = id;
   go(`#s=${id}`);
 }
 
@@ -2289,6 +2353,7 @@ const offKeys = installKeys(
       else if (v === "fleet") cmenu.openFor(fleet.selected());
     },
     spawn: () => spawn.open(),
+    models: () => go("#models"),
     settings: () => go("#settings"),
     journal: () => go("#journal"),
     usage: () => go("#usage"),
@@ -2454,19 +2519,71 @@ const onTake = (file, ms, ctx) => {
   if (app.state.shown === ctx.key && onSession()) send();
   else toast("The recording waits in its session's box: send it from there");
 };
+async function sendRealtime({ key }, params) {
+  // Reconnect retries keep the original nonce and never advance the stream
+  // until this block is acknowledged.
+  for (;;) {
+    try {
+      return await answered(app.callFor(key, "session.send", params));
+    } catch (error) {
+      if (error === LATE) app.conn.drop();
+      else if (error.code !== "offline") throw error;
+      if (app.conn.stopped) throw error;
+      await waitOnline();
+    }
+  }
+}
+
 const dictation = new DictationPart(app, $("composer"), {
   input: () => input,
   // A session's box holds that session's draft, so text that lands after the
   // box moved to another session goes to the draft it started in.
   draft: () => (app.state.shown ? `aegis.draft.${app.state.shown}` : null),
   heard: (key) => key && spoken.add(key),
-  ctx: () => ({ key: app.state.shown }),
+  ctx: () => {
+    const key = app.state.shown;
+    const session = app.state.sessions.get(key);
+    const server = key && app.forKey(key).server;
+    const label = session?.handle ?? key;
+    return { key, label: server ? `${label}@${server}` : label };
+  },
+  realtime: sendRealtime,
+  onRealtime: (rec) => {
+    $("realtime-status").hidden = !rec;
+    if (!rec) return;
+    const status = rec.closing
+      ? (rec.retry ? "dictation.realtimeStoppedPending" : "dictation.realtimeFinishing")
+      : (rec.retry ? "dictation.realtimeListeningPending" : "dictation.realtimeSource");
+    $("realtime-source").textContent = app.t(status, { session: rec.origin.label });
+    $("realtime-retry").hidden = !rec.retry;
+    $("realtime-retry").textContent = app.t(
+      rec.retry?.kind === "delivery" ? "dictation.realtimeRetryDelivery" : "dictation.realtimeRetry",
+    );
+    $("realtime-view").hidden = !rec.deliveryBlocked || !rec.unsent.size;
+    $("realtime-stop").disabled = rec.closing;
+  },
   canStart: () => !offline(),
   prepare: () => app.conn.call("dictation.prepare"),
   onState: (state) => artifacts.dictationState(state),
   onLevel: () => artifacts.dictationCheck(),
   onTake,
 });
+$("realtime-retry").addEventListener("click", () => dictation.realtime.retry());
+$("realtime-view").addEventListener("click", async () => {
+  const text = document.createElement("textarea");
+  const label = app.t("dictation.realtimeUnsent");
+  text.className = "realtime-unsent";
+  text.setAttribute("aria-label", label);
+  text.readOnly = true;
+  text.rows = 6;
+  text.value = dictation.realtime.pendingText();
+  const closed = choose(label, text, [{ value: "close", label: app.t("dictation.realtimeClose"), primary: true }], { root });
+  text.focus();
+  text.select();
+  await closed;
+  if (!$("realtime-view").hidden) $("realtime-view").focus();
+});
+$("realtime-stop").addEventListener("click", () => dictation.realtime.stop());
 // On a touch screen Enter adds a line and the button sends: the key sits where
 // a mistap lands, and half a message costs a turn.
 const touch = matchMedia("(pointer: coarse)");
@@ -2788,6 +2905,11 @@ async function sendLine(text, fromComposer, attachments = [], target = focused()
   const call = app.callFor(s.key, "session.send", params);
   const sent = (r) => {
     unconfirmed.delete(s.key);
+    if (/^\/(lock|unlock)\s/.test(text) && r?.selector) {
+      const verb = text.startsWith("/unlock") ? "Unlocked" : "Locked";
+      const conflict = r.conflicts.length ? `. Conflicting worktrees: ${r.conflicts.join(", ")}` : "";
+      toast(`${verb} ${r.selector}${conflict}`);
+    }
     if (/^\/model\s/.test(text)) menu.forget(s.key); // its efforts may differ
     if (fromComposer) {
       localStorage.removeItem(`aegis.draft.${s.key}`);
@@ -2941,7 +3063,7 @@ async function spawnAgents(server) {
     return r.agents
       .filter((a) => a.enabled)
       .sort((a, b) => (b.name === r.default) - (a.name === r.default))
-      .map((a) => ({ v: far ? `${a.name}@${srv}` : a.name, model: a.model, doc: `${a.harness} · ${a.model}${on}`, source: "" }));
+      .map((a) => ({ v: far ? `${a.name}@${srv}` : a.name, model: a.model, doc: [a.description, `${a.harness} · ${a.model}${on}`].filter(Boolean).join(" · "), source: "" }));
   };
   const far = server ? [] : app.state.links.filter((l) => l.state === "linked").map((l) => roster(l.name, true));
   return (await Promise.all([roster(server, false), ...far])).flat();
@@ -2972,6 +3094,7 @@ for (const [id, cmd] of [
 ]) {
   $(id).classList.add("click");
   $(id).addEventListener("click", () => {
+    if (cmd !== "permission" && focused()?.harness?.startsWith("web-")) return;
     // Over a draft, the menu's own filter line, as Alt+/ does, so the draft stays.
     if (input.value && !input.value.startsWith("/")) return menu.openOverlay(`/${cmd} `);
     input.value = `/${cmd} `;

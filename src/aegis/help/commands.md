@@ -15,6 +15,11 @@ commands, such as its /compact, still work. Where both have a command of the
 same name, aegis's takes its place: aegis's /loop runs on the server and
 survives a restart, where the harness's would end with its process.
 
+Repository cleanup: `/gc` (or `/gc 60`) shows a selection and approval card.
+Agents use `gc_propose` and `gc_read`; see [repository cleanup](gc). The CLI's
+`aegis gc --repos` scans the same artifacts; deletion requires an interactive
+selection and confirmation. Existing session gc keeps its separate scope.
+
 ## Slash commands
 
 Type / in a session's box to open the menu of every command, aegis's first;
@@ -55,6 +60,8 @@ that is free, such as a prompt, completes nothing.
 | `/handoff [text]` | continue this work in a new session that gets `text` as what to do next, and close this one to messages; flags `--agent`, `--model`, `--effort`, `--permission` and `--cwd` go before the text. See handoffs#continue-in-a-fresh-session |
 | `/archive` | archive the session; Reopen in the archive brings it back. The browser asks first unless the session is done |
 | `/close` | alias of `/archive` |
+| `/lock <path or glob>` | pin current repository files from the session directory ([file locks](file-locks)) |
+| `/unlock <selector>` | release a pin ([file locks](file-locks)) |
 | `/help` | open the menu listing every command |
 | `/help <query>` | open the Help tab with those words searched, such as `/help queues` |
 | `/tutorial [page]` | start a guide session in a new tab that walks you through a help page, one step per turn. With no page it runs `getting-started`; after the space, the menu lists the tutorial pages. Typed in a session, the guide runs on the agent `default_agent:` names, in that session's directory, and nothing is sent to the session you typed it in. The hint under the new tab's chips does the same with the agent and chips you picked there. |
@@ -77,6 +84,8 @@ and no aegis command is refused before it costs a turn.
 | `aegis` | serve this directory's root and open a browser window on it |
 | `aegis serve` | serve the root: `--port` (8742), `--host` (127.0.0.1), `--name` (this server's name, the host name by default), `--origin` for a public proxy's address, `--window` to open a window, `--detach` to run in the background |
 | `aegis init` | write a first `.aegis.yaml` from the harnesses installed here; `--yes` takes every proposal |
+| `aegis lock <path or glob>` | pin files with a local browser admin credential ([file locks](file-locks)) |
+| `aegis unlock <selector>` | release a pin with the same credential ([file locks](file-locks)) |
 | `aegis doctor` | check `.aegis.yaml`, the harnesses it names and the state directory, and warn where an installed aegis systemd unit differs from what `aegis service install` writes; exits 1 on an error |
 | `aegis service install` | write a systemd unit for `aegis serve` with the recommended settings and print the `sudo` commands that install it; `--yes` takes every default, `--dry-run` prints the unit, `--output` names the file. See the systemd page |
 | `aegis link add <name> <url>` | link another aegis server, reading its token from standard input; `--as` names this server there; the link goes both ways ([links](links)) |
@@ -104,6 +113,8 @@ and no aegis command is refused before it costs a turn.
 | `aegis map diff [base]` | each definition changed since base (the merge-base with origin/main), its sizes before and after and its users; `--json` |
 | `aegis call <tool> [args]` | from an agent's shell, call one of its aegis tools as that agent; see below |
 | `aegis tools [tool]` | from an agent's shell, list its aegis tools, or print one tool's description and JSON schema |
+| `aegis run --agent NAME` | run one agent, one prompt, one value: a fresh session, an optional JSON Schema and the exit codes that say what happened ([run](run)) |
+| `aegis attest <alias>` | run an alias from `.aegis.yaml` at one fixed ref, PR, tag or file and sign a canonical document with the server's key; `aegis attest verify`, `key export`, `key rotate` and `list` are the rest ([attest](attest)) |
 | `aegis gc [--days N] [--apply]` | reclaim the disk that sessions archived more than N days ago (7 by default) still hold. Their transcripts are packed: images emptied, the rest gzipped, still read by `peer_read`, the archive and the journal. Their uploads, sent files, stderr logs, browser folders and the harness's own transcript (`~/.claude/projects`) are deleted, so they can no longer resume, and so is every browser profile no browser used in that time. Without `--apply` it only lists what would go and how much |
 | `aegis import-legacy <dir>` | copy the sessions of aegis before 2.0 into the archive, to read |
 | `aegis completions install [shell]` | install tab completion for bash, fish, zsh or nushell; the shell defaults to this one |
@@ -164,7 +175,11 @@ as well made with the tool.
 
 aegis gives each session's process `AEGIS_MCP_URL` and `AEGIS_SESSION_TOKEN`,
 the same endpoint and token as its tools, and every command the agent runs
-inherits them. A program the agent starts, such as a test run or a build
+inherits them. Codex filters the token from its shell, so aegis gives that
+shell `AEGIS_CALL_AUTH`, the path of a private credentials file, instead.
+`aegis call` and `aegis tools` read it automatically; the file is removed
+when the Codex process ends. Never print or copy its contents. A program the
+agent starts, such as a test run or a build
 script, can therefore act as the agent. Outside a session neither is set, and
 `aegis call` says so and exits with code 2. The token ends with the agent's
 process: a restart mints a new one.

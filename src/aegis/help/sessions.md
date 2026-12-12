@@ -118,13 +118,16 @@ queued while offline, goes without the line.
 
 ## Record an audio message
 
-Press and hold the mic button, in a session's box or the new-tab box, to
-record audio instead of dictating; a short tap still dictates. A bar with a
-timer covers the box while it records, and releasing sends the take with
-whatever you typed. For a long take, slide up while holding: the recording
-locks, you can lift your finger, and the bar's stop button (or a tap on the
-mic) ends it and sends it. The bar's bin, or Esc, throws the take away. With
-a mouse it works the same: hold the button down, drag up to lock.
+In a session, press and hold the mic until the two choices appear. Slide to
+**Send audio** and release to send the take with your draft. The target under
+your pointer lights up as you move. Release over the mic for dictation, or
+press Esc to discard the take. You can use the same gesture with a mouse.
+With a keyboard, open Microphone modes, focus Send audio, and press Enter
+when you finish speaking. Capture starts when you open the choices.
+
+The new-tab box offers audio before you have a session. Hold its mic and
+release to send the take with the first message. Sliding up locks that
+recording until you press stop.
 
 The recording is an attachment, nothing is transcribed. aegis saves it in
 the session's inbox as Ogg Opus, mono, 16 kHz, about 200 KB a minute, and the
@@ -135,6 +138,37 @@ under a second is not sent.
 
 An agent that needs your voice itself, a narration to cut a video to for
 example, asks you to hold the mic rather than record in another app.
+
+## Speak in realtime
+
+In a session, hold the mic and slide past Send audio to **Realtime**. Release
+to select it. With a keyboard, open Microphone modes and select Realtime.
+Your speech from the start of the gesture goes to the session where you
+pressed the mic. You can visit other sessions and keep typing while the
+status bar shows where the mic is listening.
+
+The browser sends a block of text after 10 seconds of continuous silence or
+60 seconds from the block's first speech, whichever comes first. Speech
+recognition runs in the browser. Each block arrives as a message from you,
+and Codex and Claude Code can read it during a running turn. Consecutive
+blocks fold together with the latest phrase showing. Expand the row to read
+the earlier phrases.
+
+If recognition fails twice, the browser keeps the audio and pauses delivery.
+Choose **Retry speech** in the status bar to send the recovered block and the
+ones behind it in order. You can retry from another session or after you
+stop the mic.
+
+If the session refuses a finalized block, **Retry delivery** resends it in
+place with the same receipt. **View unsent speech** opens selectable text
+for the finalized blocks still waiting. You can copy the text if the
+destination can no longer accept it. Keep the page open until you recover
+or copy the speech.
+
+Choose **Stop mic** in the status bar from any view. It closes the microphone
+immediately. The browser sends any remaining words in order and then tells
+the session that capture ended, even if you said nothing. Microphone
+permission and HTTPS or localhost are required.
 
 ## Rename it
 
@@ -236,8 +270,11 @@ them too.
 ## Notices
 
 aegis tells every live session when the host runs short: the disk is full,
-memory is short, the CPU is saturated or the quota runs ahead of pace. A
-notice never starts a turn, and never goes into the system prompt. It rides
+memory is short, the CPU is saturated or the quota runs ahead of pace.
+These four kinds wait until the session finishes its first turn, including
+for workers. If still active, they ride on the next eligible message or tool
+result. Announcements and notices about the session itself can arrive during
+the first turn. A notice never starts a turn or goes into the system prompt. It rides
 on the session's next message. During a turn, Claude Code reads it right after
 the agent's next tool call of any kind. Codex, OpenCode, Cursor and pi read it on
 the result of their next aegis tool call, and a call made with `aegis call`
@@ -246,18 +283,16 @@ an inbox message:
 
 ```text
 > from aegis:notice · disk · warn · 2026-10-18T09:12:04
-The disk holding aegis is 94% full: 4.8 GB free of 75.0 GB, measured just now.
-Free what this session created and no longer needs (your merged worktrees, ...
+The disk holding aegis is 94% full: 4.8 GB free of 75.0 GB. Use this reading when choosing how to run the assigned task.
 ```
 
 The transcript shows it as an aegis row under the message or the tool call
 that carried it; your own row shows only what you typed.
 
-When the host has another disk that is below the disk's `clear:` level, that
-aegis's user can write to and that has more room, the disk notice names it
-(`/mnt/data has 65.0 GB free`) and asks the agent to put new large files
-there, in place of starting no large download or build. The disks are the
-ones the host meters list, so a mount the `host:` block hides is never named.
+Disk, memory and CPU notices give sessions and workers a short reading they
+can use to adapt the task already assigned. The disk notice also names a
+writable alternative with more free space if it is below the disk's
+`clear:` level. Only disks shown in the host meters can be named.
 
 Each session is told once per episode. An episode starts when a reading
 reaches `on:`, is told again when it reaches `critical:`, and ends only when
@@ -273,17 +308,12 @@ clear. A notice at critical also shows you a toast, once per episode.
 | quota | the account's quota windows, for sessions that draw on that account: warning when a window is on pace to run out before its reset with half of it spent, critical at 90% spent | warning, critical, normal |
 | announce | what a person or an admin's agent wrote | as written |
 
-The memory and cpu notices also say what the reading session itself holds,
-and which session holds the most (see [Load](#load)). The heaviest session is
-told to slow or free its own work first; the others read the usual advice.
-The text tells an agent to free or cut back only what its own session
-created and never to touch shared caches or another session's work. Only
-one session asks you about the rest: per kind and per owner, the first
-session you opened that the notice reaches. Every other session you opened
-is told that another one is asking; a spawned session reports to the agent
-that started it, and a queue worker, a workflow node or a schedule's run
-never asks anyone. When the asker closes, the next session you opened takes
-over. cpu and announce have no asker.
+Memory and CPU notices also say what the reading session itself holds and
+which session holds the most (see [Load](#load)). The memory notice includes
+the pressure reading when available. For quota, one person-opened session per
+account and owner can ask you what to do. If it closes, another person-opened
+session can take over. Spawned sessions and workers report back to whoever
+started them.
 
 The `notices:` block in `.aegis.yaml` moves the lines or turns a kind off
 (see the config page).
@@ -326,9 +356,9 @@ your name as the author; the agent that wrote it is not told its own.
 
 ## Order the tabs
 
-The tab bar's order is this browser's own, and a reload keeps it. Sessions can
+The session tabs' order is this browser's own, and a reload keeps it. Sessions can
 also sit in a group: one block in the bar, drawn under the group's name, with
-no session at its head. Click the count chip to fold the block to one tab and
+a group name at its head. Click the count chip to fold the block to one tab and
 `+N`, and again to unfold it. Click the group's name to open its page: the
 Fleet over just its members, in the same order, quiet sessions and workers
 included, where a card opens that session.
@@ -367,11 +397,20 @@ alert while one needs you. Unfold the block to see which. The member you are
 looking at is the one exception: it stays drawn beside the block, in the
 group's colour, and the block stays folded.
 
-Alt+Shift+[ and Alt+Shift+] move the tab in front one place left or right, by
+Alt+Shift+[ and Alt+Shift+] move the tab in front one place earlier or later, by
 the same rules, from the message box too: a member within its group, a lone
 tab around its neighbours. Dragging the group's name carries its whole block.
+Drop to the left or right in the top strip, or above or below in the left list.
 
 ## Switch between sessions
+
+To put session tabs down the left, open **Settings → This browser** and
+choose **Vertical** under **Session tabs**. Choose **Horizontal** to put
+them back across the top. The choice takes effect immediately. Use **Sessions**
+in the header to collapse or reopen the left list. Its fold is independent
+of the session details panel. The browser remembers both choices for new and
+reloaded windows. At 760 px or less, the horizontal strip takes over until
+the window is wide enough for the saved layout.
 
 Alt+P lists every open session: this server's at the top, then each linked
 server's in the Fleet's order, then the quiet ones from all of them, each
@@ -388,9 +427,13 @@ plan item, or what it is doing.
 - Opening a quiet session brings its tab back, as a click on its Fleet card
   does.
 - The "N ▾" button at the end of the tab bar opens the same list. It shows
-  while the tabs overflow, and always on a phone, where it is the way in. On
-  a phone the list fills the screen, and the close button beside its field
-  takes you back.
+  while the horizontal tabs overflow, on a phone, and whenever the desktop
+  list is vertical, even with the left list collapsed. On a phone the
+  switcher fills the screen, and the close button beside its field takes you back.
+
+Alt+J opens the next session that needs you, in that same order, and lands
+with the start of its last message at the top of the transcript, where its
+reading starts. Alt+U goes from there to its first unread message.
 
 ## Quiet sessions
 

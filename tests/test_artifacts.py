@@ -59,6 +59,30 @@ def test_check_refuses_a_page_without_the_script_or_without_an_answer():
         )
 
 
+def _themed(body: str) -> str:
+    return (
+        '<link rel="stylesheet" href="/static/css/artifact.css">'
+        '<script src="/static/js/artifact.js"></script>'
+        f"<script>aegis.submit(1)</script>{body}"
+    )
+
+
+def test_check_refuses_fg_and_theme_token_reassignment_with_stylesheet():
+    with pytest.raises(ArtifactError) as e:
+        check(_themed("<style>:root{--ink: var(--fg, #1a1a1a)}</style>"))
+    assert e.value.code == "theme_tokens" and "--fg" in e.value.message
+    with pytest.raises(ArtifactError) as e:
+        check(_themed("<style>:root{ --muted: #666 }</style>"))
+    assert e.value.code == "theme_tokens" and "--muted" in e.value.message
+    # Using tokens (not reassigning) is fine; so is a custom look without the CSS.
+    check(_themed('<p style="color: var(--ink)">ok</p>'))
+    check(
+        '<script src="/static/js/artifact.js"></script>'
+        "<style>:root{--ink: #f00; --fg: #0f0}</style>"
+        "<script>aegis.submit(1)</script>"
+    )
+
+
 @pytest.mark.parametrize(
     "name,ok",
     [

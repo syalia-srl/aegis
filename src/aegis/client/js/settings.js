@@ -55,7 +55,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const readout = (l) => `start ${l.launch === "pace" ? "on pace" : `below ${l.launch}%`} · stop at ${l.stop}%`;
 
 export class Settings {
-  constructor(conn, box, { themes, setTheme, speaker = null, lastSession = () => null, openSession = () => {}, t = labelsFor("en") }) {
+  constructor(conn, box, { themes, setTheme, sessionTabs = null, speaker = null, lastSession = () => null, openSession = () => {}, t = labelsFor("en") }) {
     this.conn = conn;
     this.t = t;
     // The session the person last looked at, and how to go to it: Sign in
@@ -65,6 +65,7 @@ export class Settings {
     this.speaker = speaker; // app.js's Speaker: the Read aloud row chooses its voice (speak.js)
     this.box = box;
     this.themes = themes;
+    this.sessionTabs = sessionTabs;
     this.setTheme = setTheme; // app.js's: the one path that changes the theme
     this.wire = null; // the config the server last sent
     this.doc = null; // what the form shows
@@ -302,6 +303,17 @@ export class Settings {
       this.themeChip.setAttribute("aria-label", this.t("settings.theme"));
       this.themeChip.options = this.themes;
       this.themeChip.addEventListener("change", () => this.setTheme(this.themeChip.value));
+      const tabsLabel = this.t("settings.sessionTabs");
+      let tabsRow;
+      if (this.sessionTabs) {
+        const chip = select("session-tabs", ["horizontal", "vertical"], this.sessionTabs.orientation, (v) =>
+          this.t(`settings.sessionTabs.${v}`),
+        );
+        chip.id = "set-session-tabs";
+        chip.setAttribute("aria-label", tabsLabel);
+        chip.addEventListener("change", () => { this.sessionTabs.orientation = chip.value; });
+        tabsRow = h("div", { className: "set-browser-row" }, h("span", { className: "set-browser-k", textContent: tabsLabel }), chip);
+      }
       this.speakNode = h("div", { id: "set-speak" });
       this.drawSpeak();
       this.appNode = h("div", { id: "set-app" });
@@ -317,6 +329,7 @@ export class Settings {
         { className: "set-browser", id: "set-browser" },
         h("h3", { textContent: this.t("settings.thisBrowser") }),
         h("div", { className: "set-browser-row" }, h("span", { className: "set-browser-k", textContent: this.t("settings.theme") }), this.themeChip),
+        tabsRow,
         this.speakNode,
         this.appNode,
         this.pushNode,
@@ -726,10 +739,10 @@ export class Settings {
       ...this.found.map((f) =>
         h(
           "span",
-          { className: f.bin && !f.error ? "set-harness" : "set-harness off" },
+          { className: (f.bin || f.builtin) && !f.error ? "set-harness" : "set-harness off" },
           h("b", { textContent: f.label }),
           " ",
-          f.bin ? (f.error ? "cannot run" : `${f.version.replace(/\s*\(.*\)$/, "")}, ${plural(f.models.length, "model")}`) : "not installed",
+          f.builtin ? this.t("settings.chromeDriver") : f.bin ? (f.error ? "cannot run" : `${f.version.replace(/\s*\(.*\)$/, "")}, ${plural(f.models.length, "model")}`) : "not installed",
           this.versionTag(f),
         ),
       ),
@@ -807,8 +820,9 @@ export class Settings {
     return h("section", { id: "set-untested" }, head, note, h("div", { className: "set-queues" }, box), list);
   }
 
-  // Each harness aegis can sign in (signin/status.py): installed, version,
-  // and the sign-in aegis keeps. Sign in opens the card in the last session.
+  // Each harness aegis can sign in (signin/status.py): installed, version.
+  // The credential is the harness's own, so aegis cannot say until when.
+  // Sign in opens the card in the last session.
   harnesses() {
     const box = h("section", { id: "set-harnesses" }, h("div", { className: "set-section-head" }, h("h3", { textContent: this.t("settings.harnesses") })));
     const list = h("div", { className: "set-queues" }, h("p", { className: "set-none", textContent: this.t("settings.reading") }));
@@ -889,7 +903,7 @@ export class Settings {
   harnessLabel(x) {
     const f = this.found.find((f) => f.harness === x);
     const name = f ? f.label : x;
-    return f && !f.bin ? `${name} (not installed)` : name;
+    return f && !f.bin && !f.builtin ? `${name} (not installed)` : name;
   }
 
   modelOptions(harness) {
@@ -921,6 +935,12 @@ export class Settings {
   // at spawn, the next when one runs out of quota or its provider fails.
   // One model is written model:, two or more models: (config.py).
   cascade(a) {
+    if (a.models && !Array.isArray(a.models)) {
+      const link = document.createElement("a");
+      link.href = "#models";
+      link.textContent = `Free providers: ${a.models.providers.join(", ")} · edit in Models`;
+      return link;
+    }
     let list = a.models?.length ? [...a.models] : a.model ? [a.model] : [];
     const box = h("div", { className: "set-casc" });
     const rows = h("ul");
@@ -1113,6 +1133,8 @@ export class Settings {
     const casc = this.cascade(a);
     const effort = select("effort", ["", ...v.efforts], a.effort, (x) => (x ? `effort ${x}` : "effort?"));
     const permission = select("permission", ["", ...v.permissions], a.permission, (x) => (x ? `perm ${x}` : "perm?"));
+    const description = h("textarea", { name: "description", className: "set-description", value: a.description || "", rows: 2, placeholder: "When to choose this agent." });
+    description.dataset.key = "agents.*.description";
     const priming = h("textarea", { name: "priming", value: a.priming || "", rows: 4, placeholder: "A system prompt every session of this agent starts with." });
     // The key each control edits, which the coverage test looks for (#527).
     harness.dataset.key = "agents.*.harness";
@@ -1120,7 +1142,7 @@ export class Settings {
     effort.dataset.key = "agents.*.effort";
     permission.dataset.key = "agents.*.permission";
     priming.dataset.key = "agents.*.priming";
-    for (const el of [name, harness, effort, permission, priming]) {
+    for (const el of [name, harness, effort, permission, priming, description]) {
       el.setAttribute("aria-label", `Agent ${el.name}`);
       el.addEventListener("input", () => {
         const was = a.name;
@@ -1173,7 +1195,7 @@ export class Settings {
       this.draw();
     }, "link danger");
     const fold = h("details", { className: "set-priming", open: !!a.priming }, h("summary", { textContent: a.priming ? "Priming" : "Add a priming" }), priming);
-    card.append(name, h("div", { className: "picks" }, harness, effort, permission), casc, h("div", { className: "set-card-foot" }, fold, this.keepFold(a), this.mcpFold(a), this.scopeFold(a), this.quotaFold(a.quota, "agents.*.quota"), this.budgetFold(a), this.productFold(a), this.exitFold(a), star, del));
+    card.append(name, h("div", { className: "picks" }, harness, effort, permission), casc, description, h("div", { className: "set-card-foot" }, fold, this.keepFold(a), this.mcpFold(a), this.scopeFold(a), this.quotaFold(a.quota, "agents.*.quota"), this.budgetFold(a), this.productFold(a), this.exitFold(a), star, del));
     if (isDefault) card.classList.add("is-default");
     return card;
   }
@@ -1337,6 +1359,9 @@ export class Settings {
       const row = h("div", { className: "set-queue" });
       row.dataset.row = `queues.${q.name}`;
       const name = h("input", { name: "name", value: q.name, spellcheck: false, placeholder: "queue", className: "set-name" });
+      const description = h("textarea", { name: "description", className: "set-description", value: q.description || "", rows: 2, placeholder: "Which tasks belong on this queue.", "aria-label": "Queue description" });
+      description.dataset.key = "queues.*.description";
+      description.addEventListener("input", () => { q.description = description.value; this.touch(); });
       const agent = select("agent", names, q.agent);
       // Blank: left out, which reads as 1. Priority 0 pauses the queue.
       const priority = h("input", { name: "priority", type: "number", min: 0, value: q.priority ?? "", placeholder: "1", className: "pick set-limit" });
@@ -1364,6 +1389,7 @@ export class Settings {
         this.draw();
       }, "link danger");
       row.append(h("div", { className: "set-queue-line" }, name, h("span", { textContent: "runs" }), agent, h("span", { textContent: "at priority" }), priority, quiet, del));
+      row.append(description);
       const guard = this.quotaFold(q.quota, "queues.*.quota queues.*.max_pending", q.max_pending);
       if (guard) row.append(guard);
       return row;
@@ -1575,6 +1601,21 @@ export class Settings {
     } else if (f.kind === "bool") {
       el = select(k, ["", "true", "false"], k in s ? String(s[k]) : "", (x) => x || `default, ${f.default}`);
       el.addEventListener("input", () => set(el.value ? el.value === "true" : undefined));
+    } else if (f.kind === "json") {
+      const value = s[k];
+      el = h("textarea", { rows: 5, value: typeof value === "string" ? value : JSON.stringify(value ?? f.default, null, 2), spellcheck: false, className: "pick set-cmd" });
+      el.addEventListener("input", () => {
+        const raw = el.value.trim();
+        if (!raw) return set(undefined);
+        let parsed;
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          // Keep invalid input so config.write can mark the block without saving.
+          return set(raw);
+        }
+        set(parsed);
+      });
     } else {
       const number = (f.kind === "int" || f.kind === "number") && !f.off;
       el = h("input", { type: number ? "number" : "text", step: "any", value: shown(s[k]), placeholder: shown(f.default), spellcheck: false, className: f.kind === "list" || f.kind === "text" ? "pick set-cmd" : "pick set-num" });

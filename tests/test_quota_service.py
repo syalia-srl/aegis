@@ -26,7 +26,7 @@ def _snap(now, pct=64.0):
     )
 
 
-def _service(clock, results):
+def _service(clock, results, **kw):
     """`results` is a list of snapshot-or-exception, consumed per call."""
     calls = []
 
@@ -37,7 +37,9 @@ def _service(clock, results):
             raise item
         return item
 
-    svc = QuotaService(clock=clock, fetch=fetch, token_reader=lambda path=None: "tok")
+    svc = QuotaService(
+        clock=clock, fetch=fetch, token_reader=lambda path=None: "tok", **kw
+    )
     svc._calls = calls
     return svc
 
@@ -210,11 +212,9 @@ class Wall(Clock):
 
 
 def _cached(clock, wall, path, results, **kw):
-    svc = _service(clock, results)
+    svc = _service(clock, results, **kw)
     svc._wall = wall
     svc._cache = path
-    for k, v in kw.items():
-        setattr(svc, k, v)
     return svc
 
 
@@ -288,12 +288,92 @@ async def test_the_floor_follows_the_service_poll_interval():
     assert len(svc._calls) == 2
 
 
-def test_claude_polls_every_three_minutes():
-    """60 s per process starved the endpoint into 429s (#41)."""
-    from aegis.quota.claude import PROVIDER
+@pytest.mark.asyncio
+async def test_a_cached_reading_is_adopted_only_for_the_same_account(tmp_path):
+    path = tmp_path / "codex.json"
+    c, w = Clock(), Wall()
+    first = _cached(c, w, path, [_snap(c(), 71.0)], account_tag=lambda: "account-a")
+    await first.refresh()
 
-    assert PROVIDER.poll_s == 180.0
-    assert PROVIDER.turn_floor_s == 60.0
+    second = _cached(
+        Clock(), w, path, [_snap(0.0, 99.0)], account_tag=lambda: "account-a"
+    )
+    second._asked = True  # this service has already probed this account
+    await second.refresh()
+    assert second._calls == []
+    assert second.current().snapshot.window("session").percent == 71.0
+
+
+@pytest.mark.asyncio
+async def test_another_accounts_cached_reading_is_not_adopted(tmp_path):
+    path = tmp_path / "codex.json"
+    c, w = Clock(), Wall()
+    first = _cached(c, w, path, [_snap(c(), 71.0)], account_tag=lambda: "account-a")
+    await first.refresh()
+
+    second = _cached(
+        Clock(), w, path, [_snap(0.0, 33.0)], account_tag=lambda: "account-b"
+    )
+    await second.refresh()
+    assert len(second._calls) == 1
+    assert second.current().snapshot.window("session").percent == 33.0
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_account_adopts_no_cached_reading(tmp_path):
+    path = tmp_path / "codex.json"
+    c, w = Clock(), Wall()
+    first = _cached(c, w, path, [_snap(c(), 71.0)], account_tag=lambda: "account-a")
+    await first.refresh()
+
+    second = _cached(Clock(), w, path, [_snap(0.0, 33.0)], account_tag=lambda: None)
+    await second.refresh()
+    assert len(second._calls) == 1
+    assert second.current().snapshot.window("session").percent == 33.0
+
+
+@pytest.mark.asyncio
+async def test_a_fetch_that_names_another_account_drops_the_old_reading(tmp_path):
+    """A probe can report a new login while the rate-limit read fails: the
+    old account's windows must not be shown under the new account's tag."""
+    path = tmp_path / "codex.json"
+    c, w = Clock(), Wall()
+    first = _cached(c, w, path, [_snap(c(), 71.0)], account_tag=lambda: "account-a")
+    await first.refresh()
+
+    seen = {"account": "account-a"}
+
+    def fetch(token, **kw):
+        # The cache is adopted while the last probe still named account-a;
+        # the fetch then discovers account-b and fails.
+        seen["account"] = "account-b"
+        raise QuotaError("unreachable")
+
+    second = _cached(
+        Clock(),
+        w,
+        path,
+        [],
+        account_tag=lambda: seen["account"],
+    )
+    second._fetch = fetch
+    await second.refresh()
+    state = second.current()
+    assert state.snapshot is None
+    assert state.failure == "unreachable"
+
+
+@pytest.mark.asyncio
+async def test_a_harness_only_provider_neither_fetches_nor_loses_its_reading():
+    """Claude is fed by the stream; a refresh must not read a token or clear it."""
+    from aegis.quota.claude import parse_stream
+
+    svc = QuotaService(clock=lambda: 100.0)
+    reading = parse_stream({"five_hour": {"utilization": 0.3}}, now=100.0)
+    svc.observe(reading)
+    await svc.refresh(force=True)
+    assert svc.current().snapshot is reading
+    assert svc.current().failure == ""
 
 
 async def test_a_backoff_reports_how_long_until_the_next_try():

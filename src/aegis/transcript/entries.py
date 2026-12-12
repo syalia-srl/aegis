@@ -34,6 +34,7 @@ from ..claude.stream import (
     Compact,
     Delta,
     Echo,
+    ExternalUser,
     Event,
     Garbled,
     Init,
@@ -50,6 +51,7 @@ from ..codex.stream import Parser as CodexParser
 from ..cursor.stream import Parser as CursorParser
 from ..pi.stream import Parser as PiParser
 from ..opencode.stream import Parser as OpenCodeParser
+from ..web_agent.stream import Parser as WebParser
 from . import describe as d
 from .plan_clock import replan, switch
 from .wire import wire
@@ -63,6 +65,7 @@ PARSERS: dict[str, Any] = {
     "codex": CodexParser,
     "cursor": CursorParser,
     "pi": PiParser,
+    "web": WebParser,
 }
 
 
@@ -132,6 +135,9 @@ EMPTY_STANDING: dict = {
     "report": None,
     "turn_error": "",
     "last_message": "",
+    # When the person last read something of this session's: their own
+    # message, or the agent's prose (nudges.silence).
+    "read_at": None,
     "clock": None,
     "ended": None,
     "plan_mark": None,
@@ -205,6 +211,9 @@ class Fold:
         # What an attached send went out as, by pending id: the echo repeats
         # that text, while the pending entry shows what the person typed.
         self._said: dict[str, str] = {}
+        self._inbox_parts: dict[str, list[str]] = {}
+        self.canvas_receipts: set[str] = set()
+        self.realtime_receipts: set[str] = set()
         self._calls: dict[str, ToolCall] = {}
         # Whether the last shell command failed: a test or a read after it is
         # debugging, for the running row's verb (#1012).
@@ -475,9 +484,10 @@ class Fold:
         while self._pending:
             pid = self._pending.popleft()
             self._said.pop(pid, None)
-            e = self._entries.get(pid)
-            if e is not None:
-                ops += self._upsert({**e, "status": "lost"})
+            for part in self._inbox_parts.pop(pid, [pid]):
+                e = self._entries.get(part)
+                if e is not None:
+                    ops += self._upsert({**e, "status": "lost"})
         return ops
 
     def activity(self) -> str:
@@ -610,9 +620,47 @@ class Fold:
                 ops += self._upsert({**e, "status": status, "detail": detail})
         return ops
 
+    def _voice_row(self, voice: dict, ts: float | None, status: str) -> dict:
+        return _entry(
+            f"voice:{voice['nonce']}",
+            "user",
+            status,
+            ts,
+            "mic",
+            md=voice["text"],
+            detail={"realtime": voice["id"], "capture_state": voice["state"]},
+        )
+
+    def _realtime_inbox(self, pid: str, rec: dict) -> list[dict]:
+        """Keep each part in its original position, including held batches."""
+        ids = []
+        ops: list[dict] = []
+        for i, message in enumerate(rec["inbox"]):
+            if voice := message.get("realtime"):
+                self.realtime_receipts.add(voice["nonce"])
+                row = self._voice_row(voice, message["ts"], "pending")
+            else:
+                row = _entry(
+                    f"{pid}:{i}",
+                    "inbox",
+                    "pending",
+                    message["ts"],
+                    d.COMMS_GLYPH,
+                    title=message["header"].removeprefix("> from "),
+                    md=message["header"] + "\n" + message["body"],
+                )
+            ids.append(row["id"])
+            ops += self._upsert(row)
+        self._inbox_parts[pid] = ids
+        return ops
+
     def _own(self, i: int, ts: float | None, rec: dict) -> list[dict]:
         kind = rec.get("kind")
+        if kind == "realtime_held":
+            return self._upsert(self._voice_row(rec["realtime"], ts, "held"))
         if kind == "send":
+            if nonce := rec.get("canvas_nonce"):
+                self.canvas_receipts.add(nonce)
             clock = self.standing["clock"]
             self._slash_idle = (
                 str(rec.get("text") or "").startswith("/")
@@ -622,11 +670,16 @@ class Fold:
             self._turn_open = True
             self._sent_at = ts
             self._clock(ts, "work")
-            self._stand(
+            changes: dict[str, Any] = dict(
                 report=None,
                 turn_error="",
                 nudged=_nudged(self.standing["nudged"], str(rec.get("text") or "")),
             )
+            # The person is reading now. aegis's own inbox and a steer into a
+            # running turn are not them (nudges.silence).
+            if ts is not None and not rec.get("inbox") and not rec.get("steered"):
+                changes["read_at"] = ts
+            self._stand(**changes)
             # The person is back and writing: the recap has done its job.
             folded: list[dict] = []
             for rid in self._recaps:
@@ -636,6 +689,9 @@ class Fold:
             pid = f"pending:{i}"
             self._pending.append(pid)
             text = str(rec.get("text", ""))
+            if rec.get("inbox"):
+                self._said[pid] = text
+                return folded + self._realtime_inbox(pid, rec)
             head, notices = split_notices(text)
             attached = self._dockable_copies(rec.get("files") or [])
             if attached or notices or without_note(head)[1]:
@@ -867,7 +923,12 @@ class Fold:
             return self._upsert(
                 _entry(f"e{i}", "system", "ok", ts, d.SYSTEM_GLYPH, summary="resumed")
             )
-        if kind in ("cascade", "cascade_exhausted", "cascade_stopped"):
+        if kind in (
+            "cascade",
+            "cascade_exhausted",
+            "cascade_stopped",
+            "cascade_blocked",
+        ):
             # A cascade's turn failed and fell to the next model (session.py).
             if kind == "cascade":
                 until = time.strftime("%H:%M", time.localtime(rec.get("until") or ts))
@@ -881,6 +942,8 @@ class Fold:
                     line += f". Continuing on {rec.get('to')}."
             elif kind == "cascade_exhausted":
                 line = f"cascade exhausted: {rec.get('error')}"
+            elif kind == "cascade_blocked":
+                line = f"cascade held: {rec.get('why')} ({rec.get('error')})"
             else:
                 by = "stopped" if rec.get("by") == "stop" else "interrupted"
                 line = f"cascade: {by} before continuing on {rec.get('to')}"
@@ -1057,6 +1120,7 @@ class Fold:
                 file_id=rec.get("file_id"),
                 url=files.url(str(rec.get("file_id")), str(rec.get("name"))),
                 started=rec.get("started"),
+                canvas_version=rec.get("canvas_version") or 0,
             )
             status = old["status"] if old else "live"
             return self._upsert(
@@ -1074,6 +1138,7 @@ class Fold:
             )
         if kind in (
             "artifact_state",
+            "artifact_canvas",
             "artifact_event",
             "artifact_submit",
             "artifact_close",
@@ -1089,6 +1154,8 @@ class Fold:
                     rec.get("by") or "page",
                     i,
                 )
+            elif kind == "artifact_canvas":
+                det["canvas_revision"] = rec["revision"]
             elif kind == "artifact_event":
                 det["events"] = (
                     det["events"]
@@ -1133,6 +1200,18 @@ class Fold:
                     detail=det,
                 )
             )
+        if kind == "web_connection":
+            return self._upsert(
+                _entry(
+                    "web-connection",
+                    "web_connection",
+                    str(rec.get("state") or "waiting"),
+                    ts,
+                    "globe",
+                    summary=str(rec.get("text") or ""),
+                    detail={"tab": rec.get("tab"), "url": rec.get("url")},
+                )
+            )
         if kind == "chrome_request":
             # An agent's ask for a tab of the person's browser (chrome_ops):
             # Give and Refuse until answered, then one line.
@@ -1169,8 +1248,9 @@ class Fold:
                 {**e, "status": status, "summary": status, "detail": det}
             )
         if kind == "claude_login":
-            # The Claude sign-in card (claude/login.py): a later record with the
-            # same id adds the sessions that failed since.
+            # The old Claude sign-in card, kept so older transcripts still
+            # draw: a later record with the same id adds the sessions that
+            # failed since. aegis keeps no token now (signin/core.py).
             cid = str(rec.get("card_id"))
             prev = self._entries.get(cid)
             det = {
@@ -1197,6 +1277,25 @@ class Fold:
             det = {**e["detail"], "restarted": list(rec.get("restarted") or [])}
             return self._upsert(
                 {**e, "status": "renewed", "summary": "renewed", "detail": det}
+            )
+        if kind == "gc":
+            cid = str(rec["card_id"])
+            prev = self._entries.get(cid)
+            detail = {
+                k: v for k, v in rec.items() if k not in ("kind", "ts", "src", "i")
+            }
+            status = str(rec["status"])
+            return self._upsert(
+                _entry(
+                    cid,
+                    "gc",
+                    status,
+                    prev["ts"] if prev else ts,
+                    d.SYSTEM_GLYPH,
+                    title="Repository cleanup",
+                    summary=status,
+                    detail=detail,
+                )
             )
         if kind == "sign_in":
             # A harness sign-in card (signin/core.py): each record is the whole
@@ -1368,6 +1467,17 @@ class Fold:
             return self._upsert(
                 _entry(f"e{i}", "system", "ok", ts, d.SYSTEM_GLYPH, summary=line)
             )
+        if kind == "file_lock_conflict":
+            return self._upsert(
+                _entry(
+                    f"e{i}",
+                    "system",
+                    "ok",
+                    ts,
+                    d.SYSTEM_GLYPH,
+                    summary=str(rec["text"]),
+                )
+            )
         if kind == "harness_error":
             ops: list[dict] = []
             line = rec.get("line")
@@ -1448,6 +1558,18 @@ class Fold:
 
     # -- what Claude said ----------------------------------------------
     def _event(self, id: str, ts: float | None, ev: Event) -> list[dict]:
+        if isinstance(ev, ExternalUser):
+            return self._upsert(
+                _entry(
+                    f"external:{ev.source}:{ev.id}",
+                    "user",
+                    "ok",
+                    ts,
+                    d.USER_GLYPH,
+                    md=f"From {ev.source}:\n\n{ev.text}",
+                    detail={"source": ev.source, "message_id": ev.id},
+                )
+            )
         if isinstance(ev, Echo):
             ops: list[dict] = []
             typed = None
@@ -1466,13 +1588,19 @@ class Fold:
             else:
                 pid = self._take(ev.text, command=False)
             carried = self._entries.get(pid) if pid is not None else None
+            parts = self._inbox_parts.pop(pid, None) if pid is not None else None
             if pid is not None:
                 self._said.pop(pid, None)
-                ops += self._remove(pid)
+                if parts is None:
+                    ops += self._remove(pid)
             self._turn_open = True
             self._clock(ts, "work")
             # The notices it carried follow it as their own rows.
             head, notices = split_notices(ev.text)
+            if parts is not None:
+                for part in parts:
+                    ops += self._upsert({**self._entries[part], "status": "ok"})
+                return ops + self._notice_rows(id, ts, notices)
             if tasks := d.task_notices(head):
                 # Claude Code's own wake for a background command or a
                 # subagent that ended: a row like aegis's wakes, never the
@@ -1624,7 +1752,10 @@ class Fold:
                     detail={"paths": paths} if paths else None,
                 )
             )
-            self._stand(last_message=eid)
+            self._stand(
+                last_message=eid,
+                **({"read_at": ts} if ts is not None else {}),
+            )
             return ops
 
         if isinstance(ev, Thinking):

@@ -48,6 +48,11 @@ ANSWERS = ("aegis.submit(", "aegis.emit(", "aegis.state(", "aegis.upload(")
 # ``upload`` is the server's own event: it says a file reached the inbox.
 RESERVED = frozenset({"submit", "error", "close", "upload"})
 _EVENT = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+# Author pages that keep the stylesheet must not reassign host theme tokens
+# (``var(--ink)`` is fine; ``--ink:`` is not). See help artifacts#theme-tokens.
+_THEME_TOKEN_REASSIGN = re.compile(
+    r"(?<![\w-])(--(?:ink|bg|muted|surface|rule|accent|on-accent))\s*:"
+)
 
 SKELETON = """\
 <!doctype html>
@@ -58,6 +63,9 @@ SKELETON = """\
 <script src="/static/js/artifact.js"></script>
 <body>
 <h2>{title}</h2>
+<!-- Theme tokens: --ink --muted --rule --surface --accent --on-accent.
+     Do not redefine them or use --fg. CTA: button / button.primary;
+     other actions: button.secondary. Drop the stylesheet for a custom look. -->
 <!-- controls go here -->
 <script>
   aegis.ready((state, theme) => {{
@@ -105,7 +113,8 @@ def drop_draft(state_root: Path, id: str) -> None:
 
 
 def check(text: str) -> None:
-    """The two mistakes that leave a page that looks fine and never answers."""
+    """Mistakes that leave a page that looks fine and never answers, or that
+    keeps the skeleton stylesheet but fights the person's theme (#1210)."""
     if SCRIPT_SRC not in text:
         raise ArtifactError(
             "no_script",
@@ -118,6 +127,22 @@ def check(text: str) -> None:
             "the page never answers: call aegis.submit(data, label), "
             "aegis.emit(name, data), aegis.state(data) or aegis.upload(file) "
             "somewhere",
+        )
+    if STYLE_HREF not in text:
+        return
+    if "var(--fg" in text:
+        raise ArtifactError(
+            "theme_tokens",
+            "the page uses var(--fg); aegis themes expose --ink, not --fg. "
+            "Use var(--ink) / var(--muted), or drop the stylesheet for your "
+            "own look",
+        )
+    m = _THEME_TOKEN_REASSIGN.search(text)
+    if m:
+        raise ArtifactError(
+            "theme_tokens",
+            f"the page reassigns {m.group(1)}; while keeping {STYLE_HREF}, "
+            "use the host theme tokens as given (or drop the stylesheet)",
         )
 
 
@@ -153,6 +178,7 @@ class Artifact:
     id: str
     title: str
     status: str = "draft"  # draft | live | submitted | closed
+    canvas_version: int = 0
     file_id: str | None = None
     name: str = "index.html"
     caption: str | None = None
@@ -248,6 +274,7 @@ class Board:
                 "caption": caption,
                 "state": a.state,
                 "started": started,
+                "canvas_version": a.canvas_version,
             }
         )
 
@@ -398,6 +425,7 @@ class Board:
             self.items[e["id"]] = Artifact(
                 id=e["id"],
                 title=e["title"],
+                canvas_version=d.get("canvas_version") or 0,
                 status=e["status"],
                 file_id=d.get("file_id"),
                 caption=e.get("md"),

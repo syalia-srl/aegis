@@ -38,7 +38,7 @@ from io import StringIO
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, JsonValue, ValidationError, field_validator
 from ruamel.yaml import YAML, YAMLError
 from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.scalarstring import LiteralScalarString
@@ -71,16 +71,21 @@ TOP_KEYS = (
     "session_memory_max", "terminals", "terminal_memory_max", "park", "network",
     "host", "workflows", "harness_versions", "notices", "nudges",
     "knowledge", "exit_via", "max_workers", "hosts", "mcp", "model_ranking", "quota",
+    "attest",
 )  # fmt: skip
 # Read once at boot, before the server knows its name (cli.serve), so a host's
 # block cannot set them.
 NOT_PER_HOST = ("hosts",)
 AGENT_KEYS = (
-    "harness", "provider", "model", "models", "effort", "permission", "priming",
+    "harness", "provider", "model", "models", "effort", "permission", "priming", "description",
     "keep_harness_tools", "exit", "mcp",
     "harness_tools", "isolated", "primer", "notices", "tools", "quota", "budget",
 )  # fmt: skip
-QUEUE_KEYS = ("agent", "priority", "quiet", "quota", "max_pending")
+QUEUE_KEYS = ("agent", "priority", "quiet", "quota", "max_pending", "description")
+ATTEST_KEYS = ("server", "key", "commands")
+ATTEST_COMMAND_KEYS = (
+    "run", "agents", "timeout", "schema", "independence", "keep_log",
+)  # fmt: skip
 
 Stamp = tuple[int, int, int]
 
@@ -337,9 +342,6 @@ def workflows_from(raw: object) -> dict:
 NUDGES_DEFAULTS: dict = {"silent_s": 2, "plan_min": 15}
 
 
-KNOWLEDGE_DEFAULTS: dict = {"embeddings": "off", "know_how": True}
-
-
 # The quota: block (quota/projection.py): how far back "the current rate" looks,
 # per window length. Absent lengths use the window's span / 28, at least 30 min.
 QUOTA_SPANS = {"5h": 5 * 3600, "week": 7 * 86400, "month": 30 * 86400}
@@ -388,23 +390,71 @@ def quota_from(raw: object) -> dict:
     return {"half_life": got}
 
 
+class KnowledgeSource(BaseModel):
+    model_config = {"extra": "forbid", "frozen": True}
+
+    root: str = Field(min_length=1)
+    format: Literal["markdown", "skill"] = "markdown"
+    include: tuple[str, ...] = ("**/*.md",)
+    exclude: tuple[str, ...] = ()
+    writable: bool = False
+
+    @field_validator("root")
+    @classmethod
+    def valid_root(cls, root: str) -> str:
+        if not root.strip() or "\x00" in root or ".." in Path(root).parts:
+            raise ValueError("use a directory without parent components")
+        return root
+
+    @field_validator("include", "exclude")
+    @classmethod
+    def valid_patterns(cls, patterns: tuple[str, ...]) -> tuple[str, ...]:
+        if any(
+            not p or Path(p).is_absolute() or ".." in Path(p).parts for p in patterns
+        ):
+            raise ValueError("use nonempty patterns relative to the source root")
+        return patterns
+
+
+DEFAULT_KNOWLEDGE_SOURCES = (
+    KnowledgeSource(root=".claude/skills", format="skill"),
+    KnowledgeSource(root=".codex/skills", format="skill"),
+)
+KNOWLEDGE_DEFAULTS: dict = {
+    "embeddings": "off",
+    "know_how": True,
+    "sources": DEFAULT_KNOWLEDGE_SOURCES,
+}
+
+
 def knowledge_from(raw: object) -> dict:
     """The ``knowledge:`` block over its defaults: ``embeddings``, off or a
     fastembed model's name (knowledge/embed.py), and ``know_how``, whether a
-    session is told about a repository's docs (knowledge/know_how.py). A wrong
-    block keeps the defaults and carries ``error`` for aegis doctor."""
+    session is told about a repository's docs (knowledge/know_how.py).
+    ``sources`` replaces the default skill roots for the read-only catalog.
+    An invalid value carries ``error`` for aegis doctor."""
     out = dict(KNOWLEDGE_DEFAULTS)
     if raw is None:
         return out
     if not isinstance(raw, dict):
         return out | {
-            "error": "knowledge must be a mapping with embeddings and know_how"
+            "error": "knowledge must be a mapping with embeddings, know_how and sources"
         }
     for k, v in raw.items():
         if k not in KNOWLEDGE_DEFAULTS:
             return out | {
-                "error": f"knowledge has no key {k!r}; it takes embeddings and know_how"
+                "error": f"knowledge has no key {k!r}; it takes embeddings, know_how and sources"
             }
+        if k == "sources":
+            try:
+                if not isinstance(v, list):
+                    return out | {"error": "knowledge.sources must be a list"}
+                out["sources"] = tuple(
+                    KnowledgeSource.model_validate(source) for source in v
+                )
+            except ValidationError as exc:
+                return out | {"error": f"knowledge.sources: {exc}"}
+            continue
         if k == "know_how":
             if not isinstance(v, bool):
                 return out | {"error": f"knowledge.know_how {v!r} is not true or false"}
@@ -587,7 +637,7 @@ SECTIONS = {
     ),
     "ranking": (
         "Model ranking",
-        "Download the nightly Artificial Analysis ranking once a day, so new"
+        "Download shared model scores and provider offers every 15 minutes, so new"
         " models are ranked without a release. Off reads only the ranking"
         " packaged with this version.",
     ),
@@ -601,7 +651,9 @@ SECTIONS = {
         "Search embeddings",
         "Embeddings: off, or a fastembed model fused with keyword search, such"
         " as minishlab/potion-multilingual-128M. It needs the embeddings extra"
-        " and about a gigabyte of memory, and is read when aegis starts.",
+        " and about a gigabyte of memory, and is read when aegis starts."
+        " Edit catalog sources as a JSON list of root, format, include and exclude"
+        " entries.",
     ),
     "host": (
         "Host",
@@ -614,7 +666,8 @@ SECTIONS = {
 def fields() -> list[dict]:
     """The keys the Settings page draws from the wire, in order. ``kind`` says
     which control: agent (a configured generation agent), size, int, number, bool, text, list
-    (of strings) or switch (a notice kind, written ``false`` when off);
+    (of strings), json (structured values) or switch (a notice kind, written
+    ``false`` when off);
     ``off`` marks a number the file may set to false."""
     out: list[dict] = []
 
@@ -654,6 +707,15 @@ def fields() -> list[dict]:
         add("quota", f"quota.projection.half_life.{name}", "text", default)
     add("embeddings", "knowledge.embeddings", "text", KNOWLEDGE_DEFAULTS["embeddings"])
     add("embeddings", "knowledge.know_how", "bool", KNOWLEDGE_DEFAULTS["know_how"])
+    add(
+        "embeddings",
+        "knowledge.sources",
+        "json",
+        [
+            source.model_dump(mode="json", exclude_defaults=True)
+            for source in DEFAULT_KNOWLEDGE_SOURCES
+        ],
+    )
     add("ranking", "model_ranking", "bool", True)
     for k, v in host_from(None)[0].items():
         add("host", f"host.{k}", "list", v)
@@ -773,10 +835,11 @@ class AgentDoc(BaseModel):
     model: str = ""
     # The cascade, when the agent names two or more models; empty for a
     # one-model agent, which uses ``model``.
-    models: list[str] = Field(default_factory=list)
+    models: list[str] | dict[str, Any] = Field(default_factory=list)
     effort: str = ""
     permission: str = ""
     priming: str | None = None
+    description: str = ""
     keep_harness_tools: list[str] = Field(default_factory=list)
     # A linked server to exit through, or "off"; blank: the server's exit_via.
     exit: str = ""
@@ -799,6 +862,7 @@ class AgentDoc(BaseModel):
 class QueueDoc(BaseModel):
     model_config = {"extra": "forbid"}
     name: str
+    description: str = ""
     agent: str = ""
     # None: the file leaves it out, which reads as 1.
     priority: int | None = None
@@ -868,9 +932,7 @@ class ConfigDoc(BaseModel):
     usage: UsageDoc = Field(default_factory=UsageDoc)
     # Each key of fields() the file sets, by its dotted path; a switch only
     # when it is off (false).
-    settings: dict[str, bool | int | float | str | list[str]] = Field(
-        default_factory=dict
-    )
+    settings: dict[str, JsonValue] = Field(default_factory=dict)
 
 
 def _exit_via(data: dict) -> str | None:
@@ -884,10 +946,11 @@ def doc_from(data: dict) -> ConfigDoc:
             name=a.name,
             harness=a.harness,
             model=a.model,
-            models=list(a.models) if len(a.models) > 1 else [],
+            models=a.model_selector or (list(a.models) if len(a.models) > 1 else []),
             effort=a.effort,
             permission=a.permission,
             priming=a.priming,
+            description=a.description,
             keep_harness_tools=_keep_raw(data, a.name),
             exit=a.exit,
             mcp=_mcp_raw(data, a.name),
@@ -908,6 +971,7 @@ def doc_from(data: dict) -> ConfigDoc:
             QueueDoc(
                 name=str(name),
                 agent=str(q.get("agent") or ""),
+                description=str(q.get("description") or "").strip(),
                 priority=priority if ok else None,
                 quiet=q["quiet"] if isinstance(q.get("quiet"), bool) else None,
                 quota=_quota_raw(q),
@@ -1059,6 +1123,8 @@ def _settings_doc(data: dict) -> dict:
         if f["kind"] == "switch":
             if v is False:
                 out[f["key"]] = False
+        elif f["kind"] == "json" and v is not _MISSING:
+            out[f["key"]] = json.loads(json.dumps(v, default=str))
         elif v is not _MISSING and v is not None and not isinstance(v, dict):
             out[f["key"]] = [str(x) for x in v] if isinstance(v, list) else v
     return out
@@ -1083,6 +1149,82 @@ def _settings_blocks(settings: dict) -> dict:
 def _under_off(settings: dict, key: str) -> bool:
     parts = key.split(".")
     return any(settings.get(".".join(parts[:i])) is False for i in range(1, len(parts)))
+
+
+def attest_from(raw: object) -> dict:
+    """The ``attest:`` block: a server name, a key path and command aliases.
+
+    A wrong block is kept whole with an ``error`` the doctor names, rather than
+    dropped or filled in: an alias nobody can read must not look configured.
+    """
+    out: dict = {"server": None, "key": None, "commands": {}}
+    if raw is None:
+        return out
+    if not isinstance(raw, dict):
+        return {**out, "error": "attest: not a mapping"}
+    data = cast(dict[str, Any], raw)
+    errors: list[str] = []
+    unknown = [k for k in data if k not in ATTEST_KEYS]
+    if unknown:
+        errors.append(f"attest: does not read {', '.join(map(str, unknown))}")
+    server = data.get("server")
+    if server is not None and (not isinstance(server, str) or not server.strip()):
+        errors.append("attest.server: a non-empty name, such as aegis@vps")
+    key = data.get("key")
+    if key is not None and (not isinstance(key, str) or not key.strip()):
+        errors.append("attest.key: a non-empty path")
+    commands = data.get("commands")
+    parsed: dict[str, dict] = {}
+    if commands is not None and not isinstance(commands, dict):
+        errors.append("attest.commands: a mapping of alias to command")
+    else:
+        for name, node in (commands or {}).items():
+            alias = str(name)
+            row = f"attest.commands.{alias}"
+            if not isinstance(node, dict):
+                errors.append(f"{row}: a mapping")
+                continue
+            unknown = [k for k in node if k not in ATTEST_COMMAND_KEYS]
+            if unknown:
+                errors.append(f"{row}: does not read {', '.join(map(str, unknown))}")
+            run = node.get("run")
+            if not isinstance(run, str) or not run.strip():
+                errors.append(f"{row}.run: the command to run")
+            agents = node.get("agents", [])
+            if not isinstance(agents, list) or not all(
+                isinstance(a, str) for a in agents
+            ):
+                errors.append(f"{row}.agents: a list of agent names")
+                agents = []
+            timeout = node.get("timeout", 1800)
+            if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout < 1:
+                errors.append(f"{row}.timeout: a whole number of seconds")
+                timeout = 1800
+            schema = node.get("schema")
+            if schema is not None and (
+                not isinstance(schema, str) or not schema.strip()
+            ):
+                errors.append(f"{row}.schema: a path, or omit it")
+            independence = node.get("independence", False)
+            if not isinstance(independence, bool):
+                errors.append(f"{row}.independence: true or false")
+                independence = False
+            keep_log = node.get("keep_log", False)
+            if not isinstance(keep_log, bool):
+                errors.append(f"{row}.keep_log: true or false")
+                keep_log = False
+            parsed[alias] = {
+                "run": run if isinstance(run, str) else "",
+                "agents": list(agents),
+                "timeout": timeout,
+                "schema": schema if isinstance(schema, str) else None,
+                "independence": independence,
+                "keep_log": keep_log,
+            }
+    out.update(server=server, key=key, commands=parsed)
+    if errors:
+        out["error"] = "; ".join(errors)
+    return out
 
 
 @dataclass(frozen=True)
@@ -1125,6 +1267,9 @@ class Snapshot:
     # A multi_user block, which aegis 3.0 removed (#958): the server refuses
     # to start until it is gone.
     multi_user_error: str | None = None
+    # The attest: block: aliases a reviewer may run and attest, and the
+    # server's key (attest.py).
+    attest: dict = field(default_factory=lambda: attest_from(None))
     # Why the file on disk is not the one in force, when it does not parse.
     error: str | None = None
 
@@ -1184,6 +1329,7 @@ class Snapshot:
             host=host,
             host_error=host_error,
             multi_user_error=multi_user_error,
+            attest=attest_from(data.get("attest")),
         )
 
     def wire(self) -> dict:
@@ -1435,7 +1581,10 @@ def _set_agent(node: CommentedMap, a: AgentDoc) -> None:
     # file already lists it under models:, which a person wrote as a list.
     held = isinstance(provider, dict) and ("model" in provider or "models" in provider)
     holder = provider if held else node
-    if len(a.models) > 1:
+    if isinstance(a.models, dict):
+        holder.pop("model", None)
+        _put(holder, "models", dict(a.models))
+    elif len(a.models) > 1:
         holder.pop("model", None)
         _put(holder, "models", list(a.models))
     elif isinstance(listed := holder.get("models"), list):
@@ -1445,6 +1594,10 @@ def _set_agent(node: CommentedMap, a: AgentDoc) -> None:
     else:
         holder.pop("models", None)
         _put(holder, "model", a.model)
+    if a.description.strip():
+        _put(node, "description", a.description.strip())
+    else:
+        node.pop("description", None)
     if a.priming:
         if node.get("priming") != a.priming:
             node["priming"] = (
@@ -1507,6 +1660,10 @@ def _apply(data: CommentedMap, doc: ConfigDoc) -> None:
         queues = _entries(data, "queues", [q.name for q in doc.queues])
         for q in doc.queues:
             _put(queues[q.name], "agent", q.agent)
+            if q.description.strip():
+                _put(queues[q.name], "description", q.description.strip())
+            else:
+                queues[q.name].pop("description", None)
             if q.priority is None:
                 queues[q.name].pop("priority", None)
             else:

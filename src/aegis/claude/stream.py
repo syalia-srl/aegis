@@ -98,6 +98,15 @@ class Echo:
 
 
 @dataclass(frozen=True)
+class ExternalUser:
+    """A person's message observed outside the composer, with source identity."""
+
+    id: str
+    text: str
+    source: str
+
+
+@dataclass(frozen=True)
 class Delta:
     """A few more characters of an open text (``prose``) or reasoning
     (``thinking``) part. Folded live and never stored: the part's closing
@@ -171,7 +180,7 @@ class Result:
     # A failed turn's own words, which a cascade classifies (cascade.py):
     # Claude Code's result text, OpenCode's "<type>: <message>".
     error_text: str | None = None
-    # The turn failed because the harness could not sign in (claude/login.py).
+    # The turn failed because the harness could not sign in (signin/core.py).
     auth_failed: bool = False
 
 
@@ -215,7 +224,8 @@ class Garbled:
 
 
 Event = (
-    Init
+    ExternalUser
+    | Init
     | Text
     | Thinking
     | ToolCall

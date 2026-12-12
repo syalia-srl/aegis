@@ -1,0 +1,885 @@
+"""One mechanical check per mechanically verifiable article.
+
+Every check receives the same context and returns a result that names the
+command a reviewer can rerun. A check that cannot decide returns ``unresolved``;
+that is a blocking verdict, not a pass. These are the reviewer's tools, not gate
+steps: the ``constitution`` workflow never calls them, because it must not run
+candidate code. ``SCOPE-2`` is behavioral and runs the candidate's own tests,
+which is exactly why only a reviewer runs it, on a checkout it chose.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tomllib
+import xml.etree.ElementTree as ET
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, cast
+from urllib.parse import quote
+from urllib.request import urlopen
+
+from . import articles, authority, signatures
+
+
+class CheckError(RuntimeError):
+    """A check could not run against the candidate it was given."""
+
+
+@dataclass
+class Context:
+    root: Path
+    repository: str
+    revision: str
+    base: str | None
+    fingerprint: str | None = None
+    allowed_signers: Path | None = None
+    compatibility_evidence: Path | None = None
+
+    @property
+    def signers(self) -> Path:
+        if self.allowed_signers is not None:
+            return self.allowed_signers
+        return self.root / ".constitution" / "trust" / "maintainer.allowed_signers"
+
+
+@dataclass
+class Result:
+    article: str
+    status: str  # pass | fail | unresolved | not_applicable
+    reason: str
+    command: str
+    evidence: list[str] = field(default_factory=list)
+
+    def to_json(self) -> dict:
+        return {
+            "article": self.article,
+            "status": self.status,
+            "reason": self.reason,
+            "command": self.command,
+            "evidence": self.evidence,
+        }
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True
+    )
+
+
+def git_blob(root: Path, revision: str, path: str) -> bytes | None:
+    result = subprocess.run(
+        ["git", "-C", str(root), "show", f"{revision}:{path}"],
+        capture_output=True,
+    )
+    return result.stdout if result.returncode == 0 else None
+
+
+def head_revision(root: Path) -> str:
+    result = _git(root, "rev-parse", "HEAD")
+    if result.returncode != 0:
+        raise CheckError(result.stderr.strip() or "not a git revision")
+    return result.stdout.strip()
+
+
+def _python_sources(root: Path) -> list[Path]:
+    candidates = [root / "src" / "aegis", root / "aegis", root / "scripts"]
+    found: list[Path] = []
+    for base in candidates:
+        if base.is_dir():
+            found.extend(
+                path
+                for path in base.rglob("*.py")
+                if "__pycache__" not in path.parts
+                and "/constitution/" not in path.as_posix()
+            )
+    return sorted(set(found))
+
+
+def _scan(sources: list[Path], patterns: dict[str, str], root: Path) -> list[str]:
+    hits: list[str] = []
+    for path in sources:
+        text = path.read_text(errors="replace")
+        for label, pattern in patterns.items():
+            if re.search(pattern, text):
+                try:
+                    shown = path.relative_to(root)
+                except ValueError:
+                    shown = path
+                hits.append(f"{shown}: {label}")
+    return hits
+
+
+def _run_tests(
+    nodes: list[str], min_passed: int = 1, *, root: Path
+) -> tuple[bool, str]:
+    """Run every required test file and insist each one really ran.
+
+    A candidate cannot pass by deleting a required file, skipping a test or
+    selecting a subset: every declared file must exist, pytest must report no
+    skip, failure or error, and at least ``min_passed`` tests must pass.
+    """
+    missing = [node for node in nodes if not (root / node.split("::")[0]).is_file()]
+    if missing:
+        return False, "required test file is missing: " + ", ".join(missing)
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": os.environ.get("HOME", "/tmp"),
+        "PYTHONPATH": str(root / "src"),
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "--no-header",
+            "-p",
+            "no:cacheprovider",
+            *nodes,
+        ],
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    text = (result.stdout + result.stderr).strip()
+    tail = text.splitlines()[-1:] or [""]
+    summary = tail[0][-300:]
+    if re.search(r"\b(?:skipped|xfailed|xpassed|deselected)\b", summary, re.I):
+        return False, "a required test was skipped: " + summary
+    if result.returncode != 0:
+        return False, summary
+    passed = re.search(r"\b(\d+) passed\b", summary)
+    if passed is None:
+        return False, "no required test ran: " + summary
+    if int(passed.group(1)) < min_passed:
+        return (
+            False,
+            f"only {passed.group(1)} of at least {min_passed} required tests "
+            "passed: " + summary,
+        )
+    return True, summary
+
+
+def _base_constitution(ctx: Context) -> bytes | None:
+    if not ctx.base:
+        return None
+    return git_blob(ctx.root, ctx.base, "CONSTITUTION.md")
+
+
+def _command(article_id: str) -> str:
+    return (
+        f"uv run python -m scripts.constitution verify-article {article_id} "
+        "--root . --repository <owner/name> --revision <sha> --base <sha>"
+    )
+
+
+def check_auth1(ctx: Context) -> Result:
+    new = (
+        (ctx.root / "CONSTITUTION.md").read_bytes()
+        if (ctx.root / "CONSTITUTION.md").is_file()
+        else None
+    )
+    old = _base_constitution(ctx)
+    if old == new:
+        return Result(
+            "AUTH-1",
+            "pass",
+            "CONSTITUTION.md did not move; no transition to sign",
+            _command("AUTH-1"),
+        )
+    try:
+        proof = signatures.verify_chain(
+            ctx.repository,
+            old,
+            new,
+            ctx.root,
+            ctx.signers,
+            expected_fingerprint=ctx.fingerprint,
+        )
+    except signatures.SignatureError as exc:
+        return Result("AUTH-1", "fail", str(exc), _command("AUTH-1"))
+    transitions = proof["transitions"]
+    return Result(
+        "AUTH-1",
+        "pass",
+        f"signed transition chain verified under {proof['fingerprint']} "
+        f"({len(transitions)} step{'s' if len(transitions) != 1 else ''})",
+        _command("AUTH-1"),
+        [
+            f"fingerprint={proof['fingerprint']}",
+            f"transitions={len(transitions)}",
+            *[
+                f"{step['signature']}: {step['old']} -> {step['new']}"
+                for step in transitions
+            ],
+        ],
+    )
+
+
+def check_auth2(ctx: Context) -> Result:
+    try:
+        proof = authority.verify(
+            ctx.root,
+            fingerprint=ctx.fingerprint or authority.MAINTAINER_FINGERPRINT,
+        )
+    except authority.AuthorityError as exc:
+        return Result("AUTH-2", "fail", str(exc), _command("AUTH-2"))
+    return Result(
+        "AUTH-2",
+        "pass",
+        "the maintainer enrolled the aegis key outside the candidate: "
+        "the signed enrollment verifies under the pinned fingerprint",
+        _command("AUTH-2"),
+        [
+            f"fingerprint={proof['fingerprint']}",
+            f"key_sha256={proof['key_sha256']}",
+        ],
+    )
+
+
+def check_verify2(ctx: Context) -> Result:
+    constitution = git_blob(ctx.root, ctx.revision, "CONSTITUTION.md")
+    if constitution is None:
+        return Result(
+            "VERIFY-2",
+            "fail",
+            "constitution is missing at the revision",
+            _command("VERIFY-2"),
+        )
+    inventory = articles.parse_bytes(constitution)
+    if inventory.errors:
+        return Result(
+            "VERIFY-2", "fail", "; ".join(inventory.errors), _command("VERIFY-2")
+        )
+    registered = set(CHECKS)
+    missing = set(articles.MECHANICAL_ARTICLES) - registered
+    unexplained = (
+        set(articles.ARTICLE_IDS) - registered - set(articles.JUDGMENT_ARTICLES)
+    )
+    if missing:
+        return Result(
+            "VERIFY-2",
+            "fail",
+            "no command for: " + ", ".join(sorted(missing)),
+            _command("VERIFY-2"),
+        )
+    if unexplained:
+        return Result(
+            "VERIFY-2",
+            "fail",
+            "no command and no judgment reason for: " + ", ".join(sorted(unexplained)),
+            _command("VERIFY-2"),
+        )
+    return Result(
+        "VERIFY-2",
+        "pass",
+        "every mechanically verifiable article dispatches to a check that exits "
+        "non-zero on violation, and every other article is named as judgment",
+        _command("VERIFY-2"),
+        [
+            f"commands={len(registered)}",
+            f"judgment={len(articles.JUDGMENT_ARTICLES)}",
+        ],
+    )
+
+
+USER_MODEL_PATTERNS = {
+    "a user class": r"^class\s+(User|Member)\b",
+    "identity assignment": r"^def\s+(as_user|run_as|assign_user)\b",
+    "a member registry": r"\bmembers\s*=\s*\{",
+}
+
+
+def check_scope1(ctx: Context) -> Result:
+    forbidden_files = [
+        path
+        for path in (
+            "src/aegis/users.py",
+            "src/aegis/as_user.py",
+            "src/aegis/multiuser.py",
+            "src/aegis/member_view.py",
+        )
+        if (ctx.root / path).exists()
+    ]
+    if forbidden_files:
+        return Result(
+            "SCOPE-1",
+            "fail",
+            "aegis ships a user model: " + ", ".join(forbidden_files),
+            _command("SCOPE-1"),
+        )
+    hits = _scan(_python_sources(ctx.root), USER_MODEL_PATTERNS, ctx.root)
+    if hits:
+        return Result(
+            "SCOPE-1",
+            "fail",
+            "identity assignment remains: " + "; ".join(hits[:6]),
+            _command("SCOPE-1"),
+        )
+    return Result(
+        "SCOPE-1",
+        "pass",
+        "no user model, identity assignment or member registry in shipped code",
+        _command("SCOPE-1"),
+    )
+
+
+MODEL_DATA_CANDIDATES = (
+    "src/aegis/data/models.json",
+    "aegis/data/models.json",
+)
+
+# An external value may be public only when it names where it came from. These
+# keys would describe a provider account rather than public metadata, so they
+# must come from the installed harness, not from the vendored catalogue.
+ACCOUNT_INFORMATION_KEYS = frozenset(
+    {
+        "account",
+        "account_id",
+        "api_key",
+        "apikey",
+        "auth",
+        "authorization",
+        "balance",
+        "credits",
+        "credential",
+        "credentials",
+        "email",
+        "login",
+        "oauth",
+        "password",
+        "quota",
+        "subscription",
+        "token",
+        "tokens",
+        "usage",
+        "user",
+    }
+)
+HTTP_URL_RE = re.compile(r"^https?://\S+$")
+
+
+def _http_url(value: object) -> bool:
+    return isinstance(value, str) and bool(HTTP_URL_RE.match(value.strip()))
+
+
+def _one_source(value: object) -> str | None:
+    """The single source a declaration names, or None when it names none or several."""
+    if isinstance(value, str):
+        return value.strip() or None
+    if isinstance(value, list) and len(value) == 1:
+        return _one_source(value[0])
+    return None
+
+
+def _several_sources(value: object) -> bool:
+    return isinstance(value, list) and len(value) > 1
+
+
+def _account_information(value: object, path: str = "") -> list[str]:
+    hits: list[str] = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            label = f"{path}.{key}".lstrip(".")
+            if str(key).lower() in ACCOUNT_INFORMATION_KEYS:
+                hits.append(label)
+            hits.extend(_account_information(item, label))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            hits.extend(_account_information(item, f"{path}[{index}]"))
+    return hits
+
+
+def _catalog_group_source(data: dict[str, Any]) -> tuple[str | None, bool]:
+    """The source a catalogue declares for all its model values, if one is clear.
+
+    The second item is true when the declaration names several sources, which
+    only makes a value ambiguous if that value does not name its own source.
+    """
+    if "source" in data:
+        named = _one_source(data["source"])
+        return named, named is None and _several_sources(data["source"])
+    for key in ("source_url", "url"):
+        if _http_url(data.get(key)):
+            return cast(str, data[key]).strip(), False
+    return None, False
+
+
+def _attribution(
+    record: dict[str, Any],
+    group: str | None,
+    group_ambiguous: bool,
+    *,
+    label: str,
+    url_keys: tuple[str, ...],
+) -> tuple[str | None, str | None]:
+    """The source a record names, or why it names none.
+
+    A record may name its own source as text, which is enough: the article asks
+    for an identifiable source, not a URL or a record in one particular index.
+    A record that names nothing inherits the group declaration, and inherits
+    ambiguity with it.
+    """
+    if "source" in record:
+        named = _one_source(record["source"])
+        if named:
+            return named, None
+        if _several_sources(record["source"]):
+            return None, f"{label} names several sources"
+        return None, f"{label} names an empty source"
+    for key in url_keys:
+        if _http_url(record.get(key)):
+            return cast(str, record[key]).strip(), None
+    if group is not None:
+        return group, None
+    if group_ambiguous:
+        return None, (
+            f"{label} inherits a catalogue that names several sources "
+            "without saying which one applies"
+        )
+    return None, f"{label} names no source and the catalogue declares none"
+
+
+def _catalog_fault(data: object) -> tuple[str, str] | None:
+    """Why a shipped catalogue cannot be certified, as a blocking status and reason.
+
+    HARNESS-1 asks only that the source of each public value be identifiable and
+    that provider account information stay in the installed harness. Schema and
+    data-quality defects belong to the loader (``aegis.ranking.valid``); they
+    stop this check from reading attribution and are reported as ``unresolved``,
+    never as a constitutional violation.
+    """
+    if not isinstance(data, dict):
+        return (
+            "unresolved",
+            "the provider catalogue is not a JSON object, so attribution "
+            "cannot be inspected",
+        )
+    catalog = cast(dict[str, Any], data)
+    account = _account_information(data)
+    if account:
+        return (
+            "fail",
+            "the provider catalogue carries account information that must come "
+            "from the installed harness: " + ", ".join(account[:6]),
+        )
+    models = catalog.get("models")
+    if models is None:
+        models = {}
+    if not isinstance(models, dict):
+        return (
+            "unresolved",
+            "the model records are not a JSON object, so attribution cannot be "
+            "inspected",
+        )
+    group, group_ambiguous = _catalog_group_source(catalog)
+    for name, entry in models.items():
+        if not isinstance(entry, dict):
+            return (
+                "unresolved",
+                f"model {name!r} is not a record, so its attribution cannot be "
+                "inspected",
+            )
+        _, problem = _attribution(
+            entry,
+            group,
+            group_ambiguous,
+            label=f"model {name!r}",
+            url_keys=("source_url", "url"),
+        )
+        if problem:
+            return "fail", problem
+    offers = catalog.get("offers")
+    if offers is not None:
+        if not isinstance(offers, dict):
+            return (
+                "unresolved",
+                "offers is not a JSON object, so attribution cannot be inspected",
+            )
+        offer_group = _one_source(catalog.get("catalog_source"))
+        if offer_group is None and _http_url(catalog.get("catalog_source_url")):
+            offer_group = cast(str, catalog["catalog_source_url"]).strip()
+        for name, offer in offers.items():
+            if not isinstance(offer, dict):
+                return (
+                    "unresolved",
+                    f"offer {name!r} is not a record, so its attribution cannot "
+                    "be inspected",
+                )
+            if not str(offer.get("provider") or "").strip():
+                return "fail", f"offer {name!r} names no provider"
+            _, problem = _attribution(
+                offer,
+                offer_group,
+                False,
+                label=f"offer {name!r}",
+                url_keys=("source_url",),
+            )
+            if problem:
+                return "fail", problem
+    return None
+
+
+def _source_counts(
+    records: dict[str, Any],
+    group: str | None,
+    group_ambiguous: bool,
+    *,
+    url_keys: tuple[str, ...],
+) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for name, record in records.items():
+        if not isinstance(record, dict):
+            continue
+        origin, _ = _attribution(
+            record,
+            group,
+            group_ambiguous,
+            label=f"record {name!r}",
+            url_keys=url_keys,
+        )
+        key = origin or "unattributed"
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def _source_summary(counts: dict[str, int]) -> str:
+    if not counts:
+        return "none"
+    return ", ".join(f"{source} ({count})" for source, count in sorted(counts.items()))
+
+
+def _catalog_evidence(label: str, data: dict[str, Any]) -> str:
+    models = data.get("models")
+    models = models if isinstance(models, dict) else {}
+    offers = data.get("offers")
+    offers = offers if isinstance(offers, dict) else {}
+    group, group_ambiguous = _catalog_group_source(data)
+    offer_group = _one_source(data.get("catalog_source"))
+    if offer_group is None and _http_url(data.get("catalog_source_url")):
+        offer_group = cast(str, data["catalog_source_url"]).strip()
+    return (
+        f"{label}: catalog_source={group or 'none'}; "
+        f"models={len(models)}; "
+        f"model_sources={_source_summary(_source_counts(models, group, group_ambiguous, url_keys=('source_url', 'url')))}; "
+        f"offers={len(offers)}; "
+        f"offer_sources={_source_summary(_source_counts(offers, offer_group, False, url_keys=('source_url',)))}"
+    )
+
+
+def check_harness1(ctx: Context) -> Result:
+    evidence: list[str] = []
+    problem: tuple[str, str] | None = None
+    status = "fail"
+    for relative in MODEL_DATA_CANDIDATES:
+        path = ctx.root / relative
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError) as exc:
+            problem = (
+                "unresolved",
+                f"{relative}: cannot read the provider catalogue: {exc}",
+            )
+            break
+        fault = _catalog_fault(data)
+        if fault:
+            status, reason = fault
+            problem = (status, f"{relative}: {reason}")
+            break
+        evidence.append(_catalog_evidence(relative, cast(dict[str, Any], data)))
+    if problem:
+        return Result(
+            "HARNESS-1", problem[0], problem[1], _command("HARNESS-1"), evidence
+        )
+    ok, tail = _run_tests(
+        [
+            "tests/test_harness.py",
+            "tests/test_quota_harness_sources.py",
+            "tests/test_quota_claude.py",
+            "tests/test_quota_opencode.py",
+            "tests/test_quota_codex.py",
+        ],
+        root=ctx.root,
+    )
+    if not ok:
+        return Result("HARNESS-1", "fail", tail, _command("HARNESS-1"), evidence)
+    reason = (
+        "public provider metadata names its source for every value and the "
+        "adapter tests still report unknown values when the harness omits them"
+        if evidence
+        else "no public provider metadata ships; the adapter tests still report "
+        "unknown values when the harness omits them"
+    )
+    return Result(
+        "HARNESS-1",
+        "pass",
+        reason,
+        _command("HARNESS-1"),
+        [*evidence, f"tests={tail}"],
+    )
+
+
+AUTH_FLOW_PATTERNS = {
+    "authorization endpoint": r"oauth/authorize|/authorize\?",
+    "client secret": r"client_secret|client-secret",
+    "authorization code grant": r"grant_type\s*=\s*[\"']authorization_code",
+    "PKCE": r"code_challenge|code_verifier",
+}
+
+
+def check_harness2(ctx: Context) -> Result:
+    hits = _scan(_python_sources(ctx.root), AUTH_FLOW_PATTERNS, ctx.root)
+    if hits:
+        return Result(
+            "HARNESS-2",
+            "fail",
+            "aegis implements a provider auth flow: " + "; ".join(hits[:6]),
+            _command("HARNESS-2"),
+        )
+    return Result(
+        "HARNESS-2",
+        "pass",
+        "no provider authorization endpoint, client secret or code grant in aegis; "
+        "sign-in is delegated to the harness",
+        _command("HARNESS-2"),
+    )
+
+
+# Independently enumerate the supported versioned runtimes so removing one
+# from the manifest cannot also remove it from this check's population.
+VERSIONED_HARNESSES = {"claude-code", "codex", "cursor", "opencode", "pi"}
+HARNESS_RANGE_PATH = "src/aegis/data/tested-harnesses.toml"
+OFFICIAL_PACKAGES = {
+    "claude-code": "@anthropic-ai/claude-code",
+    "codex": "@openai/codex",
+    "opencode": "@opencode/cli",
+    "pi": "@earendil-works/pi-coding-agent",
+}
+CURSOR_INSTALLER = "https://cursor.com/install"
+
+
+def stable_harness_version(harness: str) -> tuple[str, str]:
+    if harness == "cursor":
+        with urlopen(CURSOR_INSTALLER, timeout=15) as response:
+            installer = response.read().decode()
+        match = re.search(r"https://downloads\.cursor\.com/lab/([^/]+)/", installer)
+        if match is None:
+            raise ValueError("the official Cursor installer names no version")
+        return match[1], CURSOR_INSTALLER
+
+    package = OFFICIAL_PACKAGES.get(harness)
+    if package is None:
+        raise ValueError("no official distribution lookup is configured")
+    source = f"https://registry.npmjs.org/{quote(package, safe='@')}/latest"
+    with urlopen(source, timeout=15) as response:
+        metadata = json.load(response)
+    if not isinstance(metadata, dict) or metadata.get("name") != package:
+        raise ValueError("registry metadata names a different package")
+    version = metadata.get("version")
+    if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ValueError("registry did not return a stable version")
+    return version, source
+
+
+def github_actions_data(repository: str, resource: str) -> bytes:
+    if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) is None:
+        raise ValueError("invalid GitHub repository")
+    result = subprocess.run(
+        ["gh", "api", f"repos/{repository}/actions/{resource}"],
+        capture_output=True,
+        timeout=30,
+    )
+    if result.returncode:
+        raise ValueError(f"GitHub Actions refused {resource}")
+    return result.stdout
+
+
+def _canary_file(archive: zipfile.ZipFile, name: str) -> bytes:
+    members = [member for member in archive.infolist() if member.filename == name]
+    if len(members) != 1 or members[0].file_size > 8 * 1024 * 1024:
+        raise ValueError(f"canary artifact has no usable {name}")
+    return archive.read(members[0])
+
+
+def checked_canary_report(
+    repository: str, revision: str, bound: str, run_id: int
+) -> tuple[dict[str, str], set[str]]:
+    run = json.loads(github_actions_data(repository, f"runs/{run_id}"))
+    if (
+        run.get("head_sha") != revision
+        or run.get("path") != ".github/workflows/canary.yml"
+        or run.get("event") != "workflow_dispatch"
+        or run.get("status") != "completed"
+        or run.get("conclusion") != "success"
+    ):
+        raise ValueError("expected a successful canary workflow on the candidate SHA")
+    report_name = f"canary-report-{bound}"
+    listing = json.loads(github_actions_data(repository, f"runs/{run_id}/artifacts"))
+    matches = [
+        item
+        for item in listing["artifacts"]
+        if item["name"] == report_name and not item["expired"]
+    ]
+    if len(matches) != 1 or matches[0]["size_in_bytes"] > 8 * 1024 * 1024:
+        raise ValueError(f"expected exactly one usable {report_name} artifact")
+    data = github_actions_data(repository, f"artifacts/{matches[0]['id']}/zip")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        versions = _canary_file(archive, "versions.txt").decode().splitlines()
+        if not versions or versions[0] != f"versions: {bound}":
+            raise ValueError("canary report did not run the requested range bound")
+        version_pattern = re.compile(r"^(\S+) .*?v?(\d+\.\d+\.\d+(?:-[\w.]+)?)")
+        observed = {
+            match[1]: match[2]
+            for line in versions[1:]
+            if (match := version_pattern.match(line))
+        }
+        passed: set[str] = set()
+        # The first pass has the complete matrix. The optional second report
+        # only reruns failures. The workflow must itself finish successfully.
+        for junit in ("junit-1.xml", "junit-2.xml"):
+            if junit == "junit-2.xml" and junit not in archive.namelist():
+                continue
+            root = ET.fromstring(_canary_file(archive, junit))
+            for case in root.iter("testcase"):
+                name = case.get("name", "")
+                if not name.startswith(
+                    "test_a_turn_reaches_the_model_and_its_answer_reaches_the_transcript["
+                ):
+                    continue
+                harness = name.removesuffix("]").rsplit("[", 1)[-1]
+                if not any(
+                    child.tag in {"failure", "error", "skipped"} for child in case
+                ):
+                    passed.add(harness)
+        return observed, passed
+
+
+def check_harness4(ctx: Context) -> Result:
+    command = _command("HARNESS-4") + " --compatibility-evidence <file>"
+    if ctx.compatibility_evidence is None:
+        return Result(
+            "HARNESS-4", "unresolved", "release evidence is required", command
+        )
+
+    manifest = git_blob(ctx.root, ctx.revision, HARNESS_RANGE_PATH)
+    if manifest is None:
+        return Result(
+            "HARNESS-4", "fail", "tested harness manifest is missing", command
+        )
+    try:
+        ranges = tomllib.loads(manifest.decode())
+        evidence = json.loads(ctx.compatibility_evidence.read_text())
+    except (OSError, ValueError) as exc:
+        return Result("HARNESS-4", "fail", f"invalid release evidence: {exc}", command)
+
+    def fail(reason: str) -> Result:
+        return Result("HARNESS-4", "fail", reason, command)
+
+    if not isinstance(evidence, dict) or evidence.get("revision") != ctx.revision:
+        return fail("release evidence is for a different candidate revision")
+    reports = evidence.get("canary_runs")
+    if not isinstance(reports, dict):
+        return fail("release evidence has no canary runs")
+    checked = {}
+    for bound in ("min", "max"):
+        run_id = reports.get(bound)
+        if type(run_id) is not int or run_id < 1:
+            return fail(f"{bound}: a GitHub Actions run ID is required")
+        try:
+            checked[bound] = checked_canary_report(
+                ctx.repository, ctx.revision, bound, run_id
+            )
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            ET.ParseError,
+            zipfile.BadZipFile,
+            subprocess.TimeoutExpired,
+        ) as exc:
+            return fail(f"{bound}: invalid canary run evidence: {exc}")
+    for harness in sorted(VERSIONED_HARNESSES | ranges.keys()):
+        bounds = ranges.get(harness)
+        if not isinstance(bounds, dict):
+            return fail(f"{harness}: declared compatibility range is missing")
+        minimum, maximum = bounds.get("min"), bounds.get("max")
+        if not all(isinstance(v, str) and v for v in (minimum, maximum)):
+            return fail(f"{harness}: declared compatibility range is incomplete")
+        try:
+            stable, source = stable_harness_version(harness)
+        except (OSError, ValueError) as exc:
+            return fail(f"{harness}: cannot resolve official stable version: {exc}")
+        if stable != maximum:
+            return fail(
+                f"{harness}: declared maximum differs from the official stable {stable} at {source}"
+            )
+        for bound, version in (("min", minimum), ("max", maximum)):
+            observed, passed = checked[bound]
+            if observed.get(harness) != version or harness not in passed:
+                return fail(
+                    f"{harness}: verified {bound} run did not pass on version {version}"
+                )
+    return Result(
+        "HARNESS-4",
+        "pass",
+        "candidate evidence covers the declared bounds and current stable",
+        command,
+    )
+
+
+SCOPE2_TESTS: tuple[str, ...] = (
+    "tests/test_scope2_cascade.py",
+    "tests/test_scope2_workflow.py",
+    "tests/test_cascade.py",
+)
+# The behavioral evidence has this many cases today; a candidate that deletes
+# one, or skips the module, falls below it even when pytest exits 0.
+SCOPE2_MIN_PASSED = 49
+
+
+def check_scope2(ctx: Context) -> Result:
+    ok, tail = _run_tests(list(SCOPE2_TESTS), SCOPE2_MIN_PASSED, root=ctx.root)
+    if not ok:
+        return Result("SCOPE-2", "fail", tail, _command("SCOPE-2"))
+    reason = (
+        "a quota or rate-limit failure never continues a turn or an automatic "
+        "workflow retry on another quota; a normal start, an explicit model and "
+        "a non-quota failure still work"
+    )
+    return Result("SCOPE-2", "pass", reason, _command("SCOPE-2"), [f"tests={tail}"])
+
+
+CHECKS: dict[str, Callable[[Context], Result]] = {
+    "AUTH-1": check_auth1,
+    "AUTH-2": check_auth2,
+    "VERIFY-2": check_verify2,
+    "HARNESS-1": check_harness1,
+    "HARNESS-2": check_harness2,
+    "HARNESS-4": check_harness4,
+    "SCOPE-1": check_scope1,
+    "SCOPE-2": check_scope2,
+}
+
+
+def run_article(ctx: Context, article_id: str) -> Result:
+    if article_id not in articles.ARTICLE_IDS:
+        raise CheckError(f"{article_id} is not an article")
+    if article_id not in CHECKS:
+        raise CheckError(
+            f"{article_id} has no mechanical command: it is decided by the gate "
+            "or by the reviewer's judgment"
+        )
+    return CHECKS[article_id](ctx)

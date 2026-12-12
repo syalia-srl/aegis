@@ -42,7 +42,12 @@ park: {claude-code: 1200}
 To add an agent to `.aegis.yaml`, map its name under `agents:` to a preset.
 Each one has:
 
-- `harness:` one of claude-code, opencode, codex, cursor or pi. Each aegis release
+- `harness:` one of claude-code, opencode, codex, cursor, pi, web-gemini,
+  web-deepseek, web-qwen or web-chatgpt. The four web adapters are recognized
+  for old sessions but disabled: their providers' terms prohibit automated
+  extraction, so starting or resuming one is refused (web-harnesses). Use
+  `codex`, `opencode`, `claude-code`, `cursor` or `pi`, or a provider's official
+  API. Each aegis release
   is tested with a range of versions of each harness; for OpenCode that is
   OpenCode 2 (`npm install -g @opencode/cli`), and for pi
   `npm install -g @earendil-works/pi-coding-agent` (the older
@@ -53,6 +58,9 @@ Each one has:
   catalog's plain id (an id's own bracketed overrides — effort, context,
   flags — come with it when it is set). `models:` instead names an
   ordered list, a cascade (below);
+- `description:` (optional) explains when another agent or a person should choose
+  this agent. It appears in `agents_list` and the agent picker. It is separate
+  from `priming:`, which instructs the agent itself;
 - `effort:` low, medium, high, xhigh or max; a Cursor model carries the effort
   inside its id, so a change while it runs is accepted only when it is that
   same effort, and any other is refused;
@@ -109,23 +117,34 @@ and whose quota gate is open. When none is, the start is refused or held as
 for a closed gate, with the time the first model is free again. A spawn that
 overrides the model runs that model alone, with no cascade.
 
-When a turn fails because the model ran out of quota, hit a rate limit, timed
-out, was overloaded, or is no longer served, the session falls to the next model below
-it and continues the same turn: the transcript shows a line "cascade: <model>
-failed (<error>); cools until HH:MM. Continuing on <next>.", and the new model
-gets a message from aegis saying what failed. If the switch is refused, the
-line says "could not switch to <next>" and the turn ends with the error; a Stop
-or an interrupt while it switches ends the turn without continuing. An interrupt, a context-too-long or auth
-error, and any error aegis does not recognize end the turn as before. When the
-last model fails, the transcript says "cascade exhausted" and the turn ends with
-the error. A session never climbs back up; the card's model line shows the
-model and its place, such as "opencode/glm-5-free · 2 of 3".
+When a turn fails because the provider is unavailable — a timeout, an
+overload, a 5xx, or a model the provider no longer serves — the session falls
+to the next model below it and continues the same turn: the transcript shows a
+line "cascade: <model> failed (<error>); cools until HH:MM. Continuing on
+<next>.", and the new model gets a message from aegis saying what failed. If
+the switch is refused, the line says "could not switch to <next>" and the turn
+ends with the error; a Stop or an interrupt while it switches ends the turn
+without continuing. An interrupt, a context-too-long or auth error, and any
+error aegis does not recognize end the turn as before. When the last model
+fails, the transcript says "cascade exhausted" and the turn ends with the
+error. A session never climbs back up; the card's model line shows the model
+and its place, such as "opencode/glm-5-free · 2 of 3".
 
-A model that failed cools for its retry-after, or 10 minutes, and new sessions
-skip it. Claude Code's usage limit cools every Claude model at once, since they
-share one account. Cooling is kept in memory by the server: a restart clears it.
-`/model` moves a session within its cascade; a model outside it turns falling
-off for that session, and a handoff from it keeps that model. Codex errors never fall yet.
+A turn that fails because the model ran out of quota or hit a rate limit does
+not continue on another quota: aegis displays quota but does not pool or
+switch it (CONSTITUTION.md, SCOPE-2). The turn ends on the model that failed,
+with a "cascade held" line saying why. If the next model is provably in the
+same quota pool — two `opencode-go/` models, for example, or two Claude
+models — the turn may continue there, because that is still the same quota.
+An OpenCode free model has no pool aegis can name, so its quota is ambiguous
+and a failure stays. A model that failed cools for its retry-after, or 10
+minutes, and new starts skip it; a new start is a new task, not a continuation
+of the failed turn. Claude Code's usage limit cools every Claude
+model at once, since they share one account. Cooling is kept in memory by the
+server: a restart clears it. `/model` and a spawn that names a model are the
+person's explicit choice and may pick any model; a model outside the cascade
+turns falling off for that session, and a handoff from it keeps that model.
+Codex errors never fall yet.
 
 On the Settings page an agent's models are a list in the order they are
 tried, each with its Intelligence Index or "unranked", and buttons to move it up or
@@ -163,14 +182,29 @@ the agent's models, 0 first) and the epoch it stops cooling, or
 answer carries the ranking's date and its source,
 [Artificial Analysis](https://artificialanalysis.ai).
 
-The ranking is rebuilt from Artificial Analysis every night and published on
-the aegis repository's `model-ranking` branch. aegis downloads it when it
-starts and then once a day (an hour later after a failure) into
-`models.json` in its state directory, and reads it while it is newer than
-the ranking packaged with the installed version, so new models are ranked
-without a release. A download that fails, or does not parse as a ranking,
-leaves the last good one in place; an offline server reads the packaged
-ranking. The date under the Models list is the date of whichever it reads.
+The shared catalogue is published on the aegis repository's `model-ranking`
+branch: Artificial Analysis scores refresh daily, while provider offers,
+prices and free status from [models.dev](https://models.dev) refresh hourly.
+Every aegis downloads the snapshot at startup and every 15 minutes, retrying
+at the same interval on failure, into `models.json` in its state directory.
+GitHub's scheduled jobs may start late; the timestamps describe the data's
+age, not a guarantee that the provider still offers it at that price.
+
+Agents can call `models_catalog` without any provider login. It returns public
+advertised offers, not the models this machine has credentials or quota to run.
+Use `provider` to filter a provider ID, `free: true` for zero input and output
+token prices, and `offset`/`limit` (default 50, maximum 200) to paginate using
+`next_offset: null`. Unknown prices give `free: null`; free token pricing does not
+promise unlimited quota. `tool_call: true` says whether the model supports tools.
+`rank` orders unique scored models by Intelligence Index, then Coding Index;
+the same model offered by two providers has the same rank. Unmatched models
+stay unranked. The answer includes `refreshed` for benchmarks and
+`catalog_refreshed: timestamp` for provider offers, plus both source URLs. The existing
+`models_list` and Settings pickers continue to show local harness catalogues
+and their prices, because advertised availability does not grant local access.
+
+A failed or invalid download keeps the last good snapshot. Offline instances
+use their last good download or the ranking packaged with the installed version.
 To read only the packaged ranking, and make no request, set:
 
 ```yaml
@@ -178,6 +212,57 @@ model_ranking: false
 ```
 
 or turn off "model_ranking" under Model ranking in Settings.
+
+## The Models page
+
+Open **Models** from the header (the phone's menu) or the command palette.
+It is a separate page from Settings. Browse provider offers with search,
+provider, price and local-listing filters. Dates distinguish the benchmark,
+provider snapshot and local discovery. Public offers can be selected for comparison. Creating an agent from a
+fixed selection requires every offer to be listed locally and support agent
+tools; connect an absent provider through its harness first. A local
+listing is discovery metadata, not a successful inference check: the provider
+can still require sign-in or reject a request. Authentication errors retain
+the existing stop-and-sign-in behavior, rather than trying paid models.
+Select rows across pages, compare them, and reorder the selection in the agent
+builder. Creating an agent does not launch a session or change the default.
+
+The builder supports a fixed selection or **Follow free providers**. The latter
+requires OpenCode, the Free only filter, and at least one selected provider:
+
+```yaml
+agents:
+  free-helper:
+    harness: opencode
+    models:
+      providers: [opencode, openrouter]
+      free: true
+    effort: high
+    permission: read
+```
+
+The rule uses providers and free status, never the search text. Each new
+session resolves the rule to locally available tool-capable text models with
+explicit zero input/output prices, ordered by Intelligence Index, then Coding
+Index, then model ID. Unranked models come last. Provider order is not priority.
+A public positive price conflicting with a local zero price excludes the offer.
+Models not yet scored can still be eligible. Unknown prices are not free.
+
+The concrete cascade and rule are kept with the session across restarts.
+New offers join future sessions, without reshuffling a running conversation.
+Before a turn, process start or model change, local metadata must be younger
+than 60 seconds. An unsuccessful refresh does not extend that age. An offer
+that became paid or unavailable is skipped in the existing cascade, or the
+turn stops if none remains. Manual overrides must still satisfy the rule;
+there is no automatic paid fallback. Provider billing can change after any
+metadata check, so this is not a guarantee about a provider's billing system.
+
+`models_preview` resolves a fixed selection or provider rule without saving
+or starting anything and reports exclusions. The Models builder shows the
+same review before saving. Saving is person-only, uses the existing
+configuration writer and refuses stale edits. Choose an existing agent in
+Models to edit its selection; its other fields are preserved. Settings links
+a dynamic selection back to Models and retains the rule when saving.
 
 ## Claude Code tools aegis replaces
 
@@ -294,8 +379,9 @@ either launch line is reached (`projected: 90` at 90%), and stopped at
 `stop`, which is on the percent used. A stop cuts the running turns it covers,
 and continues them once a fresh reading finds the guard open: a stale reading
 or none keeps them cut. A stop never cuts a turn a person started, and a
-person's message to a cut session runs. A pool aegis has never read sets no
-line, and a reading older than 15 minutes closes the guard and never stops it.
+person's message to a cut session runs. A pool whose harness has not reported
+a reading sets no line, and a reading older than 15 minutes closes the guard
+and never stops it.
 A `quota:` with `on_closed:` or `advice:` and no pool is an error.
 
 Beside the pools sit `on_closed:` and, for an agent, `advice`:
@@ -443,7 +529,10 @@ started a session yet.
 `queues:` maps a queue's name to `agent:` (the agent its workers start from)
 and `priority:` (its share of the workers, a whole number from 0 up; 1 when
 left out). A queue with no agent, or a priority that is not such a number, is
-reported and takes no tasks. `quiet:` is true unless set to false: a worker
+reported and takes no tasks. `description:` optionally explains which tasks belong on the queue; agents read
+it with `queues_list`. Settings edits descriptions for both agents and queues,
+and `hosts:` can override them per server. Empty descriptions are omitted.
+`quiet:` is true unless set to false: a worker
 then has no tab, only a dimmed card in the Fleet, unless it fails.
 
 `max_workers:` is how many queue workers run at once on the server, every
@@ -471,6 +560,11 @@ A recap is one quiet line in the transcript, the latest like the older ones,
 with the model and its cost in its tooltip. It says what the session needs from
 you only while the session waits on you. The sparkle in the transcript's
 navigation pill asks for a fresh one.
+
+The same agent writes the recap above an expanded workflow card. That one is
+paid for only while a card intersects a visible tab, once per run at a time,
+and its last successful text is kept per run across restarts. Without `recap:`
+neither a session's recap nor a run's is written.
 
 ## Side notes
 
@@ -572,6 +666,7 @@ notices:
   queues:   true
   held:     true
   guard:    true
+  silence:  {min: 15}
   status:   {lines: 5}
 ```
 
@@ -580,7 +675,7 @@ agent is warned. `monitors.stall_min` is the minutes a monitor's progress may
 sit still (and at least three intervals), `monitors.broken_checks` how many intervals a
 check may fail to run, and `monitors.overdue_min` how far past its ETA a monitor may
 run, before its owner is warned; with `wake: true` the warning wakes an idle
-owner. `feeds` warns a busy agent that a feed's items wait for its turn's end, and an idle one, with `wake: true`, that a feed paused after three failed reads. `held` warns a busy agent of each message held for its turn's end. `guard` tells an agent its quota guard is closed ([Guard an agent or a queue](#guard-an-agent-or-a-queue)). `status.lines` caps the status block. Minutes may be fractions.
+owner. `feeds` warns a busy agent that a feed's items wait for its turn's end, and an idle one, with `wake: true`, that a feed paused after three failed reads. `held` warns a busy agent of each message held for its turn's end. `guard` tells an agent its quota guard is closed ([Guard an agent or a queue](#guard-an-agent-or-a-queue)). `silence.min` is the minutes a running turn may go without writing anything the person can read; at the next tool call it is told to say where it is in four sentences and carry on, once per window. A session that writes to nobody, such as a queue worker or a workflow node, is never told. `status.lines` caps the status block. Minutes may be fractions.
 `false` in place of a source turns it off; `status: false` drops the status
 block and keeps the warnings. A name no installed source declares is ignored,
 and `aegis doctor` warns about it.
@@ -968,10 +1063,12 @@ setup).
 ## The theme
 
 The theme is not in the file: each browser keeps its own. The Settings page
-starts with a row for this browser, where the Theme chip picks one of ten:
-Ink, Logbook, Electric, Phosphor, Blueprint, Amphora, Riso, Solari, Aizome and
-Poster. The whole page changes at once, the colours of code in the transcript
-and the pages agents send included.
+starts with a row for this browser, where the Theme chip picks one of eleven:
+Ink, Logbook, Electric, Phosphor, Blueprint, Amphora, Riso, Solari, Aizome,
+Poster and Cobalt. Cobalt is a neutral graphite dark theme with blue accents
+and higher-contrast thinking text; pick it in the same Theme chip. The whole
+page changes at once, the colours of code in the transcript and the pages
+agents send included.
 
 ## Check it
 

@@ -34,7 +34,20 @@
   };
 
   function applyTheme(vars) {
-    for (const [k, v] of Object.entries(vars || {})) document.documentElement.style.setProperty(k, v);
+    // important: author :root { --ink: … } must not clobber the host theme.
+    const root = document.documentElement;
+    for (const [k, v] of Object.entries(vars || {})) root.style.setProperty(k, v, "important");
+    const bg = String(vars?.["--bg"] || "").trim();
+    const m = bg.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (m) {
+      let hex = m[1];
+      if (hex.length === 3) hex = [...hex].map((c) => c + c).join("");
+      const r = parseInt(hex.slice(0, 2), 16);
+      const g = parseInt(hex.slice(2, 4), 16);
+      const b = parseInt(hex.slice(4, 6), 16);
+      const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      root.style.setProperty("color-scheme", lum < 0.45 ? "dark" : "light", "important");
+    }
   }
   function setStatus(s) {
     status = s;
@@ -80,6 +93,7 @@
       d.fn?.(d.state);
     } else if (m.id !== undefined && m.result && m.result.artifact !== undefined) {
       setStatus(m.result.status === "probe" ? "live" : m.result.status);
+      document.documentElement.toggleAttribute("data-canvas", Boolean(m.result.canvas));
       fire(m.result.state ?? {}, m.result.theme || {});
     } else if (m.id !== undefined && m.error) {
       console.warn(`aegis: ${m.error.code || ""} ${m.error.message || ""}`.trim());
