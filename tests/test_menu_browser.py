@@ -862,7 +862,18 @@ def test_j_selects_the_reply_row_and_tab_walks_only_its_chips(
 
 def _reply_chip_screenshot(page, name):
     if directory := os.environ.get("AEGIS_REPLY_CHIP_SCREENSHOTS"):
-        page.screenshot(path=Path(directory) / f"{name}.png")
+        pills = page.locator("#replies-pills").bounding_box()
+        menu = page.locator(".cmenu").bounding_box()
+        width = page.viewport_size["width"]
+        height = page.viewport_size["height"]
+        x = max(0, min(pills["x"], menu["x"]) - 8)
+        y = max(0, min(pills["y"], menu["y"]) - 8)
+        right = min(width, menu["x"] + menu["width"] + 8)
+        bottom = min(height, menu["y"] + menu["height"] + 8)
+        page.screenshot(
+            path=Path(directory) / f"{name}.png",
+            clip={"x": x, "y": y, "width": right - x, "height": bottom - y},
+        )
 
 
 def test_a_reply_chip_long_press_opens_actions_and_a_tap_sends(
