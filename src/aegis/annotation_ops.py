@@ -10,16 +10,19 @@ from __future__ import annotations
 
 import base64
 import mimetypes
+import os
+import stat
 import time
+from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, cast
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
 from . import attachments, files, pdfjs
-from .fs_paths import resolve
+from .fs_paths import Place, resolve
 from .ops import Caller, OpError
 
 if TYPE_CHECKING:
@@ -70,6 +73,98 @@ def _clip(box: dict[str, float], region: Region) -> Clip:
         "width": float(max(1.0, region.width * box["width"])),
         "height": float(max(1.0, region.height * box["height"])),
     }
+
+
+HTML_HOST = "annotation.invalid"
+HTML_ORIGIN = f"https://{HTML_HOST}"
+HTML_CSP = (
+    "sandbox allow-same-origin; default-src 'none'; base-uri 'none'; "
+    "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+    "font-src 'self' data:; media-src 'self' data:"
+)
+HTML_RESOURCES = {
+    "stylesheet": "text/css",
+    "image": "image/",
+    "font": "font/",
+    "media": ("audio/", "video/"),
+}
+# Routing handles HTTP requests. Disable speculative DNS and send any network
+# traffic outside routing to a proxy whose name Chromium cannot resolve.
+HTML_BROWSER_ARGS = (
+    "--disable-dns-prefetch",
+    "--host-resolver-rules=MAP * ~NOTFOUND",
+    "--proxy-server=http://annotation-proxy.invalid:9",
+    "--proxy-bypass-list=<-loopback>",
+)
+
+
+def _read_html_file(root: Path, path: Path) -> bytes:
+    """Open the already resolved path without following replacement symlinks."""
+    dirs = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parts = path.relative_to(root).parts
+    with ExitStack() as stack:
+        parent = os.open(root, dirs)
+        stack.callback(os.close, parent)
+        for part in parts[:-1]:
+            parent = os.open(part, dirs, dir_fd=parent)
+            stack.callback(os.close, parent)
+        fd = os.open(
+            parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent
+        )
+        with os.fdopen(fd, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise OSError("HTML rendering requires a regular file")
+            return stream.read()
+
+
+async def _load_html(page: Page, place: Place, rel: str) -> None:
+    root = place.root.resolve()
+    document = quote(Path(rel).as_posix(), safe="/")
+    document_url = f"{HTML_ORIGIN}/{document}"
+    body = _read_html_file(root, resolve(root, place.guard, rel))
+    document_served = False
+
+    async def serve(route: Route) -> None:
+        nonlocal document_served
+        request = route.request
+        url = urlsplit(request.url)
+        if url.scheme != "https" or url.netloc != HTML_HOST or request.method != "GET":
+            await route.abort()
+            return
+        if request.resource_type == "document":
+            if document_served or request.url != document_url:
+                await route.abort()
+                return
+            document_served = True
+            await route.fulfill(
+                content_type="text/html; charset=utf-8",
+                headers={"Content-Security-Policy": HTML_CSP},
+                body=body.decode("utf-8", errors="replace"),
+            )
+            return
+
+        allowed_mime = HTML_RESOURCES.get(request.resource_type)
+        if allowed_mime is None:
+            await route.abort()
+            return
+        try:
+            asset = resolve(root, place.guard, unquote(url.path.removeprefix("/")))
+            mime = mimetypes.guess_type(asset.name)[0]
+            if mime is None or not mime.startswith(allowed_mime):
+                await route.abort()
+                return
+            data = _read_html_file(root, asset)
+        except (OpError, OSError, ValueError, RuntimeError):
+            await route.abort()
+            return
+        await route.fulfill(
+            content_type=mime,
+            headers={"X-Content-Type-Options": "nosniff"},
+            body=data,
+        )
+
+    await page.context.route("**/*", serve)
+    await page.goto(document_url, wait_until="load")
 
 
 async def _render_pdf(page: Page, path: Path, p: AnnotationView, dest: Path) -> None:
@@ -145,8 +240,7 @@ def register_annotation_ops(app: App) -> None:
         box.mkdir(parents=True, exist_ok=True)
         return box
 
-    def file_of(caller: Caller, rel: str) -> tuple[Path, str]:
-        place = app.place_of(caller)
+    def file_of(place: Place, rel: str) -> tuple[Path, str]:
         path = resolve(place.root, place.guard, rel)
         if not path.is_file():
             raise OpError("not_found", f"{rel} is not a file")
@@ -158,7 +252,9 @@ def register_annotation_ops(app: App) -> None:
             )
         return path, preview
 
-    async def render(path: Path, preview: str, p: AnnotationView, dest: Path) -> None:
+    async def render(
+        place: Place, path: Path, preview: str, p: AnnotationView, dest: Path
+    ) -> None:
         try:
             from playwright.async_api import async_playwright
         except ImportError as e:
@@ -169,10 +265,16 @@ def register_annotation_ops(app: App) -> None:
             ) from e
 
         async with async_playwright() as pw:
-            browser = await pw.chromium.launch()
+            static_html = preview == "html"
+            browser = await pw.chromium.launch(
+                args=HTML_BROWSER_ARGS if static_html else None
+            )
             try:
                 page = await browser.new_page(
                     viewport={"width": VIEW_W, "height": VIEW_H},
+                    java_script_enabled=not static_html,
+                    offline=static_html,
+                    service_workers="block" if static_html else "allow",
                 )
                 if preview == "image":
                     mime = mimetypes.guess_type(path.name)[0] or "image/png"
@@ -200,8 +302,7 @@ def register_annotation_ops(app: App) -> None:
                     await page.screenshot(path=str(dest), clip=clip)
                     return
                 if preview == "html":
-                    html = path.read_text(encoding="utf-8", errors="replace")
-                    await page.set_content(html, wait_until="domcontentloaded")
+                    await _load_html(page, place, p.path)
                     if p.css:
                         loc = page.locator(p.css).first
                         try:
@@ -240,7 +341,8 @@ def register_annotation_ops(app: App) -> None:
         """Save a PNG of an annotated place at a fixed size, independent of
         the person's pane. Pass the file and its region, PDF page, or HTML
         css from the annotation JSON; read the returned path to see it."""
-        path, preview = file_of(caller, p.path)
+        place = app.place_of(caller)
+        path, preview = file_of(place, p.path)
         if p.css and preview != "html":
             raise OpError("bad_params", "css applies only to HTML files")
         if p.page is not None and preview != "pdf":
@@ -252,7 +354,7 @@ def register_annotation_ops(app: App) -> None:
         stamp = time.strftime("%Y%m%d-%H%M%S")
         dest = out_dir(caller) / f"{stamp}-{uuid4().hex}-{path.stem}.png"
         try:
-            await render(path, preview, p, dest)
+            await render(place, path, preview, p, dest)
         except OpError:
             raise
         except Exception as e:
