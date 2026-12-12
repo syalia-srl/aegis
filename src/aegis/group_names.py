@@ -151,8 +151,12 @@ class GroupNames:
                 self.app.roots.state_root / "oneshot",
                 TIMEOUT_S,
                 oneshot.message(
-                    SYSTEM, prompt([_member(s) for s in members]), cfg["harness"]
+                    SYSTEM,
+                    prompt([_member(s) for s in members]),
+                    cfg["harness"],
+                    GroupNameOut,
                 ),
+                GroupNameOut,
             )
         except (oneshot.OneshotError, PermissionError) as e:
             log.warning("aegis: naming group %s: %s", key, e)

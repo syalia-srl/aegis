@@ -63,7 +63,8 @@ class Recaps:
                 ),
                 self.app.roots.state_root / "oneshot",
                 recap.TIMEOUT_S,
-                oneshot.message(recap.SYSTEM, prompt, cfg["harness"]),
+                oneshot.message(recap.SYSTEM, prompt, cfg["harness"], recap.RecapOut),
+                recap.RecapOut,
             )
         except (oneshot.OneshotError, PermissionError) as e:
             return {"status": "failed", "why": str(e)}
