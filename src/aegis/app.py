@@ -72,6 +72,7 @@ from .agent_ops import (
     spawn_tail,
 )
 from .gc_ops import register_gc_ops
+from .annotation_ops import register_annotation_ops
 from .artifact_ops import register_artifact_ops
 from .config_suggest import register_config_suggest
 from .secret_ops import register_secret_ops
@@ -805,6 +806,7 @@ class App:
         self.setup_records = setup.register_setup(self)
         register_artifact_ops(self)
         register_gc_ops(self)
+        register_annotation_ops(self)
         self.secrets = self.sessions.secrets = register_secret_ops(self)
         register_layout_ops(self)
         self.file_writes = asyncio.Lock()
