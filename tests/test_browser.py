@@ -10,7 +10,7 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -60,6 +60,7 @@ class Server:
         self.root, self.claude, self.port = root, claude, _free_port()
         self.opencode = opencode
         self.historical = historical
+        self.module = "aegis"
         self.releases = root / "pypi.json"
         self.env: dict[str, str] = {}
         self.args: list[str] = []
@@ -86,7 +87,11 @@ class Server:
         self.proc = subprocess.Popen(
             [
                 sys.executable,
-                *(["-c", HISTORICAL_ARTIFACTS] if self.historical else ["-m", "aegis"]),
+                *(
+                    ["-c", HISTORICAL_ARTIFACTS]
+                    if self.historical
+                    else ["-m", self.module]
+                ),
                 "serve",
                 "--root",
                 str(self.root),
@@ -235,60 +240,14 @@ def btw_server(tmp_path: Path, fake_claude: str, fake_opencode: str):
     s.stop()
 
 
-def seed_quota() -> None:
-    """A Claude reading fresh enough that the server adopts it without asking,
-    and an OpenCode Go reading 14 minutes old behind a live 429 backoff. The
-    paths are conftest's temp ones, inherited by `aegis serve`."""
-    now = time.time()
-
-    def at(s):
-        return datetime.fromtimestamp(now + s, timezone.utc).isoformat()
-
-    cache = Path(os.environ["AEGIS_QUOTA_CACHE"])
-    cache.mkdir(parents=True, exist_ok=True)
-    Path(os.environ["CLAUDE_CREDS"]).write_text(
-        json.dumps({"claudeAiOauth": {"accessToken": "test-token"}})
-    )
-    Path(os.environ["OPENCODE_AUTH"]).write_text(
-        json.dumps({"opencode-go": {"key": "test-key"}})
-    )
-    window = lambda kind, pct, s: {  # noqa: E731
-        "kind": kind,
-        "percent": pct,
-        "severity": "normal",
-        "resets_at": at(s),
-        "is_active": True,
-    }
-    (cache / "claude.json").write_text(
-        json.dumps(
-            {
-                "fetched_wall": now,
-                "backoff_until_wall": 0.0,
-                "windows": [
-                    window("session", 71.0, 3 * 3600 + 6 * 60),
-                    window("weekly_all", 47.0, 2 * 86400),
-                ],
-            }
-        )
-    )
-    (cache / "opencode-go.json").write_text(
-        json.dumps(
-            {
-                "fetched_wall": now - 840,
-                "backoff_until_wall": now + 240,
-                "windows": [window("rolling", 64.0, 3480)],
-            }
-        )
-    )
-
-
 @pytest.fixture
 def quota_server(tmp_path: Path, fake_claude: str):
     (tmp_path / ".aegis.yaml").write_text(
         "default_agent: opus\nagents:\n  opus: {harness: claude-code, model: opus, effort: high, permission: full}\n"
     )
-    seed_quota()
-    s = Server(tmp_path, fake_claude).start()
+    s = Server(tmp_path, fake_claude)
+    s.module = "tests.quota_browser_server"
+    s.start()
     yield s
     s.stop()
 
@@ -1991,8 +1950,9 @@ ROUTER = "  router: {provider: opencode, model: openrouter/fake-qwen, effort: hi
 @pytest.fixture
 def harness_quota_server(tmp_path: Path, fake_claude: str, fake_opencode: str):
     (tmp_path / ".aegis.yaml").write_text(CONFIG + ROUTER)
-    seed_quota()
-    s = Server(tmp_path, fake_claude, fake_opencode).start()
+    s = Server(tmp_path, fake_claude, fake_opencode)
+    s.module = "tests.quota_browser_server"
+    s.start()
     yield s
     s.stop()
 
