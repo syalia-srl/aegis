@@ -18,11 +18,11 @@ def small() -> Ranking:
             "source": "Artificial Analysis",
             "refreshed": "2026-10-18",
             "models": {
-                "a": {"aa": "a", "coding": 41.2, "intelligence": 54.0},
-                "b": {"aa": "b", "coding": 38.9, "intelligence": 50.1},
-                "c": {"aa": "c", "coding": 45.0, "intelligence": 50.1},
-                "d": {"aa": "d", "coding": None, "intelligence": 60.0},
-                "e": {"aa": "e", "coding": 70.0, "intelligence": None},
+                "a": {"coding": 41.2, "intelligence": 54.0},
+                "b": {"coding": 38.9, "intelligence": 50.1},
+                "c": {"coding": 45.0, "intelligence": 50.1},
+                "d": {"coding": None, "intelligence": 60.0},
+                "e": {"coding": 70.0, "intelligence": None},
             },
         }
     )
@@ -32,7 +32,7 @@ def test_order_puts_higher_intelligence_first_and_unranked_last():
     r = small()
     assert r.order(["x", "e", "b", "y", "a", "d"]) == ["d", "a", "b", "x", "e", "y"]
     assert r.score("a") == Score(
-        "a",
+        None,
         41.2,
         54.0,
         None,
@@ -40,7 +40,6 @@ def test_order_puts_higher_intelligence_first_and_unranked_last():
         {
             "coding": "Artificial Analysis",
             "intelligence": "Artificial Analysis",
-            "aa": "Artificial Analysis",
         },
     )
     assert r.score("x") is None
@@ -97,11 +96,11 @@ def priced() -> Ranking:
             "source": "Artificial Analysis",
             "refreshed": "2026-10-18",
             "models": {
-                "opus": {"aa": "o", "coding": 72.0, "intelligence": 75.3,
+                "opus": {"coding": 72.0, "intelligence": 75.3,
                          "price_in": 15.0, "price_out": 75.0},
-                "sonnet": {"aa": "s", "coding": 64.1, "intelligence": 68.0,
+                "sonnet": {"coding": 64.1, "intelligence": 68.0,
                            "price_in": 3.0, "price_out": 15.0},
-                "go/free": {"aa": "k", "coding": 41.2, "intelligence": 54.0,
+                "go/free": {"coding": 41.2, "intelligence": 54.0,
                             "price_in": 0.6, "price_out": 2.5},
             },
         }
@@ -258,7 +257,7 @@ def test_catalog_only_refresh_preserves_benchmark_date_and_maps_new_providers(
                     "old/model": {
                         "aa": "model",
                         "intelligence": 50.0,
-                        **({} if alias_sourced else {"sources": {"aa": None}}),
+                        "sources": {"aa": "Synthetic mapping"} if alias_sourced else {},
                     },
                 },
             }
@@ -475,4 +474,97 @@ def test_override_preserves_value_and_record_sources(monkeypatch, tmp_path):
         )
         assert local.sources == {"intelligence": "Benchmark publisher"}
     finally:
+        rk.ranking.cache_clear()
+
+
+def test_packaged_associations_and_numbers_keep_their_own_sources():
+    package = Path(rk.__file__).parent / "data/models.json"
+    records = json.loads(package.read_text())["models"]
+    try:
+        rk.use(None)
+        loaded = rk.ranking()
+        models = rk.annotate([bare(key) for key in records])
+        assert loaded.score("default").aa == "claude-opus-5-5"
+        assert loaded.score("default").sources["aa"] == "Aegis model catalogue mapping"
+        for model in models:
+            record = records[model.value]
+            assert loaded.score(model.value).aa == record["aa"]
+            assert loaded.score(model.value).sources["aa"] == record["sources"]["aa"]
+            for field in ("coding", "intelligence", "price_in", "price_out"):
+                assert getattr(model, field) == record[field]
+                if record[field] is not None:
+                    assert model.sources[field] == "Artificial Analysis"
+    finally:
+        rk.ranking.cache_clear()
+
+
+def test_legacy_feed_keeps_canonical_values_and_uses_packaged_aliases(
+    tmp_path, monkeypatch
+):
+    legacy = {
+        "refreshed": "2999-01-01",
+        "source": "Artificial Analysis",
+        "url": rk.AA_URL,
+        "catalog_source_url": rk.MODELS_DEV_URL,
+        "models": {
+            "default": {"aa": "claude-opus-5-5", "intelligence": 99, "price_in": 42},
+            "other-model": {"aa": "canonical", "intelligence": 90},
+            "opus": {"aa": "a-new-slug", "intelligence": 89},
+            "canonical": {"aa": "canonical", "intelligence": 88},
+        },
+        "offers": {
+            "provider/free": {
+                "provider": "provider",
+                "aa": "canonical",
+                "price_in": 0,
+                "price_out": 0,
+                "free": True,
+                "tool_call": False,
+                "canonical": "",
+                "source_url": "https://provider.invalid/docs",
+            },
+            "provider/unknown": {
+                "provider": "provider",
+                "free": False,
+                "tool_call": True,
+                "source_url": "https://provider.invalid/docs",
+            },
+        },
+    }
+    feed = tmp_path / "feed.json"
+    state = tmp_path / "state.json"
+    feed.write_text(json.dumps(legacy))
+    try:
+        rk.use(None)
+        packaged = rk.ranking().score("default")
+        assert rk.download(state, feed.as_uri())
+        rk.use(state)
+        loaded = rk.ranking()
+        assert loaded.score("default") == packaged
+        assert (
+            loaded.refreshed == ""
+        )  # The snapshot date would imply that fallback scores are fresh.
+        assert loaded.score("other-model") is None
+        assert loaded.score("opus") is None
+        assert loaded.score("canonical").intelligence == 88
+        assert loaded.score("canonical").aa is None
+        offer = loaded.offers["provider/free"]
+        assert offer["price_in"] == offer["price_out"] == 0
+        assert offer["sources"]["price_in"] == rk.MODELS_DEV_URL
+        assert offer["free"] is True and offer["sources"]["free"] == rk.FREE_SOURCE
+        assert {"aa", "tool_call", "canonical"}.isdisjoint(offer["sources"])
+        assert "provider/free" not in loaded.catalogue_benchmarks()
+        assert loaded.offers["provider/unknown"]["free"] is None
+        assert loaded.offers["provider/unknown"]["tool_call"] is True
+        assert loaded.offers["provider/unknown"]["source_url"] == rk.MODELS_DEV_URL
+
+        monkeypatch.setenv("AEGIS_MODELS_FILE", str(feed))
+        rk.use(None)
+        override = rk.ranking()
+        assert override.score("default") is None
+        assert override.score("other-model") is None
+        assert override.score("canonical").intelligence == 88
+        assert override.offers["provider/free"]["sources"] == offer["sources"]
+    finally:
+        rk.use(None)
         rk.ranking.cache_clear()

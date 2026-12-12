@@ -362,8 +362,41 @@ def record(event, args):
         reads.add(str(Path(args[0]).resolve()))
 
 sys.addaudithook(record)
-ranking.ranking()
-print(json.dumps(sorted(reads)))
+loaded = ranking.ranking()
+observed = sorted(reads)
+associations = 0
+
+def named(value):
+    if isinstance(value, list) and len(value) == 1:
+        return named(value[0])
+    return value.strip() if isinstance(value, str) else None
+
+for path in observed:
+    data = json.loads(Path(path).read_text())
+    records = {key: record for key, record in data.get("models", {}).items() if record.get("aa")}
+    models = [ranking.Model(key, key, key, "", ()) for key in records]
+    for model in ranking.annotate(models):
+        key = model.value
+        entry = records[key]
+        declared = entry.get("sources", {})
+        score = loaded.score(key)
+        alias = named(declared.get("aa"))
+        if score is None or score.aa != entry["aa"] or score.sources.get("aa") != alias or not alias:
+            raise RuntimeError(f"packaged model {key!r} did not retain its declared aa association")
+        for field in ("coding", "intelligence", "price_in", "price_out"):
+            source = (
+                named(declared[field]) if field in declared
+                else named(entry.get("source") or entry.get("source_url") or entry.get("url")
+                           or data.get("source") or data.get("source_url") or data.get("url"))
+            )
+            if getattr(model, field) != entry.get(field) or (
+                entry.get(field) is not None and model.sources.get(field) != source
+            ):
+                raise RuntimeError(f"packaged model {key!r} lost its {field} value or source")
+        if (model.intelligence is None) != (model.rank is None):
+            raise RuntimeError(f"packaged model {key!r} lost its score or rank")
+        associations += 1
+print(json.dumps({"reads": observed, "associations": associations}))
 """
 
 
@@ -588,6 +621,45 @@ def check_associations(path):
             violation(f"{operation}: agreeing aliases did not share the benchmark rank")
     del os.environ["AEGIS_MODELS_FILE"]
 
+def check_legacy_declarations(path):
+    path.write_text(json.dumps({
+        "source": "Artificial Analysis",
+        "catalog_source_url": "https://models.dev/api.json",
+        "models": {
+            "unverified": {"aa": "canonical", "intelligence": 99},
+            "canonical": {"aa": "canonical", "intelligence": 85},
+        },
+        "offers": {
+            "provider/victim": {
+                "provider": "provider", "aa": "canonical", "free": True,
+                "price_in": 0, "price_out": 0, "tool_call": False,
+                "source_url": "https://provider.invalid/docs",
+            },
+            "canonical": {"provider": "provider", "free": None},
+        },
+    }))
+    os.environ["AEGIS_MODELS_FILE"] = str(path)
+    ranking.ranking.cache_clear()
+    rows = {row["value"]: row for row in observe(path, catalogue)["models"]}
+    item = rows["provider/victim"]
+    if (
+        item["intelligence"] is not None or item["rank"] is not None
+        or {"aa", "tool_call", "intelligence"} & item["sources"].keys()
+        or item.get("aa") is not None or item.get("tool_call") is not None
+        or model("unverified")["intelligence"] is not None
+    ):
+        violation("legacy catalogue inherited unsupported alias, benchmark or tool metadata")
+    if (
+        rows["canonical"]["intelligence"] != 85
+        or rows["canonical"]["sources"].get("intelligence") != "Artificial Analysis"
+        or item["price_in"] != 0
+        or item["free"] is not True
+        or item["sources"].get("price_in") != "https://models.dev/api.json"
+        or item["sources"].get("free") != "Aegis (derived from models.dev list prices)"
+    ):
+        violation("legacy catalogue lost canonical benchmarks or sourced offer metadata")
+    del os.environ["AEGIS_MODELS_FILE"]
+
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory).resolve()
     feed = root / "feed.json"
@@ -626,9 +698,10 @@ with tempfile.TemporaryDirectory() as directory:
     ) or local["sources"] != expectations(("coding", "intelligence")):
         violation("external metadata replaced the installed harness price")
     check_associations(root / "associations.json")
+    check_legacy_declarations(root / "legacy-declarations.json")
 print("observed persisted cache, file override and offline retrieval; "
       "checked 4 model and 10 offer fields, sourced siblings, unknowns and harness precedence; "
-      "checked canonical, declared and ambiguous score associations through catalogue and browse")
+      "checked score associations and historical catalogue declarations through public consumers")
 """
 
 
@@ -706,7 +779,7 @@ def _catalogue_paths(ctx: Context) -> dict[Path, set[Path]]:
     return packages
 
 
-def _check_ranking_reads(package: Path, paths: set[Path]) -> None:
+def _check_ranking_reads(package: Path, paths: set[Path]) -> str:
     result = subprocess.run(
         [sys.executable, "-I", "-B", "-c", _RANKING_READS, str(package)],
         cwd=package.parent,
@@ -718,13 +791,16 @@ def _check_ranking_reads(package: Path, paths: set[Path]) -> None:
     if result.returncode:
         summary = result.stderr.strip().splitlines()[-1:] or ["no output"]
         raise CheckError(f"ranking catalogue probe failed: {summary[0]}")
-    observed = json.loads(result.stdout)
+    probe = json.loads(result.stdout)
+    observed = probe["reads"]
     expected = sorted(str(path) for path in paths)
     if observed != expected:
         raise CheckError(
             "ranking catalogue reads do not match the declared resources: "
             f"expected {expected}, observed {observed}"
         )
+
+    return f"observed packaged catalogue through ranking and annotate; checked {probe['associations']} model associations"
 
 
 # An external value may be public only when it names where it came from. These
@@ -842,6 +918,10 @@ def _value_attribution_problem(
     record: dict, problem: str | None, label: str
 ) -> str | None:
     sources = record.get("sources")
+    if record.get("aa") and (
+        not isinstance(sources, dict) or not _one_source(sources.get("aa"))
+    ):
+        return f"{label} value 'aa' needs an explicit association source"
     if not isinstance(sources, dict):
         return problem
     for key, value in record.items():
@@ -954,8 +1034,17 @@ def _source_counts(
             label=f"record {name!r}",
             url_keys=url_keys,
         )
-        key = origin or "unattributed"
-        counts[key] = counts.get(key, 0) + 1
+        declared = record.get("sources")
+        declared = declared if isinstance(declared, dict) else {}
+        sources = {
+            (_one_source(declared[key]) if key in declared else origin)
+            or "unattributed"
+            for key, value in record.items()
+            if value is not None
+            and key not in {"source", "sources", "source_url", "url"}
+        }
+        for source in sources:
+            counts[source] = counts.get(source, 0) + 1
     return counts
 
 
@@ -1026,7 +1115,7 @@ def check_harness1(ctx: Context) -> Result:
                 _catalog_evidence(str(relative), cast(dict[str, Any], data))
             )
         for package, declared in packages.items():
-            _check_ranking_reads(package, declared)
+            evidence.append(_check_ranking_reads(package, declared))
             status, details = _check_ranking_attribution(package)
             if status == "fail":
                 return Result("HARNESS-1", status, details, command, evidence)

@@ -195,7 +195,10 @@ field is unknown when the snapshot supplies no identifiable source for it.
 Installed harness prices take precedence over catalogue prices. Offer scores
 follow the model ID or a sourced association. When an offer joins a benchmark
 through an alias, `sources.aa` names the offer association source and
-`sources.benchmark_alias` names the benchmark-side alias source.
+`sources.benchmark_alias` names the benchmark-side alias source. An alias requires its own source declaration.
+Older downloads can use a packaged benchmark when the model ID and alias
+both agree. An older offer shows unknown tool support when its false flag
+could have come from missing metadata.
 
 Agents can call `models_catalog` without any provider login. It returns public
 advertised offers, not the models this machine has credentials or quota to run.

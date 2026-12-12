@@ -71,6 +71,16 @@ def repo(path: Path) -> Path:
 @pytest.mark.parametrize(
     ("case", "status", "reason"),
     [
+        (
+            "packaged snapshot",
+            "pass",
+            "observed packaged catalogue through ranking and annotate",
+        ),
+        (
+            "restore packaged global aa",
+            "fail",
+            "model 'default' value 'aa' needs an explicit association source",
+        ),
         ("permitted", "pass", "data/models.json"),
         (
             "canonical violation",
@@ -180,6 +190,11 @@ def test_harness1_catalogue_coverage(
             else public
         )
         (package / "data" / catalogue).write_text(json.dumps(data))
+    if case in {"packaged snapshot", "restore packaged global aa"}:
+        data = json.loads((ROOT / "src/aegis/data/models.json").read_text())
+        if case == "restore packaged global aa":
+            del data["models"]["default"]["sources"]["aa"]
+        (package / "data" / catalogue).write_text(json.dumps(data))
     if case.endswith("decoy"):
         decoy = public if case == "permitted decoy" else private
         (package / "data/models.json").write_text(json.dumps(decoy))
@@ -276,7 +291,12 @@ def test_harness1_catalogue_coverage(
     )
     reported = payload(process)
     assert reported["status"] == status
-    if status == "pass" and case != "no catalogue":
+    if case == "packaged snapshot":
+        assert any(
+            reason in item and "model associations" in item
+            for item in reported["evidence"]
+        )
+    elif status == "pass" and case != "no catalogue":
         assert "names its source for every value" in reported["reason"]
         assert any(
             reason in item and "Synthetic public list" in item

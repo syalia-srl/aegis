@@ -38,6 +38,11 @@ from typing import Any
 from .claude.control import Model
 
 
+AA_URL = "https://artificialanalysis.ai"
+MODELS_DEV_URL = "https://models.dev/api.json"
+FREE_SOURCE = "Aegis (derived from models.dev list prices)"
+
+
 SCORE_FIELDS = ("coding", "intelligence", "price_in", "price_out")
 OFFER_FIELDS = (
     "provider",
@@ -79,7 +84,8 @@ def _values(
     sources = {}
     values = {}
     for key in fields:
-        source = _source(declared[key]) if key in declared else origin
+        inherited = None if key == "aa" else origin
+        source = _source(declared[key]) if key in declared else inherited
         if source and record.get(key) is not None:
             sources[key] = source
             values[key] = record[key]
@@ -143,15 +149,31 @@ class Ranking:
     catalog_refreshed: str = ""
 
     @classmethod
-    def from_dict(cls, data: dict) -> Ranking:
+    def from_dict(cls, data: dict, fallback: Ranking | None = None) -> Ranking:
         group = _origin(data, None, "source_url", "url")
         models = {}
+        used_fallback = False
         for key, record in (data.get("models") or {}).items():
-            values, sources = _values(
-                record,
-                (*SCORE_FIELDS, "aa"),
-                _origin(record, group, "source_url", "url"),
-            )
+            origin = _origin(record, group, "source_url", "url")
+            values, sources = _values(record, (*SCORE_FIELDS, "aa"), origin)
+            # Old AA snapshots copied numbers from a slug into a harness or
+            # offer ID. The benchmark source never attested to that mapping.
+            raw_alias = record.get("aa")
+            if (
+                origin in {"Artificial Analysis", AA_URL}
+                and raw_alias
+                and raw_alias != key
+                and "aa" not in sources
+            ):
+                values, sources = _values(record, SCORE_FIELDS, None)
+                if (
+                    not sources
+                    and fallback
+                    and (packaged := fallback.score(key))
+                    and packaged.aa == raw_alias
+                ):
+                    models[key] = packaged
+                    used_fallback = True
             alias = values.get("aa")
             if not isinstance(alias, str) or not alias.strip():
                 sources.pop("aa", None)
@@ -167,16 +189,45 @@ class Ranking:
             _source(data["catalog_source"]) if "catalog_source" in data else catalog_url
         )
         offers = {}
+        models_dev = catalog_url == MODELS_DEV_URL
         for key, record in (data.get("offers") or {}).items():
-            origin = _origin(record, offer_group, "source_url")
+            # On the published feed, source_url was provider documentation.
+            # The offer values came from the declared models.dev catalogue.
+            origin = (
+                _origin(record, offer_group)
+                if models_dev
+                else _origin(record, offer_group, "source_url")
+            )
             values, sources = _values(record, OFFER_FIELDS, origin)
+            if models_dev:
+                declared = record.get("sources")
+                declared = declared if isinstance(declared, dict) else {}
+                if values.get("tool_call") is False and "tool_call" not in declared:
+                    values.pop("tool_call")
+                    sources.pop("tool_call")
+                if not values.get("canonical"):
+                    values.pop("canonical", None)
+                    sources.pop("canonical", None)
+                if "free" not in declared:
+                    values.pop("free", None)
+                    sources.pop("free", None)
+                    if all(
+                        sources.get(field) in {MODELS_DEV_URL, "models.dev"}
+                        for field in ("price_in", "price_out")
+                    ):
+                        values["free"] = values["price_in"] == values["price_out"] == 0
+                        sources["free"] = FREE_SOURCE
             if values:
                 offers[key] = {
                     "provider": None,
                     "free": None,
                     **values,
                     "sources": sources,
-                    "source_url": (_url(record.get("source_url")) or _url(origin))
+                    "source_url": (
+                        catalog_url
+                        if models_dev
+                        else _url(record.get("source_url")) or _url(origin)
+                    )
                     if origin and set(sources.values()) == {origin}
                     else None,
                 }
@@ -187,7 +238,9 @@ class Ranking:
             if field in s.sources
         }
         return cls(
-            refreshed=(data.get("refreshed") or "") if models else "",
+            refreshed=(data.get("refreshed") or "")
+            if models and not used_fallback
+            else "",
             models=models,
             offers=offers,
             catalog_refreshed=(data.get("catalog_refreshed") or "") if offers else "",
@@ -396,7 +449,7 @@ def ranking() -> Ranking:
     if _downloaded is not None:
         nightly = _read(_downloaded)
         if nightly is not None and nightly["refreshed"] >= data.get("refreshed", ""):
-            data = nightly
+            return Ranking.from_dict(nightly, Ranking.from_dict(data))
     return Ranking.from_dict(data)
 
 

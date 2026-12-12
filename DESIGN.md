@@ -2080,6 +2080,13 @@ link to a canonical benchmark ID or a declared benchmark alias using a sourced
 association. Conflicting aliases without a canonical record leave the offer
 unranked. A join preserves the offer association source and, when needed, the
 benchmark alias source.
+The `aa` association declares its own source in `sources.aa`. Historical
+snapshots with an uncredited Artificial Analysis mapping can use the packaged
+record when both the model ID and alias agree. The current snapshot date does
+not describe those packaged values. Historical models.dev offer prices come
+from the declared catalogue. Provider documentation URLs do not identify
+the source of those prices, and a legacy false tool flag may reflect a
+missing input. Free status follows the two sourced list prices.
 Catalogue data never grants credentials, quota or launch permission.
 
 The dedicated Models page joins the shared snapshot with local harness models

@@ -35,12 +35,12 @@ from pathlib import Path
 import httpx
 
 from aegis.doctor import detect
-from aegis.ranking import Ranking
+from aegis.ranking import FREE_SOURCE, MODELS_DEV_URL, Ranking
 
 # The free-tier route: the other language-model routes answer 403 to a free key.
 URL = "https://artificialanalysis.ai/api/v2/language/models/free"
 OUT = Path(__file__).resolve().parents[1] / "src" / "aegis" / "data" / "models.json"
-CATALOG_URL = "https://models.dev/api.json"
+CATALOG_URL = MODELS_DEV_URL
 ALIAS_SOURCE = "Aegis model catalogue mapping"
 HARNESSES = ("claude-code", "opencode")
 BINS = {
@@ -97,6 +97,7 @@ def entry(m: dict) -> dict:
     price = m.get("pricing") or {}
     return {
         "aa": m["slug"],
+        "sources": {"aa": "Artificial Analysis"},
         "coding": ev.get("artificial_analysis_coding_index"),
         "intelligence": ev.get("artificial_analysis_intelligence_index"),
         "price_in": price.get("price_1m_input_tokens"),
@@ -123,18 +124,23 @@ def offers_from(catalog: dict) -> dict[str, dict]:
             free = None
             if price_in is not None and price_out is not None:
                 free = price_in == 0 and price_out == 0
+            sources = {"free": FREE_SOURCE} if free is not None else {}
+            tool_call = m.get("tool_call")
+            if isinstance(tool_call, bool):
+                sources["tool_call"] = "models.dev"
             offers[f"{provider}/{model}"] = {
                 "provider": provider,
                 "provider_name": p.get("name", provider),
                 "model": model,
                 "label": m.get("name", model),
-                "canonical": m.get("canonical_model_id", ""),
+                "canonical": m.get("canonical_model_id"),
                 "price_in": price_in,
                 "price_out": price_out,
                 "free": free,
-                "tool_call": m.get("tool_call") is True,
+                "tool_call": tool_call if isinstance(tool_call, bool) else None,
                 "source": "models.dev",
-                "source_url": p.get("doc") or "https://models.dev",
+                "source_url": CATALOG_URL,
+                "sources": sources,
             }
     return offers
 
@@ -218,8 +224,11 @@ def main() -> int:
         if slug is None:
             slug = slug_for(offer["label"], "", set(aa_entries))
         if slug is not None:
-            models.setdefault(value, mapped_score(aa_entries[slug], slug))
-            offer["sources"] = {"aa": ALIAS_SOURCE}
+            if value not in models or (
+                args.catalog_only and value not in base_ranking.models
+            ):
+                models[value] = mapped_score(aa_entries[slug], slug)
+            offer["sources"]["aa"] = ALIAS_SOURCE
         offer["aa"] = slug
     ordered = sorted(
         models.items(),

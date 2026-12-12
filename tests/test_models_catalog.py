@@ -90,11 +90,13 @@ async def test_catalog_joins_only_source_qualified_aliases(world, monkeypatch): 
                         "provider": "provider",
                         "aa": "victim-slug",
                         "source": "Offer source",
+                        "sources": {"aa": "Offer source"},
                     },
                     "provider/legitimate": {
                         "provider": "provider",
                         "aa": "verified-slug",
                         "source": "Offer source",
+                        "sources": {"aa": "Offer source"},
                     },
                     "provider/uncredited": {
                         "provider": "provider",
