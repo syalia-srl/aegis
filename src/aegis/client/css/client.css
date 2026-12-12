@@ -162,8 +162,8 @@
 .aegis .tablist.vertical.drop-gap{box-shadow:none;background-image:linear-gradient(var(--accent),var(--accent));background-repeat:no-repeat;background-size:100% 2px;background-position:0 var(--drop-gap-y)}
 .aegis .tabs .servers{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--faint);padding:0 10px;margin-bottom:6px}
 /* The header's buttons are bare icons at every width (#586): no box, a tint on hover. */
-.aegis .keys-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:30px;height:28px;background:none;border:1px solid transparent;border-radius:var(--r);color:var(--muted);font-family:var(--font-mono);font-size:11.5px;padding:0 4px;margin:0 1px 6px;cursor:pointer}
-.aegis .keys-btn:hover{color:var(--strong);background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.aegis .keys-btn,.aegis .sessions-toggle{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:30px;height:28px;background:none;border:1px solid transparent;border-radius:var(--r);color:var(--muted);font-family:var(--font-mono);font-size:11.5px;padding:0 4px;margin:0 1px 6px;cursor:pointer}
+.aegis .keys-btn:hover,.aegis .sessions-toggle:hover{color:var(--strong);background:color-mix(in srgb,var(--ink) 7%,transparent)}
 .aegis .bell[data-state=granted]{color:var(--accent)}
 .aegis .set-btn .lbl{display:none}
 .aegis .set-btn .ic{width:15px;height:15px}
@@ -2272,7 +2272,7 @@
   .aegis .tablist{padding:0 2px}
   .aegis .tabs .new-session{width:40px;height:38px;margin:0 4px 4px 2px;padding:0}
   .aegis .tabs .new-session .lbl{display:none}
-  .aegis .keys-btn:not(.bell):not(.set-btn):not(.help-btn):not(.sessions-toggle){display:none}
+  .aegis .keys-btn:not(.bell):not(.set-btn):not(.help-btn){display:none}
   .aegis .hdr-burger{position:relative;display:grid;place-items:center;min-width:44px;min-height:40px;padding:0;background:none;border:0;color:var(--muted);cursor:pointer}
   .aegis .hdr-burger .ic{width:18px;height:18px}
   /* what needs attention in the closed menu: the connection, a paused schedule */
