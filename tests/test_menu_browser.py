@@ -6,6 +6,7 @@ import json
 import os
 import signal
 import time
+from pathlib import Path
 
 import pytest
 
@@ -753,3 +754,170 @@ def test_an_archive_rows_menu_reads_and_reopens(server, page):  # noqa: F811
     page.click(".cmenu [data-id=reopen]")
     page.wait_for_selector(f"#cards .card[data-id='{key}']", state="attached")
     assert page.errors == []
+
+
+# -- reply chips (#1052) -----------------------------------------------------------
+
+
+def test_a_reply_chip_menu_inserts_or_spawns_from_mouse_and_keyboard(
+    server,  # noqa: F811
+    page,
+):
+    from .test_browser import report
+
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    spawn(page, "hello")
+    turns_done(page, 1)
+    report(
+        page,
+        attention="needs_you",
+        line="Rebase or merge?",
+        replies=["rebase onto main", "merge main into it"],
+    )
+    turns_done(page, 2)
+    page.wait_for_selector("#replies:not([hidden]) .rp >> text=rebase onto main")
+
+    page.fill("#input", "keep me")
+    page.locator("#replies .rp >> text=merge main into it").click(button="right")
+    page.wait_for_selector(".cmenu[role=menu]")
+    assert item_ids(page) == ["insert", "spawn"]
+    _reply_chip_screenshot(page, "desktop")
+    page.click(".cmenu [data-id=insert]")
+    page.wait_for_selector(".cmenu", state="detached")
+    page.wait_for_function(
+        "document.querySelector('#input').value === 'keep me merge main into it'"
+    )
+
+    page.fill("#input", "please replace this before sending")
+    page.locator("#input").evaluate("(el) => el.setSelectionRange(7, 19)")
+    chip = page.locator("#replies .rp >> text=rebase onto main")
+    chip.focus()
+    page.keyboard.press("Shift+F10")
+    page.wait_for_selector(".cmenu[role=menu]")
+    assert item_ids(page) == ["insert", "spawn"]
+    page.click(".cmenu [data-id=insert]")
+    page.wait_for_selector(".cmenu", state="detached")
+    page.wait_for_function(
+        "document.querySelector('#input').value === 'please rebase onto main before sending'"
+    )
+    assert page.locator("#replies:not([hidden]) .rp").count() == 2
+
+    page.locator("#replies .rp >> text=rebase onto main").click(button="right")
+    page.click(".cmenu [data-id=spawn]")
+    page.wait_for_selector("#a2[data-view=spawn]")
+    page.wait_for_function(
+        "document.querySelector('#sp-text').value.startsWith('rebase onto main')"
+    )
+    assert page.errors == []
+
+
+def test_j_selects_the_reply_row_and_tab_walks_only_its_chips(
+    server,  # noqa: F811
+    page,
+):
+    """#1220: reach chips via j/G + Tab, without cycling the rest of the UI."""
+    from .test_browser import report
+
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    spawn(page, "hello")
+    turns_done(page, 1)
+    report(
+        page,
+        attention="needs_you",
+        line="Pick a path?",
+        replies=["ship it", "hold for review", "open a follow-up"],
+    )
+    turns_done(page, 2)
+    page.wait_for_selector("#replies:not([hidden]) .rp >> text=ship it")
+
+    page.locator("#tr").focus()
+    page.keyboard.press("g")
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.id") != "tr"
+    page.locator("#tr").focus()
+    page.keyboard.press("G")
+    page.wait_for_selector("#replies.sel")
+    page.keyboard.press("Tab")
+    page.wait_for_function(
+        "document.activeElement?.matches?.('#replies .rp') && "
+        "document.activeElement.textContent === 'ship it'"
+    )
+    page.keyboard.press("Tab")
+    page.wait_for_function("document.activeElement?.textContent === 'hold for review'")
+    page.keyboard.press("Tab")
+    page.wait_for_function("document.activeElement?.textContent === 'open a follow-up'")
+    page.keyboard.press("Tab")
+    page.wait_for_function("document.activeElement?.textContent === 'ship it'")
+    page.keyboard.press("Shift+Tab")
+    page.wait_for_function("document.activeElement?.textContent === 'open a follow-up'")
+    page.keyboard.press("ContextMenu")
+    page.wait_for_selector(".cmenu[role=menu]")
+    assert item_ids(page) == ["insert", "spawn"]
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".cmenu", state="detached")
+    assert page.errors == []
+
+
+def _reply_chip_screenshot(page, name):
+    if directory := os.environ.get("AEGIS_REPLY_CHIP_SCREENSHOTS"):
+        pills = page.locator("#replies-pills").bounding_box()
+        menu = page.locator(".cmenu").bounding_box()
+        width = page.viewport_size["width"]
+        height = page.viewport_size["height"]
+        x = max(0, min(pills["x"], menu["x"]) - 8)
+        y = max(0, min(pills["y"], menu["y"]) - 8)
+        right = min(width, menu["x"] + menu["width"] + 8)
+        bottom = min(height, menu["y"] + menu["height"] + 8)
+        page.screenshot(
+            path=Path(directory) / f"{name}.png",
+            clip={"x": x, "y": y, "width": right - x, "height": bottom - y},
+        )
+
+
+def test_a_reply_chip_long_press_opens_actions_and_a_tap_sends(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+):
+    with browser.new_context(
+        viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True
+    ) as context:
+        phone = context.new_page()
+        errors = []
+        phone.on("pageerror", lambda error: errors.append(str(error)))
+        phone.goto(server.url)
+        phone.wait_for_selector("#a2[data-view=fleet]")
+        spawn(phone, "hello")
+        turns_done(phone, 1)
+        report = {
+            "attention": "needs_you",
+            "line": "Pick one",
+            "replies": ["insert this", "send this"],
+        }
+        phone.fill("#input", f"/mcp turn_end {json.dumps(report)}")
+        phone.tap("#send")
+        turns_done(phone, 2)
+        chip = phone.locator("#replies .rp", has_text="insert this")
+        chip.scroll_into_view_if_needed()
+        box = chip.bounding_box()
+        point = {"x": box["x"] + box["width"] / 2, "y": box["y"] + box["height"] / 2}
+        cdp = context.new_cdp_session(phone)
+        cdp.send(
+            "Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]}
+        )
+        phone.wait_for_selector(".cmenu[role=menu]")
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        assert item_ids(phone) == ["insert", "spawn"]
+        _reply_chip_screenshot(phone, "phone")
+        phone.locator(".cmenu [data-id=insert]").tap()
+        phone.wait_for_function(
+            "document.querySelector('#input').value === 'insert this'"
+        )
+        phone.locator("#replies .rp", has_text="send this").tap()
+        turns_done(phone, 3)
+        assert (
+            phone.locator("#entries .row.user").last.inner_text().endswith("send this")
+        )
+        assert phone.locator("#replies").is_hidden()
+        assert errors == []

@@ -90,13 +90,15 @@ The older views still work: `--sessions` lists the costliest sessions,
 
 ## Where a quota reading comes from
 
-A gauge shows only what the installed harness reports. Claude Code reports the
-five-hour, weekly and Opus windows on each turn, so the Claude gauge appears
-after the first turn that carries them and keeps its last reading while no
-turn runs. Cursor and OpenCode Go report no quota through their harnesses and
-offer no official command for it: their gauges say the reading is unknown.
-Aegis reads no provider token and calls no provider account endpoint. Codex is
-the one provider whose own app-server answers, as the next section describes.
+Claude Code supplies its five-hour and weekly windows on turns and through
+its own usage command. Aegis asks for usage without sending a model prompt.
+If the client supplies no windows, the card shows the last observation as stale,
+or unknown until one arrives. Cursor shows unknown until it supplies a reading.
+
+OpenCode Go shows five-hour, weekly and monthly usage. Aegis first asks the
+installed CLI for the selected Console workspace. When that supplies no Go
+reading, it asks the [documented Go usage API](https://opencode.ai/docs/console/go#usage)
+with the existing Go key. Hover over a window to see the source and observation time.
 
 ## ChatGPT quota through Codex
 
@@ -259,8 +261,10 @@ refreshes.
 
 - **Cost** is at API list prices: Claude's own running total where it reports
   one (on a subscription too), else the turn's tokens priced for its model.
-  OpenCode's and Cursor's turns have no price per token: their tokens count as
-  unpriced, never as zero dollars.
+  Cursor turns use an estimated token count (ACP sends none) priced the same
+  way for the underlying model. This estimates the API value of observed
+  turn activity. Cursor plan billing is unavailable. OpenCode turns and
+  Cursor models without known API rates are recorded as unpriced.
 - **Activity** is what a tool call's hands did: reading, testing, editing,
   committing, bookkeeping, server, web, other agents, showing; a turn with no
   tool call is talking.

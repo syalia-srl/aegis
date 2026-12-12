@@ -104,12 +104,20 @@ class Server:
             text=True,
             env=self.environ(),
         )
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + 45
         self.url = ""
         while not self.url and time.monotonic() < deadline:
             line = self.proc.stdout.readline()
+            if line == "" and self.proc.poll() is not None:
+                break
             if m := re.search(r"open (http://\S+)", line):
                 self.url = m.group(1)
+        if not self.url and self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
         assert self.url, "aegis serve printed no URL"
         # Read the rest of the log from here on: a pipe nobody reads fills at
         # 64 KB, and the server's next log line (a long prompt is logged
@@ -608,15 +616,15 @@ RANKING = {
     "url": "https://artificialanalysis.ai",
     "refreshed": "2026-10-18",
     "models": {
-        "opus": {"aa": "o", "coding": 72.0, "intelligence": 75.3,
+        "opus": {"coding": 72.0, "intelligence": 75.3,
                  "price_in": 15.0, "price_out": 75.0},
-        "sonnet": {"aa": "s", "coding": 64.1, "intelligence": 68.0,
+        "sonnet": {"coding": 64.1, "intelligence": 68.0,
                    "price_in": 3.0, "price_out": 15.0},
         # The Coding Index disagrees with the Intelligence Index, which orders.
-        "opencode-go/fake-flash": {"aa": "f", "coding": 30.0, "intelligence": 54.0,
+        "opencode-go/fake-flash": {"coding": 30.0, "intelligence": 54.0,
                                    "price_in": 0.6, "price_out": 2.5},
-        "opencode-go/fake-pro": {"aa": "p", "coding": 45.0, "intelligence": 50.1},
-        "opencode-go/fake-plain": {"aa": "n", "coding": 60.0, "intelligence": None},
+        "opencode-go/fake-pro": {"coding": 45.0, "intelligence": 50.1},
+        "opencode-go/fake-plain": {"coding": 60.0, "intelligence": None},
     },
 }  # fmt: skip
 

@@ -12,6 +12,8 @@ class Ops:
     @property
     def agents(self) -> _agents: ...
     @property
+    def annotation(self) -> _annotation: ...
+    @property
     def archive(self) -> _archive: ...
     @property
     def artifact(self) -> _artifact: ...
@@ -156,6 +158,17 @@ class _agents:
     async def list(self) -> Any:
         """The agents you can spawn, each a preset of harness, model, effort and permission, with descriptions explaining when to choose each. session_spawn starts one and can override those."""
 
+class _annotation:
+    async def view(
+        self,
+        *,
+        path: str,
+        page: int | None = ...,
+        css: str | None = ...,
+        region: dict[str, Any] | None = ...,
+    ) -> Any:
+        """Save a PNG of an annotated place at a fixed size, independent of the person's pane. Pass the file and its region, PDF page, or HTML css from the annotation JSON; read the returned path to see it."""
+
 class _archive:
     async def list(
         self,
@@ -174,7 +187,7 @@ class _artifact:
     async def create(
         self, *, title: str, caption: str | None = ..., state: Any = ...
     ) -> Any:
-        """Create a draft HTML component for a collaborative Canvas. Writes a working skeleton and returns its path and text. Edit the file, then call artifact_send. The host provides Markdown, annotations and Send to Agent. Use window.aegis.ready(fn) to receive component state and theme, aegis.state(value) to persist controls silently, and aegis.onState(fn) to receive updates. The host sends human messages after a deliberate gesture. Use file_send for final presentations."""
+        """Create a draft HTML component for a collaborative Canvas. Writes a working skeleton and returns its path and text. Edit the file, then call artifact_send. The host provides Markdown, annotations and Send to Agent. Use window.aegis.ready(fn) to receive component state and theme, aegis.state(value) to persist controls silently, and aegis.onState(fn) to receive updates. The host sends human messages after a deliberate gesture. Use file_send for final presentations. With the skeleton stylesheet, use the host theme tokens as given and use button.secondary for secondary actions."""
     async def emit(
         self,
         *,

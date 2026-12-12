@@ -328,7 +328,16 @@ session collection keeps its scope (`gc.py`).
 server's open sessions, the same in every browser, so Close on any browser removes
 the tab everywhere and nothing accumulates in a browser. Which tab is focused and
 the order of the tabs belong to each browser (the URL hash and local storage); the
-server never sees them.
+server never sees them. In the standalone full client, `composeFull` owns two
+browser-local preferences for session tab orientation and left-list folding.
+The header moves its single list between the strip and a 232 px grid column,
+with the same order, actions, group folds and switcher. The header and
+connection banner span the grid. The view and its nested details panel stay
+in place. At widths up to 760 px the list uses the phone strip, and secondary
+canvas windows omit the header. Embedded mounts keep their layout and skip
+the standalone preferences. The active list axis controls drag placement and
+scrolling. A redraw keeps a drag while the source and its group still match.
+The list clears the drag on drop, drag end or a layout change.
 
 **A session's card is published when it changes, at most four times a second.**
 Status, handle, title, model and the agent's standing go out at once; activity,
@@ -629,11 +638,16 @@ transcript, which every later failure joins. When the login's screen reports
 success, the card restarts the sessions on it. The card has no token field, no
 probe and no aegis-owned file; a server whose environment already sets
 `CLAUDE_CODE_OAUTH_TOKEN` or an API key passes it to its children unchanged.
-The gauges read only what the harness reports: each turn's `rate_limit_event`
-(`stream.RateLimit`) feeds `QuotaService.observe`, and no credential is read or
-endpoint called. Cursor and OpenCode Go report no quota through their harnesses
-and have no official command for it, so their providers carry no fetch and the
-gauges say unknown.
+Cursor token counts estimate observed ACP traffic at one token per four
+characters. The context gauge estimates cumulative observed traffic, and
+usage prices each turn's observed traffic at the underlying model's API
+list rates when available. Neither estimate supplies a quota reading.
+
+Claude quota comes from the client's `get_usage` control request and its
+`rate_limit_event` stream. Cursor reports unknown. OpenCode Go uses the installed
+CLI's Console workspace limits, then the documented read-only Go usage endpoint
+with the active Go key when the CLI supplies no windows. The observation carries
+its source and timestamp. A Console workspace reading has no Go key identity.
 
 **Where aegis has a tool, the harness's twin is off.** A Claude Code session
 with aegis's tools starts with `--disallowedTools` naming every Claude Code tool
@@ -1569,10 +1583,10 @@ opens it under the row. Usage shows the quota the session spends, matched on the
 its model names. The panel's width and whether it is collapsed
 (`data-side=closed`) belong to the browser, in localStorage, as the theme does.
 
-**One page for every screen.** A phone gets the desktop's markup. Below 760 px
-one CSS block wraps the tab bar onto its own row, turns the side panel into a
-drawer (`data-side=open`, opened by the panel button), shows the monitor card as a
-sheet over that drawer, stacks the Fleet band and draws each archive row as two
+**One page for every screen.** A phone gets the desktop's markup. At 760 px
+and below the header uses its one-row strip and phone menu. The side panel
+becomes a drawer (`data-side=open`, opened by the panel button), and the monitor
+card appears as a sheet over it. The Fleet band stacks and each archive row takes two
 lines with Reopen beside them, a tap on the row reading it; under `(pointer: coarse)` touch
 targets grow to 44 px and Enter in either composer, a session's or the new tab's, adds a line. The navigator's
 buttons are the exception: they draw at 34 px and take a tap 44 px tall
@@ -1866,6 +1880,12 @@ calls the menu's checks (`retarget`, `dropDetached`, `unbarHidden`) from its
 own redraw path. An item's `run` is called after the menu closes, so a dialog
 it opens or the focus it moves is not fought by the menu.
 
+Reply chips use the transcript's menu provider to insert text at the
+composer's selection. The full client also offers the New session form
+with the chip text as its prompt. The full transcript treats the visible
+reply row as its last row for keyboard navigation. Tab cycles its chips
+when the row is selected and focus is on the transcript or one of its chips.
+
 **A page proposes what the person points at; only the host acts on it.** Every
 HTML preview, a sent page's, a Files page's and an artifact's, is served with a
 `<script src="/static/js/pagepoint.js">` added before its `</body>`
@@ -1887,6 +1907,16 @@ and passes a download through as one. A page whose own CSP blocks the script
 simply has no menu. Comments on files and pages live in
 the browser's storage until sent, and the server never sees them
 (`client/js/comments.js`).
+
+**Visual marks carry file addresses.** The annotation tray stores normalized
+coordinates, a sheet number for PDFs, or an HTML element's CSS locator.
+`annotation_view` resolves that file within the caller's root and renders the
+marked place at a fixed size in headless Chromium. HTML crops use an offline
+context with scripting disabled. Chromium gets the document and local styles,
+images, fonts and media through an intercepted origin. Asset paths resolve
+against the requested file or stylesheet and pass the Files guard. For PDFs it uses the
+installed pdf.js bundle and exposes the resolved document and bundle to that
+browser context for the duration of the render.
 
 **A card's Open shows its file or its page over the transcript, and a page
 runs in one place.** The viewer (`client/js/viewer.js`) covers the session's
@@ -2046,8 +2076,24 @@ The `model-ranking` workflow publishes one public snapshot: daily Artificial
 Analysis scores and hourly models.dev provider offers. Each instance downloads
 it every 15 minutes, validates before atomic replacement and retains its last
 good file offline. Benchmark and provider refresh timestamps are independent.
+Packaged, downloaded, cached and override snapshots use the same source
+declarations. An individual value can name its source in `sources`, overriding
+the record or catalogue declaration. Values without a single identifiable source
+are unknown. The retrieval URL locates the snapshot.
 `models.catalog` reads advertised provider offers without logins; `models.list`
 continues to probe installed harnesses for locally usable models and prices.
+Catalogue and browse results prefer the exact model ID. An offer can then
+link to a canonical benchmark ID or a declared benchmark alias using a sourced
+association. Conflicting aliases without a canonical record leave the offer
+unranked. A join preserves the offer association source and, when needed, the
+benchmark alias source.
+The `aa` association declares its own source in `sources.aa`. Historical
+snapshots with an uncredited Artificial Analysis mapping can use the packaged
+record when both the model ID and alias agree. The current snapshot date does
+not describe those packaged values. Historical models.dev offer prices come
+from the declared catalogue. Provider documentation URLs do not identify
+the source of those prices, and a legacy false tool flag may reflect a
+missing input. Free status follows the two sourced list prices.
 Catalogue data never grants credentials, quota or launch permission.
 
 The dedicated Models page joins the shared snapshot with local harness models

@@ -26,6 +26,8 @@ const key =
   (...keys) =>
   (ev) =>
     bare(ev) && keys.includes(ev.key);
+const replyTab = (ev) =>
+  bare(ev) && ev.key === "Tab" && ev.target.matches("#tr:has(> #replies.sel:not([hidden])), #replies.sel .rp");
 const on = (scope, label, match, extra) => ({ scope, label, match, ...extra });
 
 // An action: its id (the name app.js runs it by), its title, the keys that run
@@ -134,12 +136,15 @@ export const ACTIONS = [
     when: ["session", "read"],
     keys: [on("session", MAC ? "⌘F" : "Ctrl+F", mod("f"))],
   },
-  // Documents the browser's own Tab; it never matches.
+  // Tab stays inside the reply chips when their row is selected (#1220).
   {
     id: "walk",
-    title: "Walk the buttons from the selected row on",
+    title: "Walk the chips of the selected reply row",
     palette: false,
-    keys: [on("session", "Tab", () => false)],
+    keys: [
+      on("session", "Tab", (ev) => !ev.shiftKey && replyTab(ev)),
+      on("session", "Shift+Tab", (ev) => ev.shiftKey && replyTab(ev)),
+    ],
   },
   { id: "fleetNext", title: "Next card, then the archive", keys: [on("fleet", "j  ↓", key("j", "ArrowDown"))] },
   { id: "fleetPrev", title: "Previous card", keys: [on("fleet", "k  ↑", key("k", "ArrowUp"))] },
@@ -152,7 +157,7 @@ export const ACTIONS = [
   // The browse scope covers the transcript, the Fleet and Files; in a text field the key is the browser's.
   {
     id: "menuKey",
-    title: "The menu of the selected row, card or file",
+    title: "The menu of the focused chip, row, card or file",
     palette: false,
     keys: [
       on("browse", "Menu  Shift+F10", (ev) =>
