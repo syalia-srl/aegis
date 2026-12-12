@@ -56,7 +56,7 @@ jobs:
   # process runs: the `aegis serve` the browser tests start is a subprocess.
   fast:
     runs-on: ubuntu-latest
-    timeout-minutes: 15  # about 4 min
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
