@@ -566,6 +566,8 @@ Alt+J lands with the start of the session's last message at the top of the trans
 
 ### Fixed
 
+- Copy link stays available when a transcript row is right-clicked immediately after scrolling to it.
+
 - **A session resumed by a restart keeps aegis's tools.** aegis bound its port
   only after boot, and boot is where it resumes the turns the restart cut, so
   a resumed Claude Code session reached `/mcp` while the port refused
