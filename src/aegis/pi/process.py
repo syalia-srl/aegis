@@ -156,7 +156,9 @@ class PiProcess:
         self._launch.stderr_path.parent.mkdir(parents=True, exist_ok=True)
         if self._session_dir is not None:
             self._session_dir.mkdir(parents=True, exist_ok=True)
-        env = session_env(self._launch) or dict(os.environ)
+        env = session_env(self._launch)
+        if env is None:
+            env = dict(os.environ)
         servers = self._launch.extra_mcp
         env |= by_ref(servers)[1]
         env[AGENT_DIR_VAR] = str(

@@ -76,8 +76,12 @@ class Launch:
     # None when the server's unit is not delegated.
     cgroup: Path | None = None
     # The session's log id, exported to the child as AEGIS_SESSION so park.strays
-    # can find its descendants after they leave its process tree.
+    # can find its descendants after they leave its process tree. The lineage
+    # below rides with it: both are set only for a launch that has a log id.
     log_id: str | None = None
+    # Where the session came from, exported beside AEGIS_SESSION: the LINEAGE_VARS
+    # that apply, by name (Session.lineage). The rest are absent from the child.
+    lineage: Mapping[str, str] = field(default_factory=dict)
     # Harness tools the agent keeps although aegis replaces them
     # (claude/process.py REPLACED_TOOLS); other harnesses ignore it.
     keep_harness_tools: tuple[str, ...] = ()
@@ -120,6 +124,21 @@ def isolated_dirs(state_root: Path, harness: str, log_id: str) -> tuple[Path, Pa
 
 
 SESSION_VAR = "AEGIS_SESSION"
+# The session lineage (Session.lineage): one variable per way a session starts.
+CONTINUES_VAR = "AEGIS_CONTINUES"
+SPAWNED_BY_VAR = "AEGIS_SPAWNED_BY"
+SPAWNED_FROM_VAR = "AEGIS_SPAWNED_FROM"
+QUEUE_TASK_VAR = "AEGIS_QUEUE_TASK"
+WORKFLOW_RUN_VAR = "AEGIS_WORKFLOW_RUN"
+SCHEDULE_RUN_VAR = "AEGIS_SCHEDULE_RUN"
+LINEAGE_VARS = (
+    CONTINUES_VAR,
+    SPAWNED_BY_VAR,
+    SPAWNED_FROM_VAR,
+    QUEUE_TASK_VAR,
+    WORKFLOW_RUN_VAR,
+    SCHEDULE_RUN_VAR,
+)
 URL_VAR = "AEGIS_MCP_URL"
 # The MCP header that carries a session's token (mcp.py, call.py).
 HEADER = "X-Aegis-Session"
@@ -129,17 +148,32 @@ SHELL_HEADER = "X-Aegis-Shell"
 TOKEN_VAR = "AEGIS_SESSION_TOKEN"
 
 
+def _without_lineage(env: Mapping[str, str]) -> dict[str, str]:
+    return {k: v for k, v in env.items() if k not in LINEAGE_VARS}
+
+
 def session_env(
     launch: "Launch", base: Mapping[str, str] | None = None
 ) -> dict[str, str] | None:
     """The child's environment: ``base`` (the server's own when None) with
-    AEGIS_SESSION naming the session. Without a log id, ``base`` unchanged, and
-    None (inherit) when there is no base either."""
+    AEGIS_SESSION naming the session and ``launch.lineage`` saying where it
+    came from. The six lineage names are stripped from everything inherited,
+    from the server's own environment (a server run inside a session would
+    otherwise hand its own lineage to a person's session) and from a host's
+    ``launch.env`` (it cannot forge one); only ``launch.lineage`` sets them, so
+    a variable that does not apply is absent, never empty. Without a log id the
+    child is a probe: ``base`` stripped, and None (inherit) when there is no
+    base and nothing in the server's environment to strip."""
     if launch.log_id is None:
-        return None if base is None else dict(base)
+        if base is not None:
+            return _without_lineage(base)
+        if not any(k in os.environ for k in LINEAGE_VARS):
+            return None
+        return _without_lineage(os.environ)
     env = {
-        **(os.environ if base is None else base),
-        **launch.env,
+        **_without_lineage(os.environ if base is None else base),
+        **_without_lineage(launch.env),
+        **launch.lineage,
         SESSION_VAR: launch.log_id,
     }
     if launch.mcp is not None:
