@@ -1,0 +1,23 @@
+Aegis CLI verification for #1232
+Candidate: fae752242d57eaff4cd54143661bdcd67c59476c
+The fixture is a fresh Git checkout tracking example.py with one Python function.
+
+$ uv tool run --isolated --from aegis-harness==2.22.0 --with wayfind==0.1.1 --with tree-sitter-language-pack==2.1.1 aegis map repo
+│ ❱  35 │   missing = sorted(langs - set(pack.downloaded_languages()))         │
+'downloaded_languages'
+Exit status: 1
+
+$ uv tool run --isolated --from /path/to/candidate aegis map repo
+[indexed 1 of 1 files in 0.17s]
+# a1237-sample.7N8U9Z: 1 files
+example.py  1 function
+Exit status: 0
+
+$ uv sync --locked
+Installed wayfind 0.1.2 and tree-sitter-language-pack 1.22.1.
+
+$ /path/to/candidate/.venv/bin/aegis map repo
+[indexed 1 of 1 files in 0.13s]
+# a1237-locked.n9dA91: 1 files
+example.py  1 function
+Exit status: 0
