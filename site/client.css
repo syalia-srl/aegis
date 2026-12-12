@@ -54,6 +54,9 @@
 /* Embedded, the root fills the box the host gave mount(), not the viewport
    (m5): the page's own height and scrollbars are the host's. */
 .a2[data-layout=full][data-page=false]{height:100%}
+.a2[data-layout=full].sessions-left{grid-template-columns:232px minmax(0,1fr)}
+.a2.sessions-left>:is(.tabs,.netbanner){grid-column:1/-1}
+.a2.sessions-left>main.view{grid-column:2}
 /* A full layout a host asked for without its session panel (sidebar:false,
    m6): one column, no grip, and no dead side button in the navigator. */
 .a2[data-layout=full][data-sidebar=none] .v-session{grid-template-columns:minmax(0,1fr)}
@@ -110,6 +113,8 @@
 /* top bar */
 .a2 .tabs{display:flex;align-items:stretch;gap:2px;padding:6px 8px 0;background:var(--chrome);border-bottom:1px solid var(--rule);font-family:var(--font-chrome)}
 .a2 .tab{position:relative;display:flex;align-items:center;gap:8px;padding:7px 12px;font-size:12.5px;white-space:nowrap;color:var(--muted);border-radius:var(--r) var(--r) 0 0}
+.a2 :where(button).tab{background:none;border:0;font-family:var(--font-chrome);text-align:left}
+.a2 .tab:focus-visible{outline:2px solid var(--strong);outline-offset:-2px}
 .a2 .tab.on{background:var(--bg);color:var(--strong);box-shadow:inset 0 2px 0 var(--accent)}
 .a2 .tabs .gap{flex:1}
 .a2 .tabs{min-width:0}
@@ -165,7 +170,15 @@
 @media (pointer:coarse){.a2 .tabcard .acts button{width:44px;height:44px}}
 .a2 .tab{cursor:pointer;user-select:none}
 .a2 .tab .tname{max-width:22ch;overflow:hidden;text-overflow:ellipsis}
-.a2 .tab.home{font-weight:500}
+.a2 .tab.home{background:none;border:0;font:inherit;font-size:12.5px;font-weight:500}
+.a2 .tab.home.on{background:var(--bg)}
+.a2 .sessions-toggle{align-self:center;padding-inline:8px}
+.a2 .sessions-toggle .ic{transform:scaleX(-1)}
+.a2 .tabs[data-phone=true] .hdr-burger{display:grid}
+.a2 .tabs[data-phone=true] .tab.home{display:none}
+.a2 .tabs[data-phone=false] .hdr-burger{display:none}
+.a2 .tabs[data-phone=false] .tab.home{display:flex}
+@media (pointer:coarse){.a2 .sessions-toggle{min-height:44px}}
 /* New session reads as an action, not as one more tab (#906). */
 .a2 .new-session{flex:none;align-self:center;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;margin:0 6px 6px;padding:0 11px 0 9px;font-family:var(--font-chrome);font-size:12.5px;font-weight:500;white-space:nowrap;color:var(--strong);background:var(--accent-soft);border:1px solid var(--accent);border-radius:var(--r);cursor:pointer}
 .a2 .new-session .plus{font-size:17px;line-height:1}
@@ -175,6 +188,10 @@
 .a2 .tab.asleep{opacity:.6}
 .a2 .tab.dragging{opacity:.35}
 .a2 .tab.drop{box-shadow:inset 2px 0 0 var(--accent)}
+.a2 .tab.drop.drop-after{box-shadow:inset -2px 0 0 var(--accent)}
+.a2 .vertical .tab.drop{box-shadow:inset 0 2px 0 var(--accent)}
+.a2 .vertical .tab.drop.drop-after{box-shadow:inset 0 -2px 0 var(--accent)}
+.a2 .tablist.vertical.drop-gap{box-shadow:none;background-image:linear-gradient(var(--accent),var(--accent));background-repeat:no-repeat;background-size:100% 2px;background-position:0 var(--drop-gap-y)}
 .a2 .tabs .servers{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--faint);padding:0 10px;margin-bottom:6px}
 /* The header's buttons are bare icons at every width (#586): no box, a tint on hover. */
 .a2 .keys-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:30px;height:28px;background:none;border:1px solid transparent;border-radius:var(--r);color:var(--muted);font-family:var(--font-mono);font-size:11.5px;padding:0 4px;margin:0 1px 6px;cursor:pointer}
@@ -2444,6 +2461,16 @@
 .a2 .tab .l2{display:grid;line-height:1.2}
 .a2 .tab .tt{font:10.5px/1.25 var(--font-ui);opacity:.75;width:0;min-width:100%;overflow:hidden;text-overflow:ellipsis}
 .a2 .tab .tt:empty{display:none}
+.a2 .tablist.vertical{min-width:0;min-height:0;flex-direction:column;overflow:hidden auto;mask-image:none;scrollbar-width:thin;padding:4px 5px;background:var(--chrome);border-right:1px solid var(--rule)}
+.a2 .tablist.vertical::-webkit-scrollbar{display:block}
+.a2 .tablist.vertical .tblock{flex-direction:column;min-width:0}
+.a2 .tablist.vertical .tblock.grp{margin:3px 0;border-radius:var(--r)}
+.a2 .tablist.vertical .tab{min-width:0;min-height:30px;border-radius:var(--r);font-family:var(--font-chrome);text-align:left}
+.a2 .tablist.vertical .tab .l2{min-width:0}
+.a2 .tablist.vertical .tab :is(.hn,.tname){max-width:none;overflow:hidden;text-overflow:ellipsis}
+.a2 .tablist.vertical .tab .tt{width:auto;min-width:0}
+@media (pointer:coarse){.a2 .tablist.vertical .tab{min-height:44px}}
+
 /* The new tab's directory line names the server once one is linked. */
 .a2 .spawn .cwdline{display:flex;align-items:center;justify-content:center;gap:6px;width:100%}
 .a2 .spawn .cwdline .cwd{flex:1;min-width:0}
@@ -2882,6 +2909,22 @@
 .a2[data-theme=blueprint] .md h1,.a2[data-theme=blueprint] .md h2,.a2[data-theme=blueprint] .md h3{font-size:1.2em;border-bottom:1px solid var(--rule);padding-bottom:3px}
 .a2[data-theme=blueprint] .composer .box{border-color:#fff;background:rgba(14,61,120,.6)}
 .a2[data-theme=blueprint] .md pre,.a2[data-theme=blueprint] .diff{border:1px solid var(--rule);background:rgba(10,48,96,.6)}
+/* Cobalt: a neutral graphite dark theme with a blue accent and brighter thinking text. */
+.a2[data-theme=cobalt]{
+  --bg:#111111;--chrome:#090909;--side:#0d0d0e;--surface:#191919;--raised:#202020;--rule:#323232;
+  --ink:#ededed;--strong:#fff;--muted:#c3c3c3;--faint:#a3a3a3;
+  --accent:#5b9dff;--accent-soft:rgba(91,157,255,.18);--on-accent:#06101f;
+  --ok:#78d6a1;--err:#ff8f86;--err-bg:#281416;--warn:#f2b45e;--comms:#b9a6ff;
+  --add-bg:#142019;--del-bg:#281416;
+  --h-kw:#7fb7ff;--h-str:#8fdcae;--h-num:#f2b45e;--h-com:#8f929b;--h-fn:#e0e6f2;--h-type:#c9b3ff;--h-var:#d0d0d0;--h-meta:#a8abb3;
+  --font-ui:'Inter',sans-serif;--font-prose:'SS4',serif;--font-mono:'JBM',monospace;
+  --font-chrome:'JBM',monospace;--font-head:'JBM',monospace;
+  --prose-size:16.5px;--r:6px;--r-lg:10px;--time:none;--thread:block;--row-cols:22px 1fr;--fill:var(--accent);
+}
+.a2[data-theme=cobalt] .side .title{font-family:var(--font-ui)}
+/* Thinking is body text here, not a whisper: brighter and not italic. */
+.a2[data-theme=cobalt] .row.think{color:var(--muted)}
+.a2[data-theme=cobalt] .row.think .md{color:var(--ink);font-style:normal}
 /* Electric: ultraviolet night; the thread is a lit trace and the glyphs are its nodes. */
 .a2[data-theme=electric]{
   --bg:#07071c;--chrome:#050514;--side:#06061a;--surface:#0d0d2b;--raised:#14143a;--rule:#23235a;

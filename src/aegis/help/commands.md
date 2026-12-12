@@ -34,8 +34,11 @@ for `/spawn` and `/handoff` the agent, the flags and their values. `/spawn ` lis
 server's agents, its default first, then each linked server's that answers
 as `agent@server`; a word that starts with `-` lists the flags it has not
 used, and after `--model`, `--effort` or `--permission` the menu lists their
-values. `/announce` completes `--until` and `--critical` the same way. Text
-that is free, such as a prompt, completes nothing.
+values. When choosing a model in the command menu or the new session Model
+chip, type several words such as `mimo flash` to find
+`opencode/mimo-v2.6-flash-free`. Tab inserts the selected model ID.
+`/announce` completes `--until` and `--critical` the same way as other flags.
+Text that is free, such as a prompt, completes nothing.
 
 | command | what it does |
 |---|---|

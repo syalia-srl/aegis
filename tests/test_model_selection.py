@@ -55,9 +55,11 @@ def app(tmp_path, monkeypatch):
     rk = Ranking.from_dict(
         {
             "refreshed": "2026-11-24",
+            "source": "Synthetic benchmark",
+            "catalog_source": "Synthetic offers",
             "models": {
-                "one/a": {"aa": "a", "intelligence": 50},
-                "two/b": {"aa": "b", "intelligence": 60},
+                "one/a": {"intelligence": 50},
+                "two/b": {"intelligence": 60},
             },
             "offers": {
                 "remote/free": {

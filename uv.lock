@@ -60,7 +60,7 @@ requires-dist = [
     { name = "starlette", specifier = ">=0.46" },
     { name = "typer", specifier = ">=0.24.1" },
     { name = "uvicorn", specifier = ">=0.32" },
-    { name = "wayfind", specifier = ">=0.1.1" },
+    { name = "wayfind", specifier = ">=0.1.2" },
     { name = "websockets", specifier = ">=13.0" },
 ]
 provides-extras = ["browser", "embeddings"]
@@ -2182,16 +2182,16 @@ wheels = [
 
 [[package]]
 name = "wayfind"
-version = "0.1.1"
+version = "0.1.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "tree-sitter" },
     { name = "tree-sitter-language-pack" },
     { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2d/c8/b8ec1b4f86572f5815f57c4bf323a8cedd35aaea087e13b37abfb22dc9d7/wayfind-0.1.1.tar.gz", hash = "sha256:9c04e9a2ddbd4fdd1cd8a63feed7d8643f50d77e23452271de7a6be54e2e0de8", size = 47323, upload-time = "2026-10-29T21:16:05.633Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bb/ab/75da8dc8b8c13ee41ce4023886a8176a85a49e9d8e4129bdbeec4fc6f66a/wayfind-0.1.2.tar.gz", hash = "sha256:3d2868e39cb6422d60b29d7e081f790be0de00198b358ef15780bc82bd5c0eec", size = 47139, upload-time = "2026-12-11T14:50:46.573Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f8/ce/9132d3bacdf54c68b8335e69ddb7d689e18253dc53350e3e1d925ba1b48c/wayfind-0.1.1-py3-none-any.whl", hash = "sha256:5e5e98175d49edf5af74313c75ac2630de93b23cb5c91f5fa4cc2cbd9780e3e9", size = 34810, upload-time = "2026-10-29T21:16:04.746Z" },
+    { url = "https://files.pythonhosted.org/packages/09/f4/45daa681e3e94e458bd77762f120827ff17bedd866055c0f1985dff4a3d5/wayfind-0.1.2-py3-none-any.whl", hash = "sha256:86fb682f1beaa99289ec135f0c9a83d65da55761e414ea991e5ca049ad547852", size = 34815, upload-time = "2026-12-11T14:50:45.724Z" },
 ]
 
 [[package]]
