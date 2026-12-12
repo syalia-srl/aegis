@@ -1,0 +1,1 @@
+- **Install on disconnected Linux hosts.** GitHub Releases include a verified wheelhouse for standard CPython 3.13 on x86-64 glibc Linux.
