@@ -86,6 +86,41 @@ def repo(path: Path) -> Path:
             "fail",
             "data/catalogue.json: model 'claude-opus-5' value 'aa' declares 'Artificial Analysis'; producer scripts/refresh-model-ranking",
         ),
+        (
+            "unconsumed producer output",
+            "unresolved",
+            "the ranking loader does not consume the declared output",
+        ),
+        (
+            "packaged date refresh",
+            "pass",
+            "observed packaged catalogue through ranking and annotate",
+        ),
+        (
+            "packaged population refresh",
+            "pass",
+            "observed packaged catalogue through ranking and annotate",
+        ),
+        (
+            "misattribute with date refresh",
+            "fail",
+            "model 'default' value 'aa' declares 'Artificial Analysis'; producer scripts/refresh-model-ranking",
+        ),
+        (
+            "misattribute with population change",
+            "fail",
+            "model 'default' value 'aa' declares 'Artificial Analysis'; producer scripts/refresh-model-ranking",
+        ),
+        (
+            "unwitnessed packaged association",
+            "unresolved",
+            "model 'new-model' value 'aa' has no unambiguous producer witness",
+        ),
+        (
+            "changed packaged association",
+            "unresolved",
+            "model 'default' value 'aa' has no unambiguous producer witness",
+        ),
         ("independent mapping producer", "pass", "Independent model mapping"),
         (
             "restore packaged global aa",
@@ -195,6 +230,7 @@ def test_harness1_catalogue_coverage(
             "violating decoy",
             "no loader",
             "misattribute renamed packaged association",
+            "unconsumed producer output",
         }
         else "models.json"
     )
@@ -207,24 +243,64 @@ def test_harness1_catalogue_coverage(
             else public
         )
         (package / "data" / catalogue).write_text(json.dumps(data))
-    if case in {
+    packaged_cases = {
         "packaged snapshot",
         "restore packaged global aa",
         "misattribute packaged association",
         "misattribute renamed packaged association",
+        "unconsumed producer output",
+        "packaged date refresh",
+        "packaged population refresh",
+        "misattribute with date refresh",
+        "misattribute with population change",
+        "unwitnessed packaged association",
+        "changed packaged association",
         "independent mapping producer",
-    }:
+    }
+    if case in packaged_cases:
         data = json.loads((ROOT / "src/aegis/data/models.json").read_text())
         if case == "restore packaged global aa":
             del data["models"]["default"]["sources"]["aa"]
-        if case == "misattribute packaged association":
+        if case in {
+            "misattribute packaged association",
+            "misattribute with date refresh",
+            "misattribute with population change",
+        }:
             data["models"]["default"]["sources"]["aa"] = "Artificial Analysis"
+        if case in {"packaged date refresh", "misattribute with date refresh"}:
+            data["refreshed"] = "2026-10-31"
+        if case in {
+            "misattribute with population change",
+            "packaged population refresh",
+        }:
+            del data["models"]["opus"]
+            data["models"] = dict(reversed(list(data["models"].items())))
+        if case in {
+            "misattribute with population change",
+            "unwitnessed packaged association",
+        }:
+            data["models"] = {
+                "new-model": {
+                    "aa": "new-slug",
+                    "intelligence": 31,
+                    "sources": {"aa": "Aegis model catalogue mapping"},
+                },
+                **data["models"],
+            }
+        if case == "changed packaged association":
+            data["models"]["default"]["aa"] = "new-slug"
         if case == "misattribute renamed packaged association":
             data["models"]["claude-opus-5"]["sources"]["aa"] = "Artificial Analysis"
         if case == "independent mapping producer":
-            data["refreshed"] = "2026-10-31"
             for record in data["models"].values():
                 record["sources"]["aa"] = "Independent model mapping"
+        else:
+            producer = candidate / "scripts/refresh-model-ranking"
+            producer.parent.mkdir()
+            code = (ROOT / "scripts/refresh-model-ranking").read_text()
+            if case != "unconsumed producer output":
+                code = code.replace('"models.json"', f'"{catalogue}"')
+            producer.write_text(code)
         (package / "data" / catalogue).write_text(json.dumps(data))
     if case.endswith("decoy"):
         decoy = public if case == "permitted decoy" else private
@@ -322,14 +398,17 @@ def test_harness1_catalogue_coverage(
     )
     reported = payload(process)
     assert reported["status"] == status
-    if case == "packaged snapshot":
+    if case in {
+        "packaged snapshot",
+        "packaged date refresh",
+        "packaged population refresh",
+    }:
         assert any(
             reason in item and "model associations" in item
             for item in reported["evidence"]
         )
         assert any(
-            "verified historical association producer" in item
-            for item in reported["evidence"]
+            "verified association producer" in item for item in reported["evidence"]
         )
     elif case == "independent mapping producer":
         assert any(
@@ -337,8 +416,7 @@ def test_harness1_catalogue_coverage(
             for item in reported["evidence"]
         )
         assert all(
-            "verified historical association producer" not in item
-            for item in reported["evidence"]
+            "verified association producer" not in item for item in reported["evidence"]
         )
     elif status == "pass" and case != "no catalogue":
         assert "names its source for every value" in reported["reason"]
@@ -352,6 +430,52 @@ def test_harness1_catalogue_coverage(
         assert "quota" in reported["reason"]
     if status == "pass" and not legacy:
         assert any("observed persisted cache" in item for item in reported["evidence"])
+
+
+def test_new_generated_associations_require_independent_producer_evidence() -> None:
+    data = {
+        "models": {
+            "benchmark-id": {
+                "aa": "benchmark-id",
+                "sources": {"aa": "Artificial Analysis"},
+            },
+            "harness/model": {
+                "aa": "benchmark-id",
+                "sources": {"aa": "Aegis model catalogue mapping"},
+            },
+        },
+        "offers": {
+            "provider/model": {
+                "aa": "benchmark-id",
+                "sources": {"aa": "Aegis model catalogue mapping"},
+            },
+        },
+    }
+    proof = {"producer": "scripts/refresh-model-ranking", "witnesses": []}
+    fault, _ = checks._packaged_association_producer(data, proof)
+    assert fault is not None and fault[0] == "unresolved"
+
+    # The canonical record came from entry(); the harness and offer
+    # associations came from slug_for(), independently of their labels.
+    proof["witnesses"] = [
+        {
+            "revision": "reviewed benchmark output",
+            "association_source": "Artificial Analysis",
+            "models": {"benchmark-id": "benchmark-id"},
+        },
+        {
+            "revision": "reviewed mapped output",
+            "association_source": "Aegis model catalogue mapping",
+            "models": {"harness/model": "benchmark-id"},
+            "offers": {"provider/model": "benchmark-id"},
+        },
+    ]
+    fault, evidence = checks._packaged_association_producer(data, proof)
+    assert fault is None
+    assert {item.rsplit(" at ", 1)[-1] for item in evidence} == {
+        "reviewed benchmark output",
+        "reviewed mapped output",
+    }
 
 
 def test_harness2_passes_on_this_candidate() -> None:

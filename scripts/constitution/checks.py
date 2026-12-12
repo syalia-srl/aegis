@@ -1072,36 +1072,122 @@ def _catalog_evidence(label: str, data: dict[str, Any]) -> str:
     )
 
 
+def _ranking_producer_output(
+    ctx: Context, proof: dict[str, Any], inputs: set[Path]
+) -> Path | None:
+    """Bind the witness to the registered producer's actual packaged output."""
+    relative = proof["producer"]
+    producer = ctx.root / relative
+    if not producer.is_file():
+        if ctx.base and git_blob(ctx.root, ctx.base, relative) is not None:
+            raise CheckError(
+                f"cannot identify packaged catalogue producer: {relative} is missing"
+            )
+        return None
+
+    tree = ast.parse(producer.read_bytes(), filename=str(producer))
+    assignments = {
+        node.targets[0].id: node.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name)
+    }
+    source = assignments.get("ALIAS_SOURCE")
+    if not isinstance(source, ast.Constant) or source.value != proof["mapping_source"]:
+        raise CheckError(
+            f"cannot identify the registered packaged catalogue producer: {relative}"
+        )
+    uses_output = any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "add_argument"
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and node.args[0].value == "--out"
+        and any(
+            keyword.arg == "default"
+            and isinstance(keyword.value, ast.Name)
+            and keyword.value.id == "OUT"
+            for keyword in node.keywords
+        )
+        for node in ast.walk(tree)
+    )
+    if not uses_output:
+        raise CheckError(f"cannot identify the default packaged output of {relative}")
+    output = assignments.get("OUT")
+    parts = []
+    while (
+        isinstance(output, ast.BinOp)
+        and isinstance(output.op, ast.Div)
+        and isinstance(output.right, ast.Constant)
+        and isinstance(output.right.value, str)
+    ):
+        parts.append(output.right.value)
+        output = output.left
+    if (
+        not parts
+        or output is None
+        or ast.unparse(output) != "Path(__file__).resolve().parents[1]"
+    ):
+        raise CheckError(f"cannot resolve the packaged catalogue output of {relative}")
+    path = ctx.root.joinpath(*reversed(parts))
+    if path.resolve() != path or path not in inputs:
+        raise CheckError(
+            f"the ranking loader does not consume the declared output of {relative}: {path}"
+        )
+    return path
+
+
 def _packaged_association_producer(
     data: dict[str, Any], proof: dict[str, Any]
-) -> tuple[str | None, str | None]:
-    """Cross-check the historical producer's witnessed model ID/slug pairs.
+) -> tuple[tuple[str, str] | None, list[str]]:
+    """Compare continuing pairs independently of the snapshot's other values.
 
-    The proof comes from the producer and catalogue at the historical Git
-    revision. Nothing in that witness depends on the candidate's source label,
-    the other rows in its catalogue, or the filename the loader consumes.
-    Other snapshot families and new associations use the ordinary source checks.
+    A new association in the registered producer's output needs a separately
+    reviewed witness of its construction. Claims in the snapshot cannot
+    supply the missing evidence, even when they name the expected publisher.
     """
-    if any(data.get(field) != value for field, value in proof["snapshot"].items()):
-        return None, None
-    producer = f"{proof['producer']} at {proof['revision']}"
-    expected = proof["association_source"]
-    matched = False
-    for name, record in (data.get("models") or {}).items():
-        if not record.get("aa") or record["aa"] != proof["associations"].get(name):
-            continue
-        matched = True
-        observed = _one_source(record["sources"].get("aa"))
-        if observed != expected:
-            return (
-                f"model {name!r} value 'aa' declares {observed!r}; "
-                f"producer {producer} establishes {expected!r}",
-                None,
-            )
-    return (
-        None,
-        f"verified historical association producer: {producer}" if matched else None,
-    )
+    witnesses: dict[tuple[str, str, str], list[tuple[str, str]]] = {}
+    for witness in proof["witnesses"]:
+        for collection in ("models", "offers"):
+            for name, alias in witness.get(collection, {}).items():
+                witnesses.setdefault((collection, name, alias), []).append(
+                    (witness["association_source"], witness["revision"])
+                )
+
+    unresolved = []
+    verified = set()
+    for collection, kind in (("models", "model"), ("offers", "offer")):
+        for name, record in (data.get(collection) or {}).items():
+            alias = record.get("aa")
+            if not isinstance(alias, str) or not alias:
+                continue
+            label = f"{kind} {name!r} value 'aa'"
+            matches = witnesses.get((collection, name, alias), [])
+            if len({source for source, _ in matches}) != 1:
+                unresolved.append(
+                    f"{label} has no unambiguous producer witness for {alias!r}"
+                )
+                continue
+            expected, revision = matches[0]
+            producer = f"{proof['producer']} at {revision}"
+            observed = _one_source(record["sources"].get("aa"))
+            if observed != expected:
+                return (
+                    (
+                        "fail",
+                        f"{label} declares {observed!r}; producer {producer} establishes {expected!r}",
+                    ),
+                    [],
+                )
+            verified.add(producer)
+    evidence = [
+        f"verified association producer: {producer}" for producer in sorted(verified)
+    ]
+    if unresolved:
+        return ("unresolved", unresolved[0]), evidence
+    return None, evidence
 
 
 def check_harness1(ctx: Context) -> Result:
@@ -1130,6 +1216,7 @@ def check_harness1(ctx: Context) -> Result:
         proof = json.loads(
             Path(__file__).with_name("ranking-producer-evidence.json").read_bytes()
         )
+        produced = _ranking_producer_output(ctx, proof, paths)
         for path in sorted(paths):
             relative = path.relative_to(ctx.root)
             if path.resolve() != path or ".." in relative.parts:
@@ -1147,18 +1234,15 @@ def check_harness1(ctx: Context) -> Result:
                     "HARNESS-1", status, f"{relative}: {reason}", command, evidence
                 )
             catalogue = cast(dict[str, Any], data)
-            contradiction, producer = _packaged_association_producer(catalogue, proof)
-            if contradiction:
-                return Result(
-                    "HARNESS-1",
-                    "fail",
-                    f"{relative}: {contradiction}",
-                    command,
-                    evidence,
-                )
             evidence.append(_catalog_evidence(str(relative), catalogue))
-            if producer:
-                evidence.append(f"{relative}: {producer}")
+            if path == produced:
+                fault, producers = _packaged_association_producer(catalogue, proof)
+                evidence.extend(f"{relative}: {producer}" for producer in producers)
+                if fault:
+                    status, reason = fault
+                    return Result(
+                        "HARNESS-1", status, f"{relative}: {reason}", command, evidence
+                    )
         for package, declared in packages.items():
             evidence.append(_check_ranking_reads(package, declared))
             status, details = _check_ranking_attribution(package)

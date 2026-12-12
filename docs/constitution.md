@@ -242,8 +242,12 @@ so instead of pretending:
 
 `HARNESS-1` inspects the packaged catalogue the candidate reads and exercises
 the ranking loader with synthetic cached, override and retrieved snapshots.
-For the historical packaged benchmark catalogue it compares each witnessed
-model association with producer evidence from its original Git revision.
+For the catalogue bound to the registered ranking producer, it checks each
+model or offer association against independent evidence of that producer's
+output. Snapshot dates, row order and other records do not affect that check.
+For a new or changed association, record the producer's reviewed output and
+its revision in `scripts/constitution/ranking-producer-evidence.json`. The
+command returns unresolved if that witness is missing or ambiguous.
 Other catalogues use their own declared sources.
 It also runs the adapter and quota-source tests. `SCOPE-2` runs the three
 protected cascade and workflow files. Both commands execute candidate code in
