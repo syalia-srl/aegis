@@ -10,6 +10,7 @@ which is exactly why only a reviewer runs it, on a checkout it chose.
 
 from __future__ import annotations
 
+import ast
 import io
 import json
 import os
@@ -334,10 +335,532 @@ def check_scope1(ctx: Context) -> Result:
     )
 
 
-MODEL_DATA_CANDIDATES = (
-    "src/aegis/data/models.json",
-    "aegis/data/models.json",
+PACKAGE_LAYOUTS = (Path("src/aegis"), Path("aegis"))
+
+# Run the default packaged fallback without a downloaded snapshot or an
+# environment override. Audit reads so we can compare the actual file paths with
+# the resource declarations, including additional or unexercised inputs.
+_RANKING_READS = """
+import asyncio
+import copy
+import json
+from pathlib import Path
+import sys
+from importlib import resources
+from types import SimpleNamespace
+
+package = Path(sys.argv[1])
+sys.path.insert(0, str(package.parent))
+import aegis.ranking as ranking
+from aegis.config_ops import register_config_ops
+from aegis.ops import Registry
+
+if Path(ranking.__file__).resolve() != package / "ranking.py":
+    raise RuntimeError("ranking loader was imported from outside the candidate")
+
+# Capture the input at the real construction boundary after the loader has
+# applied precedence. Reading the declared resources yourself cannot show it.
+resources.files("aegis")
+reads = set()
+effective = []
+from_dict = ranking.Ranking.from_dict
+
+def capture(cls, data, *args, **kwargs):
+    effective.append(copy.deepcopy(data))
+    return from_dict(data, *args, **kwargs)
+
+def record(event, args):
+    if event == "open" and isinstance(args[0], str):
+        reads.add(str(Path(args[0]).resolve()))
+
+ranking.Ranking.from_dict = classmethod(capture)
+sys.addaudithook(record)
+loaded = ranking.ranking()
+observed = sorted(reads)
+if len(effective) != 1 or not isinstance(effective[0], dict):
+    raise RuntimeError("could not observe one effective packaged catalogue at Ranking.from_dict")
+data = effective[0]
+
+def named(value):
+    if isinstance(value, list) and len(value) == 1:
+        return named(value[0])
+    return value.strip() if isinstance(value, str) else None
+
+def check_consumers():
+    records = {key: record for key, record in (data.get("models") or {}).items() if record.get("aa")}
+    model_ids = {key for key, score in loaded.models.items() if score.aa}
+    if model_ids != records.keys():
+        raise RuntimeError(f"packaged model aa associations differ from the effective input: {sorted(model_ids ^ records.keys())}")
+    models = {}
+    local = [ranking.Model(key, key, key, "", ()) for key in loaded.models]
+    for model in ranking.annotate(local):
+        score = loaded.score(model.value)
+        models[model.value] = {
+            **model.wire(),
+            "aa": score.aa,
+            "sources": model.sources | ({"aa": score.sources.get("aa")} if score.aa else {}),
+        }
+    for key in records:
+        model = models.get(key, {})
+        entry = records[key]
+        declared = entry.get("sources", {})
+        alias = named(declared.get("aa"))
+        if model.get("aa") != entry["aa"] or model.get("sources", {}).get("aa") != alias or not alias:
+            raise RuntimeError(f"packaged model {key!r} did not retain its declared aa association")
+        if (model.get("intelligence") is None) != (model.get("rank") is None):
+            raise RuntimeError(f"packaged model {key!r} lost its score or rank")
+
+    offers = {key: record for key, record in (data.get("offers") or {}).items() if record.get("aa")}
+    rows = {}
+    if offers or loaded.offers:
+        app = SimpleNamespace(registry=Registry())
+        register_config_ops(app)
+
+        async def catalog():
+            rows = {}
+            offset = 0
+            while offset is not None:
+                result = await app.registry.call("models.catalog", {"offset": offset, "limit": 200})
+                rows.update({row["value"]: row for row in result["models"]})
+                offset = result["next_offset"]
+            return rows
+
+        rows = asyncio.run(catalog())
+        offer_ids = {key for key, row in rows.items() if row.get("aa")}
+        if offer_ids != offers.keys():
+            raise RuntimeError(f"packaged offer aa associations differ from the effective input: {sorted(offer_ids ^ offers.keys())}")
+        for key, entry in offers.items():
+            row = rows.get(key, {})
+            source = named(entry.get("sources", {}).get("aa"))
+            if row.get("aa") != entry["aa"] or row.get("sources", {}).get("aa") != source or not source:
+                raise RuntimeError(f"packaged offer {key!r} did not retain its declared aa association through models.catalog")
+    return {"models": models, "offers": rows}, len(records), len(offers)
+
+problem = None
+consumers = {}
+try:
+    consumers, models, offers = check_consumers()
+except Exception as error:
+    models = offers = 0
+    problem = str(error) or type(error).__name__
+print(json.dumps({
+    "reads": observed, "effective": data, "models": models,
+    "offers": offers, "consumers": consumers, "consumer_problem": problem,
+}))
+"""
+
+
+_RANKING_ATTRIBUTION = """
+import asyncio
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+
+package = Path(sys.argv[1])
+sys.path.insert(0, str(package.parent))
+import aegis.ranking as ranking
+from aegis.claude.control import Model
+from aegis.config_ops import register_config_ops
+from aegis.ops import Registry
+
+if Path(ranking.__file__).resolve() != package / "ranking.py":
+    raise RuntimeError("ranking loader was imported from outside the candidate")
+
+# Independent expectations. A new external field requires a probe value and
+# assertions for its sourced and unknown cases before this check can pass.
+MODEL_VALUES = {"coding": 0, "intelligence": 51, "price_in": 0, "price_out": 42}
+OFFER_VALUES = {
+    "provider": "example",
+    "provider_name": "Example market",
+    "model": "public",
+    "label": "Public model",
+    "canonical": "canonical-public",
+    "price_in": 0,
+    "price_out": 42,
+    "free": False,
+    "tool_call": False,
+    "aa": "benchmark",
+}
+if set(MODEL_VALUES) != set(ranking.SCORE_FIELDS) or set(OFFER_VALUES) != set(ranking.OFFER_FIELDS):
+    raise RuntimeError("synthetic field coverage does not match the ranking schema")
+
+async def no_local_models():
+    return None
+
+app = SimpleNamespace(
+    registry=Registry(),
+    offers=lambda *args, **kwargs: True,
+    model_catalog=SimpleNamespace(
+        refresh=no_local_models, fresh=False, reason=lambda *args: None,
+        observed_at=0, error="",
+    ),
 )
+register_config_ops(app)
+reads = set()
+
+def record(event, args):
+    if event == "open" and isinstance(args[0], str):
+        reads.add(str(Path(args[0]).resolve()))
+
+sys.addaudithook(record)
+
+def violation(message):
+    print(message)
+    sys.exit(2)
+
+def model(name="example", **kwargs):
+    [item] = ranking.annotate([Model(name, name, name, "", (), **kwargs)])
+    return item.wire()
+
+def catalogue():
+    return asyncio.run(app.registry.call("models.catalog", {}))
+
+def observe(path, read):
+    reads.clear()
+    result = read()
+    if str(path) not in reads:
+        raise RuntimeError(f"synthetic ranking input was not observed: {path.name}")
+    return result
+
+def fields(label, actual, inputs, sources):
+    for key in inputs:
+        value = actual.get(key)
+        if key not in sources:
+            if value is not None or key in actual["sources"]:
+                violation(f"{label}.{key}: source-less value or attribution reached a consumer")
+        elif value != inputs[key] or type(value) is not type(inputs[key]):
+            violation(f"{label}.{key}: sourced value was lost or changed")
+    if actual["sources"] != sources:
+        violation(f"{label}: expected sources {sources!r}, observed {actual['sources']!r}")
+
+def expectations(values, missing=""):
+    return {key: f"Synthetic {key} source" for key in values if key != missing}
+
+def matrix():
+    models = {
+        f"model-{missing or 'all'}": {**MODEL_VALUES, "sources": expectations(MODEL_VALUES, missing)}
+        for missing in ("", *MODEL_VALUES)
+    }
+    models["benchmark"] = {"intelligence": 60, "source": "Synthetic joined benchmark"}
+    offers = {
+        f"example/{missing or 'all'}": {**OFFER_VALUES, "sources": expectations(OFFER_VALUES, missing)}
+        for missing in ("", *OFFER_VALUES)
+    }
+    return {"refreshed": "2999-01-01", "models": models, "offers": offers}
+
+def check_matrix(path):
+    models = observe(path, lambda: {key: model(f"model-{key or 'all'}") for key in ("", *MODEL_VALUES)})
+    for missing, item in models.items():
+        name = f"{path.name} model-{missing or 'all'}"
+        sources = expectations(MODEL_VALUES, missing)
+        fields(name, item, MODEL_VALUES, sources)
+        price = " / ".join(sources[key] for key in ("price_in", "price_out") if key in sources)
+        rank = None if missing == "intelligence" else 1
+        if (item["price_source"], item["rank"]) != (price, rank):
+            violation(f"{name}: mismatched price attribution or rank")
+    rows = {item["value"]: item for item in catalogue()["models"]}
+    expected_ids = {f"example/{key or 'all'}" for key in ("", *OFFER_VALUES)}
+    if rows.keys() != expected_ids:
+        violation(f"{path.name}: public catalogue returned unexpected offer identities")
+    for missing in ("", *OFFER_VALUES):
+        key = f"example/{missing or 'all'}"
+        item = rows[key]
+        sources = expectations(OFFER_VALUES, missing)
+        if missing != "aa":
+            sources["intelligence"] = "Synthetic joined benchmark"
+        fields(f"{path.name} offer {key}", item, OFFER_VALUES, sources)
+        if missing == "aa":
+            if item["rank"] is not None or item["intelligence"] is not None:
+                violation(f"{path.name} offer {key}: source-less alias joined a benchmark")
+        elif item["rank"] is None or item["intelligence"] != 60:
+            violation(f"{path.name} offer {key}: sourced alias lost its benchmark")
+        allowed = {*OFFER_VALUES, "value", "sources", "source_url", "intelligence", "coding", "rank"}
+        if item.keys() - allowed or item["source_url"] is not None or item["coding"] is not None:
+            violation(f"{path.name} offer {key}: unexpected public offer metadata")
+
+def check_legacy(path):
+    item = observe(path, model)
+    fields(f"source-less persisted model example ({path.name})", item, MODEL_VALUES, {})
+    if item["price_source"] is not None or item["rank"] is not None or catalogue()["models"]:
+        violation(f"{path.name}: source-less metadata reached a ranking consumer")
+
+def check_associations(path):
+    def score(value, alias=None, benchmark="Synthetic benchmark", association=None):
+        sources = {"intelligence": benchmark}
+        if association is not None:
+            sources["aa"] = association
+        return {"aa": alias, "intelligence": value, "sources": sources}
+
+    def offer(alias=None, association=True):
+        sources = {"provider": "Synthetic provider"}
+        if association:
+            sources["aa"] = "Synthetic offer association"
+        return {"provider": "provider", "aa": alias, "free": None, "sources": sources}
+
+    data = {
+        "models": {
+            "other-model": score(99, "victim-slug"),
+            "explicit-record": score(88, "explicit-slug", association="Synthetic benchmark association"),
+            "canonical-slug": score(77),
+            "competing-record": score(66, "canonical-slug", association="Synthetic competing association"),
+            "conflict-a": score(55, "conflict-slug", association="Synthetic benchmark association"),
+            "conflict-b": score(44, "conflict-slug", association="Synthetic benchmark association"),
+            "different-source-a": score(33, "different-source", association="Synthetic benchmark association"),
+            "different-source-b": score(33, "different-source", "Another benchmark", "Synthetic benchmark association"),
+            "duplicate-b": score(22, "duplicate-slug", association="Synthetic benchmark association"),
+            "duplicate-a": score(22, "duplicate-slug", association="Synthetic benchmark association"),
+        },
+        "offers": {
+            "provider/victim": offer("victim-slug"),
+            "other-model": offer("explicit-slug", association=False),
+            "provider/explicit": offer("explicit-slug"),
+            "provider/uncredited": offer("explicit-slug", association=False),
+            "provider/canonical": offer("canonical-slug"),
+            "competing-record": offer("explicit-slug"),
+            "provider/conflict": offer("conflict-slug"),
+            "provider/different-source": offer("different-source"),
+            "provider/duplicate": offer("duplicate-slug"),
+            "duplicate-a": offer(),
+        },
+    }
+    path.write_text(json.dumps(data))
+    os.environ["AEGIS_MODELS_FILE"] = str(path)
+    ranking.use(None)
+    expected = {
+        "provider/victim": (None, None),
+        "other-model": (99, None),
+        "provider/explicit": (88, "Synthetic benchmark association"),
+        "provider/uncredited": (None, None),
+        "provider/canonical": (77, None),
+        "competing-record": (66, None),
+        "provider/conflict": (None, None),
+        "provider/different-source": (None, None),
+        "provider/duplicate": (22, "Synthetic benchmark association"),
+        "duplicate-a": (22, None),
+    }
+    responses = {
+        "models.catalog": observe(path, catalogue),
+        "models.browse": asyncio.run(app.registry.call("models.browse", {})),
+    }
+    for operation, response in responses.items():
+        rows = {item["value"]: item for item in response["models"]}
+        if rows.keys() != expected.keys():
+            violation(f"{operation}: score association fixture has missing or extra rows")
+        for value, (intelligence, association) in expected.items():
+            row = rows[value]
+            sources = row["sources"]
+            if intelligence is None:
+                if any(row[key] is not None for key in ("intelligence", "coding", "rank")) or (
+                    {"coding", "intelligence", "benchmark_alias"} & sources.keys()
+                ):
+                    violation(f"{operation} {value}: unverified score association reached a consumer")
+            elif (
+                row["intelligence"] != intelligence
+                or not isinstance(row["rank"], int)
+                or sources.get("intelligence") != "Synthetic benchmark"
+                or sources.get("benchmark_alias") != association
+            ):
+                violation(f"{operation} {value}: expected sourced benchmark or association was lost")
+        for value in ("provider/explicit", "provider/canonical", "provider/duplicate"):
+            if rows[value]["sources"].get("aa") != "Synthetic offer association":
+                violation(f"{operation} {value}: offer association source was lost")
+        if rows["provider/duplicate"]["rank"] != rows["duplicate-a"]["rank"]:
+            violation(f"{operation}: agreeing aliases did not share the benchmark rank")
+    del os.environ["AEGIS_MODELS_FILE"]
+
+def check_legacy_declarations(path):
+    path.write_text(json.dumps({
+        "source": "Artificial Analysis",
+        "catalog_source_url": "https://models.dev/api.json",
+        "models": {
+            "unverified": {"aa": "canonical", "intelligence": 99},
+            "canonical": {"aa": "canonical", "intelligence": 85},
+        },
+        "offers": {
+            "provider/victim": {
+                "provider": "provider", "aa": "canonical", "free": True,
+                "price_in": 0, "price_out": 0, "tool_call": False,
+                "source_url": "https://provider.invalid/docs",
+            },
+            "canonical": {"provider": "provider", "free": None},
+        },
+    }))
+    os.environ["AEGIS_MODELS_FILE"] = str(path)
+    ranking.ranking.cache_clear()
+    rows = {row["value"]: row for row in observe(path, catalogue)["models"]}
+    item = rows["provider/victim"]
+    if (
+        item["intelligence"] is not None or item["rank"] is not None
+        or {"aa", "tool_call", "intelligence"} & item["sources"].keys()
+        or item.get("aa") is not None or item.get("tool_call") is not None
+        or model("unverified")["intelligence"] is not None
+    ):
+        violation("legacy catalogue inherited unsupported alias, benchmark or tool metadata")
+    if (
+        rows["canonical"]["intelligence"] != 85
+        or rows["canonical"]["sources"].get("intelligence") != "Artificial Analysis"
+        or item["price_in"] != 0
+        or item["free"] is not True
+        or item["sources"].get("price_in") != "https://models.dev/api.json"
+        or item["sources"].get("free") != "Aegis (derived from models.dev list prices)"
+    ):
+        violation("legacy catalogue lost canonical benchmarks or sourced offer metadata")
+    del os.environ["AEGIS_MODELS_FILE"]
+
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory).resolve()
+    feed = root / "feed.json"
+    state = root / "cache.json"
+    override = root / "override.json"
+    downloaded = root / "downloaded.json"
+    legacy = {
+        "refreshed": "2999-01-01",
+        "models": {"example": {"intelligence": 51, "price_in": 42}},
+        "offers": {"example/model": {"provider": "example", "free": True, "price_in": 0}},
+    }
+
+    for data, inspect in ((legacy, check_legacy), (matrix(), check_matrix)):
+        encoded = json.dumps(data)
+        state.write_text(encoded)
+        ranking.use(None)
+        ranking.use(state)
+        inspect(state)
+
+        override.write_text(encoded)
+        os.environ["AEGIS_MODELS_FILE"] = str(override)
+        ranking.use(None)
+        inspect(override)
+        del os.environ["AEGIS_MODELS_FILE"]
+
+        feed.write_text(encoded)
+        ranking.use(downloaded)
+        retrieved = observe(feed, lambda: ranking.download(downloaded, feed.as_uri()))
+        if retrieved:
+            inspect(downloaded)
+        elif data is not legacy:
+            raise RuntimeError("permitted retrieval did not produce evidence")
+    local = model("model-all", price_in=7, price_source="Installed test harness")
+    if (local["price_in"], local["price_out"], local["price_source"]) != (
+        7, None, "Installed test harness",
+    ) or local["sources"] != expectations(("coding", "intelligence")):
+        violation("external metadata replaced the installed harness price")
+    check_associations(root / "associations.json")
+    check_legacy_declarations(root / "legacy-declarations.json")
+print("observed persisted cache, file override and offline retrieval; "
+      "checked 4 model and 10 offer fields, sourced siblings, unknowns and harness precedence; "
+      "checked score associations and historical catalogue declarations through public consumers")
+"""
+
+
+def _check_ranking_attribution(package: Path) -> tuple[str, str]:
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", _RANKING_ATTRIBUTION, str(package)],
+        cwd=package.parent,
+        env={},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if result.returncode == 2 and result.stdout.strip():
+        return "fail", result.stdout.strip()
+    if result.returncode or not result.stdout.strip():
+        summary = result.stderr.strip().splitlines()[-1:] or ["no output"]
+        raise CheckError(f"ranking attribution probe failed: {summary[0]}")
+    return "pass", result.stdout.strip()
+
+
+def _ranking_resources(loader: Path) -> set[Path]:
+    """Resolve literal resource declarations, and refuse unsupported lookups."""
+    tree = ast.parse(loader.read_bytes(), filename=str(loader))
+    resources = {
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name) and node.id == "resources"
+    }
+    paths: set[Path] = set()
+    for node in ast.walk(tree):
+        match node:
+            case ast.Call(
+                func=ast.Attribute(
+                    value=ast.Call(
+                        func=ast.Attribute(
+                            value=ast.Name(id="resources") as name, attr="files"
+                        ),
+                        args=[ast.Constant(value="aegis")],
+                        keywords=[],
+                    ),
+                    attr="joinpath",
+                ),
+                args=[ast.Constant(value=str() as relative)],
+                keywords=[],
+            ):
+                resource = Path(relative)
+                if resource.is_absolute() or ".." in resource.parts:
+                    raise CheckError(
+                        f"catalogue resource is outside the package: {relative}"
+                    )
+                paths.add(loader.parent / resource)
+                resources.discard(name)
+    if resources or not paths:
+        raise CheckError("cannot resolve all ranking catalogue resource declarations")
+    return paths
+
+
+def _catalogue_paths(ctx: Context) -> dict[Path, set[Path]]:
+    """Identify packaged inputs in each supported source layout."""
+    packages = {}
+    for layout in PACKAGE_LAYOUTS:
+        package = ctx.root / layout
+        loader = package / "ranking.py"
+        if loader.is_file():
+            packages[package] = _ranking_resources(loader)
+    if (
+        not packages
+        and ctx.base
+        and any(
+            git_blob(ctx.root, ctx.base, str(layout / "ranking.py")) is not None
+            for layout in PACKAGE_LAYOUTS
+        )
+    ):
+        raise CheckError("the candidate is missing the base revision's ranking loader")
+    return packages
+
+
+def _check_ranking_reads(
+    package: Path, paths: set[Path]
+) -> tuple[dict[str, Any], dict[str, Any], str, str | None]:
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", _RANKING_READS, str(package)],
+        cwd=package.parent,
+        env={},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if result.returncode:
+        summary = result.stderr.strip().splitlines()[-1:] or ["no output"]
+        raise CheckError(f"ranking catalogue probe failed: {summary[0]}")
+    probe = json.loads(result.stdout)
+    observed = probe["reads"]
+    expected = sorted(str(path) for path in paths)
+    if observed != expected:
+        raise CheckError(
+            "ranking catalogue reads do not match the declared resources: "
+            f"expected {expected}, observed {observed}"
+        )
+
+    return (
+        probe["effective"],
+        probe["consumers"],
+        "observed packaged catalogue through ranking and annotate; "
+        f"checked {probe['models']} model associations and "
+        f"{probe['offers']} offer associations through models.catalog after the loader merged its inputs",
+        probe["consumer_problem"],
+    )
+
 
 # An external value may be public only when it names where it came from. These
 # keys would describe a provider account rather than public metadata, so they
@@ -450,6 +973,26 @@ def _attribution(
     return None, f"{label} names no source and the catalogue declares none"
 
 
+def _value_attribution_problem(
+    record: dict, problem: str | None, label: str
+) -> str | None:
+    sources = record.get("sources")
+    if record.get("aa") and (
+        not isinstance(sources, dict) or not _one_source(sources.get("aa"))
+    ):
+        return f"{label} value 'aa' needs an explicit association source"
+    if not isinstance(sources, dict):
+        return problem
+    for key, value in record.items():
+        if value is None or key in {"source", "sources", "source_url", "url"}:
+            continue
+        if key in sources and not _one_source(sources[key]):
+            return f"{label} value {key!r} names no single source"
+        if key not in sources and problem:
+            return problem
+    return None
+
+
 def _catalog_fault(data: object) -> tuple[str, str] | None:
     """Why a shipped catalogue cannot be certified, as a blocking status and reason.
 
@@ -497,6 +1040,7 @@ def _catalog_fault(data: object) -> tuple[str, str] | None:
             label=f"model {name!r}",
             url_keys=("source_url", "url"),
         )
+        problem = _value_attribution_problem(entry, problem, f"model {name!r}")
         if problem:
             return "fail", problem
     offers = catalog.get("offers")
@@ -525,6 +1069,7 @@ def _catalog_fault(data: object) -> tuple[str, str] | None:
                 label=f"offer {name!r}",
                 url_keys=("source_url",),
             )
+            problem = _value_attribution_problem(offer, problem, f"offer {name!r}")
             if problem:
                 return "fail", problem
     return None
@@ -548,8 +1093,17 @@ def _source_counts(
             label=f"record {name!r}",
             url_keys=url_keys,
         )
-        key = origin or "unattributed"
-        counts[key] = counts.get(key, 0) + 1
+        declared = record.get("sources")
+        declared = declared if isinstance(declared, dict) else {}
+        sources = {
+            (_one_source(declared[key]) if key in declared else origin)
+            or "unattributed"
+            for key, value in record.items()
+            if value is not None
+            and key not in {"source", "sources", "source_url", "url"}
+        }
+        for source in sources:
+            counts[source] = counts.get(source, 0) + 1
     return counts
 
 
@@ -577,32 +1131,434 @@ def _catalog_evidence(label: str, data: dict[str, Any]) -> str:
     )
 
 
+def _ranking_producer_output(
+    ctx: Context, proof: dict[str, Any], inputs: set[Path]
+) -> Path | None:
+    """Bind the witness to the registered producer's actual packaged output."""
+    relative = proof["producer"]
+    producer = ctx.root / relative
+    if not producer.is_file():
+        if ctx.base and git_blob(ctx.root, ctx.base, relative) is not None:
+            raise CheckError(
+                f"cannot identify packaged catalogue producer: {relative} is missing"
+            )
+        return None
+
+    tree = ast.parse(producer.read_bytes(), filename=str(producer))
+    assignments = {
+        node.targets[0].id: node.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name)
+    }
+    source = assignments.get("ALIAS_SOURCE")
+    if not isinstance(source, ast.Constant) or source.value != proof["mapping_source"]:
+        raise CheckError(
+            f"cannot identify the registered packaged catalogue producer: {relative}"
+        )
+    uses_output = any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "add_argument"
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and node.args[0].value == "--out"
+        and any(
+            keyword.arg == "default"
+            and isinstance(keyword.value, ast.Name)
+            and keyword.value.id == "OUT"
+            for keyword in node.keywords
+        )
+        for node in ast.walk(tree)
+    )
+    if not uses_output:
+        raise CheckError(f"cannot identify the default packaged output of {relative}")
+    output = assignments.get("OUT")
+    parts = []
+    while (
+        isinstance(output, ast.BinOp)
+        and isinstance(output.op, ast.Div)
+        and isinstance(output.right, ast.Constant)
+        and isinstance(output.right.value, str)
+    ):
+        parts.append(output.right.value)
+        output = output.left
+    if (
+        not parts
+        or output is None
+        or ast.unparse(output) != "Path(__file__).resolve().parents[1]"
+    ):
+        raise CheckError(f"cannot resolve the packaged catalogue output of {relative}")
+    path = ctx.root.joinpath(*reversed(parts))
+    if path.resolve() != path or path not in inputs:
+        raise CheckError(
+            f"the ranking loader does not consume the declared output of {relative}: {path}"
+        )
+    return path
+
+
+def _association_origins(
+    data: dict[str, Any], resources: dict[str, dict[str, Any]]
+) -> dict[tuple[str, str], str]:
+    """Find a unique source record for each effective association.
+
+    Exact record comparison supports either override order. If a custom
+    merge synthesizes a record or identical copies obscure its origin,
+    the reads alone cannot establish provenance.
+    """
+    origins = {}
+    for collection, kind in (("models", "model"), ("offers", "offer")):
+        for name, record in (data.get(collection) or {}).items():
+            if not record.get("aa"):
+                continue
+            matches = [
+                path
+                for path, resource in resources.items()
+                if isinstance(records := resource.get(collection), dict)
+                and records.get(name) == record
+            ]
+            if len(matches) != 1:
+                reason = (
+                    "matches multiple inputs" if matches else "matches no input record"
+                )
+                raise CheckError(
+                    f"effective packaged {kind} {name!r} value 'aa' {reason}; origin is unresolved"
+                )
+            origins[collection, name] = matches[0]
+    return origins
+
+
+PACKAGED_FIELDS = {
+    "models": ("aa", "coding", "intelligence", "price_in", "price_out"),
+    "offers": (
+        "aa",
+        "provider",
+        "provider_name",
+        "model",
+        "label",
+        "canonical",
+        "price_in",
+        "price_out",
+        "free",
+        "tool_call",
+    ),
+}
+_MODELS_DEV_FEED = "https://models.dev/api.json"
+
+
+def _input_field_source(
+    data: dict[str, Any], collection: str, record: dict[str, Any], field: str
+) -> str | None:
+    declared = record.get("sources")
+    if isinstance(declared, dict) and field in declared:
+        return _one_source(declared[field])
+    if field == "aa":
+        return None
+    if collection == "models":
+        group, ambiguous = _catalog_group_source(data)
+        urls = ("source_url", "url")
+    else:
+        catalog_url = data.get("catalog_source_url")
+        group = (
+            _one_source(data["catalog_source"])
+            if "catalog_source" in data
+            else catalog_url.strip()
+            if _http_url(catalog_url)
+            else None
+        )
+        ambiguous = False
+        # The historical models.dev publisher used the record link for
+        # provider documentation. It obtained the values from the catalogue.
+        urls = () if catalog_url == _MODELS_DEV_FEED else ("source_url",)
+    return _attribution(record, group, ambiguous, label=field, url_keys=urls)[0]
+
+
+def _input_field(
+    data: dict[str, Any], collection: str, record: dict[str, Any], field: str
+) -> tuple[Any, str | None]:
+    declared = record.get("sources")
+    declared = declared if isinstance(declared, dict) else {}
+    if collection == "offers" and data.get("catalog_source_url") == _MODELS_DEV_FEED:
+        if field == "canonical" and not record.get(field):
+            return None, None
+        if (
+            field == "tool_call"
+            and record.get(field) is False
+            and field not in declared
+        ):
+            return None, None
+        if field == "free" and field not in declared:
+            prices = ("price_in", "price_out")
+            if all(
+                record.get(key) is not None
+                and _input_field_source(data, collection, record, key)
+                in {_MODELS_DEV_FEED, "models.dev"}
+                for key in prices
+            ):
+                return (
+                    record["price_in"] == record["price_out"] == 0,
+                    "Aegis (derived from models.dev list prices)",
+                )
+            return None, None
+    return record.get(field), _input_field_source(data, collection, record, field)
+
+
+def _consumer_field_provenance(
+    data: dict[str, Any],
+    consumers: dict[str, Any],
+    resources: dict[str, dict[str, Any]],
+    aliases: dict[tuple[str, str], str],
+) -> tuple[str, str] | None:
+    """Compare consumed values with the sources on the original input rows."""
+    missing = []
+    for collection, fields in PACKAGED_FIELDS.items():
+        kind = collection.removesuffix("s")
+        effective_rows = data.get(collection) or {}
+        public_rows = consumers.get(collection, {})
+        for name in sorted(effective_rows.keys() | public_rows.keys()):
+            record = effective_rows.get(name, {})
+            row = public_rows.get(name, {})
+            candidates = [
+                (path, resource, source_rows[name])
+                for path, resource in resources.items()
+                if isinstance(source_rows := resource.get(collection), dict)
+                and isinstance(source_rows.get(name), dict)
+            ]
+            # Full value matches can establish which record won. Ignore source
+            # declarations here so they cannot make an otherwise ambiguous
+            # numerical or offer value appear to have a unique origin.
+            whole = [
+                candidate
+                for candidate in candidates
+                if all(
+                    type(candidate[2].get(field)) is type(record.get(field))
+                    and candidate[2].get(field) == record.get(field)
+                    for field in fields
+                )
+            ]
+            for key in fields:
+                actual = row.get(key)
+                expected_value, _ = _input_field(data, collection, record, key)
+                if actual is None and expected_value is None:
+                    continue
+                label = f"{kind} {name!r}.{key}"
+                if actual is not None and (
+                    type(expected_value) is not type(actual) or expected_value != actual
+                ):
+                    return (
+                        "fail",
+                        f"{label} public value {actual!r} differs from effective input {expected_value!r}",
+                    )
+                observed = _one_source(row.get("sources", {}).get(key))
+                choices = []
+                for path, resource, input_row in whole or candidates:
+                    if key == "aa" and aliases.get((collection, name)) != path:
+                        continue
+                    value, source = _input_field(resource, collection, input_row, key)
+                    if type(value) is type(expected_value) and value == expected_value:
+                        choices.append((path, source))
+                sources = {source for _, source in choices}
+                if len(sources) != 1 or None in sources:
+                    if actual is None and observed is None:
+                        continue
+                    paths = (
+                        ", ".join(path for path, _ in choices) or "no matching input"
+                    )
+                    missing.append(
+                        f"{label} has no unambiguous original source ({paths})"
+                    )
+                    continue
+                expected = next(iter(sources))
+                if actual is None:
+                    return (
+                        "fail",
+                        f"{label} lost sourced value {expected_value!r} from {expected!r}",
+                    )
+                if observed != expected:
+                    paths = ", ".join(path for path, _ in choices)
+                    return (
+                        "fail",
+                        f"{label} declares {observed!r}; {paths} establishes {expected!r}",
+                    )
+    if missing:
+        return "unresolved", missing[0]
+    return None
+
+
+def _packaged_association_producer(
+    data: dict[str, Any],
+    proof: dict[str, Any],
+    *,
+    origins: dict[tuple[str, str], str] | None = None,
+    produced: str | None = None,
+) -> tuple[tuple[str, str] | None, list[str]]:
+    """Compare continuing pairs independently of the snapshot's other values.
+
+    A new association in the registered producer's output needs a separately
+    reviewed witness of its construction. Claims in the snapshot cannot
+    supply the missing evidence, even when they name the expected publisher.
+    """
+    witnesses: dict[tuple[str, str, str], list[tuple[str, str]]] = {}
+    for witness in proof["witnesses"]:
+        for collection in ("models", "offers"):
+            for name, alias in witness.get(collection, {}).items():
+                witnesses.setdefault((collection, name, alias), []).append(
+                    (witness["association_source"], witness["revision"])
+                )
+
+    witnessed_ids = {(collection, name) for collection, name, _ in witnesses}
+    unresolved = []
+    verified = set()
+    for collection, kind in (("models", "model"), ("offers", "offer")):
+        for name, record in (data.get(collection) or {}).items():
+            alias = record.get("aa")
+            if not isinstance(alias, str) or not alias:
+                continue
+            identity = (collection, name)
+            origin = origins[identity] if origins is not None else None
+            if origin != produced and identity not in witnessed_ids:
+                continue
+            label = f"{kind} {name!r} value 'aa'"
+            if origin:
+                label = f"{origin}: {label}"
+            matches = witnesses.get((collection, name, alias), [])
+            if len({source for source, _ in matches}) != 1:
+                unresolved.append(
+                    f"{label} has no unambiguous producer witness for {alias!r}"
+                )
+                continue
+            expected, revision = matches[0]
+            producer = f"{proof['producer']} at {revision}"
+            observed = _one_source(record["sources"].get("aa"))
+            if observed != expected:
+                return (
+                    (
+                        "fail",
+                        f"{label} declares {observed!r}; producer {producer} establishes {expected!r}",
+                    ),
+                    [],
+                )
+            verified.add(producer)
+    evidence = [
+        f"verified association producer: {producer}" for producer in sorted(verified)
+    ]
+    if unresolved:
+        return ("unresolved", unresolved[0]), evidence
+    return None, evidence
+
+
 def check_harness1(ctx: Context) -> Result:
     evidence: list[str] = []
-    problem: tuple[str, str] | None = None
-    status = "fail"
-    for relative in MODEL_DATA_CANDIDATES:
-        path = ctx.root / relative
-        if not path.is_file():
-            continue
-        try:
-            data = json.loads(path.read_text())
-        except (OSError, ValueError) as exc:
-            problem = (
-                "unresolved",
-                f"{relative}: cannot read the provider catalogue: {exc}",
-            )
-            break
-        fault = _catalog_fault(data)
-        if fault:
-            status, reason = fault
-            problem = (status, f"{relative}: {reason}")
-            break
-        evidence.append(_catalog_evidence(relative, cast(dict[str, Any], data)))
-    if problem:
-        return Result(
-            "HARNESS-1", problem[0], problem[1], _command("HARNESS-1"), evidence
+    command = _command("HARNESS-1")
+    try:
+        packages = _catalogue_paths(ctx)
+        if packages:
+            paths = set().union(*packages.values())
+        else:
+            # Before the ranking loader, the conventional catalogue was optional.
+            paths = set()
+            for layout in PACKAGE_LAYOUTS:
+                directory = ctx.root / layout / "data"
+                legacy = directory / "models.json"
+                if legacy.is_file():
+                    paths.add(legacy)
+                unexplained = sorted(set(directory.rglob("*.json")) - {legacy})
+                if unexplained:
+                    names = ", ".join(
+                        str(path.relative_to(ctx.root)) for path in unexplained
+                    )
+                    raise CheckError(
+                        f"no ranking loader to resolve packaged JSON: {names}"
+                    )
+        proof = json.loads(
+            Path(__file__).with_name("ranking-producer-evidence.json").read_bytes()
         )
+        produced = _ranking_producer_output(ctx, proof, paths)
+        resources = {}
+        for path in sorted(paths):
+            relative = str(path.relative_to(ctx.root))
+            if path.resolve() != path or ".." in Path(relative).parts:
+                raise CheckError(f"{relative}: catalogue is not a candidate-local file")
+            try:
+                data = json.loads(path.read_bytes())
+            except (OSError, ValueError) as exc:
+                raise CheckError(
+                    f"{relative}: cannot read the provider catalogue: {exc}"
+                ) from exc
+            if not isinstance(data, dict):
+                raise CheckError(f"{relative}: provider catalogue is not an object")
+            account = _account_information(data)
+            if account:
+                reason = "the provider catalogue carries account information that must come from the installed harness: "
+                return Result(
+                    "HARNESS-1",
+                    "fail",
+                    f"{relative}: {reason}{', '.join(account[:6])}",
+                    command,
+                    evidence,
+                )
+            resources[relative] = data
+            if not packages:
+                fault = _catalog_fault(data)
+                if fault:
+                    status, reason = fault
+                    return Result(
+                        "HARNESS-1", status, f"{relative}: {reason}", command, evidence
+                    )
+                evidence.append(_catalog_evidence(relative, data))
+        for package, declared in packages.items():
+            effective, consumers, observed, consumer_problem = _check_ranking_reads(
+                package, declared
+            )
+            if consumer_problem is None:
+                evidence.append(observed)
+            paths = [str(path.relative_to(ctx.root)) for path in sorted(declared)]
+            label = ", ".join(paths)
+            fault = _catalog_fault(effective)
+            if fault:
+                status, reason = fault
+                return Result(
+                    "HARNESS-1", status, f"{label}: {reason}", command, evidence
+                )
+            evidence.append(_catalog_evidence(label, effective))
+            inputs = {path: resources[path] for path in paths}
+            origins = _association_origins(effective, inputs)
+            if produced in declared:
+                fault, producers = _packaged_association_producer(
+                    effective,
+                    proof,
+                    origins=origins,
+                    produced=str(produced.relative_to(ctx.root)),
+                )
+                evidence.extend(producers)
+                if fault:
+                    status, reason = fault
+                    return Result("HARNESS-1", status, reason, command, evidence)
+            if consumer_problem is None:
+                fault = _consumer_field_provenance(
+                    effective, consumers, inputs, origins
+                )
+                if fault:
+                    status, reason = fault
+                    return Result("HARNESS-1", status, reason, command, evidence)
+                evidence.append(
+                    "checked consumed model and offer fields against original resource provenance"
+                )
+            status, details = _check_ranking_attribution(package)
+            if status == "fail":
+                return Result("HARNESS-1", status, details, command, evidence)
+            if consumer_problem is not None:
+                raise CheckError(f"{label}: {consumer_problem}")
+            evidence.append(details)
+    except (
+        CheckError,
+        OSError,
+        ValueError,
+        SyntaxError,
+        subprocess.TimeoutExpired,
+    ) as exc:
+        return Result("HARNESS-1", "unresolved", str(exc), command, evidence)
     ok, tail = _run_tests(
         [
             "tests/test_harness.py",
@@ -616,10 +1572,10 @@ def check_harness1(ctx: Context) -> Result:
     if not ok:
         return Result("HARNESS-1", "fail", tail, _command("HARNESS-1"), evidence)
     reason = (
-        "public provider metadata names its source for every value and the "
+        "packaged provider metadata names its source for every value and the "
         "adapter tests still report unknown values when the harness omits them"
         if evidence
-        else "no public provider metadata ships; the adapter tests still report "
+        else "no packaged provider catalogue found; the adapter tests still report "
         "unknown values when the harness omits them"
     )
     return Result(

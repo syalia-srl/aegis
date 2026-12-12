@@ -222,7 +222,7 @@ def scores(monkeypatch):
     from aegis.ranking import Ranking
 
     def use(scores: dict) -> None:
-        ranked = Ranking.from_dict({"models": scores})
+        ranked = Ranking.from_dict({"source": "Synthetic benchmark", "models": scores})
         monkeypatch.setattr("aegis.doctor.ranking", lambda: ranked)
 
     return use
@@ -337,7 +337,8 @@ async def test_a_cascade_out_of_ranking_order_warns(
         "sonnet": {"intelligence": 52.1, "coding": 45.0},
     }
     monkeypatch.setattr(
-        "aegis.doctor.ranking", lambda: Ranking.from_dict({"models": scores})
+        "aegis.doctor.ranking",
+        lambda: Ranking.from_dict({"source": "Synthetic benchmark", "models": scores}),
     )
     agent = (
         "  {}: {{harness: claude-code, models: [{}], effort: high, permission: full}}\n"

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -48,6 +48,7 @@ class Model:
     intelligence: float | None = None
     can_agent: bool = True
     price_source: str | None = None
+    sources: dict[str, str] = field(default_factory=dict)
 
     def wire(self) -> dict:
         return {
@@ -59,6 +60,7 @@ class Model:
             "free": self.free,
             "can_agent": self.can_agent,
             "price_source": self.price_source,
+            "sources": self.sources,
             "price_in": self.price_in,
             "price_out": self.price_out,
             "rank": self.rank,

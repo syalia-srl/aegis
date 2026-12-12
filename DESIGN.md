@@ -638,6 +638,11 @@ transcript, which every later failure joins. When the login's screen reports
 success, the card restarts the sessions on it. The card has no token field, no
 probe and no aegis-owned file; a server whose environment already sets
 `CLAUDE_CODE_OAUTH_TOKEN` or an API key passes it to its children unchanged.
+Cursor token counts estimate observed ACP traffic at one token per four
+characters. The context gauge estimates cumulative observed traffic, and
+usage prices each turn's observed traffic at the underlying model's API
+list rates when available. Neither estimate supplies a quota reading.
+
 Claude quota comes from the client's `get_usage` control request and its
 `rate_limit_event` stream. Cursor reports unknown. OpenCode Go uses the installed
 CLI's Console workspace limits, then the documented read-only Go usage endpoint
@@ -2064,8 +2069,24 @@ The `model-ranking` workflow publishes one public snapshot: daily Artificial
 Analysis scores and hourly models.dev provider offers. Each instance downloads
 it every 15 minutes, validates before atomic replacement and retains its last
 good file offline. Benchmark and provider refresh timestamps are independent.
+Packaged, downloaded, cached and override snapshots use the same source
+declarations. An individual value can name its source in `sources`, overriding
+the record or catalogue declaration. Values without a single identifiable source
+are unknown. The retrieval URL locates the snapshot.
 `models.catalog` reads advertised provider offers without logins; `models.list`
 continues to probe installed harnesses for locally usable models and prices.
+Catalogue and browse results prefer the exact model ID. An offer can then
+link to a canonical benchmark ID or a declared benchmark alias using a sourced
+association. Conflicting aliases without a canonical record leave the offer
+unranked. A join preserves the offer association source and, when needed, the
+benchmark alias source.
+The `aa` association declares its own source in `sources.aa`. Historical
+snapshots with an uncredited Artificial Analysis mapping can use the packaged
+record when both the model ID and alias agree. The current snapshot date does
+not describe those packaged values. Historical models.dev offer prices come
+from the declared catalogue. Provider documentation URLs do not identify
+the source of those prices, and a legacy false tool flag may reflect a
+missing input. Free status follows the two sourced list prices.
 Catalogue data never grants credentials, quota or launch permission.
 
 The dedicated Models page joins the shared snapshot with local harness models
