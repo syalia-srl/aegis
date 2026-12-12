@@ -837,6 +837,27 @@ def test_vertical_pointer_drags_keep_group_actions_and_cancel_on_layout_change(
 
     over(row(d), row(a), "above")
     row(a).and_(page.locator(".drop")).wait_for(timeout=3000)
+    page.evaluate(
+        """async (group) => {
+          const { Connection } = await import('/static/js/protocol.js');
+          const ready = Promise.withResolvers();
+          const ws = new Connection(`ws://${location.host}/ws`, {
+            onState: (state) => state === 'open' && ready.resolve(),
+          });
+          await ws.connect();
+          await ready.promise;
+          try { await ws.call('group.rename', { group, name: 'Renamed' }); }
+          finally { ws.stop(); }
+        }""",
+        key.split("@", 1)[0],
+    )
+    playwright.expect(head).to_contain_text("Renamed")
+    assert row(d).and_(page.locator(".dragging")).count() == 1
+    next_box = row(b).bounding_box()
+    target_box = row(a).bounding_box()
+    page.mouse.move(next_box["x"] + 34, next_box["y"] + 8, steps=4)
+    page.mouse.move(target_box["x"] + 34, target_box["y"] + 8, steps=4)
+    row(a).and_(page.locator(".drop")).wait_for(timeout=3000)
     page.mouse.up()
     page.wait_for_function(BAR_JS, arg=[[key, [a, b, c, d]]])
     e = spawn(page)

@@ -336,7 +336,8 @@ connection banner span the grid. The view and its nested details panel stay
 in place. At widths up to 760 px the list uses the phone strip, and secondary
 canvas windows omit the header. Embedded mounts keep their layout and skip
 the standalone preferences. The active list axis controls drag placement and
-scrolling. The list owns its drag until drop, drag end or a layout change.
+scrolling. A redraw keeps a drag while the source and its group still match.
+The list clears the drag on drop, drag end or a layout change.
 
 **A session's card is published when it changes, at most four times a second.**
 Status, handle, title, model and the agent's standing go out at once; activity,

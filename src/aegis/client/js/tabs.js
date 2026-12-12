@@ -57,7 +57,11 @@ export class TabOrder {
 // key of the group in view, if one is.
 export function renderTabs(list, metas, focusId, actions) {
   const t = actions.t || labelsFor("en");
-  cancelTabDrag(list);
+  const drag = tabDrags.get(list);
+  if (drag) {
+    clearFeedback(list, drag);
+    stopScrolling(drag);
+  }
   wireDrag(list, actions);
   list.replaceChildren(
     ...blocksOf(metas, actions.here || "").flatMap((b) => {
@@ -103,6 +107,21 @@ export function renderTabs(list, metas, focusId, actions) {
       return [box, ...out];
     }),
   );
+  if (drag) {
+    const group = CSS.escape(drag.group);
+    const source = drag.block
+      ? list.querySelector(`.tab.named[data-group="${group}"]`)
+      : list.querySelector(`.tab[data-id="${CSS.escape(drag.keys[0])}"]`);
+    const box = source?.closest(".tblock");
+    if (box?.dataset.group !== drag.group ||
+        (drag.block && box.dataset.keys !== JSON.stringify(drag.keys))) {
+      cancelTabDrag(list);
+    } else {
+      // Session updates can redraw the list while Chromium still owns the
+      // gesture. Keep the original dragend listener and move its visual mark.
+      markDrag(drag, drag.block ? box : source);
+    }
+  }
 }
 
 // One session's tab redrawn where it stands; the others keep their nodes. A
@@ -120,8 +139,11 @@ export function patchTab(list, m, focusId, actions) {
   if (old.closest(".tblock.grp, .tblock.out")) return false;
   const box = old.closest(".tblock");
   if (box && box.dataset.group !== groupKey(m, actions.here || "")) return false;
-  if (old === tabDrags.get(list)?.source) cancelTabDrag(list);
-  old.replaceWith(tab(m, focusId, actions, "solo"));
+  const drag = tabDrags.get(list);
+  const replacement = tab(m, focusId, actions, "solo");
+  if (drag?.mark === old) markDrag(drag, replacement);
+  if (drag?.target === old) clearFeedback(list, drag);
+  old.replaceWith(replacement);
   return true;
 }
 
@@ -221,6 +243,12 @@ function clearFeedback(list, drag) {
 function stopScrolling(drag) {
   cancelAnimationFrame(drag.frame);
   drag.frame = 0;
+}
+
+function markDrag(drag, mark) {
+  drag.mark.classList.remove("dragging");
+  drag.mark = mark;
+  mark.classList.add("dragging");
 }
 
 export function cancelTabDrag(list) {
