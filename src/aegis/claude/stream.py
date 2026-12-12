@@ -133,6 +133,7 @@ class Step:
 
     usage: Usage
     parent: str | None = None
+    context_tokens: int | None = None
 
 
 @dataclass(frozen=True)

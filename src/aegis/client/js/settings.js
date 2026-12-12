@@ -1024,11 +1024,8 @@ export class Settings {
       warn.textContent = w;
       warn.hidden = !w;
       const m = this.models;
-      attr.hidden = !m || !!m.error;
-      if (m && !m.error) {
-        const link = h("a", { href: m.source_url, textContent: "Artificial Analysis", target: "_blank", rel: "noopener" });
-        attr.replaceChildren("Scores by ", link, m.refreshed ? `, refreshed ${m.refreshed}` : ", not refreshed yet");
-      }
+      attr.hidden = !m?.score_source || !!m.error;
+      if (!attr.hidden) attr.replaceChildren(...this.scoreAttribution(m));
     };
     box.append(rows, h("div", { className: "set-casc-tools" }, add, sort), warn, attr);
     box.draw();
@@ -1066,10 +1063,16 @@ export class Settings {
       chip("models-sort", "Models sort", [["use", "in use, then rank"], ["name", "name"], ["harness", "harness"], ["rank", "rank"], ["coding", "Coding Index"], ["intelligence", "Intelligence Index"], ["price", "price"]], "sort"),
     );
     let rows = this.modelRows(m.models, label);
-    const link = h("a", { href: m.source_url, textContent: "Artificial Analysis", target: "_blank", rel: "noopener" });
-    const attr = h("p", { className: "set-attr" }, "Scores by ", link, m.refreshed ? `, refreshed ${m.refreshed}` : ", not refreshed yet");
-    box.append(tools, rows, attr);
+    box.append(tools, rows);
+    if (m.score_source) box.append(h("p", { className: "set-attr" }, ...this.scoreAttribution(m)));
     return box;
+  }
+
+  scoreAttribution(m) {
+    const source = m.source_url
+      ? h("a", { href: m.source_url, textContent: m.score_source, target: "_blank", rel: "noopener" })
+      : m.score_source;
+    return ["Scores by ", source, m.refreshed ? `, refreshed ${m.refreshed}` : ""];
   }
 
   modelRows(models, label) {
@@ -1104,6 +1107,9 @@ export class Settings {
         cell("pr", modelPrice(x) || "—"),
         cell("by", [used, cool].filter(Boolean).join(" · ")),
       );
+      for (const [column, key] of [["ci", "coding"], ["ii", "intelligence"]]) {
+        if (x.sources?.[key]) r.querySelector(`.${column}`).title = x.sources[key];
+      }
       r.dataset.model = x.value;
       return r;
     };
