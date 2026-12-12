@@ -609,6 +609,22 @@ def test_the_model_chip_lists_what_opencode_can_reach_and_filters_it(server, pag
     assert picked(page, "#sp-model") == "opencode-go/fake-flash"
     assert "diff" in page.get_attribute("#sp-model", "class")
     assert page.input_value("#sp-agent input") == "deepseek*"
+    page.fill("#sp-text", "hello")
+    page.click("#sp-go")
+    page.wait_for_selector("#a2[data-view=session]")
+    turns_done(page, 1)
+    for prefix in ("/model ", "/spawn deepseek --model ", "/handoff --model "):
+        page.fill("#input", prefix + "fake flash")
+        page.wait_for_function(
+            "[...document.querySelectorAll('#cmd-menu .cmd-row .nm')]"
+            ".some(n => n.textContent === 'opencode-go/fake-flash')",
+            timeout=5000,
+        )
+        assert menu_rows(page) == ["opencode-go/fake-flash"]
+        page.press("#input", "Tab")
+        assert page.input_value("#input") == prefix + "opencode-go/fake-flash "
+    page.fill("#input", "/spawn deepseek --model opencode-go/fake-flash fake plain")
+    assert menu_rows(page) == []
     assert page.errors == []
 
 

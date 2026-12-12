@@ -48,10 +48,10 @@ export function fuzzyWords(query, text) {
 
 const RANK = { aegis: 0, claude: 1 };
 
-function ranked(query, rows, key) {
+function ranked(query, rows, key, match = fuzzy) {
   if (!query) return rows.map((r) => ({ ...r, positions: [] })); // the list's own order: aegis first
   return rows
-    .map((r, i) => ({ r, i, m: fuzzyWords(query, key(r)) }))
+    .map((r, i) => ({ r, i, m: match(query, key(r)) }))
     .filter((x) => x.m)
     .sort((a, b) => b.m.score - a.m.score || (RANK[a.r.source] ?? 2) - (RANK[b.r.source] ?? 2) || a.i - b.i)
     .map((x) => ({ ...x.r, positions: x.m.positions }));
@@ -100,6 +100,7 @@ function spawnChoices(before, partial, catalog, t) {
     if (!flag) return [];
     if (w !== "--quiet") pending = w.slice(2);
   }
+  if (pending === "model") return "models";
   if (pending) return values(SPAWN_FLAGS[pending][0], catalog, model, t);
   if (!partial.startsWith("-")) return [];
   return Object.entries(SPAWN_FLAGS)
@@ -130,6 +131,7 @@ function handoffChoices(before, partial, catalog, meta, t) {
     if (!w.startsWith("--") || !HANDOFF_FLAGS[w.slice(2)]) return [];
     pending = w.slice(2);
   }
+  if (pending === "model") return "models";
   if (pending === "agent") return catalog.agents || [];
   if (pending) return values(HANDOFF_FLAGS[pending][0], catalog, model, t);
   if (!partial.startsWith("-")) return [];
@@ -226,19 +228,36 @@ export function complete(line, catalog, meta, t) {
     partial = words.pop();
     head = line.slice(0, line.length - partial.length);
     const before = words.filter(Boolean);
-    choices =
+    const flagChoices = (before) =>
       cmd.args === "spawn"
         ? spawnChoices(before, partial, catalog, t)
         : cmd.args === "handoff"
           ? handoffChoices(before, partial, catalog, meta, t)
           : announceChoices(before, partial, t);
+    choices = flagChoices(before);
+    // While typing a model flag, allow more than one search word. Once a
+    // known model id was entered, subsequent words belong to the prompt.
+    const modelFlag = before.lastIndexOf("--model");
+    if (!choices.length && partial && modelFlag >= 0 && modelFlag < before.length - 1) {
+      const modelWords = before.slice(modelFlag + 1);
+      if (![...modelWords, partial].some((word) => word.startsWith("--")) &&
+          !catalog.models.some((model) => model.value === modelWords[0]) &&
+          flagChoices(before.slice(0, modelFlag + 1)) === "models") {
+        const start = head.lastIndexOf(" --model ") + " --model ".length;
+        partial = line.slice(start).trimStart();
+        head = line.slice(0, line.length - partial.length);
+        choices = "models";
+      }
+    }
   } else {
     partial = line.slice(sp + 1).trim();
-    if (partial.includes(" ")) return { items: [] };
+    if (cmd.args !== "models" && partial.includes(" ")) return { items: [] };
     head = `/${name} `;
-    choices = values(cmd.args, catalog, meta && meta.model, t);
+    choices = cmd.args === "models" ? "models" : values(cmd.args, catalog, meta && meta.model, t);
   }
-  const items = ranked(partial, choices, (c) => c.v).map((c) => ({
+  const match = choices === "models" ? fuzzyWords : fuzzy;
+  if (choices === "models") choices = values("models", catalog, null, t);
+  const items = ranked(partial, choices, (c) => c.v, match).map((c) => ({
     insert: `${head}${c.v} `,
     label: c.v,
     positions: c.positions,
