@@ -60,7 +60,9 @@ class Range:
     hint: str | None = None
 
     def text(self) -> str:
-        return self.min_s if self.min_s == self.max_s else f"{self.min_s} to {self.max_s}"
+        return (
+            self.min_s if self.min_s == self.max_s else f"{self.min_s} to {self.max_s}"
+        )
 
 
 _ranges: dict[str, Range] | None = None
