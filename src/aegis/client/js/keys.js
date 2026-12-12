@@ -26,6 +26,8 @@ const key =
   (...keys) =>
   (ev) =>
     bare(ev) && keys.includes(ev.key);
+const replyTab = (ev) =>
+  bare(ev) && ev.key === "Tab" && ev.target.matches("#tr:has(> #replies.sel:not([hidden])), #replies.sel .rp");
 const on = (scope, label, match, extra) => ({ scope, label, match, ...extra });
 
 // An action: its id (the name app.js runs it by), its title, the keys that run
@@ -134,14 +136,14 @@ export const ACTIONS = [
     when: ["session", "read"],
     keys: [on("session", MAC ? "⌘F" : "Ctrl+F", mod("f"))],
   },
-  // Tab stays inside the selected row (entry controls or reply chips, #1220).
+  // Tab stays inside the reply chips when their row is selected (#1220).
   {
     id: "walk",
-    title: "Walk the buttons of the selected row",
+    title: "Walk the chips of the selected reply row",
     palette: false,
     keys: [
-      on("session", "Tab", (ev) => bare(ev) && !ev.shiftKey && ev.key === "Tab"),
-      on("session", "Shift+Tab", (ev) => bare(ev) && ev.shiftKey && ev.key === "Tab"),
+      on("session", "Tab", (ev) => !ev.shiftKey && replyTab(ev)),
+      on("session", "Shift+Tab", (ev) => ev.shiftKey && replyTab(ev)),
     ],
   },
   { id: "fleetNext", title: "Next card, then the archive", keys: [on("fleet", "j  ↓", key("j", "ArrowDown"))] },

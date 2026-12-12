@@ -1868,6 +1868,12 @@ calls the menu's checks (`retarget`, `dropDetached`, `unbarHidden`) from its
 own redraw path. An item's `run` is called after the menu closes, so a dialog
 it opens or the focus it moves is not fought by the menu.
 
+Reply chips use the transcript's menu provider to insert text at the
+composer's selection. The full client also offers the New session form
+with the chip text as its prompt. The full transcript treats the visible
+reply row as its last row for keyboard navigation. Tab cycles its chips
+when the row is selected and focus is on the transcript or one of its chips.
+
 **A page proposes what the person points at; only the host acts on it.** Every
 HTML preview, a sent page's, a Files page's and an artifact's, is served with a
 `<script src="/static/js/pagepoint.js">` added before its `</body>`

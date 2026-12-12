@@ -928,15 +928,9 @@ export class Transcript {
     if (n) this.select(n.dataset.id);
   }
 
-  // Tab / Shift+Tab: only the selected row's buttons (keys.js walk). From the
-  // reply row that is how a keyboard reaches Insert/Spawn without cycling chrome.
+  // Walk the selected reply row's chips without leaving the transcript.
   walk(ev) {
-    if (this.selected && !this.rowOf(this.selected)) {
-      this.selected = null;
-      this.mark();
-    }
-    if (!this.selected) this.pick();
-    const n = this.rowOf(this.selected);
+    const n = this.repliesRow();
     if (!n) return;
     const items = [...n.querySelectorAll(FOCUSABLE)].filter(
       (el) => !el.disabled && el.getClientRects().length > 0,
@@ -1015,7 +1009,7 @@ export class Transcript {
 
   press() {
     const n = this.selected ? this.rowOf(this.selected) : null;
-    n?.querySelector("a.btn, button:not(.copy), button.rp")?.click();
+    n?.querySelector("a.btn, button:not(.copy)")?.click();
   }
 
   // Left and Right (keys.js): the selected row's file card, round as its

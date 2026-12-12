@@ -20,7 +20,7 @@ import { entryFiles } from "../entries.js";
 import { Find } from "../find.js";
 import { icon, glyph } from "../glyphs.js";
 import { applyLabels } from "../labels.js";
-import { attach as attachMenu } from "../menu.js";
+import { attach as attachMenu, openFor as openMenuFor } from "../menu.js";
 import { forKey, keyOf } from "../mount.js";
 import { toast } from "../toast.js";
 import { CallTitle } from "../toolverb.js";
@@ -237,8 +237,9 @@ export class TranscriptPart {
     this.queued.addEventListener("click", (ev) => this.queuedAct(ev));
     // Reply chip menu (#1052): insert into the composer. Spawn lives on the
     // full client's New session form, which a chat mount does not have.
-    attachMenu(
-      byId(this.pane, "replies-pills"),
+    const pills = byId(this.pane, "replies-pills");
+    this.detachReplyMenu = attachMenu(
+      pills,
       (t) => {
         if (!t?.matches?.(".rp") || t.classList.contains("hand") || !this.mount.composer) return null;
         const text = t.textContent;
@@ -258,6 +259,10 @@ export class TranscriptPart {
       },
       { selector: ".rp" },
     );
+    pills.addEventListener("keydown", (ev) => {
+      if (ev.key !== "ContextMenu" && !(ev.shiftKey && ev.key === "F10")) return;
+      if (openMenuFor(ev.target)) ev.preventDefault();
+    });
     this.setFold(0);
     this.workingTimer = setInterval(() => this.tickWorking(), 60);
   }
@@ -691,6 +696,7 @@ export class TranscriptPart {
     this.unsub?.();
     this.unsub = null;
     this.unsubDrafts?.();
+    this.detachReplyMenu();
     clearTimeout(this.saveTimer);
     clearInterval(this.workingTimer);
     if (this.navFrame) cancelAnimationFrame(this.navFrame);

@@ -252,7 +252,8 @@ When `turn_end` offers replies, they show as chips under the composer:
   into composer** and **Spawn with this prompt**. Insert puts the chip text at
   the caret (or replaces a selection) without sending; the draft that was
   already there stays. Spawn opens New session with the chip text as the
-  starting prompt, so you can amplify it, pick model/agent, and start.
+  starting prompt, so you can amplify it, pick model/agent, and start. An
+  embedded chat offers Insert and uses its own composer.
 - From the keyboard: with the transcript focused, **j** down to the chip row
   (or **Shift+G** for the last row — plain **g** is the first row). **Tab** /
   **Shift+Tab** then walk only that row's chips, not the rest of the UI. Menu
