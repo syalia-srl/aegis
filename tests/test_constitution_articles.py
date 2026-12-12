@@ -322,6 +322,17 @@ def test_harness1_catalogue_coverage(
     }
     if case in packaged_cases or case.startswith(("split ", "merge ")):
         data = json.loads((ROOT / "src/aegis/data/models.json").read_text())
+        if case != "packaged snapshot":
+            # Use the historical records the planted mutations challenge. The
+            # packaged snapshot case above exercises the entire release feed.
+            data = {
+                "source": data["source"],
+                "url": data["url"],
+                "refreshed": data["refreshed"],
+                "models": {
+                    k: data["models"][k] for k in ("default", "opus", "claude-opus-5")
+                },
+            }
         if case == "restore packaged global aa":
             del data["models"]["default"]["sources"]["aa"]
         if case in {
