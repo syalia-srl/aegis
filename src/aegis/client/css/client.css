@@ -2272,7 +2272,7 @@
   .aegis .tablist{padding:0 2px}
   .aegis .tabs .new-session{width:40px;height:38px;margin:0 4px 4px 2px;padding:0}
   .aegis .tabs .new-session .lbl{display:none}
-  .aegis .keys-btn:not(.bell):not(.set-btn):not(.help-btn){display:none}
+  .aegis .keys-btn:not(.bell):not(.set-btn):not(.help-btn):not(.sessions-toggle){display:none}
   .aegis .hdr-burger{position:relative;display:grid;place-items:center;min-width:44px;min-height:40px;padding:0;background:none;border:0;color:var(--muted);cursor:pointer}
   .aegis .hdr-burger .ic{width:18px;height:18px}
   /* what needs attention in the closed menu: the connection, a paused schedule */

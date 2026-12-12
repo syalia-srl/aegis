@@ -113,7 +113,7 @@
 /* top bar */
 .a2 .tabs{display:flex;align-items:stretch;gap:2px;padding:6px 8px 0;background:var(--chrome);border-bottom:1px solid var(--rule);font-family:var(--font-chrome)}
 .a2 .tab{position:relative;display:flex;align-items:center;gap:8px;padding:7px 12px;font-size:12.5px;white-space:nowrap;color:var(--muted);border-radius:var(--r) var(--r) 0 0}
-.a2 :where(button).tab{background:none;border:0;font-family:var(--font-chrome);text-align:left}
+.a2 :where(button).tab{background:none;border:0;font-family:var(--font-chrome);text-align:start}
 .a2 .tab:focus-visible{outline:2px solid var(--strong);outline-offset:-2px}
 .a2 .tab.on{background:var(--bg);color:var(--strong);box-shadow:inset 0 2px 0 var(--accent)}
 .a2 .tabs .gap{flex:1}
@@ -2304,7 +2304,7 @@
   .a2 .tablist{padding:0 2px}
   .a2 .tabs .new-session{width:40px;height:38px;margin:0 4px 4px 2px;padding:0}
   .a2 .tabs .new-session .lbl{display:none}
-  .a2 .keys-btn:not(.bell):not(.set-btn):not(.help-btn){display:none}
+  .a2 .keys-btn:not(.bell):not(.set-btn):not(.help-btn):not(.sessions-toggle){display:none}
   .a2 .hdr-burger{position:relative;display:grid;place-items:center;min-width:44px;min-height:40px;padding:0;background:none;border:0;color:var(--muted);cursor:pointer}
   .a2 .hdr-burger .ic{width:18px;height:18px}
   /* what needs attention in the closed menu: the connection, a paused schedule */

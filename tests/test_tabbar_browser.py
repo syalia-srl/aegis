@@ -806,8 +806,13 @@ def test_session_tab_names_themes_and_touch(row_server, site, browser):  # noqa:
         return document.elementFromPoint(box.x + 5, box.y + 5) === el;
     }""")
     tab.set_viewport_size({"width": 1280, "height": 800})
-    session.scroll_into_view_if_needed()
-    box = session.bounding_box()
+    tab.wait_for_selector("header.tabs[data-phone=false]")
+    box = tab.locator(f"#tablist.vertical .tab[data-id='{key}']").evaluate(
+        """row => {
+            row.scrollIntoView({block: "nearest", inline: "nearest"});
+            return row.getBoundingClientRect().toJSON();
+        }"""
+    )
     touch = tab.context.new_cdp_session(tab)
     touch.send(
         "Input.dispatchTouchEvent",
