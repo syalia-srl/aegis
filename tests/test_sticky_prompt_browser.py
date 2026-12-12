@@ -289,7 +289,7 @@ def test_a_reopened_transcript_pins_an_unmounted_request_until_its_row_returns(
     page.wait_for_function(PIN_ON)
     state = page.evaluate(
         """() => ({
-          text: document.querySelector('.reqpin-msg').textContent,
+          text: document.querySelector('.reqpin-msg').innerText.trimEnd(),
           rows: document.querySelectorAll('#entries > .row.user').length,
           count: window.__a2snapshot.count,
         })"""

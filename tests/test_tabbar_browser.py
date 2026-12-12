@@ -747,7 +747,19 @@ def test_session_tab_names_themes_and_touch(row_server, site, browser):  # noqa:
     themes = tab.locator("#set-theme").evaluate(
         "chip => chip.options.map(option => option.label)"
     )
-    assert len(themes) == 10
+    assert set(themes) == {
+        "Ink",
+        "Logbook",
+        "Electric",
+        "Phosphor",
+        "Blueprint",
+        "Amphora",
+        "Riso",
+        "Solari",
+        "Aizome",
+        "Poster",
+        "Cobalt",
+    }
     for theme in themes:
         pick(tab, "#set-theme", theme)
         assert tab.locator("#a2").get_attribute("data-theme") == theme.lower()
