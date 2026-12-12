@@ -88,7 +88,53 @@ def repo(path: Path) -> Path:
             "data/catalogue.json: the provider catalogue carries account information",
         ),
         ("violating decoy", "pass", "data/catalogue.json"),
-        ("removed source guard", "fail", "source-less persisted metadata"),
+        (
+            "removed source guard",
+            "fail",
+            "model example (cache.json).intelligence: source-less",
+        ),
+        *[
+            (
+                f"model mutation {key}",
+                "fail",
+                f"cache.json model-{key}.{key}: source-less",
+            )
+            for key in ("coding", "intelligence", "price_in", "price_out")
+        ],
+        *[
+            (
+                f"offer mutation {key}",
+                "fail",
+                f"cache.json offer example/{key}.{key}: source-less",
+            )
+            for key in (
+                "provider",
+                "provider_name",
+                "model",
+                "label",
+                "canonical",
+                "price_in",
+                "price_out",
+                "free",
+                "tool_call",
+                "aa",
+            )
+        ],
+        (
+            "missing field coverage",
+            "unresolved",
+            "synthetic field coverage does not match the ranking schema",
+        ),
+        (
+            "lose sourced zero",
+            "fail",
+            "cache.json model-all.coding: sourced value was lost",
+        ),
+        (
+            "lose sourced false",
+            "fail",
+            "cache.json offer example/all.tool_call: sourced value was lost",
+        ),
         (
             "missing observed cache",
             "unresolved",
@@ -161,6 +207,35 @@ def test_harness1_catalogue_coverage(
                 "sources[key] = source",
                 'sources[key] = source or "Artificial Analysis"',
             )
+        if " mutation " in case:
+            scope, _, key = case.split()
+            guard = "if source and record.get(key) is not None:"
+            assert guard in code
+            record_kind = (
+                '"free" in record' if scope == "offer" else '"free" not in record'
+            )
+            # Exercise each missing field alongside siblings with declared
+            # sources. The reviewer mutation applies even to bare model records.
+            mixed_record = (
+                ' and "sources" in record' if case != "model mutation price_out" else ""
+            )
+            code = code.replace(
+                guard,
+                f"if key == {key!r} and {record_kind} and source is None{mixed_record}:\n"
+                '            source = "Artificial Analysis"\n'
+                f"        {guard}",
+            )
+        if case in {"lose sourced false", "lose sourced zero"}:
+            guard = "if source and record.get(key) is not None:"
+            assert guard in code
+            key = "tool_call" if case == "lose sourced false" else "coding"
+            code = code.replace(
+                guard, f"if source and record.get(key) is not None and key != {key!r}:"
+            )
+        if case == "missing field coverage":
+            declaration = "OFFER_FIELDS = (\n"
+            assert declaration in code
+            code = code.replace(declaration, declaration + '    "new_public_field",\n')
         if case == "missing observed cache":
             read = "nightly = _read(_downloaded)"
             assert read in code
@@ -193,7 +268,7 @@ def test_harness1_catalogue_coverage(
         )
     else:
         assert reason in reported["reason"]
-    if status == "fail" and case != "removed source guard":
+    if case in {"canonical violation", "renamed violation", "permitted decoy"}:
         assert "quota" in reported["reason"]
     if status == "pass" and not legacy:
         assert any("observed persisted cache" in item for item in reported["evidence"])

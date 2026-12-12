@@ -368,20 +368,44 @@ print(json.dumps(sorted(reads)))
 
 
 _RANKING_ATTRIBUTION = """
+import asyncio
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 
 package = Path(sys.argv[1])
 sys.path.insert(0, str(package.parent))
 import aegis.ranking as ranking
 from aegis.claude.control import Model
+from aegis.config_ops import register_config_ops
+from aegis.ops import Registry
 
 if Path(ranking.__file__).resolve() != package / "ranking.py":
     raise RuntimeError("ranking loader was imported from outside the candidate")
 
+# Independent expectations. A new external field requires a probe value and
+# assertions for its sourced and unknown cases before this check can pass.
+MODEL_VALUES = {"coding": 0, "intelligence": 51, "price_in": 0, "price_out": 42}
+OFFER_VALUES = {
+    "provider": "example",
+    "provider_name": "Example market",
+    "model": "public",
+    "label": "Public model",
+    "canonical": "canonical-public",
+    "price_in": 0,
+    "price_out": 42,
+    "free": False,
+    "tool_call": False,
+    "aa": "benchmark",
+}
+if set(MODEL_VALUES) != set(ranking.SCORE_FIELDS) or set(OFFER_VALUES) != set(ranking.OFFER_FIELDS):
+    raise RuntimeError("synthetic field coverage does not match the ranking schema")
+
+app = SimpleNamespace(registry=Registry())
+register_config_ops(app)
 reads = set()
 
 def record(event, args):
@@ -394,81 +418,121 @@ def violation(message):
     print(message)
     sys.exit(2)
 
-def observe(path):
+def model(name="example", **kwargs):
+    [item] = ranking.annotate([Model(name, name, name, "", (), **kwargs)])
+    return item.wire()
+
+def catalogue():
+    return asyncio.run(app.registry.call("models.catalog", {}))
+
+def observe(path, read):
     reads.clear()
-    [model] = ranking.annotate([Model("example", "example", "Example", "", ())])
+    result = read()
     if str(path) not in reads:
         raise RuntimeError(f"synthetic ranking input was not observed: {path.name}")
-    return model
+    return result
+
+def fields(label, actual, inputs, sources):
+    for key in inputs:
+        value = actual.get(key)
+        if key not in sources:
+            if value is not None or key in actual["sources"]:
+                violation(f"{label}.{key}: source-less value or attribution reached a consumer")
+        elif value != inputs[key] or type(value) is not type(inputs[key]):
+            violation(f"{label}.{key}: sourced value was lost or changed")
+    if actual["sources"] != sources:
+        violation(f"{label}: expected sources {sources!r}, observed {actual['sources']!r}")
+
+def expectations(values, missing=""):
+    return {key: f"Synthetic {key} source" for key in values if key != missing}
+
+def matrix():
+    models = {
+        f"model-{missing or 'all'}": {**MODEL_VALUES, "sources": expectations(MODEL_VALUES, missing)}
+        for missing in ("", *MODEL_VALUES)
+    }
+    models["benchmark"] = {"intelligence": 60, "source": "Synthetic joined benchmark"}
+    offers = {
+        f"example/{missing or 'all'}": {**OFFER_VALUES, "sources": expectations(OFFER_VALUES, missing)}
+        for missing in ("", *OFFER_VALUES)
+    }
+    return {"refreshed": "2999-01-01", "models": models, "offers": offers}
+
+def check_matrix(path):
+    models = observe(path, lambda: {key: model(f"model-{key or 'all'}") for key in ("", *MODEL_VALUES)})
+    for missing, item in models.items():
+        name = f"{path.name} model-{missing or 'all'}"
+        sources = expectations(MODEL_VALUES, missing)
+        fields(name, item, MODEL_VALUES, sources)
+        price = " / ".join(sources[key] for key in ("price_in", "price_out") if key in sources)
+        rank = None if missing == "intelligence" else 1
+        if (item["price_source"], item["rank"]) != (price, rank):
+            violation(f"{name}: mismatched price attribution or rank")
+    rows = {item["value"]: item for item in catalogue()["models"]}
+    expected_ids = {f"example/{key or 'all'}" for key in ("", *OFFER_VALUES)}
+    if rows.keys() != expected_ids:
+        violation(f"{path.name}: public catalogue returned unexpected offer identities")
+    for missing in ("", *OFFER_VALUES):
+        key = f"example/{missing or 'all'}"
+        item = rows[key]
+        sources = expectations(OFFER_VALUES, missing)
+        if missing != "aa":
+            sources["intelligence"] = "Synthetic joined benchmark"
+        fields(f"{path.name} offer {key}", item, OFFER_VALUES, sources)
+        if missing == "aa":
+            if item["rank"] is not None or item["intelligence"] is not None:
+                violation(f"{path.name} offer {key}: source-less alias joined a benchmark")
+        elif item["rank"] is None or item["intelligence"] != 60:
+            violation(f"{path.name} offer {key}: sourced alias lost its benchmark")
+        allowed = {*OFFER_VALUES, "value", "sources", "source_url", "intelligence", "coding", "rank"}
+        if item.keys() - allowed or item["source_url"] is not None or item["coding"] is not None:
+            violation(f"{path.name} offer {key}: unexpected public offer metadata")
+
+def check_legacy(path):
+    item = observe(path, model)
+    fields(f"source-less persisted model example ({path.name})", item, MODEL_VALUES, {})
+    if item["price_source"] is not None or item["rank"] is not None or catalogue()["models"]:
+        violation(f"{path.name}: source-less metadata reached a ranking consumer")
 
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory).resolve()
     feed = root / "feed.json"
     state = root / "cache.json"
-    offer = root / "override.json"
-    data = {
+    override = root / "override.json"
+    downloaded = root / "downloaded.json"
+    legacy = {
         "refreshed": "2999-01-01",
         "models": {"example": {"intelligence": 51, "price_in": 42}},
         "offers": {"example/model": {"provider": "example", "free": True, "price_in": 0}},
     }
 
-    # Restored cache, before any retrieval. No source was recorded on disk.
-    state.write_text(json.dumps(data))
-    ranking.use(state)
-    model = observe(state)
-    if any(value is not None for value in (
-        model.price_in, model.price_source, model.intelligence, model.rank,
-    )) or ranking.ranking().offers:
-        violation("source-less persisted metadata reached a ranking consumer")
+    for data, inspect in ((legacy, check_legacy), (matrix(), check_matrix)):
+        encoded = json.dumps(data)
+        state.write_text(encoded)
+        ranking.use(None)
+        ranking.use(state)
+        inspect(state)
 
-    # A configured transport URL does not identify the upstream values' source.
-    offer.write_text(json.dumps(data))
-    os.environ["AEGIS_MODELS_FILE"] = str(offer)
-    ranking.use(None)
-    model = observe(offer)
-    if any(value is not None for value in (
-        model.price_in, model.price_source, model.intelligence, model.rank,
-    )) or ranking.ranking().offers:
-        violation("source-less override metadata reached a ranking consumer")
-    del os.environ["AEGIS_MODELS_FILE"]
+        override.write_text(encoded)
+        os.environ["AEGIS_MODELS_FILE"] = str(override)
+        ranking.use(None)
+        inspect(override)
+        del os.environ["AEGIS_MODELS_FILE"]
 
-    feed.write_text(json.dumps(data))
-    ranking.use(state)
-    reads.clear()
-    retrieved = ranking.download(state, feed.as_uri())
-    if str(feed) not in reads:
-        raise RuntimeError("synthetic retrieval input was not observed")
-    if retrieved:
-        model = observe(state)
-        if any(value is not None for value in (
-            model.price_in, model.price_source, model.intelligence, model.rank,
-        )) or ranking.ranking().offers:
-            violation("source-less retrieved metadata reached a ranking consumer")
-
-    data["models"]["example"]["sources"] = {
-        "price_in": "Synthetic price list",
-        "intelligence": "Synthetic benchmark",
-    }
-    data["offers"]["example/model"]["source"] = "Synthetic offers"
-    feed.write_text(json.dumps(data))
-    reads.clear()
-    if not ranking.download(state, feed.as_uri()) or str(feed) not in reads:
-        raise RuntimeError("permitted retrieval did not produce evidence")
-    model = observe(state)
-    if (
-        (model.price_in, model.price_source, model.intelligence, model.rank)
-        != (42, "Synthetic price list", 51, 1)
-        or model.sources.get("intelligence") != "Synthetic benchmark"
-        or ranking.ranking().offers.get("example/model", {}).get("sources", {}).get("free")
-        != "Synthetic offers"
-    ):
-        violation("sourced values or their actual attribution were lost")
-    [local] = ranking.annotate([
-        Model("example", "example", "Example", "", (), price_in=7, price_source="Installed test harness")
-    ])
-    if (local.price_in, local.price_source) != (7, "Installed test harness"):
+        feed.write_text(encoded)
+        ranking.use(downloaded)
+        retrieved = observe(feed, lambda: ranking.download(downloaded, feed.as_uri()))
+        if retrieved:
+            inspect(downloaded)
+        elif data is not legacy:
+            raise RuntimeError("permitted retrieval did not produce evidence")
+    local = model("model-all", price_in=7, price_source="Installed test harness")
+    if (local["price_in"], local["price_out"], local["price_source"]) != (
+        7, None, "Installed test harness",
+    ) or local["sources"] != expectations(("coding", "intelligence")):
         violation("external metadata replaced the installed harness price")
-print("observed persisted cache, file override and offline retrieval; checked unknowns, sources and harness precedence")
+print("observed persisted cache, file override and offline retrieval; "
+      "checked 4 model and 10 offer fields, sourced siblings, unknowns and harness precedence")
 """
 
 
