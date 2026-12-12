@@ -307,16 +307,13 @@ class Ranking:
             results[key] = RankedBenchmark(score, rank)
         for key, offer in self.offers.items():
             alias = offer.get("aa")
-            if (
-                key in results
-                or not isinstance(alias, str)
-                or "aa" not in offer["sources"]
-            ):
+            source = _source((offer.get("sources") or {}).get("aa"))
+            if key in results or not isinstance(alias, str) or not source:
                 continue
             target = alias if alias in self.models else aliases.get(alias)
             if target is not None and target in results:
                 benchmark = results[target]
-                association = {"aa": offer["sources"]["aa"]}
+                association = {"aa": source}
                 if target != alias:
                     association["benchmark_alias"] = benchmark.score.sources["aa"]
                 results[key] = replace(benchmark, association=association)
