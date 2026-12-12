@@ -2339,17 +2339,17 @@ const offKeys = installKeys(
     fileNext: onTranscript(() => pageShownFile(1)),
     copy: onTranscript(() => transcript.selected && copyRow(transcript.selected, transcript.nodes.get(transcript.selected), copyDeps)),
     foldLevel: () => foldLevel((transcript.foldLevel + 1) % 3),
-    walk() {},
+    walk: onTranscript((ev) => transcript.walk(ev)),
     fleetNext: () => fleet.move(1),
     fleetPrev: () => fleet.move(-1),
     fleetOpen: () => fleet.openSel(),
     filter: () => fleet.filter(),
-    // The focused row's menu, else the selected transcript row's or Fleet card's.
+    // The focused chip/row's menu, else the selected transcript row's or Fleet card's.
     menuKey() {
-      const at = document.activeElement?.closest?.("[data-id], .trow");
+      const at = document.activeElement?.closest?.("[data-id], .trow, .rp");
       if (cmenu.openFor(at)) return;
       const v = route().view;
-      if (v === "session" || v === "read") cmenu.openFor(transcript.selected && transcript.nodes.get(transcript.selected));
+      if (v === "session" || v === "read") cmenu.openFor(transcript.selected && transcript.rowOf(transcript.selected));
       else if (v === "fleet") cmenu.openFor(fleet.selected());
     },
     spawn: () => spawn.open(),
@@ -2712,6 +2712,7 @@ function drawReplies(s) {
     b.className = "rp";
     b.textContent = text;
     b.addEventListener("mousedown", keepFocus);
+    // Click sends; insert/spawn live on the chip menu (#1052), including Menu/Shift+F10.
     b.addEventListener("click", () => sendLine(text, false));
     return b;
   });
@@ -3467,6 +3468,45 @@ function selectionItems(range) {
   ].filter(Boolean);
 }
 cmenu.bar($("entries"), selectionItems);
+
+// A reply chip's menu (#1052): insert into the composer, or open New session
+// with the chip as the starting prompt. The handoff chip keeps only its click.
+cmenu.attach(
+  $("replies-pills"),
+  (t) => {
+    if (!t?.matches?.(".rp") || t.classList.contains("hand")) return null;
+    const text = t.textContent;
+    const s = app.state.shown && app.state.sessions.get(app.state.shown);
+    if (!text || !s) return null;
+    return {
+      groups: [
+        [
+          {
+            id: "insert",
+            label: "Insert into composer",
+            icon: "prompt",
+            run: () => insertIntoComposer(text, { caret: true }),
+          },
+          {
+            id: "spawn",
+            label: "Spawn with this prompt",
+            icon: "start",
+            run: () =>
+              spawn.openWith({
+                server: s.server,
+                agent: s.agent,
+                model: s.model,
+                cwd: s.cwd,
+                from: s.server ? null : s.key,
+                prompt: text.endsWith("\n") ? text : `${text}\n`,
+              }),
+          },
+        ],
+      ],
+    };
+  },
+  { selector: ".rp" },
+);
 
 // What a selection or an element in a file or a page offers (spec 07): the
 // bar's items with the locator in front of the quote, and Comment. `to` is the

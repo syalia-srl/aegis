@@ -134,12 +134,15 @@ export const ACTIONS = [
     when: ["session", "read"],
     keys: [on("session", MAC ? "⌘F" : "Ctrl+F", mod("f"))],
   },
-  // Documents the browser's own Tab; it never matches.
+  // Tab stays inside the selected row (entry controls or reply chips, #1220).
   {
     id: "walk",
-    title: "Walk the buttons from the selected row on",
+    title: "Walk the buttons of the selected row",
     palette: false,
-    keys: [on("session", "Tab", () => false)],
+    keys: [
+      on("session", "Tab", (ev) => bare(ev) && !ev.shiftKey && ev.key === "Tab"),
+      on("session", "Shift+Tab", (ev) => bare(ev) && ev.shiftKey && ev.key === "Tab"),
+    ],
   },
   { id: "fleetNext", title: "Next card, then the archive", keys: [on("fleet", "j  ↓", key("j", "ArrowDown"))] },
   { id: "fleetPrev", title: "Previous card", keys: [on("fleet", "k  ↑", key("k", "ArrowUp"))] },
@@ -152,7 +155,7 @@ export const ACTIONS = [
   // The browse scope covers the transcript, the Fleet and Files; in a text field the key is the browser's.
   {
     id: "menuKey",
-    title: "The menu of the selected row, card or file",
+    title: "The menu of the focused chip, row, card or file",
     palette: false,
     keys: [
       on("browse", "Menu  Shift+F10", (ev) =>

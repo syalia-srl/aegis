@@ -753,3 +753,101 @@ def test_an_archive_rows_menu_reads_and_reopens(server, page):  # noqa: F811
     page.click(".cmenu [data-id=reopen]")
     page.wait_for_selector(f"#cards .card[data-id='{key}']", state="attached")
     assert page.errors == []
+
+
+# -- reply chips (#1052) -----------------------------------------------------------
+
+
+def test_a_reply_chip_menu_inserts_or_spawns_from_mouse_and_keyboard(
+    server,  # noqa: F811
+    page,
+):
+    from .test_browser import report
+
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    spawn(page, "hello")
+    turns_done(page, 1)
+    report(
+        page,
+        attention="needs_you",
+        line="Rebase or merge?",
+        replies=["rebase onto main", "merge main into it"],
+    )
+    turns_done(page, 2)
+    page.wait_for_selector("#replies:not([hidden]) .rp >> text=rebase onto main")
+
+    page.fill("#input", "keep me")
+    page.locator("#replies .rp >> text=merge main into it").click(button="right")
+    page.wait_for_selector(".cmenu[role=menu]")
+    assert item_ids(page) == ["insert", "spawn"]
+    page.click(".cmenu [data-id=insert]")
+    page.wait_for_selector(".cmenu", state="detached")
+    page.wait_for_function(
+        "document.querySelector('#input').value === 'keep me merge main into it'"
+    )
+
+    page.fill("#input", "please ")
+    chip = page.locator("#replies .rp >> text=rebase onto main")
+    chip.focus()
+    page.keyboard.press("Shift+F10")
+    page.wait_for_selector(".cmenu[role=menu]")
+    assert item_ids(page) == ["insert", "spawn"]
+    page.click(".cmenu [data-id=insert]")
+    page.wait_for_selector(".cmenu", state="detached")
+    page.wait_for_function(
+        "document.querySelector('#input').value === 'please rebase onto main'"
+    )
+    assert page.locator("#replies:not([hidden]) .rp").count() == 2
+
+    page.locator("#replies .rp >> text=rebase onto main").click(button="right")
+    page.click(".cmenu [data-id=spawn]")
+    page.wait_for_selector("#a2[data-view=spawn]")
+    page.wait_for_function(
+        "document.querySelector('#sp-text').value.startsWith('rebase onto main')"
+    )
+    assert page.errors == []
+
+
+def test_j_selects_the_reply_row_and_tab_walks_only_its_chips(
+    server,  # noqa: F811
+    page,
+):
+    """#1220: reach chips via j/G + Tab, without cycling the rest of the UI."""
+    from .test_browser import report
+
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    spawn(page, "hello")
+    turns_done(page, 1)
+    report(
+        page,
+        attention="needs_you",
+        line="Pick a path?",
+        replies=["ship it", "hold for review", "open a follow-up"],
+    )
+    turns_done(page, 2)
+    page.wait_for_selector("#replies:not([hidden]) .rp >> text=ship it")
+
+    page.locator("#tr").focus()
+    page.keyboard.press("G")
+    page.wait_for_selector("#replies.sel")
+    page.keyboard.press("Tab")
+    page.wait_for_function(
+        "document.activeElement?.matches?.('#replies .rp') && "
+        "document.activeElement.textContent === 'ship it'"
+    )
+    page.keyboard.press("Tab")
+    page.wait_for_function("document.activeElement?.textContent === 'hold for review'")
+    page.keyboard.press("Tab")
+    page.wait_for_function("document.activeElement?.textContent === 'open a follow-up'")
+    page.keyboard.press("Tab")
+    page.wait_for_function("document.activeElement?.textContent === 'ship it'")
+    page.keyboard.press("Shift+Tab")
+    page.wait_for_function("document.activeElement?.textContent === 'open a follow-up'")
+    page.keyboard.press("Shift+F10")
+    page.wait_for_selector(".cmenu[role=menu]")
+    assert item_ids(page) == ["insert", "spawn"]
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".cmenu", state="detached")
+    assert page.errors == []

@@ -73,6 +73,7 @@ export default {
   "transcript.replies.continued": "continued in {handle}",
   "transcript.replies.continuedClosing": "continued in {handle}; this tab takes no messages and is archived when it finishes its first turn",
   "transcript.replies.fresh": "a fresh session",
+  "transcript.replies.insert": "Insert into composer",
   "transcript.fold.title": "{level}. Press for: {next} (Z)",
   "transcript.fold.0": "Everything shown",
   "transcript.fold.1": "Tool calls and thinking folded",

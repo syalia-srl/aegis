@@ -74,6 +74,7 @@ export default {
   "transcript.replies.continued": "continúa en {handle}",
   "transcript.replies.continuedClosing": "continúa en {handle}; esta pestaña no recibe mensajes y se archiva al terminar su primer turno",
   "transcript.replies.fresh": "una sesión nueva",
+  "transcript.replies.insert": "Insertar en el compositor",
   "transcript.fold.title": "{level}. Pulsa para: {next} (Z)",
   "transcript.fold.0": "Todo a la vista",
   "transcript.fold.1": "Llamadas de herramientas y razonamiento plegados",

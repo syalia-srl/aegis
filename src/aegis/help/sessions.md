@@ -219,7 +219,7 @@ Two calls keep the person informed without reading the transcript:
   message asks something, review when it gives something to read or reports
   a step while work remains, done only when the whole task is over, with a
   one-line summary and up to three replies
-  the person can click to answer. Its answer says what the person has
+  the person can click to answer (see [Reply chips](#reply-chips)). Its answer says what the person has
   seen from the agent this turn: nothing yet, and the agent writes its whole
   message after the call; or how many messages and how the last begins, so
   the agent closes in a line when its answer is already there. Past 300k tokens of context its answer
@@ -242,6 +242,22 @@ has gone stale after a stretch of work, or two seconds after a turn ended
 without `turn_end` when nothing explains the silence (a live monitor or queue
 task does). The `nudges:` block in `.aegis.yaml` sets both (see the config
 page).
+
+## Reply chips
+
+When `turn_end` offers replies, they show as chips under the composer:
+
+- Click or tap a chip to send that text in the current session, as before.
+- Right-click the chip (or long-press on a phone) opens a menu with **Insert
+  into composer** and **Spawn with this prompt**. Insert puts the chip text at
+  the caret (or replaces a selection) without sending; the draft that was
+  already there stays. Spawn opens New session with the chip text as the
+  starting prompt, so you can amplify it, pick model/agent, and start.
+- From the keyboard: with the transcript focused, **j** down to the chip row
+  (or **Shift+G** for the last row — plain **g** is the first row). **Tab** /
+  **Shift+Tab** then walk only that row's chips, not the rest of the UI. Menu
+  or Shift+F10 on a focused chip opens the same menu (arrows and Enter pick an
+  item). The chips stay until the next send.
 
 ## When a background task ends
 
