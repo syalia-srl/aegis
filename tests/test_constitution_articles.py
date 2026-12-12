@@ -156,6 +156,34 @@ def repo(path: Path) -> Path:
             "pass",
             "observed packaged catalogue through ranking and annotate",
         ),
+        (
+            "merge drops model source",
+            "fail",
+            "model 'other-model'.intelligence declares 'Artificial Analysis'; src/aegis/data/extra.json establishes 'Synthetic Research'",
+        ),
+        ("merge retains model source", "pass", "original resource provenance"),
+        ("merge field and record sources", "pass", "original resource provenance"),
+        (
+            "merge drops offer source",
+            "fail",
+            "offer 'external/offer'.free declares 'Primary provider feed'; src/aegis/data/extra.json establishes 'Partner provider feed'",
+        ),
+        ("merge retains offer source", "pass", "original resource provenance"),
+        (
+            "merge coincident sources",
+            "unresolved",
+            "model 'other-model'.intelligence has no unambiguous original source",
+        ),
+        (
+            "merge partial fields",
+            "fail",
+            "model 'other-model'.coding declares 'Primary benchmark'; src/aegis/data/extra.json establishes 'Synthetic Research'",
+        ),
+        (
+            "merge input without source",
+            "unresolved",
+            "model 'other-model'.intelligence has no unambiguous original source",
+        ),
         ("independent mapping producer", "pass", "Independent model mapping"),
         (
             "restore packaged global aa",
@@ -292,7 +320,7 @@ def test_harness1_catalogue_coverage(
         "changed packaged association",
         "independent mapping producer",
     }
-    if case in packaged_cases or case.startswith("split "):
+    if case in packaged_cases or case.startswith(("split ", "merge ")):
         data = json.loads((ROOT / "src/aegis/data/models.json").read_text())
         if case == "restore packaged global aa":
             del data["models"]["default"]["sources"]["aa"]
@@ -369,6 +397,52 @@ def test_harness1_catalogue_coverage(
                         }
                     },
                 }
+            extra["source"] = data["source"]
+            (package / "data/extra.json").write_text(json.dumps(extra))
+        if case.startswith("merge "):
+            extra = {
+                "source": "Synthetic Research",
+                "models": {"other-model": {"intelligence": 88}},
+            }
+            if case == "merge field and record sources":
+                extra["models"]["other-model"] = {
+                    "source": "Record source",
+                    "intelligence": 88,
+                    "coding": 0,
+                    "price_in": 0,
+                    "sources": {"intelligence": "Synthetic Research"},
+                }
+            if case in {"merge drops offer source", "merge retains offer source"}:
+                data["catalog_source"] = "Primary provider feed"
+                extra = {
+                    "catalog_source": "Partner provider feed",
+                    "offers": {
+                        "external/offer": {
+                            "provider": "external",
+                            "price_in": 0,
+                            "free": False,
+                            "tool_call": False,
+                            "sources": {
+                                "provider": "Partner provider feed",
+                                "price_in": "Partner provider feed",
+                                "tool_call": "Partner provider feed",
+                            },
+                        }
+                    },
+                }
+            if case == "merge coincident sources":
+                data["models"]["other-model"] = {
+                    "intelligence": 88,
+                    "source": "Independent benchmark publisher",
+                }
+            if case == "merge partial fields":
+                data["models"]["other-model"] = {
+                    "intelligence": 71,
+                    "source": "Primary benchmark",
+                }
+                extra["models"]["other-model"] = {"coding": 0, "price_in": 0}
+            if case == "merge input without source":
+                del extra["source"]
             (package / "data/extra.json").write_text(json.dumps(extra))
         (package / "data" / catalogue).write_text(json.dumps(data))
     if case.endswith("decoy"):
@@ -447,7 +521,7 @@ def test_harness1_catalogue_coverage(
             read = "nightly = _read(_downloaded)"
             assert read in code
             code = code.replace(read, "nightly = None")
-        if case.startswith("split "):
+        if case.startswith(("split ", "merge ")):
             block = (
                 '    extra = json.loads(resources.files("aegis").joinpath("data/extra.json").read_text())\n'
                 '    data["models"] = data["models"] | extra.get("models", {})\n'
@@ -460,6 +534,17 @@ def test_harness1_catalogue_coverage(
                 )
             if case == "split synthesized record":
                 block += '    data["models"]["default"]["price_out"] = 51\n'
+            if case == "merge retains model source":
+                block += (
+                    '    data["models"]["other-model"]["source"] = extra["source"]\n'
+                )
+            if case == "merge retains offer source":
+                block += '    data["offers"]["external/offer"]["source"] = extra["catalog_source"]\n'
+            if case == "merge partial fields":
+                block = block.replace(
+                    'data["models"] = data["models"] | extra.get("models", {})',
+                    'data["models"]["other-model"].update(extra["models"]["other-model"])',
+                )
             guard = "    return Ranking.from_dict(data)\n"
             assert guard in code
             code = code.replace(guard, block + guard)
@@ -498,6 +583,8 @@ def test_harness1_catalogue_coverage(
         assert any(
             "verified association producer" in item for item in reported["evidence"]
         )
+    elif case.startswith("merge ") and status == "pass":
+        assert any(reason in item for item in reported["evidence"])
     elif case == "independent mapping producer":
         assert any(
             reason in item and "Artificial Analysis" in item

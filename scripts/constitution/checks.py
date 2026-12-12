@@ -391,29 +391,27 @@ def check_consumers():
     model_ids = {key for key, score in loaded.models.items() if score.aa}
     if model_ids != records.keys():
         raise RuntimeError(f"packaged model aa associations differ from the effective input: {sorted(model_ids ^ records.keys())}")
-    models = [ranking.Model(key, key, key, "", ()) for key in records]
-    for model in ranking.annotate(models):
-        key = model.value
+    models = {}
+    local = [ranking.Model(key, key, key, "", ()) for key in loaded.models]
+    for model in ranking.annotate(local):
+        score = loaded.score(model.value)
+        models[model.value] = {
+            **model.wire(),
+            "aa": score.aa,
+            "sources": model.sources | ({"aa": score.sources.get("aa")} if score.aa else {}),
+        }
+    for key in records:
+        model = models.get(key, {})
         entry = records[key]
         declared = entry.get("sources", {})
-        score = loaded.score(key)
         alias = named(declared.get("aa"))
-        if score is None or score.aa != entry["aa"] or score.sources.get("aa") != alias or not alias:
+        if model.get("aa") != entry["aa"] or model.get("sources", {}).get("aa") != alias or not alias:
             raise RuntimeError(f"packaged model {key!r} did not retain its declared aa association")
-        for field in ("coding", "intelligence", "price_in", "price_out"):
-            source = (
-                named(declared[field]) if field in declared
-                else named(entry.get("source") or entry.get("source_url") or entry.get("url")
-                           or data.get("source") or data.get("source_url") or data.get("url"))
-            )
-            if getattr(model, field) != entry.get(field) or (
-                entry.get(field) is not None and model.sources.get(field) != source
-            ):
-                raise RuntimeError(f"packaged model {key!r} lost its {field} value or source")
-        if (model.intelligence is None) != (model.rank is None):
+        if (model.get("intelligence") is None) != (model.get("rank") is None):
             raise RuntimeError(f"packaged model {key!r} lost its score or rank")
 
     offers = {key: record for key, record in (data.get("offers") or {}).items() if record.get("aa")}
+    rows = {}
     if offers or loaded.offers:
         app = SimpleNamespace(registry=Registry())
         register_config_ops(app)
@@ -436,17 +434,18 @@ def check_consumers():
             source = named(entry.get("sources", {}).get("aa"))
             if row.get("aa") != entry["aa"] or row.get("sources", {}).get("aa") != source or not source:
                 raise RuntimeError(f"packaged offer {key!r} did not retain its declared aa association through models.catalog")
-    return len(records), len(offers)
+    return {"models": models, "offers": rows}, len(records), len(offers)
 
 problem = None
+consumers = {}
 try:
-    models, offers = check_consumers()
+    consumers, models, offers = check_consumers()
 except Exception as error:
     models = offers = 0
-    problem = str(error)
+    problem = str(error) or type(error).__name__
 print(json.dumps({
     "reads": observed, "effective": data, "models": models,
-    "offers": offers, "consumer_problem": problem,
+    "offers": offers, "consumers": consumers, "consumer_problem": problem,
 }))
 """
 
@@ -832,7 +831,7 @@ def _catalogue_paths(ctx: Context) -> dict[Path, set[Path]]:
 
 def _check_ranking_reads(
     package: Path, paths: set[Path]
-) -> tuple[dict[str, Any], str, str | None]:
+) -> tuple[dict[str, Any], dict[str, Any], str, str | None]:
     result = subprocess.run(
         [sys.executable, "-I", "-B", "-c", _RANKING_READS, str(package)],
         cwd=package.parent,
@@ -855,6 +854,7 @@ def _check_ranking_reads(
 
     return (
         probe["effective"],
+        probe["consumers"],
         "observed packaged catalogue through ranking and annotate; "
         f"checked {probe['models']} model associations and "
         f"{probe['offers']} offer associations through models.catalog after the loader merged its inputs",
@@ -1229,6 +1229,163 @@ def _association_origins(
     return origins
 
 
+PACKAGED_FIELDS = {
+    "models": ("aa", "coding", "intelligence", "price_in", "price_out"),
+    "offers": (
+        "aa",
+        "provider",
+        "provider_name",
+        "model",
+        "label",
+        "canonical",
+        "price_in",
+        "price_out",
+        "free",
+        "tool_call",
+    ),
+}
+_MODELS_DEV_FEED = "https://models.dev/api.json"
+
+
+def _input_field_source(
+    data: dict[str, Any], collection: str, record: dict[str, Any], field: str
+) -> str | None:
+    declared = record.get("sources")
+    if isinstance(declared, dict) and field in declared:
+        return _one_source(declared[field])
+    if field == "aa":
+        return None
+    if collection == "models":
+        group, ambiguous = _catalog_group_source(data)
+        urls = ("source_url", "url")
+    else:
+        catalog_url = data.get("catalog_source_url")
+        group = (
+            _one_source(data["catalog_source"])
+            if "catalog_source" in data
+            else catalog_url.strip()
+            if _http_url(catalog_url)
+            else None
+        )
+        ambiguous = False
+        # The historical models.dev publisher used the record link for
+        # provider documentation. It obtained the values from the catalogue.
+        urls = () if catalog_url == _MODELS_DEV_FEED else ("source_url",)
+    return _attribution(record, group, ambiguous, label=field, url_keys=urls)[0]
+
+
+def _input_field(
+    data: dict[str, Any], collection: str, record: dict[str, Any], field: str
+) -> tuple[Any, str | None]:
+    declared = record.get("sources")
+    declared = declared if isinstance(declared, dict) else {}
+    if collection == "offers" and data.get("catalog_source_url") == _MODELS_DEV_FEED:
+        if field == "canonical" and not record.get(field):
+            return None, None
+        if (
+            field == "tool_call"
+            and record.get(field) is False
+            and field not in declared
+        ):
+            return None, None
+        if field == "free" and field not in declared:
+            prices = ("price_in", "price_out")
+            if all(
+                record.get(key) is not None
+                and _input_field_source(data, collection, record, key)
+                in {_MODELS_DEV_FEED, "models.dev"}
+                for key in prices
+            ):
+                return (
+                    record["price_in"] == record["price_out"] == 0,
+                    "Aegis (derived from models.dev list prices)",
+                )
+            return None, None
+    return record.get(field), _input_field_source(data, collection, record, field)
+
+
+def _consumer_field_provenance(
+    data: dict[str, Any],
+    consumers: dict[str, Any],
+    resources: dict[str, dict[str, Any]],
+    aliases: dict[tuple[str, str], str],
+) -> tuple[str, str] | None:
+    """Compare consumed values with the sources on the original input rows."""
+    missing = []
+    for collection, fields in PACKAGED_FIELDS.items():
+        kind = collection.removesuffix("s")
+        effective_rows = data.get(collection) or {}
+        public_rows = consumers.get(collection, {})
+        for name in sorted(effective_rows.keys() | public_rows.keys()):
+            record = effective_rows.get(name, {})
+            row = public_rows.get(name, {})
+            candidates = [
+                (path, resource, source_rows[name])
+                for path, resource in resources.items()
+                if isinstance(source_rows := resource.get(collection), dict)
+                and isinstance(source_rows.get(name), dict)
+            ]
+            # Full value matches can establish which record won. Ignore source
+            # declarations here so they cannot make an otherwise ambiguous
+            # numerical or offer value appear to have a unique origin.
+            whole = [
+                candidate
+                for candidate in candidates
+                if all(
+                    type(candidate[2].get(field)) is type(record.get(field))
+                    and candidate[2].get(field) == record.get(field)
+                    for field in fields
+                )
+            ]
+            for key in fields:
+                actual = row.get(key)
+                expected_value, _ = _input_field(data, collection, record, key)
+                if actual is None and expected_value is None:
+                    continue
+                label = f"{kind} {name!r}.{key}"
+                if actual is not None and (
+                    type(expected_value) is not type(actual) or expected_value != actual
+                ):
+                    return (
+                        "fail",
+                        f"{label} public value {actual!r} differs from effective input {expected_value!r}",
+                    )
+                observed = _one_source(row.get("sources", {}).get(key))
+                choices = []
+                for path, resource, input_row in whole or candidates:
+                    if key == "aa" and aliases.get((collection, name)) != path:
+                        continue
+                    value, source = _input_field(resource, collection, input_row, key)
+                    if type(value) is type(expected_value) and value == expected_value:
+                        choices.append((path, source))
+                sources = {source for _, source in choices}
+                if len(sources) != 1 or None in sources:
+                    if actual is None and observed is None:
+                        continue
+                    paths = (
+                        ", ".join(path for path, _ in choices) or "no matching input"
+                    )
+                    missing.append(
+                        f"{label} has no unambiguous original source ({paths})"
+                    )
+                    continue
+                expected = next(iter(sources))
+                if actual is None:
+                    return (
+                        "fail",
+                        f"{label} lost sourced value {expected_value!r} from {expected!r}",
+                    )
+                if observed != expected:
+                    paths = ", ".join(path for path, _ in choices)
+                    return (
+                        "fail",
+                        f"{label} declares {observed!r}; {paths} establishes {expected!r}",
+                    )
+    if missing:
+        return "unresolved", missing[0]
+    return None
+
+
 def _packaged_association_producer(
     data: dict[str, Any],
     proof: dict[str, Any],
@@ -1351,7 +1508,7 @@ def check_harness1(ctx: Context) -> Result:
                     )
                 evidence.append(_catalog_evidence(relative, data))
         for package, declared in packages.items():
-            effective, observed, consumer_problem = _check_ranking_reads(
+            effective, consumers, observed, consumer_problem = _check_ranking_reads(
                 package, declared
             )
             if consumer_problem is None:
@@ -1365,9 +1522,8 @@ def check_harness1(ctx: Context) -> Result:
                     "HARNESS-1", status, f"{label}: {reason}", command, evidence
                 )
             evidence.append(_catalog_evidence(label, effective))
-            origins = _association_origins(
-                effective, {path: resources[path] for path in paths}
-            )
+            inputs = {path: resources[path] for path in paths}
+            origins = _association_origins(effective, inputs)
             if produced in declared:
                 fault, producers = _packaged_association_producer(
                     effective,
@@ -1379,10 +1535,20 @@ def check_harness1(ctx: Context) -> Result:
                 if fault:
                     status, reason = fault
                     return Result("HARNESS-1", status, reason, command, evidence)
+            if consumer_problem is None:
+                fault = _consumer_field_provenance(
+                    effective, consumers, inputs, origins
+                )
+                if fault:
+                    status, reason = fault
+                    return Result("HARNESS-1", status, reason, command, evidence)
+                evidence.append(
+                    "checked consumed model and offer fields against original resource provenance"
+                )
             status, details = _check_ranking_attribution(package)
             if status == "fail":
                 return Result("HARNESS-1", status, details, command, evidence)
-            if consumer_problem:
+            if consumer_problem is not None:
                 raise CheckError(f"{label}: {consumer_problem}")
             evidence.append(details)
     except (

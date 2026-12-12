@@ -250,6 +250,12 @@ A witnessed association remains in scope if it moves to another resource.
 The verifier requires a uniquely identifiable input record for each effective
 association. It reports unresolved if the merge obscures the winning origin.
 Snapshot dates, row order and other records do not affect producer evidence.
+It compares each observed model and offer field through its consumer with
+the original resource's field, record or catalogue declaration. A merge
+must preserve the contributing declaration. A combined header alone cannot
+supply it, and coincident values from conflicting sources leave the field
+unresolved. The built-in loader selects one snapshot at a time. Its
+packaged fallback uses records that already carry their own sources.
 For a new or changed association, record the producer's reviewed output and
 its revision in `scripts/constitution/ranking-producer-evidence.json`. The
 command returns unresolved if that witness is missing or ambiguous.
