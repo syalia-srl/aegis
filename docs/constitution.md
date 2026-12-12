@@ -242,6 +242,9 @@ so instead of pretending:
 
 `HARNESS-1` inspects the packaged catalogue the candidate reads and exercises
 the ranking loader with synthetic cached, override and retrieved snapshots.
+For the historical packaged benchmark catalogue it compares each witnessed
+model association with producer evidence from its original Git revision.
+Other catalogues use their own declared sources.
 It also runs the adapter and quota-source tests. `SCOPE-2` runs the three
 protected cascade and workflow files. Both commands execute candidate code in
 a clean environment, so reviewers run them only on a candidate they chose.

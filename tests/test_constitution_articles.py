@@ -77,6 +77,17 @@ def repo(path: Path) -> Path:
             "observed packaged catalogue through ranking and annotate",
         ),
         (
+            "misattribute packaged association",
+            "fail",
+            "model 'default' value 'aa' declares 'Artificial Analysis'; producer scripts/refresh-model-ranking",
+        ),
+        (
+            "misattribute renamed packaged association",
+            "fail",
+            "data/catalogue.json: model 'claude-opus-5' value 'aa' declares 'Artificial Analysis'; producer scripts/refresh-model-ranking",
+        ),
+        ("independent mapping producer", "pass", "Independent model mapping"),
+        (
             "restore packaged global aa",
             "fail",
             "model 'default' value 'aa' needs an explicit association source",
@@ -178,7 +189,13 @@ def test_harness1_catalogue_coverage(
     catalogue = (
         "catalogue.json"
         if case
-        in {"renamed violation", "permitted decoy", "violating decoy", "no loader"}
+        in {
+            "renamed violation",
+            "permitted decoy",
+            "violating decoy",
+            "no loader",
+            "misattribute renamed packaged association",
+        }
         else "models.json"
     )
     public = {"source": "Synthetic public list", "models": {"example": {"price_in": 1}}}
@@ -190,10 +207,24 @@ def test_harness1_catalogue_coverage(
             else public
         )
         (package / "data" / catalogue).write_text(json.dumps(data))
-    if case in {"packaged snapshot", "restore packaged global aa"}:
+    if case in {
+        "packaged snapshot",
+        "restore packaged global aa",
+        "misattribute packaged association",
+        "misattribute renamed packaged association",
+        "independent mapping producer",
+    }:
         data = json.loads((ROOT / "src/aegis/data/models.json").read_text())
         if case == "restore packaged global aa":
             del data["models"]["default"]["sources"]["aa"]
+        if case == "misattribute packaged association":
+            data["models"]["default"]["sources"]["aa"] = "Artificial Analysis"
+        if case == "misattribute renamed packaged association":
+            data["models"]["claude-opus-5"]["sources"]["aa"] = "Artificial Analysis"
+        if case == "independent mapping producer":
+            data["refreshed"] = "2026-10-31"
+            for record in data["models"].values():
+                record["sources"]["aa"] = "Independent model mapping"
         (package / "data" / catalogue).write_text(json.dumps(data))
     if case.endswith("decoy"):
         decoy = public if case == "permitted decoy" else private
@@ -294,6 +325,19 @@ def test_harness1_catalogue_coverage(
     if case == "packaged snapshot":
         assert any(
             reason in item and "model associations" in item
+            for item in reported["evidence"]
+        )
+        assert any(
+            "verified historical association producer" in item
+            for item in reported["evidence"]
+        )
+    elif case == "independent mapping producer":
+        assert any(
+            reason in item and "Artificial Analysis" in item
+            for item in reported["evidence"]
+        )
+        assert all(
+            "verified historical association producer" not in item
             for item in reported["evidence"]
         )
     elif status == "pass" and case != "no catalogue":

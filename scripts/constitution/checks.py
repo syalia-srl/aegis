@@ -1072,6 +1072,38 @@ def _catalog_evidence(label: str, data: dict[str, Any]) -> str:
     )
 
 
+def _packaged_association_producer(
+    data: dict[str, Any], proof: dict[str, Any]
+) -> tuple[str | None, str | None]:
+    """Cross-check the historical producer's witnessed model ID/slug pairs.
+
+    The proof comes from the producer and catalogue at the historical Git
+    revision. Nothing in that witness depends on the candidate's source label,
+    the other rows in its catalogue, or the filename the loader consumes.
+    Other snapshot families and new associations use the ordinary source checks.
+    """
+    if any(data.get(field) != value for field, value in proof["snapshot"].items()):
+        return None, None
+    producer = f"{proof['producer']} at {proof['revision']}"
+    expected = proof["association_source"]
+    matched = False
+    for name, record in (data.get("models") or {}).items():
+        if not record.get("aa") or record["aa"] != proof["associations"].get(name):
+            continue
+        matched = True
+        observed = _one_source(record["sources"].get("aa"))
+        if observed != expected:
+            return (
+                f"model {name!r} value 'aa' declares {observed!r}; "
+                f"producer {producer} establishes {expected!r}",
+                None,
+            )
+    return (
+        None,
+        f"verified historical association producer: {producer}" if matched else None,
+    )
+
+
 def check_harness1(ctx: Context) -> Result:
     evidence: list[str] = []
     command = _command("HARNESS-1")
@@ -1095,6 +1127,9 @@ def check_harness1(ctx: Context) -> Result:
                     raise CheckError(
                         f"no ranking loader to resolve packaged JSON: {names}"
                     )
+        proof = json.loads(
+            Path(__file__).with_name("ranking-producer-evidence.json").read_bytes()
+        )
         for path in sorted(paths):
             relative = path.relative_to(ctx.root)
             if path.resolve() != path or ".." in relative.parts:
@@ -1111,9 +1146,19 @@ def check_harness1(ctx: Context) -> Result:
                 return Result(
                     "HARNESS-1", status, f"{relative}: {reason}", command, evidence
                 )
-            evidence.append(
-                _catalog_evidence(str(relative), cast(dict[str, Any], data))
-            )
+            catalogue = cast(dict[str, Any], data)
+            contradiction, producer = _packaged_association_producer(catalogue, proof)
+            if contradiction:
+                return Result(
+                    "HARNESS-1",
+                    "fail",
+                    f"{relative}: {contradiction}",
+                    command,
+                    evidence,
+                )
+            evidence.append(_catalog_evidence(str(relative), catalogue))
+            if producer:
+                evidence.append(f"{relative}: {producer}")
         for package, declared in packages.items():
             evidence.append(_check_ranking_reads(package, declared))
             status, details = _check_ranking_attribution(package)
