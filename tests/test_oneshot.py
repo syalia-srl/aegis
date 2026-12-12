@@ -75,6 +75,7 @@ def test_argv_uses_codex_exec_in_a_read_only_ephemeral_session():
     assert a[a.index("--model") + 1] == "model"
     assert "--ephemeral" in a and "--json" in a
     assert a[a.index("--sandbox") + 1] == "read-only"
+    assert a[a.index("--output-schema") + 1] == ".oneshot-Out.json"
     assert a[-1] == "-" and "be brief" not in a
 
 
@@ -82,6 +83,38 @@ def test_the_message_on_stdin_carries_the_system_prompt_where_no_flag_does():
     assert oneshot.message("be brief", "context") == "context"
     for h in ("opencode", "codex"):
         assert oneshot.message("be brief", "context", h) == "be brief\n\ncontext"
+
+
+def test_a_harness_without_a_schema_flag_is_asked_for_the_schema_object():
+    assert oneshot.message("be brief", "context", "claude-code", Out) == "context"
+    for h in ("opencode", "codex"):
+        text = oneshot.message("be brief", "context", h, Out)
+        assert text.startswith("be brief\n\ncontext\n\n")
+        assert "one JSON object" in text
+        assert '"answer"' in text and '"needs_more"' in text
+
+
+def test_run_writes_the_codex_schema_before_the_child_starts(tmp_path):
+    import asyncio
+    import sys
+
+    script = tmp_path / "fake-codex"
+    script.write_text(
+        "#!"
+        + sys.executable
+        + "\n"
+        + "import pathlib, sys\n"
+        + "schema = pathlib.Path(sys.argv[sys.argv.index('--output-schema') + 1])\n"
+        + "sys.stdout.write(schema.read_text())\n"
+    )
+    script.chmod(0o755)
+    argv = oneshot.argv(str(script), "openai/model", Out, "be brief", harness="codex")
+    out = asyncio.run(oneshot.run(argv, tmp_path / "oneshot", 5, "prompt", Out))
+    written = json.loads(out)
+    assert written["properties"].keys() == {"answer", "needs_more"}
+    assert written["additionalProperties"] is False
+    assert written["required"] == ["answer", "needs_more"]
+    assert (tmp_path / "oneshot" / ".oneshot-Out.json").is_file()
 
 
 def test_parse_validates_against_the_given_model():

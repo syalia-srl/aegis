@@ -1,0 +1,1 @@
+- **OpenCode recaps and side notes keep an answer that matches the schema.** The one-shot prompt never asked for that object, so a model that answered in prose was dropped as nothing usable. Codex one-shots now pass the same schema as a file.
