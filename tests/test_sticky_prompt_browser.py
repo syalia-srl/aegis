@@ -192,21 +192,25 @@ def test_a_new_request_takes_over_once_it_passes_the_top_and_sessions_keep_their
     # A new message below the reading area does not take over. The request
     # above it keeps the header, open state and all, until its own row
     # passes above the top (#1198).
-    page.fill("#input", "/many 120")
+    # Stream a tall reply so Chromium observes the new request both before
+    # and after it scrolls out, regardless of how tool events are batched.
+    latest = "/stream 24 tall"
+    page.fill("#input", latest)
     page.press("#input", "Enter")
-    page.wait_for_function(
-        "() => document.querySelectorAll('#entries > .row.user').length === 2"
+    row = page.locator("#entries > .row.user").filter(has_text=latest)
+    row.wait_for()
+    assert row.evaluate(
+        "(r) => r.getBoundingClientRect().bottom > "
+        "document.getElementById('tr').getBoundingClientRect().top"
     )
-    page.wait_for_timeout(200)
     state = pin(page)
     assert (
         state["on"] and state["text"] == first.rstrip() and state["expanded"] == "true"
     ), state
 
     turns_done(page, 3)
-    wait_pin(page)
     state = pin(page)
-    assert state["text"] == "/many 120"
+    assert state["on"] and state["text"] == latest
     assert not state["more"]
 
     # Each session evaluates its own candidate; an empty session has none.
@@ -218,7 +222,7 @@ def test_a_new_request_takes_over_once_it_passes_the_top_and_sessions_keep_their
     assert not pin(page)["on"]
     page.click(f"#tablist .tab[data-id='{a}']")
     page.wait_for_timeout(300)
-    assert pin(page)["text"] == "/many 120"
+    assert pin(page)["text"] == latest
     page.click(f"#tablist .tab[data-id='{b}']")
     page.wait_for_timeout(300)
     assert pin(page)["text"] == "/many 80"
