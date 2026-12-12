@@ -245,7 +245,7 @@ page).
 
 ## Reply chips
 
-When `turn_end` offers replies, they show as chips under the composer:
+When `turn_end` offers replies, they appear in a row at the end of the transcript:
 
 - Click or tap a chip to send that text in the current session, as before.
 - Right-click the chip (or long-press on a phone) opens a menu with **Insert
