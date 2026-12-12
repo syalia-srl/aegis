@@ -890,7 +890,8 @@ def test_the_first_message_grows_until_the_form_fills_the_view(server, page):
     # Now it scrolls inside, and the form fills the view without overflowing it.
     assert page.evaluate(f"{box}.scrollHeight > {box}.clientHeight")
     view = "document.querySelector('.v-spawn')"
-    assert page.evaluate(f"{view}.scrollHeight <= {view}.clientHeight")
+    # Hint rows arrive asynchronously; ResizeObserver updates the available room.
+    page.wait_for_function(f"{view}.scrollHeight <= {view}.clientHeight")
     wide = page.viewport_size
     # The text and, under it, its buttons (#575).
     assert page.evaluate(f"{box}.closest('.box').clientHeight") > wide["height"] * 0.6
