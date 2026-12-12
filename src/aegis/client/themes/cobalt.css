@@ -1,0 +1,16 @@
+/* Cobalt: a neutral graphite dark theme with a blue accent and brighter thinking text. */
+.aegis[data-theme=cobalt]{
+  --bg:#111111;--chrome:#090909;--side:#0d0d0e;--surface:#191919;--raised:#202020;--rule:#323232;
+  --ink:#ededed;--strong:#fff;--muted:#c3c3c3;--faint:#a3a3a3;
+  --accent:#5b9dff;--accent-soft:rgba(91,157,255,.18);--on-accent:#06101f;
+  --ok:#78d6a1;--err:#ff8f86;--err-bg:#281416;--warn:#f2b45e;--comms:#b9a6ff;
+  --add-bg:#142019;--del-bg:#281416;
+  --h-kw:#7fb7ff;--h-str:#8fdcae;--h-num:#f2b45e;--h-com:#8f929b;--h-fn:#e0e6f2;--h-type:#c9b3ff;--h-var:#d0d0d0;--h-meta:#a8abb3;
+  --font-ui:'Inter',sans-serif;--font-prose:'SS4',serif;--font-mono:'JBM',monospace;
+  --font-chrome:'JBM',monospace;--font-head:'JBM',monospace;
+  --prose-size:16.5px;--r:6px;--r-lg:10px;--time:none;--thread:block;--row-cols:22px 1fr;--fill:var(--accent);
+}
+.aegis[data-theme=cobalt] .side .title{font-family:var(--font-ui)}
+/* Thinking is body text here, not a whisper: brighter and not italic. */
+.aegis[data-theme=cobalt] .row.think{color:var(--muted)}
+.aegis[data-theme=cobalt] .row.think .md{color:var(--ink);font-style:normal}

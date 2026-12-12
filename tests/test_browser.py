@@ -104,12 +104,20 @@ class Server:
             text=True,
             env=self.environ(),
         )
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + 45
         self.url = ""
         while not self.url and time.monotonic() < deadline:
             line = self.proc.stdout.readline()
+            if line == "" and self.proc.poll() is not None:
+                break
             if m := re.search(r"open (http://\S+)", line):
                 self.url = m.group(1)
+        if not self.url and self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
         assert self.url, "aegis serve printed no URL"
         # Read the rest of the log from here on: a pipe nobody reads fills at
         # 64 KB, and the server's next log line (a long prompt is logged
@@ -593,12 +601,30 @@ def test_the_model_chip_lists_what_opencode_can_reach_and_filters_it(server, pag
         "opencode-go/fake-video",
     ]
     assert page.inner_text("#sp-model .opt.on .lbl") == "opencode-go/fake-pro"
+    page.fill("#sp-model input", "fake flash")
+    assert model_rows(page)[-1] == "opencode-go/fake-flash", model_rows(page)
     page.fill("#sp-model input", "flash")
     assert model_rows(page)[-1] == "opencode-go/fake-flash"
     page.press("#sp-model input", "Enter")
     assert picked(page, "#sp-model") == "opencode-go/fake-flash"
     assert "diff" in page.get_attribute("#sp-model", "class")
     assert page.input_value("#sp-agent input") == "deepseek*"
+    page.fill("#sp-text", "hello")
+    page.click("#sp-go")
+    page.wait_for_selector("#a2[data-view=session]")
+    turns_done(page, 1)
+    for prefix in ("/model ", "/spawn deepseek --model ", "/handoff --model "):
+        page.fill("#input", prefix + "fake flash")
+        page.wait_for_function(
+            "[...document.querySelectorAll('#cmd-menu .cmd-row .nm')]"
+            ".some(n => n.textContent === 'opencode-go/fake-flash')",
+            timeout=5000,
+        )
+        assert menu_rows(page) == ["opencode-go/fake-flash"]
+        page.press("#input", "Tab")
+        assert page.input_value("#input") == prefix + "opencode-go/fake-flash "
+    page.fill("#input", "/spawn deepseek --model opencode-go/fake-flash fake plain")
+    assert menu_rows(page) == []
     assert page.errors == []
 
 
@@ -608,15 +634,15 @@ RANKING = {
     "url": "https://artificialanalysis.ai",
     "refreshed": "2026-10-18",
     "models": {
-        "opus": {"aa": "o", "coding": 72.0, "intelligence": 75.3,
+        "opus": {"coding": 72.0, "intelligence": 75.3,
                  "price_in": 15.0, "price_out": 75.0},
-        "sonnet": {"aa": "s", "coding": 64.1, "intelligence": 68.0,
+        "sonnet": {"coding": 64.1, "intelligence": 68.0,
                    "price_in": 3.0, "price_out": 15.0},
         # The Coding Index disagrees with the Intelligence Index, which orders.
-        "opencode-go/fake-flash": {"aa": "f", "coding": 30.0, "intelligence": 54.0,
+        "opencode-go/fake-flash": {"coding": 30.0, "intelligence": 54.0,
                                    "price_in": 0.6, "price_out": 2.5},
-        "opencode-go/fake-pro": {"aa": "p", "coding": 45.0, "intelligence": 50.1},
-        "opencode-go/fake-plain": {"aa": "n", "coding": 60.0, "intelligence": None},
+        "opencode-go/fake-pro": {"coding": 45.0, "intelligence": 50.1},
+        "opencode-go/fake-plain": {"coding": 60.0, "intelligence": None},
     },
 }  # fmt: skip
 

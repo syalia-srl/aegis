@@ -135,10 +135,13 @@ def installed_harnesses(monkeypatch):
 
     from aegis.quota import codex as quota_codex
     from aegis.quota import core as quota_core
+    from aegis.quota import claude as quota_claude, opencode as quota_opencode
 
     stub = SimpleNamespace(which=lambda name: None)
     monkeypatch.setattr(quota_core, "shutil", stub)
     monkeypatch.setattr(quota_codex, "shutil", stub)
+    monkeypatch.setattr(quota_claude, "shutil", stub)
+    monkeypatch.setattr(quota_opencode, "shutil", stub)
 
     def install(*names: str) -> None:
         stub.which = lambda name: f"/usr/bin/{name}" if name in names else None
@@ -155,6 +158,8 @@ def _no_real_quota(tmp_path_factory, monkeypatch):
     for its Chromium under it. The browser tests' `aegis serve` inherits these.
     Nor does any test download the dictation model into the real cache."""
     off = tmp_path_factory.mktemp("quota")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(off / "claude-home"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(off / "data"))
     monkeypatch.setenv("CLAUDE_CREDS", str(off / "claude-credentials.json"))
     monkeypatch.setenv("CLAUDE_CONFIG", str(off / "claude.json"))
     monkeypatch.setenv("CODEX_AUTH", str(off / "codex-auth.json"))

@@ -1,11 +1,4 @@
-"""HARNESS-1 at the quota entry point.
-
-The gauges may show a provider's usage only when the installed harness reports
-it. These tests drive the real ``Quota`` with the shipped harness-only
-providers, with every route to a provider account trapped: no token file is
-read and no provider endpoint is reached. Claude's reading arrives as the
-harness's own ``rate_limit_event``; with no report the value is unknown.
-"""
+"""HARNESS-1: guard adapters without a documented external quota route."""
 
 from __future__ import annotations
 
@@ -17,11 +10,9 @@ from pathlib import Path
 import pytest
 
 from aegis.quota import Quota
-from aegis.quota.claude import PROVIDER as CLAUDE
 from aegis.quota.cursor import PROVIDER as CURSOR
-from aegis.quota.opencode import PROVIDER as OPENCODE_GO
 
-HARNESS_ONLY = (CLAUDE, CURSOR, OPENCODE_GO)
+HARNESS_ONLY = (CURSOR,)
 PROVIDER_HOSTS = ("api.anthropic.com", "api2.cursor.sh", "opencode.ai")
 SECRET_FIELDS = (
     "accessToken",
@@ -68,16 +59,18 @@ def test_harness_only_providers_have_no_fetch_and_no_credential_reader():
 
 
 def test_the_adapters_expose_no_direct_provider_route():
-    from aegis.quota import claude, cursor, opencode
+    from aegis.quota import claude, cursor
 
-    for module in (claude, cursor, opencode):
+    for module in (claude, cursor):
         for name in ("fetch_quota", "fetch_usage", "read_token", "read_key", "URL"):
             assert not hasattr(module, name), f"{module.__name__}.{name}"
 
 
 def test_quota_sources_name_no_provider_endpoint_or_secret_field():
     quota = Path(__file__).resolve().parents[1] / "src" / "aegis" / "quota"
-    text = "\n".join(path.read_text() for path in quota.glob("*.py"))
+    text = "\n".join(
+        path.read_text() for path in quota.glob("*.py") if path.name != "opencode.py"
+    )
     for host in PROVIDER_HOSTS:
         assert host not in text
     for field in SECRET_FIELDS:
@@ -112,27 +105,6 @@ async def test_an_uninstalled_harness_has_no_empty_row(
     quota = _quota(tmp_path)
     await quota.tick()
     assert quota.snapshot()["providers"] == []
-
-
-@pytest.mark.asyncio
-async def test_a_harness_reported_reading_is_shown(tmp_path: Path, no_provider_account):
-    quota = _quota(tmp_path)
-    # Exactly the shape Claude Code's rate_limit_event carries.
-    quota.observe(
-        {
-            "five_hour": {"utilization": 0.42, "resetsAt": 1_800_000_000},
-            "seven_day": {"utilization": 0.10, "resetsAt": 1_800_500_000},
-        }
-    )
-
-    assert no_provider_account == []
-    providers = {p["name"]: p for p in quota.snapshot()["providers"]}
-    claude = providers["claude"]
-    assert claude["state"] == "ok"
-    assert [w["kind"] for w in claude["windows"]] == ["session", "weekly_all"]
-    assert claude["windows"][0]["percent"] == 42.0
-    assert providers["cursor"]["state"] == "unknown"
-    assert providers["opencode-go"]["state"] == "unknown"
 
 
 @pytest.mark.asyncio

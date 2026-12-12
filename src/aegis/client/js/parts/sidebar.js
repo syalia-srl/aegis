@@ -897,8 +897,10 @@ export class SidebarPart {
     const p = this.provider(s);
     const windows = p && p.state !== "failed" ? p.windows : [];
     const pct = this.ctxPct(s);
-    const tokens = s.context_tokens != null ? this.fmtTokens(s.context_tokens) : null;
-    const cost = money(s.cost_usd);
+    const estimate = s.harness === "cursor" ? "≈" : "";
+    const tokens = s.context_tokens == null ? null :
+      `${estimate}${this.fmtTokens(s.context_tokens)}`;
+    const cost = s.harness === "cursor" && s.cost_usd == null ? "" : money(s.cost_usd);
     this.load.hidden = !s.load;
     if (s.load) this.loadV.textContent = this.loadText(s.load);
 
@@ -939,10 +941,10 @@ export class SidebarPart {
     if (sig === this.tilesSig) return;
     this.tilesSig = sig;
     const tiles = [];
-    if (lead) tiles.push(tile(this.t("gauges.context"), pct != null ? `${pct}%` : tokens ?? "–", { pct }));
+    if (lead) tiles.push(tile(this.t("gauges.context"), pct != null ? `${estimate}${pct}%` : tokens ?? "–", { pct }));
     for (const w of shown) tiles.push(quotaTile(p, w, now));
     if (!windows.length) {
-      tiles.push(tile(this.t("gauges.cost"), cost));
+      if (cost) tiles.push(tile(this.t("gauges.cost"), cost));
       tiles.push(tile(this.t("gauges.quota"), p ? this.t("gauges.error") : this.t("gauges.none"), { severity: p ? "stale" : "normal", title: p ? p.note : "" }));
     }
     this.tiles.replaceChildren(...tiles);

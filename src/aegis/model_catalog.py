@@ -84,7 +84,7 @@ class ModelCatalog:
             not m.free
             or m.price_in != 0
             or m.price_out != 0
-            or m.price_source == "Artificial Analysis list price"
+            or any(key in m.sources for key in ("price_in", "price_out"))
         ):
             return f"{value}: zero input/output prices and tool support are required"
         offer = ranking().offers.get(value)

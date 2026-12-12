@@ -26,15 +26,16 @@ agents:
 # Sample scores, not Artificial Analysis data.
 RANKING = Ranking.from_dict(
     {
-        "url": "https://artificialanalysis.ai",
+        "url": "https://benchmark.example",
         "refreshed": "2026-10-18",
         "models": {
-            "opus": {"aa": "o", "coding": 72.0, "intelligence": 75.3,
+            "opus": {"aa": "o", "sources": {"aa": "Synthetic model mapping"},
+                     "coding": 72.0, "intelligence": 75.3,
                      "price_in": 15.0, "price_out": 75.0},
-            "sonnet": {"aa": "s", "coding": 64.1, "intelligence": 68.0},
-            "zen/kimi-free": {"aa": "k", "coding": 41.2, "intelligence": 54.0},
-            "zen/glm-free": {"aa": "g", "coding": 38.9, "intelligence": 55.0},
-            "zen/grok-free": {"aa": "x", "coding": 29.7, "intelligence": None},
+            "sonnet": {"coding": 64.1, "intelligence": 68.0},
+            "zen/kimi-free": {"coding": 41.2, "intelligence": 54.0},
+            "zen/glm-free": {"coding": 38.9, "intelligence": 55.0},
+            "zen/grok-free": {"coding": 29.7, "intelligence": None},
         },
     }
 )  # fmt: skip
@@ -85,7 +86,7 @@ async def test_models_list_marks_used_by_with_cascade_positions(app):
     out = await app.registry.call("models.list", {}, Caller("agent", log_id="x"))
     assert (out["refreshed"], out["source_url"]) == (
         "2026-10-18",
-        "https://artificialanalysis.ai",
+        "https://benchmark.example",
     )
     rows = {(r["harness"], r["value"]): r for r in out["models"]}
     assert rows["opencode", "zen/kimi-free"]["used_by"] == [{"agent": "free", "at": 1}]
@@ -128,15 +129,29 @@ async def test_models_list_reports_cooling(app):
 async def test_public_catalog_filters_pages_and_keeps_unknown_status(app, monkeypatch):
     from dataclasses import replace
 
-    rk = replace(
-        RANKING,
-        catalog_refreshed="2026-11-24T12:00:00+00:00",
-        offers={
-            "one/a": {"provider": "one", "free": True, "aa": "o"},
-            "two/a": {"provider": "two", "free": False, "aa": "o"},
-            "one/b": {"provider": "one", "free": None, "aa": None},
-        },
-    )
+    offers = Ranking.from_dict(
+        {
+            "catalog_source": "Synthetic offers",
+            "offers": {
+                "one/a": {
+                    "provider": "one",
+                    "free": True,
+                    "aa": "o",
+                    "sources": {"aa": "Synthetic offer mapping"},
+                },
+                "two/a": {
+                    "provider": "two",
+                    "free": False,
+                    "aa": "o",
+                    "sources": {"aa": "Synthetic offer mapping"},
+                },
+            },
+        }
+    ).offers
+    # In-process callers can also build a Ranking directly. An undeclared
+    # association still cannot join a benchmark.
+    offers["one/b"] = {"provider": "one", "free": None, "aa": "o"}
+    rk = replace(RANKING, catalog_refreshed="2026-11-24T12:00:00+00:00", offers=offers)
     monkeypatch.setattr(config_ops, "ranking", lambda: rk)
     out = await app.registry.call(
         "models.catalog", {"limit": 1}, Caller("agent", log_id="x")
@@ -146,7 +161,11 @@ async def test_public_catalog_filters_pages_and_keeps_unknown_status(app, monkey
     assert out["models"][0]["value"] == "one/a"
     assert out["catalog_refreshed"] == rk.catalog_refreshed
     second = await app.registry.call("models.catalog", {"offset": 1, "limit": 1})
-    assert second["models"][0]["rank"] == out["models"][0]["rank"]
+    assert second["models"][0]["rank"] == out["models"][0]["rank"] == 1
+    third = await app.registry.call("models.catalog", {"offset": 2, "limit": 1})
+    assert third["models"][0]["value"] == "one/b"
+    assert third["models"][0]["rank"] is None
+    assert third["models"][0]["intelligence"] is None
     free = await app.registry.call("models.catalog", {"provider": "one", "free": True})
     assert [m["value"] for m in free["models"]] == ["one/a"]
     paid = await app.registry.call("models.catalog", {"free": False})

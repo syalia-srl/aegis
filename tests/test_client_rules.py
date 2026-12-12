@@ -142,6 +142,34 @@ def test_every_theme_in_settings_has_a_stylesheet_the_page_links():
         assert f".aegis[data-theme={n}]{{" in (THEMES / f"{n}.css").read_text()
 
 
+def _relative_luminance(hex_colour: str) -> float:
+    channels = [int(hex_colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [
+        c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels
+    ]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _contrast(a: str, b: str) -> float:
+    high, low = sorted((_relative_luminance(a), _relative_luminance(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def test_cobalt_keeps_thinking_and_the_blue_accent_readable():
+    """Cobalt exists for a measured contrast problem, not only a new palette."""
+    text = (THEMES / "cobalt.css").read_text()
+    block = re.search(r"\.aegis\[data-theme=cobalt\]\{(.*?)\}", text, re.S)
+    assert block
+    colours = dict(re.findall(r"--([a-z-]+):(#[0-9a-fA-F]{6})", block.group(1)))
+    for name in ("faint", "muted", "ink", "accent"):
+        assert _contrast(colours[name], colours["bg"]) >= 4.5, name
+    assert ".aegis[data-theme=cobalt] .row.think{color:var(--muted)}" in text
+    assert (
+        ".aegis[data-theme=cobalt] .row.think .md{color:var(--ink);font-style:normal}"
+        in text
+    )
+
+
 def test_every_font_a_theme_names_is_vendored():
     """A family with no @font-face falls back to whatever the machine has, so
     the theme looks different on every laptop."""

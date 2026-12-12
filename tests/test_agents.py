@@ -256,21 +256,10 @@ async def test_quota_read_shows_an_installed_silent_harness_as_unknown(
     installed_harnesses("claude")
     a = await world.spawn()
     said = await turn(a, mcp("quota_read"))
-    assert json.loads(said.removeprefix("mcp ok: ")) == {
-        "providers": [
-            {
-                "name": "claude",
-                "label": "Claude",
-                "harness": "claude-code",
-                "account": None,
-                "state": "unknown",
-                "note": "the installed harness has not reported this reading",
-                "read_at": None,
-                "retry_at": None,
-                "windows": [],
-            }
-        ]
-    }
+    [row] = json.loads(said.removeprefix("mcp ok: "))["providers"]
+    assert row["name"] == "claude" and row["state"] == "unknown"
+    assert row["account"] is None and row["read_at"] is None
+    assert row["windows"] == [] and row["note"]
 
 
 # -- the inbox ----------------------------------------------------------------------

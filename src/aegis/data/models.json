@@ -8,280 +8,400 @@
       "coding": null,
       "intelligence": 58.4,
       "price_in": 4,
-      "price_out": 20
+      "price_out": 20,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opus": {
       "aa": "claude-opus-5-5",
       "coding": null,
       "intelligence": 58.4,
       "price_in": 4,
-      "price_out": 20
+      "price_out": 20,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "sonnet": {
       "aa": "claude-sonnet-5-5",
       "coding": null,
       "intelligence": 54.2,
       "price_in": 2,
-      "price_out": 10
+      "price_out": 10,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/gemini-4-argon": {
       "aa": "gemini-4-argon",
       "coding": null,
       "intelligence": 50.4,
       "price_in": 4,
-      "price_out": 20
+      "price_out": 20,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "fable": {
       "aa": "claude-fable-5-1",
       "coding": null,
       "intelligence": 49,
       "price_in": 10,
-      "price_out": 50
+      "price_out": 50,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/kimi-k3.1-pro": {
       "aa": "kimi-k3-1-pro",
       "coding": null,
       "intelligence": 46,
       "price_in": 2,
-      "price_out": 10
+      "price_out": 10,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "haiku": {
       "aa": "claude-haiku-5-5",
       "coding": null,
       "intelligence": 36.2,
       "price_in": 0.1,
-      "price_out": 0.5
+      "price_out": 0.5,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/claude-haiku-5-5": {
       "aa": "claude-haiku-5-5",
       "coding": null,
       "intelligence": 36.2,
       "price_in": 0.1,
-      "price_out": 0.5
+      "price_out": 0.5,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/grok-4.7": {
       "aa": "grok-4-7",
       "coding": null,
       "intelligence": 34.3,
       "price_in": 2,
-      "price_out": 6
+      "price_out": 6,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/qwen3.8-max": {
       "aa": "qwen3-8-max",
       "coding": null,
       "intelligence": 33.6,
       "price_in": 2,
-      "price_out": 6
+      "price_out": 6,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/glm-5.3": {
       "aa": "glm-5-3",
       "coding": null,
       "intelligence": 31.7,
       "price_in": 1.4,
-      "price_out": 4.4
+      "price_out": 4.4,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/mimo-v2.6-pro": {
       "aa": "mimo-v2-6-pro",
       "coding": null,
       "intelligence": 29.9,
       "price_in": 0.435,
-      "price_out": 0.87
+      "price_out": 0.87,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/minimax-m3.1-flash": {
       "aa": "minimax-m3-1-flash",
       "coding": null,
       "intelligence": 28.9,
       "price_in": 0.15,
-      "price_out": 0.6
+      "price_out": 0.6,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/gpt-6-luna": {
       "aa": "gpt-6-luna",
       "coding": null,
       "intelligence": 27.8,
       "price_in": 0.1,
-      "price_out": 0.5
+      "price_out": 0.5,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode/glm-5.3-flash-free": {
       "aa": "glm-5-3-flash",
       "coding": null,
       "intelligence": 27.8,
       "price_in": 0.15,
-      "price_out": 0.5
+      "price_out": 0.5,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/glm-5.3-flash": {
       "aa": "glm-5-3-flash",
       "coding": null,
       "intelligence": 27.8,
       "price_in": 0.15,
-      "price_out": 0.5
+      "price_out": 0.5,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode/mimo-v2.6-flash-free": {
       "aa": "mimo-v2-6-flash",
       "coding": null,
       "intelligence": 26.7,
       "price_in": 0.14,
-      "price_out": 0.28
+      "price_out": 0.28,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/mimo-v2.6-flash": {
       "aa": "mimo-v2-6-flash",
       "coding": null,
       "intelligence": 26.7,
       "price_in": 0.14,
-      "price_out": 0.28
+      "price_out": 0.28,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/deepseek-v4-pro": {
       "aa": "deepseek-v4-pro",
       "coding": null,
       "intelligence": 23.1,
       "price_in": 1.32,
-      "price_out": 3.96
+      "price_out": 3.96,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/minimax-m3": {
       "aa": "minimax-m3",
       "coding": null,
       "intelligence": 18.7,
       "price_in": 0.3,
-      "price_out": 1.2
+      "price_out": 1.2,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode/nemotron-3.5-super-vl-free": {
       "aa": "nemotron-3-5-super-vl",
       "coding": null,
       "intelligence": 13.6,
       "price_in": 0.2,
-      "price_out": 0.5
+      "price_out": 0.5,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode/nemotron-3.5-lightning-free": {
       "aa": "nemotron-3-5-lightning",
       "coding": null,
       "intelligence": 5.5,
       "price_in": 0.06,
-      "price_out": 0.2
+      "price_out": 0.2,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "claude-haiku-4-5-20251001": {
       "aa": "claude-4-5-haiku",
       "coding": null,
       "intelligence": null,
       "price_in": 1,
-      "price_out": 5
+      "price_out": 5,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "claude-sonnet-5": {
       "aa": "claude-sonnet-5",
       "coding": null,
       "intelligence": null,
       "price_in": 2,
-      "price_out": 10
+      "price_out": 10,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "claude-opus-5": {
       "aa": "claude-opus-5",
       "coding": null,
       "intelligence": null,
       "price_in": 5,
-      "price_out": 25
+      "price_out": 25,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "claude-fable-5": {
       "aa": "claude-fable-5",
       "coding": null,
       "intelligence": null,
       "price_in": 10,
-      "price_out": 50
+      "price_out": 50,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "claude-opus-4-8": {
       "aa": "claude-opus-4-8",
       "coding": null,
       "intelligence": null,
       "price_in": 5,
-      "price_out": 25
+      "price_out": 25,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "claude-opus-4-7": {
       "aa": "claude-opus-4-7",
       "coding": null,
       "intelligence": null,
       "price_in": 5,
-      "price_out": 25
+      "price_out": 25,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "claude-opus-4-6": {
       "aa": "claude-opus-4-6",
       "coding": null,
       "intelligence": null,
       "price_in": 5,
-      "price_out": 25
+      "price_out": 25,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "claude-sonnet-4-6": {
       "aa": "claude-sonnet-4-6",
       "coding": null,
       "intelligence": null,
       "price_in": 3,
-      "price_out": 15
+      "price_out": 15,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode/deepseek-v4.1-flash-free": {
       "aa": "deepseek-v4-1-flash",
       "coding": null,
       "intelligence": null,
       "price_in": 0.3,
-      "price_out": 1.2
+      "price_out": 1.2,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/deepseek-v4.1-flash": {
       "aa": "deepseek-v4-1-flash",
       "coding": null,
       "intelligence": null,
       "price_in": 0.3,
-      "price_out": 1.2
+      "price_out": 1.2,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/kimi-k3": {
       "aa": "kimi-k3",
       "coding": null,
       "intelligence": null,
       "price_in": 3,
-      "price_out": 15
+      "price_out": 15,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/gpt-5.6-luna": {
       "aa": "gpt-5-6-luna",
       "coding": null,
       "intelligence": null,
       "price_in": 0.2,
-      "price_out": 1.2
+      "price_out": 1.2,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/hy3": {
       "aa": "hy3",
       "coding": null,
       "intelligence": null,
       "price_in": 0.136,
-      "price_out": 0.555
+      "price_out": 0.555,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/longcat-2.0": {
       "aa": "longcat-2-0",
       "coding": null,
       "intelligence": null,
       "price_in": 0.75,
-      "price_out": 2.95
+      "price_out": 2.95,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/glm-5.2": {
       "aa": "glm-5-2",
       "coding": null,
       "intelligence": null,
       "price_in": 1.4,
-      "price_out": 4.4
+      "price_out": 4.4,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/kimi-k2.7-code": {
       "aa": "kimi-k2-7-code",
       "coding": null,
       "intelligence": null,
       "price_in": 0.95,
-      "price_out": 4
+      "price_out": 4,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/qwen3.7-plus": {
       "aa": "qwen3-7-plus",
       "coding": null,
       "intelligence": null,
       "price_in": 0.4,
-      "price_out": 1.6
+      "price_out": 1.6,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     },
     "opencode-go/mimo-v2.5-pro": {
       "aa": "mimo-v2-5-pro",
       "coding": null,
       "intelligence": null,
       "price_in": 0.4125,
-      "price_out": 1.02
+      "price_out": 1.02,
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      }
     }
   }
 }

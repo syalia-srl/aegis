@@ -269,6 +269,8 @@ def register_artifact_ops(app: App) -> None:
         and theme, aegis.state(value) to persist controls silently, and
         aegis.onState(fn) to receive updates. The host sends human messages
         after a deliberate gesture. Use file_send for final presentations.
+        With the skeleton stylesheet, use the host theme tokens as given
+        and use button.secondary for secondary actions.
         """
         s = own(caller)
         if p.state is not None:
