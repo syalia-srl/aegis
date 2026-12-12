@@ -18,11 +18,6 @@ aegis
 The last line starts the server and opens it in a browser window. Python 3.13 or
 newer, MIT license.
 
-For disconnected CPython 3.13 x86-64 Linux hosts, download the offline
-wheelhouse and its checksum from [GitHub Releases](https://github.com/syalia-srl/aegis/releases).
-Follow the [offline install guide](scripts/wheelhouse/README.txt) to verify
-provenance and install the locked runtime dependencies.
-
 ## From one agent to a studio
 
 Climb only as far as the work needs. Each rung adds one kind of thing, and the

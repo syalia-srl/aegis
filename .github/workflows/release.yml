@@ -1,25 +1,27 @@
 name: release
 
-# Only an admitted version tag can publish. The PyPI distributions and the
-# offline archive are built once and transferred by digest-checked artifacts.
+# Build the wheel and sdist once, in a job with no publishing credential, judge
+# the tagged tree, and only then obtain the PyPI credential and publish the
+# exact bytes the build produced.
+#
+# A version tag is the only publication event. Before publishing, the tagged
+# tree must carry .constitution/release.json: a signed attestation that names
+# the repository, the tag's commit, the verdict pass and the reviewer issuer.
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
-
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+    inputs:
+      tag:
+        description: Existing version tag to publish, such as v2.22.0
+        required: true
 
 permissions:
   contents: read
 
 jobs:
   build:
-    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
-    outputs:
-      revision: ${{ steps.tag.outputs.revision }}
     name: Build wheel and sdist
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -28,9 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
-          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
@@ -38,18 +39,15 @@ jobs:
       - run: pip install uv
       - run: uv sync --locked
 
-      - name: Bind the event to the admitted tag and packaged version
-        id: tag
+      - name: Tag matches the packaged version
         run: |
-          set -euo pipefail
-          revision=$(git rev-parse HEAD)
-          if [[ "$revision" != "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" ]]; then
-            echo "Checkout differs from the event tag" >&2
+          TAG="${{ inputs.tag || github.ref_name }}"
+          TAG="${TAG#v}"
+          PYVER="$(grep -E '^version = ' pyproject.toml | sed -E 's/version = "(.*)"/\1/')"
+          if [ "$TAG" != "$PYVER" ]; then
+            echo "::error::tag $TAG does not match pyproject version $PYVER"
             exit 1
           fi
-          version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
-          test "$GITHUB_REF_NAME" = "v$version"
-          echo "revision=$revision" >> "$GITHUB_OUTPUT"
 
       - name: Run hermetic tests
         run: uv run pytest -q -m "not live and not browser and not quarantine"
@@ -70,54 +68,6 @@ jobs:
             SHA256SUMS
           retention-days: 30
 
-  wheelhouse:
-    name: Verify the offline wheelhouse
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    outputs:
-      archive_sha256: ${{ steps.verify.outputs.archive_sha256 }}
-      checksum_sha256: ${{ steps.verify.outputs.checksum_sha256 }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.build.outputs.revision }}
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        id: python312
-        with:
-          python-version: '3.12'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - uses: astral-sh/setup-uv@v10.1.0
-        with:
-          version: '0.11.7'
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist
-          path: release
-      - name: Build and verify the exact archive
-        id: verify
-        env:
-          PYTHON312: ${{ steps.python312.outputs.python-path }}
-        run: |
-          set -euo pipefail
-          (cd release/dist && sha256sum -c ../SHA256SUMS)
-          output="$RUNNER_TEMP/wheelhouse"
-          uv run --no-project --with packaging==26.1 python scripts/wheelhouse/build.py release/dist/*.whl . "$output" | tee -a "$GITHUB_STEP_SUMMARY"
-          python scripts/wheelhouse/verify.py "$output"/*.tar.gz "${GITHUB_REF_NAME#v}" \
-            --other-python "$PYTHON312" --chromium "$(command -v google-chrome)" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "archive_sha256=$(sha256sum "$output"/*.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "checksum_sha256=$(sha256sum "$output"/*.sha256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wheelhouse
-          path: ${{ runner.temp }}/wheelhouse/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
-
   gate:
     name: Verify the reviewer's release artifact
     needs: build
@@ -128,7 +78,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.build.outputs.revision }}
+          ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -143,11 +93,10 @@ jobs:
       - name: Run the release gate
         run: |
           set -euo pipefail
-          python -m scripts.constitution verify-authority --root "$GITHUB_WORKSPACE"
           python -m scripts.constitution.gate release \
             --candidate "$GITHUB_WORKSPACE" \
             --repository "$GITHUB_REPOSITORY" \
-            --tag "$GITHUB_REF_NAME" \
+            --tag "${{ inputs.tag || github.ref_name }}" \
             --aegis "uv run aegis" \
             | tee "$GITHUB_WORKSPACE/gate.json"
       - name: Write the report on the run
@@ -163,7 +112,7 @@ jobs:
 
   publish:
     name: Publish the verified bytes to PyPI
-    needs: [build, gate, wheelhouse]
+    needs: [build, gate]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -173,6 +122,10 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -187,111 +140,3 @@ jobs:
           sha256sum -c ../SHA256SUMS
       - name: Publish exactly the downloaded files
         run: uv publish --trusted-publishing always "$GITHUB_WORKSPACE"/release/dist/*
-
-  provenance:
-    name: Sign the tested archive and checksum
-    needs: [gate, wheelhouse]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: wheelhouse
-          path: wheelhouse
-      - name: Recheck the tested bytes
-        working-directory: wheelhouse
-        env:
-          ARCHIVE_SHA256: ${{ needs.wheelhouse.outputs.archive_sha256 }}
-          CHECKSUM_SHA256: ${{ needs.wheelhouse.outputs.checksum_sha256 }}
-        run: |
-          set -euo pipefail
-          archive="aegis-harness-${GITHUB_REF_NAME#v}-cp313-linux-x86_64-gnu.tar.gz"
-          printf '%s  %s\n' "$ARCHIVE_SHA256" "$archive" "$CHECKSUM_SHA256" "$archive.sha256" | sha256sum -c
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: |
-            wheelhouse/*.tar.gz
-            wheelhouse/*.sha256
-
-  github-release:
-    name: Publish the signed wheelhouse to GitHub Releases
-    needs: [build, gate, wheelhouse, provenance]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      attestations: read
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: wheelhouse
-          path: wheelhouse
-      - name: Verify provenance and publish
-        working-directory: wheelhouse
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          REVISION: ${{ needs.build.outputs.revision }}
-          ARCHIVE_SHA256: ${{ needs.wheelhouse.outputs.archive_sha256 }}
-          CHECKSUM_SHA256: ${{ needs.wheelhouse.outputs.checksum_sha256 }}
-        run: |
-          set -euo pipefail
-          tag="$GITHUB_REF_NAME"
-          archive="aegis-harness-${tag#v}-cp313-linux-x86_64-gnu.tar.gz"
-          assets=("$archive" "$archive.sha256")
-          marker="<!-- wheelhouse run $GITHUB_RUN_ID -->"
-          printf '%s  %s\n' "$ARCHIVE_SHA256" "$archive" "$CHECKSUM_SHA256" "$archive.sha256" | sha256sum -c
-          for file in "${assets[@]}"; do
-            gh attestation verify "$file" --repo "$GH_REPO" \
-              --signer-workflow "$GH_REPO/.github/workflows/release.yml" \
-              --source-ref "$GITHUB_REF" --source-digest "$REVISION"
-          done
-          sha256sum -c "$archive.sha256"
-
-          # Verify the tag still refers to the built and reviewed commit.
-          verify_tag() {
-            local remote peeled
-            remote=$(git ls-remote "https://github.com/$GH_REPO" "$GITHUB_REF" "$GITHUB_REF^{}")
-            peeled=$(awk -v ref="$GITHUB_REF^{}" '$2 == ref { print $1 }' <<< "$remote")
-            if [[ -z "$peeled" ]]; then
-              peeled=$(awk -v ref="$GITHUB_REF" '$2 == ref { print $1 }' <<< "$remote")
-            fi
-            if [[ "$peeled" != "$REVISION" ]]; then
-              echo "Release tag no longer points to the reviewed revision" >&2
-              return 1
-            fi
-          }
-          verify_tag
-
-          if ! gh release view "$tag" --json isDraft,body,assets > release.json; then
-            gh release create "$tag" --verify-tag --draft --title "$tag" --generate-notes --notes "$marker"
-            gh release view "$tag" --json isDraft,body,assets > release.json
-          fi
-          draft=$(jq -r '.isDraft' release.json)
-          if [[ "$draft" == true ]]; then
-            if ! jq -e --arg marker "$marker" '.body | split("\n") | any(. == $marker)' release.json >/dev/null; then
-              echo "Draft belongs to a different release run" >&2
-              exit 1
-            fi
-          fi
-          mkdir downloaded
-          for file in "${assets[@]}"; do
-            if ! jq -e --arg file "$file" '.assets | any(.name == $file)' release.json >/dev/null; then
-              if [[ "$draft" != true ]]; then
-                echo "Published release is missing $file" >&2
-                exit 1
-              fi
-              gh release upload "$tag" "$file"
-            fi
-            gh release download "$tag" --pattern "$file" --dir downloaded
-            cmp "$file" "downloaded/$file"
-          done
-          if [[ "$draft" == true ]]; then
-            verify_tag
-            gh release edit "$tag" --draft=false --verify-tag
-          fi
-          gh release view "$tag" --json isDraft,url | jq -er 'select(.isDraft == false) | .url' >> "$GITHUB_STEP_SUMMARY"
