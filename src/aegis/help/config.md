@@ -190,6 +190,10 @@ at the same interval on failure, into `models.json` in its state directory.
 GitHub's scheduled jobs may start late; the timestamps describe the data's
 age, not a guarantee that the provider still offers it at that price.
 
+External model values carry their declared sources. A price, score or offer
+field is unknown when the snapshot supplies no identifiable source for it.
+Installed harness prices take precedence over catalogue prices.
+
 Agents can call `models_catalog` without any provider login. It returns public
 advertised offers, not the models this machine has credentials or quota to run.
 Use `provider` to filter a provider ID, `free: true` for zero input and output

@@ -2069,6 +2069,10 @@ The `model-ranking` workflow publishes one public snapshot: daily Artificial
 Analysis scores and hourly models.dev provider offers. Each instance downloads
 it every 15 minutes, validates before atomic replacement and retains its last
 good file offline. Benchmark and provider refresh timestamps are independent.
+Packaged, downloaded, cached and override snapshots use the same source
+declarations. An individual value can name its source in `sources`, overriding
+the record or catalogue declaration. Values without a single identifiable source
+are unknown. The retrieval URL locates the snapshot.
 `models.catalog` reads advertised provider offers without logins; `models.list`
 continues to probe installed harnesses for locally usable models and prices.
 Catalogue data never grants credentials, quota or launch permission.

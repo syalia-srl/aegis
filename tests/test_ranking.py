@@ -1,8 +1,10 @@
+import json
 import re
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 
+from aegis import ranking as rk
 from aegis.claude.control import Model
 from aegis.opencode.config import catalog_from
 from aegis.ranking import Ranking, Score, annotate, ranking
@@ -11,6 +13,7 @@ from aegis.ranking import Ranking, Score, annotate, ranking
 def small() -> Ranking:
     return Ranking.from_dict(
         {
+            "source": "Artificial Analysis",
             "refreshed": "2026-10-18",
             "models": {
                 "a": {"aa": "a", "coding": 41.2, "intelligence": 54.0},
@@ -26,7 +29,14 @@ def small() -> Ranking:
 def test_order_puts_higher_intelligence_first_and_unranked_last():
     r = small()
     assert r.order(["x", "e", "b", "y", "a", "d"]) == ["d", "a", "b", "x", "e", "y"]
-    assert r.score("a") == Score("a", 41.2, 54.0, None, None)
+    assert r.score("a") == Score(
+        "a",
+        41.2,
+        54.0,
+        None,
+        None,
+        {"coding": "Artificial Analysis", "intelligence": "Artificial Analysis"},
+    )
     assert r.score("x") is None
 
 
@@ -78,6 +88,7 @@ def test_slug_for_maps_catalog_ids(monkeypatch):
 def priced() -> Ranking:
     return Ranking.from_dict(
         {
+            "source": "Artificial Analysis",
             "refreshed": "2026-10-18",
             "models": {
                 "opus": {"aa": "o", "coding": 72.0, "intelligence": 75.3,
@@ -138,6 +149,7 @@ def _file(path: Path, refreshed: str, intelligence: float | None = 50.0) -> Path
     path.write_text(
         json.dumps(
             {
+                "source": "Synthetic benchmark",
                 "refreshed": refreshed,
                 "models": {"opus": {"aa": "x", "intelligence": intelligence}},
             }
@@ -233,6 +245,7 @@ def test_catalog_only_refresh_preserves_benchmark_date_and_maps_new_providers(
     base.write_text(
         json.dumps(
             {
+                "source": "Synthetic benchmark",
                 "refreshed": "2026-01-01",
                 "models": {
                     "old/model": {"aa": "model", "intelligence": 50.0},
@@ -264,6 +277,7 @@ def test_catalog_only_refresh_preserves_benchmark_date_and_maps_new_providers(
     data = json.loads(out.read_text())
     assert data["refreshed"] == "2026-01-01"
     assert data["catalog_refreshed"].endswith("+00:00")
+    assert data["source"] == "Synthetic benchmark"
     assert data["models"]["new/model"]["intelligence"] == 50.0
     assert data["offers"]["new/model"]["free"] is True
 
@@ -348,3 +362,97 @@ def test_full_refresh_keeps_benchmarks_without_runner_logins(tmp_path, monkeypat
     assert data["models"]["fresh-model"]["intelligence"] == 77
     assert data["models"]["provider/fresh-model"]["intelligence"] == 77
     assert data["offers"]["provider/fresh-model"]["free"] is None
+
+
+def test_persisted_cache_does_not_invent_provenance(tmp_path):
+    path = tmp_path / "models.json"
+    data = {
+        "refreshed": "2999-01-01",
+        "models": {"example": {"intelligence": 51, "price_in": 42}},
+        "offers": {
+            "example/model": {"provider": "example", "free": True, "price_in": 0}
+        },
+    }
+    assert rk.valid(data)
+    path.write_text(json.dumps(data))
+    try:
+        rk.use(path)
+        (model,) = rk.annotate([bare("example")])
+        assert (model.price_in, model.price_source, model.intelligence, model.rank) == (
+            None,
+            None,
+            None,
+            None,
+        )
+        assert rk.ranking().url is None
+        assert rk.ranking().offers == {}
+    finally:
+        rk.use(None)
+
+
+def test_override_preserves_value_and_record_sources(monkeypatch, tmp_path):
+    path = tmp_path / "override.json"
+    path.write_text(
+        json.dumps(
+            {
+                "source": ["Different places", "Other places"],
+                "models": {
+                    "example": {
+                        "source": "Example market",
+                        "coding": 72,
+                        "intelligence": 51,
+                        "price_in": 42,
+                        "price_out": 43,
+                        "sources": {
+                            "price_out": ["Another market"],
+                            "intelligence": "Benchmark publisher",
+                            "coding": ["Ambiguous A", "Ambiguous B"],
+                        },
+                    },
+                    "another": {"intelligence": 99},
+                },
+                "offers": {
+                    "example/paid": {
+                        "provider": "example",
+                        "free": False,
+                        "price_in": 42,
+                        "sources": {
+                            "provider": "Example market",
+                            "price_in": "Another market",
+                        },
+                    },
+                },
+            }
+        )
+    )
+    monkeypatch.setenv("AEGIS_MODELS_FILE", str(path))
+    rk.ranking.cache_clear()
+    try:
+        model, other = rk.annotate([bare("example"), bare("another")])
+        assert (model.price_in, model.price_out, model.intelligence, model.coding) == (
+            42,
+            43,
+            51,
+            None,
+        )
+        assert model.price_source == "Example market / Another market"
+        assert model.sources == {
+            "price_in": "Example market",
+            "price_out": "Another market",
+            "intelligence": "Benchmark publisher",
+        }
+        assert other.rank is None
+        offer = rk.ranking().offers["example/paid"]
+        assert (offer["price_in"], offer["free"]) == (42, None)
+        assert offer["sources"]["price_in"] == "Another market"
+        (local,) = rk.annotate(
+            [bare("example", price_in=7, price_source="Installed test harness")]
+        )
+        assert (local.price_in, local.price_out, local.price_source) == (
+            7,
+            None,
+            "Installed test harness",
+        )
+        assert local.sources == {"intelligence": "Benchmark publisher"}
+    finally:
+        rk.ranking.cache_clear()

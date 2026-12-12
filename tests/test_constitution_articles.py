@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -87,6 +88,12 @@ def repo(path: Path) -> Path:
             "data/catalogue.json: the provider catalogue carries account information",
         ),
         ("violating decoy", "pass", "data/catalogue.json"),
+        ("removed source guard", "fail", "source-less persisted metadata"),
+        (
+            "missing observed cache",
+            "unresolved",
+            "synthetic ranking input was not observed: cache.json",
+        ),
         ("unread resource", "unresolved", "reads do not match"),
         ("missing resource", "unresolved", "cannot read the provider catalogue"),
         (
@@ -126,18 +133,39 @@ def test_harness1_catalogue_coverage(
         decoy = public if case == "permitted decoy" else private
         (package / "data/models.json").write_text(json.dumps(decoy))
     if not legacy:
-        path = f'"data/{catalogue}"'
-        loader = f'resources.files("aegis").joinpath({path}).read_text()'
-        if case == "dynamic resource":
-            loader = loader.replace(path, "name")
-        if case == "unread resource":
-            loader = f"None if True else {loader}"
-        (package / "ranking.py").write_text(
-            "from importlib import resources\n"
-            f"name = {path}\n"
-            "def ranking():\n"
-            f"    return {loader}\n"
+        shutil.copytree(
+            ROOT / "src/aegis",
+            package,
+            ignore=shutil.ignore_patterns("data", "__pycache__"),
+            dirs_exist_ok=True,
         )
+        ranking_py = package / "ranking.py"
+        code = ranking_py.read_text().replace(
+            '"data/models.json"', f'"data/{catalogue}"'
+        )
+        if case == "dynamic resource":
+            code = code.replace(
+                f'.joinpath("data/{catalogue}")', f'.joinpath(str("data/{catalogue}"))'
+            )
+        if case == "unread resource":
+            code = code.replace(
+                "    return Ranking.from_dict(data)\n",
+                '    if False:\n        resources.files("aegis").joinpath("data/unread.json").read_text()\n    return Ranking.from_dict(data)\n',
+            )
+            (package / "data/unread.json").write_text(json.dumps(public))
+        if case == "removed source guard":
+            guard = "if source and record.get(key) is not None:"
+            assert guard in code
+            code = code.replace(guard, "if record.get(key) is not None:")
+            code = code.replace(
+                "sources[key] = source",
+                'sources[key] = source or "Artificial Analysis"',
+            )
+        if case == "missing observed cache":
+            read = "nightly = _read(_downloaded)"
+            assert read in code
+            code = code.replace(read, "nightly = None")
+        ranking_py.write_text(code)
 
     tests = candidate / "tests"
     tests.mkdir()
@@ -165,8 +193,10 @@ def test_harness1_catalogue_coverage(
         )
     else:
         assert reason in reported["reason"]
-    if status == "fail":
+    if status == "fail" and case != "removed source guard":
         assert "quota" in reported["reason"]
+    if status == "pass" and not legacy:
+        assert any("observed persisted cache" in item for item in reported["evidence"])
 
 
 def test_harness2_passes_on_this_candidate() -> None:

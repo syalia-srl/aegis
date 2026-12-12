@@ -23,18 +23,80 @@ download elsewhere; empty, it never runs, which keeps the tests off the network.
 from __future__ import annotations
 
 import json
-import os
 import math
-from datetime import date, datetime
+import os
+import re
 import urllib.request
 from collections.abc import Sequence
-from typing import Any
 from dataclasses import dataclass, field, replace
+from datetime import date, datetime
 from functools import cache
 from importlib import resources
 from pathlib import Path
+from typing import Any
 
 from .claude.control import Model
+
+
+SCORE_FIELDS = ("coding", "intelligence", "price_in", "price_out")
+OFFER_FIELDS = (
+    "provider",
+    "provider_name",
+    "model",
+    "label",
+    "canonical",
+    "price_in",
+    "price_out",
+    "free",
+    "tool_call",
+    "aa",
+)
+
+
+def _source(value: object) -> str | None:
+    if isinstance(value, list) and len(value) == 1:
+        return _source(value[0])
+    return value.strip() or None if isinstance(value, str) else None
+
+
+def _url(value: object) -> str | None:
+    url = _source(value)
+    return url if url and re.fullmatch(r"https?://\S+", url) else None
+
+
+def _origin(record: dict, fallback: str | None, *urls: str) -> str | None:
+    if "source" in record:
+        return _source(record["source"])
+    return next((url for key in urls if (url := _url(record.get(key)))), fallback)
+
+
+def _values(
+    record: dict, fields: tuple[str, ...], origin: str | None
+) -> tuple[dict, dict[str, str]]:
+    """An explicit value declaration takes precedence over record and group."""
+    declared = record.get("sources")
+    declared = declared if isinstance(declared, dict) else {}
+    sources = {}
+    values = {}
+    for key in fields:
+        source = _source(declared[key]) if key in declared else origin
+        if source and record.get(key) is not None:
+            sources[key] = source
+            values[key] = record[key]
+    return values, sources
+
+
+def price_source(sources: dict[str, str]) -> str | None:
+    names = dict.fromkeys(
+        sources[key] for key in ("price_in", "price_out") if key in sources
+    )
+    return (
+        " / ".join(
+            "Artificial Analysis list price" if name == "Artificial Analysis" else name
+            for name in names
+        )
+        or None
+    )
 
 
 @dataclass(frozen=True)
@@ -44,34 +106,68 @@ class Score:
     intelligence: float | None
     price_in: float | None
     price_out: float | None
+    sources: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class Ranking:
     refreshed: str  # YYYY-MM-DD, or "" before the first refresh
     models: dict[str, Score]
-    url: str = "https://artificialanalysis.ai"  # the attribution's link
+    url: str | None = None
+    catalog_url: str | None = None
+    score_source: str | None = None
 
     offers: dict[str, dict] = field(default_factory=dict)
     catalog_refreshed: str = ""
 
     @classmethod
     def from_dict(cls, data: dict) -> Ranking:
-        return cls(
-            refreshed=data.get("refreshed") or "",
-            offers=data.get("offers") or {},
-            catalog_refreshed=data.get("catalog_refreshed") or "",
-            url=data.get("url") or "https://artificialanalysis.ai",
-            models={
-                k: Score(
-                    aa=v.get("aa", ""),
-                    coding=v.get("coding"),
-                    intelligence=v.get("intelligence"),
-                    price_in=v.get("price_in"),
-                    price_out=v.get("price_out"),
+        group = _origin(data, None, "source_url", "url")
+        models = {}
+        for key, record in (data.get("models") or {}).items():
+            values, sources = _values(
+                record, SCORE_FIELDS, _origin(record, group, "source_url", "url")
+            )
+            if sources:
+                models[key] = Score(
+                    record.get("aa") or key,
+                    *(values.get(field) for field in SCORE_FIELDS),
+                    sources=sources,
                 )
-                for k, v in (data.get("models") or {}).items()
-            },
+        catalog_url = _url(data.get("catalog_source_url"))
+        offer_group = (
+            _source(data["catalog_source"]) if "catalog_source" in data else catalog_url
+        )
+        offers = {}
+        for key, record in (data.get("offers") or {}).items():
+            origin = _origin(record, offer_group, "source_url")
+            values, sources = _values(record, OFFER_FIELDS, origin)
+            if values:
+                offers[key] = {
+                    "provider": None,
+                    "free": None,
+                    **values,
+                    "sources": sources,
+                    "source_url": (_url(record.get("source_url")) or _url(origin))
+                    if origin and set(sources.values()) == {origin}
+                    else None,
+                }
+        score_sources = {
+            s.sources[field]
+            for s in models.values()
+            for field in ("coding", "intelligence")
+            if field in s.sources
+        }
+        return cls(
+            refreshed=(data.get("refreshed") or "") if models else "",
+            models=models,
+            offers=offers,
+            catalog_refreshed=(data.get("catalog_refreshed") or "") if offers else "",
+            url=(_url(data.get("source_url")) or _url(data.get("url")))
+            if group and score_sources == {group}
+            else None,
+            catalog_url=catalog_url if offers else None,
+            score_source=next(iter(score_sources)) if len(score_sources) == 1 else None,
         )
 
     def score(self, model: str) -> Score | None:
@@ -217,19 +313,33 @@ def annotate(models: Sequence[Model], r: Ranking | None = None) -> tuple[Model, 
     out = []
     for m in models:
         s = r.score(m.value)
-        if s is None:
-            out.append(m)
-            continue
         own = m.price_in is not None or m.price_out is not None
+        if s is None:
+            out.append(
+                replace(m, price_source="local harness")
+                if own and not m.price_source
+                else m
+            )
+            continue
         out.append(
             replace(
                 m,
                 rank=r.rank(m.value, among),
-                coding=s.coding,
-                intelligence=s.intelligence,
+                coding=s.coding if s.coding is not None else m.coding,
+                intelligence=s.intelligence
+                if s.intelligence is not None
+                else m.intelligence,
                 price_source=(m.price_source or "local harness")
                 if own
-                else "Artificial Analysis list price",
+                else price_source(s.sources),
+                sources={
+                    **m.sources,
+                    **{
+                        key: source
+                        for key, source in s.sources.items()
+                        if not own or key not in ("price_in", "price_out")
+                    },
+                },
                 price_in=m.price_in if own else s.price_in,
                 price_out=m.price_out if own else s.price_out,
             )

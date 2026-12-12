@@ -367,6 +367,128 @@ print(json.dumps(sorted(reads)))
 """
 
 
+_RANKING_ATTRIBUTION = """
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+package = Path(sys.argv[1])
+sys.path.insert(0, str(package.parent))
+import aegis.ranking as ranking
+from aegis.claude.control import Model
+
+if Path(ranking.__file__).resolve() != package / "ranking.py":
+    raise RuntimeError("ranking loader was imported from outside the candidate")
+
+reads = set()
+
+def record(event, args):
+    if event == "open" and isinstance(args[0], str):
+        reads.add(str(Path(args[0]).resolve()))
+
+sys.addaudithook(record)
+
+def violation(message):
+    print(message)
+    sys.exit(2)
+
+def observe(path):
+    reads.clear()
+    [model] = ranking.annotate([Model("example", "example", "Example", "", ())])
+    if str(path) not in reads:
+        raise RuntimeError(f"synthetic ranking input was not observed: {path.name}")
+    return model
+
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory).resolve()
+    feed = root / "feed.json"
+    state = root / "cache.json"
+    offer = root / "override.json"
+    data = {
+        "refreshed": "2999-01-01",
+        "models": {"example": {"intelligence": 51, "price_in": 42}},
+        "offers": {"example/model": {"provider": "example", "free": True, "price_in": 0}},
+    }
+
+    # Restored cache, before any retrieval. No source was recorded on disk.
+    state.write_text(json.dumps(data))
+    ranking.use(state)
+    model = observe(state)
+    if any(value is not None for value in (
+        model.price_in, model.price_source, model.intelligence, model.rank,
+    )) or ranking.ranking().offers:
+        violation("source-less persisted metadata reached a ranking consumer")
+
+    # A configured transport URL does not identify the upstream values' source.
+    offer.write_text(json.dumps(data))
+    os.environ["AEGIS_MODELS_FILE"] = str(offer)
+    ranking.use(None)
+    model = observe(offer)
+    if any(value is not None for value in (
+        model.price_in, model.price_source, model.intelligence, model.rank,
+    )) or ranking.ranking().offers:
+        violation("source-less override metadata reached a ranking consumer")
+    del os.environ["AEGIS_MODELS_FILE"]
+
+    feed.write_text(json.dumps(data))
+    ranking.use(state)
+    reads.clear()
+    retrieved = ranking.download(state, feed.as_uri())
+    if str(feed) not in reads:
+        raise RuntimeError("synthetic retrieval input was not observed")
+    if retrieved:
+        model = observe(state)
+        if any(value is not None for value in (
+            model.price_in, model.price_source, model.intelligence, model.rank,
+        )) or ranking.ranking().offers:
+            violation("source-less retrieved metadata reached a ranking consumer")
+
+    data["models"]["example"]["sources"] = {
+        "price_in": "Synthetic price list",
+        "intelligence": "Synthetic benchmark",
+    }
+    data["offers"]["example/model"]["source"] = "Synthetic offers"
+    feed.write_text(json.dumps(data))
+    reads.clear()
+    if not ranking.download(state, feed.as_uri()) or str(feed) not in reads:
+        raise RuntimeError("permitted retrieval did not produce evidence")
+    model = observe(state)
+    if (
+        (model.price_in, model.price_source, model.intelligence, model.rank)
+        != (42, "Synthetic price list", 51, 1)
+        or model.sources.get("intelligence") != "Synthetic benchmark"
+        or ranking.ranking().offers.get("example/model", {}).get("sources", {}).get("free")
+        != "Synthetic offers"
+    ):
+        violation("sourced values or their actual attribution were lost")
+    [local] = ranking.annotate([
+        Model("example", "example", "Example", "", (), price_in=7, price_source="Installed test harness")
+    ])
+    if (local.price_in, local.price_source) != (7, "Installed test harness"):
+        violation("external metadata replaced the installed harness price")
+print("observed persisted cache, file override and offline retrieval; checked unknowns, sources and harness precedence")
+"""
+
+
+def _check_ranking_attribution(package: Path) -> tuple[str, str]:
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", _RANKING_ATTRIBUTION, str(package)],
+        cwd=package.parent,
+        env={},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if result.returncode == 2 and result.stdout.strip():
+        return "fail", result.stdout.strip()
+    if result.returncode or not result.stdout.strip():
+        summary = result.stderr.strip().splitlines()[-1:] or ["no output"]
+        raise CheckError(f"ranking attribution probe failed: {summary[0]}")
+    return "pass", result.stdout.strip()
+
+
 def _ranking_resources(loader: Path) -> set[Path]:
     """Resolve literal resource declarations, and refuse unsupported lookups."""
     tree = ast.parse(loader.read_bytes(), filename=str(loader))
@@ -556,6 +678,22 @@ def _attribution(
     return None, f"{label} names no source and the catalogue declares none"
 
 
+def _value_attribution_problem(
+    record: dict, problem: str | None, label: str
+) -> str | None:
+    sources = record.get("sources")
+    if not isinstance(sources, dict):
+        return problem
+    for key, value in record.items():
+        if value is None or key in {"source", "sources", "source_url", "url", "aa"}:
+            continue
+        if key in sources and not _one_source(sources[key]):
+            return f"{label} value {key!r} names no single source"
+        if key not in sources and problem:
+            return problem
+    return None
+
+
 def _catalog_fault(data: object) -> tuple[str, str] | None:
     """Why a shipped catalogue cannot be certified, as a blocking status and reason.
 
@@ -603,6 +741,7 @@ def _catalog_fault(data: object) -> tuple[str, str] | None:
             label=f"model {name!r}",
             url_keys=("source_url", "url"),
         )
+        problem = _value_attribution_problem(entry, problem, f"model {name!r}")
         if problem:
             return "fail", problem
     offers = catalog.get("offers")
@@ -631,6 +770,7 @@ def _catalog_fault(data: object) -> tuple[str, str] | None:
                 label=f"offer {name!r}",
                 url_keys=("source_url",),
             )
+            problem = _value_attribution_problem(offer, problem, f"offer {name!r}")
             if problem:
                 return "fail", problem
     return None
@@ -727,6 +867,10 @@ def check_harness1(ctx: Context) -> Result:
             )
         for package, declared in packages.items():
             _check_ranking_reads(package, declared)
+            status, details = _check_ranking_attribution(package)
+            if status == "fail":
+                return Result("HARNESS-1", status, details, command, evidence)
+            evidence.append(details)
     except (
         CheckError,
         OSError,

@@ -22,12 +22,22 @@ from . import service
 from .doctor import Found, detect, doctor, propose
 from .agents import agents_from
 from .doctor_watch import DoctorWatch
-from .ranking import ranking
+from .ranking import Score, price_source, ranking
 
 if TYPE_CHECKING:
     from .app import App
 
 DETECT_TTL_S = 60.0
+
+
+def _score_sources(score: Score | None) -> dict[str, str]:
+    if score is None:
+        return {}
+    return {
+        key: score.sources[key]
+        for key in ("coding", "intelligence")
+        if key in score.sources
+    }
 
 
 class CatalogParams(BaseModel):
@@ -174,6 +184,7 @@ def register_config_ops(app: App) -> None:
                     "rank": ranks.get(offer.get("aa")),
                     "intelligence": score.intelligence if score else None,
                     "coding": score.coding if score else None,
+                    "sources": {**offer.get("sources", {}), **_score_sources(score)},
                 }
             )
         rows.sort(key=lambda m: (m["rank"] is None, m["rank"] or 0, m["value"]))
@@ -182,7 +193,7 @@ def register_config_ops(app: App) -> None:
             "refreshed": rk.refreshed,
             "catalog_refreshed": rk.catalog_refreshed,
             "source_url": rk.url,
-            "catalog_source_url": "https://models.dev/api.json",
+            "catalog_source_url": rk.catalog_url,
             "total": len(rows),
             "next_offset": end if end < len(rows) else None,
             "models": rows[p.offset : end],
@@ -323,7 +334,9 @@ def register_config_ops(app: App) -> None:
                 if m
                 else offer.get("free")
             )
-            if m is not None and m.price_source == "Artificial Analysis list price":
+            if m is not None and any(
+                key in m.sources for key in ("price_in", "price_out")
+            ):
                 free = None
             why = (
                 app.model_catalog.reason({"providers": [provider], "free": True}, value)
@@ -341,6 +354,10 @@ def register_config_ops(app: App) -> None:
                     "price_out": m.price_out if m else offer.get("price_out"),
                     "intelligence": score.intelligence if score else None,
                     "coding": score.coding if score else None,
+                    "sources": {
+                        **(m.sources if m else offer.get("sources", {})),
+                        **_score_sources(score),
+                    },
                     "rank": ranks.get(score.aa) if score else None,
                     "available": m is not None and m.can_agent,
                     "can_agent": m.can_agent if m else offer.get("tool_call"),
@@ -352,10 +369,10 @@ def register_config_ops(app: App) -> None:
                     )
                     or ("Connect this provider to use it" if m is None else ""),
                     "window": m.window if m else None,
-                    "source_url": offer.get("source_url", rk.url),
-                    "price_source": (m.price_source or "local harness")
+                    "source_url": offer.get("source_url"),
+                    "price_source": m.price_source
                     if m
-                    else "models.dev",
+                    else price_source(offer.get("sources", {})),
                 }
             )
         query = p.search.strip().lower()
@@ -430,4 +447,9 @@ def register_config_ops(app: App) -> None:
             )
         )
         rk = ranking()
-        return {"refreshed": rk.refreshed, "source_url": rk.url, "models": rows}
+        return {
+            "refreshed": rk.refreshed,
+            "source_url": rk.url,
+            "score_source": rk.score_source,
+            "models": rows,
+        }

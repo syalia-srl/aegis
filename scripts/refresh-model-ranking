@@ -131,6 +131,7 @@ def offers_from(catalog: dict) -> dict[str, dict]:
                 "price_out": price_out,
                 "free": free,
                 "tool_call": m.get("tool_call") is True,
+                "source": "models.dev",
                 "source_url": p.get("doc") or "https://models.dev",
             }
     return offers
@@ -180,7 +181,7 @@ def main() -> int:
     unmapped: list[str] = []
     for value, old in base.items():
         if old.get("aa") in aa_entries:
-            models[value] = aa_entries[old["aa"]]
+            models[value] = old if args.catalog_only else aa_entries[old["aa"]]
     for f in found:
         if f.error:
             continue
@@ -198,7 +199,7 @@ def main() -> int:
         if slug is None:
             slug = slug_for(offer["label"], "", set(aa_entries))
         if slug is not None:
-            models[value] = aa_entries[slug]
+            models.setdefault(value, aa_entries[slug])
         offer["aa"] = slug
     ordered = sorted(
         models.items(),
@@ -209,9 +210,17 @@ def main() -> int:
         ),
         reverse=True,
     )
+    attribution = (
+        {
+            key: base_data[key]
+            for key in ("source", "source_url", "url")
+            if key in base_data
+        }
+        if args.catalog_only
+        else {"source": "Artificial Analysis", "url": "https://artificialanalysis.ai"}
+    )
     data = {
-        "source": "Artificial Analysis",
-        "url": "https://artificialanalysis.ai",
+        **attribution,
         "refreshed": base_data["refreshed"]
         if args.catalog_only
         else date.today().isoformat(),

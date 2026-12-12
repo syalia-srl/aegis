@@ -240,10 +240,11 @@ so instead of pretending:
 - `HARNESS-3` is the applicable provider terms, which only the reviewer can read
   and judge.
 
-`HARNESS-1` runs four adapter test files and `SCOPE-2` runs the three protected
-cascade and workflow files; both execute the candidate's tests in a clean
-environment, which is why only a reviewer runs them and only on a candidate it
-chose.
+`HARNESS-1` inspects the packaged catalogue the candidate reads and exercises
+the ranking loader with synthetic cached, override and retrieved snapshots.
+It also runs the adapter and quota-source tests. `SCOPE-2` runs the three
+protected cascade and workflow files. Both commands execute candidate code in
+a clean environment, so reviewers run them only on a candidate they chose.
 
 ### Release compatibility evidence
 
