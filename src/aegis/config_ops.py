@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 import time
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -22,7 +22,7 @@ from . import service
 from .doctor import Found, detect, doctor, propose
 from .agents import agents_from
 from .doctor_watch import DoctorWatch
-from .ranking import Score, price_source, ranking
+from .ranking import price_source, ranking
 
 if TYPE_CHECKING:
     from .app import App
@@ -30,14 +30,12 @@ if TYPE_CHECKING:
 DETECT_TTL_S = 60.0
 
 
-def _score_sources(score: Score | None) -> dict[str, str]:
-    if score is None:
-        return {}
-    return {
-        key: score.sources[key]
-        for key in ("coding", "intelligence")
-        if key in score.sources
-    }
+_UNKNOWN_BENCHMARK: dict[str, Any] = {
+    "rank": None,
+    "intelligence": None,
+    "coding": None,
+    "sources": {},
+}
 
 
 class CatalogParams(BaseModel):
@@ -162,29 +160,21 @@ def register_config_ops(app: App) -> None:
         machine has credentials or quota. Filter by provider or free status;
         paginate with offset and limit. Unknown free status is null."""
         rk = ranking()
-        scored_ids = {s.aa for s in rk.models.values() if s.intelligence is not None}
-        by_slug = {s.aa: s for s in rk.models.values()}
-        ordered = sorted(
-            scored_ids,
-            key=lambda k: (by_slug[k].intelligence or 0, by_slug[k].coding or 0),
-            reverse=True,
-        )
-        ranks = {slug: i + 1 for i, slug in enumerate(ordered)}
+        benchmarks = rk.catalogue_benchmarks()
         rows = []
         for value, offer in rk.offers.items():
             if p.provider is not None and offer["provider"] != p.provider:
                 continue
             if p.free is not None and offer["free"] is not p.free:
                 continue
-            score = by_slug.get(offer.get("aa") or "")
+            benchmark = benchmarks.get(value)
+            scores = benchmark.wire() if benchmark else _UNKNOWN_BENCHMARK
             rows.append(
                 {
                     "value": value,
                     **offer,
-                    "rank": ranks.get(offer.get("aa")),
-                    "intelligence": score.intelligence if score else None,
-                    "coding": score.coding if score else None,
-                    "sources": {**offer.get("sources", {}), **_score_sources(score)},
+                    **scores,
+                    "sources": {**offer.get("sources", {}), **scores["sources"]},
                 }
             )
         rows.sort(key=lambda m: (m["rank"] is None, m["rank"] or 0, m["value"]))
@@ -308,16 +298,7 @@ def register_config_ops(app: App) -> None:
         rows = []
         provider_names = {}
         values = set(rk.offers) | set(local) if p.harness == "opencode" else set(local)
-        by_slug = {score.aa: score for score in rk.models.values()}
-        ordered = sorted(
-            (s for s in by_slug.values() if s.intelligence is not None),
-            key=lambda s: (
-                -(s.intelligence or 0),
-                -(s.coding if s.coding is not None else -1),
-                s.aa,
-            ),
-        )
-        ranks = {s.aa: i + 1 for i, s in enumerate(ordered)}
+        benchmarks = rk.catalogue_benchmarks()
         for value in sorted(values):
             if not app.offers(caller, harness=p.harness, model=value):
                 continue
@@ -343,7 +324,8 @@ def register_config_ops(app: App) -> None:
                 if p.harness == "opencode"
                 else None
             )
-            score = rk.score(value)
+            benchmark = benchmarks.get(value)
+            scores = benchmark.wire() if benchmark else _UNKNOWN_BENCHMARK
             rows.append(
                 {
                     "value": value,
@@ -352,13 +334,11 @@ def register_config_ops(app: App) -> None:
                     "free": free,
                     "price_in": m.price_in if m else offer.get("price_in"),
                     "price_out": m.price_out if m else offer.get("price_out"),
-                    "intelligence": score.intelligence if score else None,
-                    "coding": score.coding if score else None,
+                    **scores,
                     "sources": {
                         **(m.sources if m else offer.get("sources", {})),
-                        **_score_sources(score),
+                        **scores["sources"],
                     },
-                    "rank": ranks.get(score.aa) if score else None,
                     "available": m is not None and m.can_agent,
                     "can_agent": m.can_agent if m else offer.get("tool_call"),
                     "eligible": m is not None and why is None,

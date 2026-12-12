@@ -4,6 +4,8 @@ from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 
+import pytest
+
 from aegis import ranking as rk
 from aegis.claude.control import Model
 from aegis.opencode.config import catalog_from
@@ -35,7 +37,11 @@ def test_order_puts_higher_intelligence_first_and_unranked_last():
         54.0,
         None,
         None,
-        {"coding": "Artificial Analysis", "intelligence": "Artificial Analysis"},
+        {
+            "coding": "Artificial Analysis",
+            "intelligence": "Artificial Analysis",
+            "aa": "Artificial Analysis",
+        },
     )
     assert r.score("x") is None
 
@@ -234,8 +240,9 @@ def test_public_offers_keep_unknown_prices_distinct_from_free():
     assert offers["zen/paid"]["free"] is False
 
 
+@pytest.mark.parametrize("alias_sourced", [True, False])
 def test_catalog_only_refresh_preserves_benchmark_date_and_maps_new_providers(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, alias_sourced
 ):
     import json
     import sys
@@ -248,7 +255,11 @@ def test_catalog_only_refresh_preserves_benchmark_date_and_maps_new_providers(
                 "source": "Synthetic benchmark",
                 "refreshed": "2026-01-01",
                 "models": {
-                    "old/model": {"aa": "model", "intelligence": 50.0},
+                    "old/model": {
+                        "aa": "model",
+                        "intelligence": 50.0,
+                        **({} if alias_sourced else {"sources": {"aa": None}}),
+                    },
                 },
             }
         )
@@ -278,7 +289,16 @@ def test_catalog_only_refresh_preserves_benchmark_date_and_maps_new_providers(
     assert data["refreshed"] == "2026-01-01"
     assert data["catalog_refreshed"].endswith("+00:00")
     assert data["source"] == "Synthetic benchmark"
-    assert data["models"]["new/model"]["intelligence"] == 50.0
+    assert data["models"]["old/model"]["intelligence"] == 50.0
+    assert (
+        "model" not in data["models"]
+    )  # An existing record is not a new canonical entry.
+    if alias_sourced:
+        assert data["models"]["new/model"]["intelligence"] == 50.0
+        assert data["offers"]["new/model"]["sources"]["aa"] == s.ALIAS_SOURCE
+    else:
+        assert "new/model" not in data["models"]
+        assert data["offers"]["new/model"]["aa"] is None
     assert data["offers"]["new/model"]["free"] is True
 
 

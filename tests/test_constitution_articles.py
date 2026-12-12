@@ -140,6 +140,11 @@ def repo(path: Path) -> Path:
             "unresolved",
             "synthetic ranking input was not observed: cache.json",
         ),
+        (
+            "restore legacy join",
+            "fail",
+            "models.catalog provider/victim: unverified score association reached a consumer",
+        ),
         ("unread resource", "unresolved", "reads do not match"),
         ("missing resource", "unresolved", "cannot read the provider catalogue"),
         (
@@ -236,6 +241,17 @@ def test_harness1_catalogue_coverage(
             declaration = "OFFER_FIELDS = (\n"
             assert declaration in code
             code = code.replace(declaration, declaration + '    "new_public_field",\n')
+        if case == "restore legacy join":
+            alias = "                    alias,"
+            lookup = "            target = alias if alias in self.models else aliases.get(alias)"
+            attribution = 'benchmark.score.sources["aa"]'
+            assert alias in code and lookup in code and attribution in code
+            code = code.replace(alias, '                    record.get("aa") or key,')
+            code = code.replace(
+                lookup,
+                "            target = {score.aa: key for key, score in self.models.items()}.get(alias)",
+            )
+            code = code.replace(attribution, 'benchmark.score.sources.get("aa")')
         if case == "missing observed cache":
             read = "nightly = _read(_downloaded)"
             assert read in code

@@ -35,11 +35,13 @@ from pathlib import Path
 import httpx
 
 from aegis.doctor import detect
+from aegis.ranking import Ranking
 
 # The free-tier route: the other language-model routes answer 403 to a free key.
 URL = "https://artificialanalysis.ai/api/v2/language/models/free"
 OUT = Path(__file__).resolve().parents[1] / "src" / "aegis" / "data" / "models.json"
 CATALOG_URL = "https://models.dev/api.json"
+ALIAS_SOURCE = "Aegis model catalogue mapping"
 HARNESSES = ("claude-code", "opencode")
 BINS = {
     "claude-code": "claude",
@@ -66,7 +68,7 @@ def normalize(name: str) -> str:
 def slug_for(value: str, resolved: str, known: set[str]) -> str | None:
     """The Artificial Analysis slug of a catalog model, or None."""
     for name in (value, resolved):
-        if name in ALIASES:
+        if name in ALIASES and ALIASES[name] in known:
             return ALIASES[name]
     for name in (value, resolved):
         if name and (slug := normalize(name)) in known:
@@ -137,6 +139,12 @@ def offers_from(catalog: dict) -> dict[str, dict]:
     return offers
 
 
+def mapped_score(score: dict, slug: str) -> dict:
+    sources = score.get("sources")
+    sources = sources if isinstance(sources, dict) else {}
+    return {**score, "aa": slug, "sources": {**sources, "aa": ALIAS_SOURCE}}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", type=Path, help="keep and re-score this file's models")
@@ -162,12 +170,16 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
+    base_ranking = Ranking.from_dict(base_data)
     found = []
     if args.catalog_only:
         if not scored(base):
             print("refused: --catalog-only needs a scored --base", file=sys.stderr)
             return 1
-        aa_entries = {m["aa"]: m for m in base.values() if m.get("aa")}
+        aa_entries = {
+            alias: base[model]
+            for alias, model in base_ranking.benchmark_aliases().items()
+        }
     else:
         with tempfile.TemporaryDirectory() as d:
             found = asyncio.run(detect(Path(d), BINS, HARNESSES))
@@ -177,11 +189,17 @@ def main() -> int:
                 if args.base is None:
                     return 1
         aa_entries = {slug: entry(m) for slug, m in fetch(key).items()}
-    models: dict[str, dict] = {}
+    models = dict(base) if args.catalog_only else {}
     unmapped: list[str] = []
-    for value, old in base.items():
-        if old.get("aa") in aa_entries:
-            models[value] = old if args.catalog_only else aa_entries[old["aa"]]
+    if not args.catalog_only:
+        for value, score in base_ranking.models.items():
+            slug = value if value in aa_entries else score.aa
+            if slug and slug in aa_entries:
+                models[value] = (
+                    aa_entries[slug]
+                    if value == slug
+                    else mapped_score(aa_entries[slug], slug)
+                )
     for f in found:
         if f.error:
             continue
@@ -190,16 +208,18 @@ def main() -> int:
             if slug is None:
                 unmapped.append(f"{f.harness} {m.value}")
             else:
-                models[m.value] = aa_entries[slug]
+                models[m.value] = mapped_score(aa_entries[slug], slug)
     # Retain every benchmark, even when the CI runner cannot list a provider.
-    for slug, score in aa_entries.items():
-        models.setdefault(slug, score)
+    if not args.catalog_only:
+        for slug, score in aa_entries.items():
+            models.setdefault(slug, score)
     for value, offer in offers.items():
         slug = slug_for(offer["canonical"], value, set(aa_entries))
         if slug is None:
             slug = slug_for(offer["label"], "", set(aa_entries))
         if slug is not None:
-            models.setdefault(value, aa_entries[slug])
+            models.setdefault(value, mapped_score(aa_entries[slug], slug))
+            offer["sources"] = {"aa": ALIAS_SOURCE}
         offer["aa"] = slug
     ordered = sorted(
         models.items(),

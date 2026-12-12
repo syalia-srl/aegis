@@ -2075,6 +2075,11 @@ the record or catalogue declaration. Values without a single identifiable source
 are unknown. The retrieval URL locates the snapshot.
 `models.catalog` reads advertised provider offers without logins; `models.list`
 continues to probe installed harnesses for locally usable models and prices.
+Catalogue and browse results prefer the exact model ID. An offer can then
+link to a canonical benchmark ID or a declared benchmark alias using a sourced
+association. Conflicting aliases without a canonical record leave the offer
+unranked. A join preserves the offer association source and, when needed, the
+benchmark alias source.
 Catalogue data never grants credentials, quota or launch permission.
 
 The dedicated Models page joins the shared snapshot with local harness models

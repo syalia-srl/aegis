@@ -404,7 +404,17 @@ OFFER_VALUES = {
 if set(MODEL_VALUES) != set(ranking.SCORE_FIELDS) or set(OFFER_VALUES) != set(ranking.OFFER_FIELDS):
     raise RuntimeError("synthetic field coverage does not match the ranking schema")
 
-app = SimpleNamespace(registry=Registry())
+async def no_local_models():
+    return None
+
+app = SimpleNamespace(
+    registry=Registry(),
+    offers=lambda *args, **kwargs: True,
+    model_catalog=SimpleNamespace(
+        refresh=no_local_models, fresh=False, reason=lambda *args: None,
+        observed_at=0, error="",
+    ),
+)
 register_config_ops(app)
 reads = set()
 
@@ -494,6 +504,90 @@ def check_legacy(path):
     if item["price_source"] is not None or item["rank"] is not None or catalogue()["models"]:
         violation(f"{path.name}: source-less metadata reached a ranking consumer")
 
+def check_associations(path):
+    def score(value, alias=None, benchmark="Synthetic benchmark", association=None):
+        sources = {"intelligence": benchmark}
+        if association is not None:
+            sources["aa"] = association
+        return {"aa": alias, "intelligence": value, "sources": sources}
+
+    def offer(alias=None, association=True):
+        sources = {"provider": "Synthetic provider"}
+        if association:
+            sources["aa"] = "Synthetic offer association"
+        return {"provider": "provider", "aa": alias, "free": None, "sources": sources}
+
+    data = {
+        "models": {
+            "other-model": score(99, "victim-slug"),
+            "explicit-record": score(88, "explicit-slug", association="Synthetic benchmark association"),
+            "canonical-slug": score(77),
+            "competing-record": score(66, "canonical-slug", association="Synthetic competing association"),
+            "conflict-a": score(55, "conflict-slug", association="Synthetic benchmark association"),
+            "conflict-b": score(44, "conflict-slug", association="Synthetic benchmark association"),
+            "different-source-a": score(33, "different-source", association="Synthetic benchmark association"),
+            "different-source-b": score(33, "different-source", "Another benchmark", "Synthetic benchmark association"),
+            "duplicate-b": score(22, "duplicate-slug", association="Synthetic benchmark association"),
+            "duplicate-a": score(22, "duplicate-slug", association="Synthetic benchmark association"),
+        },
+        "offers": {
+            "provider/victim": offer("victim-slug"),
+            "other-model": offer("explicit-slug", association=False),
+            "provider/explicit": offer("explicit-slug"),
+            "provider/uncredited": offer("explicit-slug", association=False),
+            "provider/canonical": offer("canonical-slug"),
+            "competing-record": offer("explicit-slug"),
+            "provider/conflict": offer("conflict-slug"),
+            "provider/different-source": offer("different-source"),
+            "provider/duplicate": offer("duplicate-slug"),
+            "duplicate-a": offer(),
+        },
+    }
+    path.write_text(json.dumps(data))
+    os.environ["AEGIS_MODELS_FILE"] = str(path)
+    ranking.use(None)
+    expected = {
+        "provider/victim": (None, None),
+        "other-model": (99, None),
+        "provider/explicit": (88, "Synthetic benchmark association"),
+        "provider/uncredited": (None, None),
+        "provider/canonical": (77, None),
+        "competing-record": (66, None),
+        "provider/conflict": (None, None),
+        "provider/different-source": (None, None),
+        "provider/duplicate": (22, "Synthetic benchmark association"),
+        "duplicate-a": (22, None),
+    }
+    responses = {
+        "models.catalog": observe(path, catalogue),
+        "models.browse": asyncio.run(app.registry.call("models.browse", {})),
+    }
+    for operation, response in responses.items():
+        rows = {item["value"]: item for item in response["models"]}
+        if rows.keys() != expected.keys():
+            violation(f"{operation}: score association fixture has missing or extra rows")
+        for value, (intelligence, association) in expected.items():
+            row = rows[value]
+            sources = row["sources"]
+            if intelligence is None:
+                if any(row[key] is not None for key in ("intelligence", "coding", "rank")) or (
+                    {"coding", "intelligence", "benchmark_alias"} & sources.keys()
+                ):
+                    violation(f"{operation} {value}: unverified score association reached a consumer")
+            elif (
+                row["intelligence"] != intelligence
+                or not isinstance(row["rank"], int)
+                or sources.get("intelligence") != "Synthetic benchmark"
+                or sources.get("benchmark_alias") != association
+            ):
+                violation(f"{operation} {value}: expected sourced benchmark or association was lost")
+        for value in ("provider/explicit", "provider/canonical", "provider/duplicate"):
+            if rows[value]["sources"].get("aa") != "Synthetic offer association":
+                violation(f"{operation} {value}: offer association source was lost")
+        if rows["provider/duplicate"]["rank"] != rows["duplicate-a"]["rank"]:
+            violation(f"{operation}: agreeing aliases did not share the benchmark rank")
+    del os.environ["AEGIS_MODELS_FILE"]
+
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory).resolve()
     feed = root / "feed.json"
@@ -531,8 +625,10 @@ with tempfile.TemporaryDirectory() as directory:
         7, None, "Installed test harness",
     ) or local["sources"] != expectations(("coding", "intelligence")):
         violation("external metadata replaced the installed harness price")
+    check_associations(root / "associations.json")
 print("observed persisted cache, file override and offline retrieval; "
-      "checked 4 model and 10 offer fields, sourced siblings, unknowns and harness precedence")
+      "checked 4 model and 10 offer fields, sourced siblings, unknowns and harness precedence; "
+      "checked canonical, declared and ambiguous score associations through catalogue and browse")
 """
 
 
@@ -749,7 +845,7 @@ def _value_attribution_problem(
     if not isinstance(sources, dict):
         return problem
     for key, value in record.items():
-        if value is None or key in {"source", "sources", "source_url", "url", "aa"}:
+        if value is None or key in {"source", "sources", "source_url", "url"}:
             continue
         if key in sources and not _one_source(sources[key]):
             return f"{label} value {key!r} names no single source"

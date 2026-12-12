@@ -101,12 +101,34 @@ def price_source(sources: dict[str, str]) -> str | None:
 
 @dataclass(frozen=True)
 class Score:
-    aa: str  # the Artificial Analysis slug
+    aa: str | None  # declared benchmark alias, separate from the model ID
     coding: float | None
     intelligence: float | None
     price_in: float | None
     price_out: float | None
     sources: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class RankedBenchmark:
+    score: Score
+    rank: int | None
+    association: dict[str, str] = field(default_factory=dict)
+
+    def wire(self) -> dict:
+        return {
+            "rank": self.rank,
+            "coding": self.score.coding,
+            "intelligence": self.score.intelligence,
+            "sources": {
+                **self.association,
+                **{
+                    key: self.score.sources[key]
+                    for key in ("coding", "intelligence")
+                    if key in self.score.sources
+                },
+            },
+        }
 
 
 @dataclass(frozen=True)
@@ -126,11 +148,17 @@ class Ranking:
         models = {}
         for key, record in (data.get("models") or {}).items():
             values, sources = _values(
-                record, SCORE_FIELDS, _origin(record, group, "source_url", "url")
+                record,
+                (*SCORE_FIELDS, "aa"),
+                _origin(record, group, "source_url", "url"),
             )
-            if sources:
+            alias = values.get("aa")
+            if not isinstance(alias, str) or not alias.strip():
+                sources.pop("aa", None)
+                alias = None
+            if any(field in sources for field in SCORE_FIELDS):
                 models[key] = Score(
-                    record.get("aa") or key,
+                    alias,
                     *(values.get(field) for field in SCORE_FIELDS),
                     sources=sources,
                 )
@@ -172,6 +200,74 @@ class Ranking:
 
     def score(self, model: str) -> Score | None:
         return self.models.get(model)
+
+    @staticmethod
+    def _metadata(score: Score) -> tuple:
+        return tuple(
+            (getattr(score, key), score.sources.get(key)) for key in SCORE_FIELDS
+        )
+
+    def benchmark_aliases(self) -> dict[str, str]:
+        """Resolve declared slugs to model IDs, preferring the canonical ID.
+
+        Identical sourced records are interchangeable. Conflicting aliases
+        cannot choose a model when the catalogue has no canonical record.
+        """
+        matches: dict[str, list[str]] = {}
+        for key, score in self.models.items():
+            if score.aa and "aa" in score.sources:
+                matches.setdefault(score.aa, []).append(key)
+        aliases = {}
+        for alias, keys in matches.items():
+            if alias in self.models:
+                aliases[alias] = alias
+            else:
+                first = min(keys)
+                metadata = self._metadata(self.models[first])
+                if all(self._metadata(self.models[key]) == metadata for key in keys):
+                    aliases[alias] = first
+        return aliases
+
+    def catalogue_benchmarks(self) -> dict[str, RankedBenchmark]:
+        aliases = self.benchmark_aliases()
+        results: dict[str, RankedBenchmark] = {}
+        ranks: dict[tuple, int] = {}
+        for key in self.order(sorted(self.models)):
+            score = self.models[key]
+            if score.coding is None and score.intelligence is None:
+                continue
+            rank = None
+            if score.intelligence is not None:
+                # Deduplicate copies of the same benchmark. The provenance and
+                # scores in the group must agree, even when the slug agrees.
+                identity = (
+                    score.aa if key not in aliases and "aa" in score.sources else key
+                )
+                group = (
+                    identity,
+                    score.intelligence,
+                    score.coding,
+                    score.sources.get("intelligence"),
+                    score.sources.get("coding"),
+                )
+                rank = ranks.setdefault(group, len(ranks) + 1)
+            results[key] = RankedBenchmark(score, rank)
+        for key, offer in self.offers.items():
+            alias = offer.get("aa")
+            if (
+                key in results
+                or not isinstance(alias, str)
+                or "aa" not in offer["sources"]
+            ):
+                continue
+            target = alias if alias in self.models else aliases.get(alias)
+            if target is not None and target in results:
+                benchmark = results[target]
+                association = {"aa": offer["sources"]["aa"]}
+                if target != alias:
+                    association["benchmark_alias"] = benchmark.score.sources["aa"]
+                results[key] = replace(benchmark, association=association)
+        return results
 
     def _key(self, model: str) -> tuple[float, float] | None:
         s = self.models.get(model)
@@ -337,7 +433,8 @@ def annotate(models: Sequence[Model], r: Ranking | None = None) -> tuple[Model, 
                     **{
                         key: source
                         for key, source in s.sources.items()
-                        if not own or key not in ("price_in", "price_out")
+                        if key in SCORE_FIELDS
+                        and (not own or key not in ("price_in", "price_out"))
                     },
                 },
                 price_in=m.price_in if own else s.price_in,

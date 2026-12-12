@@ -192,7 +192,10 @@ age, not a guarantee that the provider still offers it at that price.
 
 External model values carry their declared sources. A price, score or offer
 field is unknown when the snapshot supplies no identifiable source for it.
-Installed harness prices take precedence over catalogue prices.
+Installed harness prices take precedence over catalogue prices. Offer scores
+follow the model ID or a sourced association. When an offer joins a benchmark
+through an alias, `sources.aa` names the offer association source and
+`sources.benchmark_alias` names the benchmark-side alias source.
 
 Agents can call `models_catalog` without any provider login. It returns public
 advertised offers, not the models this machine has credentials or quota to run.
