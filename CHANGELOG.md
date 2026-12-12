@@ -5,7 +5,7 @@ The format follows Keep a Changelog; this project uses SemVer (0.x).
 
 ## [Unreleased]
 
-## [2.23.0] - 2026-11-25
+## [2.23.0] - 2026-12-12
 
 This release removes standalone multi-user mode and requires aegis 2.23.0 or
 newer on both ends of a server link. Hosts that need several users can use the
@@ -13,11 +13,12 @@ host policy and embed the client.
 
 ### Harness compatibility
 
-- Claude Code 2.1.332 and Codex 0.172.0 are the new upper tested bounds. The
-  Claude Code sign-in card recognizes both authorization URLs from `claude auth login`.
-- OpenCode 2.4.2 is the tested minimum and maximum for this release. Its
-  prompt startup reconciles the MCP tool registry before choosing tools,
-  addressing the first-prompt race observed on 2.0.31 and 2.1.2 (#540).
+- The release candidate targets Claude Code 2.1.296–2.1.346, Codex 0.163.0–0.177.3,
+  OpenCode 2.4.2–2.5.1, Cursor 2026.10.14-0f9edde–2026.12.10-bbb5732,
+  and Pi 1.5.0–1.10.0.
+- The Claude Code sign-in card recognizes both authorization URLs from
+  `claude auth login`. OpenCode's prompt startup reconciles the MCP tool registry
+  before choosing tools (#540).
   The sign-in card recognizes the consolidated OpenCode account and service
   key menu alongside the older Go and Console menus (#1118).
 
@@ -309,6 +310,119 @@ host policy and embed the client.
   session closes.
   help: feeds
 
+- **Reply chips can go into the composer or a new session, not only send.** Click still sends; the chip's menu offers Insert into composer and Spawn with this prompt (right-click, long-press on a phone, or Menu / Shift+F10 on a focused chip). From the keyboard, j (or Shift+G) selects the chip row and Tab walks only those chips.
+  help: sessions#reply-chips
+
+- **`annotation_view` renders a marked place as a PNG at a fixed size.** The
+  annotation message stayed address-only, so an agent that needed to see the
+  region had to open the person's pane-sized preview. The tool takes the file
+  and the region, PDF page or CSS from the JSON and returns a path that does
+  not depend on how the person resized the pane.
+  help: files#annotating-images-and-pdfs
+
+- **HTML pages can be annotated with Element and the same drawing tools as
+  images.** An agent got a prose locator from Comment, or a description of a
+  layout, and had to guess the node. Element pins a CSS path and styles;
+  Point, Area, Draw, Highlight and Arrow mark the page the same way they mark
+  an image.
+  help: files#annotating-images-and-pdfs
+
+- **Cursor sessions show a context gauge from an estimate.** ACP still sends no token counts, so the card had neither ↑/↓ nor a fill; aegis now estimates from the streamed text and tools (`chars // 4`) and reads `context=` on the model id as the window.
+  help: transcript#while-the-agent-works
+
+- **Cursor usage is priced at API list rates (counterfactual).** Estimated tokens from the turn are valued like Claude/Codex for the underlying model, so the usage page can compare harnesses. That figure is not what the Cursor plan billed, and the session card still shows no dollar amount.
+  help: usage#what-the-numbers-mean
+
+- **Put session tabs down the left.** Choose Vertical in Settings → This browser,
+  then use Sessions to collapse or reopen the list. Narrow windows use the
+  horizontal strip, and both layouts share tab order and group folds.
+  help: sessions#switch-between-sessions
+
+- **Speak to a session in realtime.** Hold the mic and slide to Realtime to send blocks of transcribed speech while you talk. The status bar keeps the source session and Stop mic visible as you move around. If speech recognition fails, Retry speech recovers the retained audio. Refused sends retain selectable text and can be retried. Tap the mic for an editable draft, or slide to Send audio for a recording.
+  help: sessions#speak-in-realtime
+
+- **Personal knowledge entries have stable IDs.** Read by source-qualified
+  ID or by the existing name, with a revision that identifies the exact file read.
+  Know-how documents can also be read by ID within an authorized session's worktree.
+  help: knowledge#entry-ids-and-revisions
+
+- The read-only knowledge catalog lists personal entries, worktree know-how,
+  and workspace Claude and Codex skills by default. It can include other
+  Markdown and skill directories and picks up changes while the server runs.
+  help: knowledge#read-only-source-catalog
+
+- **Search visible knowledge sources by full text.** The catalog ranks personal entries, worktree procedures and configured sources with BM25 and reads results by ID.
+  help: knowledge#read-only-source-catalog
+
+- **Wiki links and backlinks in the knowledge catalog.** Read a page by ID to see its resolved, ambiguous, and pending links and the visible pages that link back.
+  help: knowledge#wiki-links-and-backlinks
+
+- **Browse the Knowledge wiki.** Search visible sources in a session context and follow wiki links, incoming references and the local graph.
+  help: knowledge#the-knowledge-view
+
+- **Edit the Knowledge page in its source.** Agents can update a worktree procedure or an opted-in workspace skill by its catalog ID and revision. Personal reminders retain their expiry and Undo, and saves return the written path.
+  help: knowledge#write-in-the-selected-source
+
+- **Synthesize a task from Knowledge.** Generate steps, contradictions and
+  gaps from visible pages, and open the exact revisions cited by the guide.
+  help: knowledge#synthesize-a-task
+
+- **A workflow run now explains itself above its steps.** An expanded card in
+  the transcript, the viewer or a docked pane carries a short recap of what
+  finished, what is running, what remains and what the run waits on, written by
+  the agent `recap:` names. It refreshes only while a card intersects a visible
+  tab; folding a long map, a clock tick or a second tab on the same state costs
+  nothing, and reopening shows the saved text while one catch-up call runs.
+  help: workflows#what-the-person-sees
+
+- **The latest request stays over the transcript while you read the reply.**
+  Once your last message scrolls out above the transcript, its text returns at
+  the top of the pane, two lines at a time and expandable in place, and leaves
+  when the original row comes back into view. Reading a long reply no longer
+  costs your place to check what you asked, and a reopened long transcript pins
+  the request even before its row is mounted.
+  help: transcript#the-request-above-the-transcript
+
+- **Cobalt is a neutral dark theme with blue highlights and readable thinking.**
+  Its graphite background keeps the colour on links, focus and actions, while
+  the thinking summary rises from 3.58:1 to 7.49:1 and the expanded text to
+  16.13:1; the expanded text is no longer italic.
+  help: config#the-theme
+
+- **A running turn that writes nothing the person can read is asked where it
+  is.** aegis noticed a silent turn but never a silent hour inside one: a
+  session could work through tool calls for an hour with no sentence saying
+  where it stood. `notices.silence.min`, 15 by default, warns the agent at its
+  next tool call, once per window, to say in four sentences where it is and
+  carry on. Queue workers, workflow nodes and product agents are never told,
+  and OpenCode now takes a notice mid-turn as Claude Code does.
+  help: config#notices-about-an-agent-s-own-work
+
+- **Pin files across linked Git worktrees.** Lock current bytes from Files, the composer or a local shell. Files guards pinned paths, and checkout checks report divergences while preserving the bytes on disk. Aegis counts traced writes from workflow shells and supported native shells, and stops the run or session on its third strike.
+  help: file-locks
+
+- **One agent, one prompt, one value.** `aegis run` starts a fresh session, waits
+  for its turn and prints the final message, validating a JSON Schema and
+  retrying in the same session with the error when the value does not match.
+  The session is closed when the run ends unless `--keep` is given, and its
+  permission is the lowest of the agent's, the flag and the caller's. The tool
+  `run` does the same for an agent, and the exit code says whether the value was
+  valid, missing, not JSON, off the schema, too slow, refused before it started
+  or the harness failed.
+  help: run
+
+- **`aegis attest` signs a reviewer's verdict about one exact revision.** A
+  command from the config runs in a detached worktree under the server's state
+  directory, its exit and output are recorded, and the server signs a canonical
+  `aegis-attestation/v1` document with an Ed25519 key the session never reads.
+  Journal-backed independence refuses a reviewer who wrote the commit, plain
+  `ssh-keygen -Y verify` checks the result, and a failed command is still
+  attested instead of vanishing.
+  help: attest
+
+- **Edit artifacts together in Canvas.** Add Markdown to an artifact or table, edit component prose and annotate a region. Use Send to Agent to send your changes into the session while you keep editing.
+  help: artifacts
+
 ### Changed
 
 `peer_read` reads any archived session the caller can see, by handle or id, including one `aegis gc` packed. Before, it read only the archived session the caller continued after a handoff.
@@ -411,6 +525,36 @@ Alt+J lands with the start of the session's last message at the top of the trans
   link: a second one is refused and says why.
   help: links#what-agents-can-do-across-a-link
 
+- **A workflow recap can be regenerated on demand and reads live worker
+  activity.** An icon-only reload button in the quote's lower-right corner
+  forces a fresh reading from the current state and the last visible rows of
+  every running, paused or failed worker's session; the old paragraph stays
+  readable while it loads. The recap now says where a worker actually got to,
+  or falls back to its recorded state when no activity is readable.
+  help: workflows#what-the-person-sees
+
+- **Pinned messages match the transcript.** The header aligns with the message column, uses the transcript serif type, and puts a pin in the margin. It renders Markdown like the original request.
+  help: transcript
+
+- **Artifact pages that keep the skeleton stylesheet stay readable on dark themes.** Author `:root` overrides and a non-existent `--fg` token used to leave muted copy and secondary buttons nearly invisible under Cobalt; the host now pins theme variables, `button.secondary` uses `--ink`, and `artifact_send` refuses those footguns.
+  help: artifacts#theme-tokens
+
+- **Claude Code signs in through the official CLI, and aegis keeps no Claude credential.** The sign-in card now runs `claude auth login`; approve in the browser and type any code into the sign-in terminal. aegis no longer collects, stores, reads or injects Claude.ai credentials or session tokens: the old `~/.config/aegis/claude-oauth-token` file is neither read nor written, and the paste-a-token field is gone. An `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` already in the server's environment is inherited by sessions unchanged.
+  help: sign-in#official-claude-code-sign-in
+
+- **The four consumer web adapters refuse to start or resume.** OpenAI, Qwen,
+  DeepSeek and Google prohibit automated extraction of a chat's output in their
+  own terms, so driving their consumer pages with the `web-*` harnesses was not
+  an authorized route. Launching or resuming one now records an actionable
+  refusal that names the instrument, its date and its source, and the Chrome
+  bridge refuses before it reads a page. aegis does not substitute another
+  harness or a paid API. Saved transcripts and stored sessions stay readable;
+  nothing is deleted. Use the official Codex CLI or a provider API instead.
+  help: web-harnesses
+
+- Codex reads account identity and quota from its app-server. Claude Code uses the installed client for subscription usage. OpenCode Go uses its CLI and can fall back to the documented Go usage API. Cursor reports unknown when its client supplies no quota.
+  help: usage#where-a-quota-reading-comes-from
+
 ### Removed
 
 - **Multi-user mode is gone.** A server has one token and one person, who may do everything. Tokens with roles, quota lines per member, a Linux user per member, the member view, the `/multiuser` command and the multi-user, tokens and running-a-server-for-others help pages are removed, and `aegis token add` and `aegis token list` with them. A server whose state still holds member tokens, or whose `.aegis.yaml` has a `multi_user` block, refuses to start and says what to delete.
@@ -494,6 +638,61 @@ Alt+J lands with the start of the session's last message at the top of the trans
 
 - **turn_end no longer lists landed work as pending.** A commit made with `git commit -q`, or in a loop whose message the journal read from the command line, was listed as `branch <commit subject> ... has your commits and no pull request`, even on a pushed default branch: a commit row with no branch read its subject as the branch name. And a pull request the journal saw opened stayed `is open` after it was merged elsewhere; aegis now asks gh for that PR's state by number.
 
+- **A model is found by typing its name in words.** The session chip and the
+  command menu's `--model` matched the query as one string, and a model id has
+  no spaces, so `mimo flash` dropped every row. Each word now has to match the
+  label, as the Journal's search does.
+
+- **A workflow recap reads as a paragraph again.** Codex and OpenCode deliver
+  the model's answer in their own `text` field, so a recap that obeyed the JSON
+  request was saved and shown with its `{"text": "…"}` wrapper. The one-shot
+  parse now prefers the object that field serializes, and recaps saved before
+  the fix lose the wrapper when they load.
+
+- **The request over the transcript is the one you are reading under.** The
+  header added in #1196 only ever held the newest message, so reading history
+  between two messages showed no header at all: the newest one was below you.
+  It now pins the nearest message whose whole row has passed above the top,
+  follows you back up through earlier ones, and leaves a message that arrives
+  below the reading area alone until its row takes its turn.
+
+- **A quota or rate-limit failure no longer continues a turn on another
+  quota.** A cascade used to move the same turn to the next model even when the
+  failure was an exhausted usage cap, so an `opencode/zen-free` limit could
+  continue on `anthropic/claude-sonnet` and draw on another provider's quota.
+  The turn now ends on the model that failed, with a `cascade held` line; only
+  a model provably in the same quota pool may take it, and an ambiguous
+  OpenCode free quota stays. Provider unavailability (5xx, overload, timeout, a
+  model no longer served) still falls, and `/model` or a spawn that names a
+  model still chooses explicitly. Addresses CONSTITUTION.md SCOPE-2.
+  help: config#cascades
+
+- **A workflow retry after a quota failure stays on the same quota.** A
+  workflow node with `retries` used to send the same step back to pending and
+  start the next attempt from the agent's cascade; once the failed model was
+  cooling, the automatic retry picked the next model, so the same task
+  continued on another provider's quota. The retry is now pinned to the model
+  whose quota failed, recorded with the failure and folded from the persisted
+  run, so a restart keeps it too. A judge retried after a quota failure is
+  pinned the same way. A non-quota failure may still fall across providers, and
+  a new task, a manual retry or an edit are still explicit choices.
+  Addresses CONSTITUTION.md SCOPE-2.
+  help: config#cascades
+
+- **`aegis map` works again on a fresh install.** The wayfind dependency
+  allowed tree-sitter-language-pack 2.x, where the calls wayfind makes moved
+  onto `Pack` and tag queries stop matching, so `aegis map repo` exited 1 on
+  its first grammar fetch. wayfind 0.1.2 bounds the pack below 2 until the API
+  port lands (syalia-srl/wayfind#8).
+
+- Alt+Enter sends the current Canvas revision while keyboard focus is inside the HTML component. The component retains focus for continued editing.
+
+- Fleet and session gauges read OpenCode Go limits from the CLI or the documented Go usage API. Claude Code can report subscription usage before a model turn.
+
+- **A workflow run stuck waiting for room now tells its main agent.** A step could wait for a slot for good, with no agent working and nobody told, when the slot was held by a session a later step still needs. The main agent is now woken once, with the sessions holding the slots named, and can raise the limits or stop the run.
+
+Keep the declared sources of model prices, scores and offers, and leave unsourced values unknown. See `help config`.
+
 ### Security
 
 - **A host's policy decides session-less work, and `/mcp` stays off its public
@@ -504,6 +703,25 @@ Alt+J lands with the start of the session's last message at the top of the trans
   and only the loopback listener serves `/mcp`.
   A host's `can()` must now accept `session=None` and the `"spawn"` action:
   return true for what its callers may start, or they are refused.
+
+- **A revision or an artifact now needs a constitutional verdict.** Admission
+  inventories all eleven articles, verifies the maintainer's signed transition
+  under a key obtained outside the candidate, evaluates the two-parent GitHub
+  merge candidate, authenticates independent review certificates against
+  author, committer, coauthor and signed-commit identities, and blocks on an
+  unresolved applicability decision. Publication
+  binds wheel, sdist and Pages bytes to a signed verdict before the credential
+  is used. The workflows stay dormant until a maintainer enables enforcement.
+
+---
+"security": patch
+---
+
+Move the constitutional verifier, trust root and protected admission/promotion
+path into this repository. The authority is the protected `authority` ref; the
+trusted workflows live on `main` and hold the issuer and deploy credentials in
+separate protected environments. No external authority repository or runtime
+is required.
 
 ## [2.22.0] - 2026-11-04
 
