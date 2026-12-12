@@ -718,6 +718,24 @@ export class ComposerPart {
     this.input.focus();
   }
 
+  // Chip / menu insert at the caret (or over a selection), as quote.js does
+  // for the full layout's composer (#1052).
+  insert(text, { caret = false } = {}) {
+    if (caret) {
+      const at = this.input.selectionStart;
+      const gap = at && !/\s/.test(this.input.value[at - 1]) ? " " : "";
+      this.input.setRangeText(gap + text, at, this.input.selectionEnd, "end");
+    } else {
+      this.input.value = `${text}\n\n${this.input.value}`;
+      const end = this.input.value.length;
+      this.input.setSelectionRange(end, end);
+    }
+    this.input.dispatchEvent(new Event("input"));
+    if (this.key) localStorage.setItem(`aegis.draft.${this.key}`, this.input.value);
+    this.autosize();
+    this.input.focus();
+  }
+
   waitOnline() {
     return new Promise((resolve) => {
       const t = setInterval(() => {
