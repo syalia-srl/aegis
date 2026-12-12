@@ -638,6 +638,11 @@ transcript, which every later failure joins. When the login's screen reports
 success, the card restarts the sessions on it. The card has no token field, no
 probe and no aegis-owned file; a server whose environment already sets
 `CLAUDE_CODE_OAUTH_TOKEN` or an API key passes it to its children unchanged.
+Cursor token counts estimate observed ACP traffic at one token per four
+characters. The context gauge estimates cumulative observed traffic, and
+usage prices each turn's observed traffic at the underlying model's API
+list rates when available. Neither estimate supplies a quota reading.
+
 Claude quota comes from the client's `get_usage` control request and its
 `rate_limit_event` stream. Cursor reports unknown. OpenCode Go uses the installed
 CLI's Console workspace limits, then the documented read-only Go usage endpoint

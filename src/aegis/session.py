@@ -1770,7 +1770,11 @@ class Session:
             if isinstance(ev, TURN_BEARING) and self.status == "idle":
                 changes["status"] = "working"
             usage = getattr(ev, "usage", None)
-            if usage is not None and getattr(ev, "parent", None) is None:
+            estimated_context = getattr(ev, "context_tokens", None)
+            if usage is not None and estimated_context is not None:
+                changes["context_tokens"] = estimated_context
+                changes["turn_tokens"] = [usage.input, usage.output]
+            elif usage is not None and getattr(ev, "parent", None) is None:
                 changes["context_tokens"] = usage.context
                 starting = changes.get("status") == "working"
                 if usage != self._last_usage or starting:
