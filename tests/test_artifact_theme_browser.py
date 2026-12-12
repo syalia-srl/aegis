@@ -6,7 +6,9 @@ the host must win so dark themes stay readable. Kept out of test_browser.py,
 whose server and artifact helpers it borrows.
 """
 
+import os
 import re
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect
@@ -49,23 +51,26 @@ THEME_PIN = (
 )
 
 
+@pytest.mark.parametrize("width", [1440, 390])
 def test_host_theme_pins_into_the_frame_over_author_stylesheet_overrides(
     server,  # noqa: F811
     page,  # noqa: F811
+    width,
 ):
     page.goto(server.url)
     page.wait_for_selector("#a2[data-view=fleet]")
-    set_theme(page, "electric")
+    set_theme(page, "cobalt")
+    page.set_viewport_size({"width": width, "height": 900})
     spawn(page)
-    aid, said = _artifact(page, server, THEME_PIN, 0)
+    aid, said = _artifact(page, server, THEME_PIN, 0, title="Review wording")
     assert '"started": true' in said
 
     host_ink = page.evaluate(
         "getComputedStyle(document.getElementById('a2')).getPropertyValue('--ink').trim()"
     )
-    assert host_ink.lower() == "#d6dcff", host_ink  # electric's --ink
+    assert host_ink.lower() == "#ededed", host_ink
 
-    inner = page.frame_locator(f"iframe[data-artifact={aid}]")
+    inner = page.frame_locator(f".canvas-stage iframe[data-artifact={aid}]")
     # ready saw the same token the host sent (opaque sandbox: read via the frame).
     expect(inner.locator("#host")).to_have_text(re.compile(re.escape(host_ink), re.I))
     # Computed --ink still matches the host after the author !important clobber.
@@ -74,10 +79,12 @@ def test_host_theme_pins_into_the_frame_over_author_stylesheet_overrides(
     expect(inner.locator("#scheme")).to_have_text("dark")
 
     # button.secondary paints with --ink, not the near-black --on-accent.
-    sec = inner.locator("#secfg").inner_text()
-    assert "214" in sec and "220" in sec and "255" in sec, sec  # rgb of #d6dcff
+    expect(inner.locator("#secfg")).to_have_text("rgb(237, 237, 237)")
+    if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
+        page.screenshot(path=Path(folder) / f"cobalt-canvas-{width}.png")
 
     # A live theme change is pushed into the open frame.
+    page.set_viewport_size({"width": 1440, "height": 900})
     set_theme(page, "ink")
     ink_host = page.evaluate(
         "getComputedStyle(document.getElementById('a2')).getPropertyValue('--ink').trim()"
