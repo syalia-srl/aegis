@@ -5,6 +5,7 @@ file; both through a linked server too (secret_ops.py)."""
 
 import json
 import secrets
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -89,7 +90,7 @@ def test_a_secret_card_keeps_reveal_when_the_device_clock_is_ahead(server, page)
     """#1088: the card decided expiry on the device's clock, so a phone two
     hours fast marked a fresh one-hour secret expired and never offered
     Reveal. Expiry is measured on the server's clock from the welcome."""
-    page.add_init_script("const real = Date.now; Date.now = () => real() + 7_200_000;")
+    page.clock.install(time=datetime.now(UTC) + timedelta(hours=2))
     page.goto(server.url)
     page.wait_for_selector("#a2[data-view=fleet]")
     spawn(page)
