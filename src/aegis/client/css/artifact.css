@@ -9,12 +9,13 @@ h1,h2,h3{margin:0 0 10px;font-weight:600;line-height:1.25}
 h2{font-size:16px}
 p{margin:0 0 10px}
 code,pre{font-family:var(--font-mono);font-size:12.5px}
-button{font:inherit;padding:7px 14px;border:1px solid var(--accent);border-radius:var(--r);background:var(--accent);color:var(--on-accent);cursor:pointer}
-button:hover{filter:brightness(1.08)}
-button.secondary{background:transparent;color:var(--accent)}
+button,button.primary{font:inherit;padding:7px 14px;border:1px solid var(--accent);border-radius:var(--r);background:var(--accent);color:var(--on-accent);cursor:pointer}
+button:hover,button.primary:hover{filter:brightness(1.08)}
+button.secondary{background:transparent;color:var(--ink);border-color:var(--rule)}
 button[disabled]{opacity:.5;cursor:default}
 label{display:block;margin:6px 0 2px;color:var(--muted);font-size:12.5px}
 input,textarea{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--rule);border-radius:var(--r);padding:6px 8px;box-sizing:border-box}
+input::placeholder,textarea::placeholder{color:var(--muted);opacity:1}
 input[type=range]{padding:0;accent-color:var(--accent);background:none;border:0;width:100%}
 input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}

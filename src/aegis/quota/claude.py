@@ -1,10 +1,4 @@
-"""Claude subscription quota, as Claude Code reports it on a turn.
-
-Claude Code emits a ``rate_limit_event`` carrying ``unifiedWindows`` on each
-turn, and ``quota/__init__.py`` feeds it to the gauges. Aegis reads no OAuth
-token and calls no Anthropic endpoint: the installed harness is the only source
-of the account's usage (CONSTITUTION.md, HARNESS-1). Before a turn reports, the
-value is unknown.
+"""Claude subscription quota from its native get_usage request and turn events.
 
 The account's local id, from Claude Code's own config, is read only to tell two
 accounts apart on one screen; its hash is all that reaches the wire.
@@ -14,10 +8,23 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .core import QuotaProvider, QuotaSnapshot, QuotaWindow, _severity, installed
+from .. import launch
+from .core import (
+    QuotaError,
+    QuotaProvider,
+    QuotaSnapshot,
+    QuotaWindow,
+    _severity,
+    _timestamp,
+    account_hash,
+    boot_clock,
+    installed,
+)
 
 
 def config_path() -> Path:
@@ -73,7 +80,83 @@ def parse_stream(windows: dict, *, now: float) -> QuotaSnapshot | None:
                 is_active=False,
             )
         )
-    return QuotaSnapshot(windows=tuple(out), fetched_at=now) if out else None
+    # The event carries no account ID. The login may have changed since the
+    # emitting process started, so the current config cannot identify it.
+    return (
+        QuotaSnapshot(tuple(out), now, "Claude Code · rate_limit_event")
+        if out
+        else None
+    )
+
+
+def fetch_limits(binary: str) -> QuotaSnapshot:
+    """Ask Claude Code for its /usage data without submitting a model prompt."""
+    identity = account_hash(account_id())
+    request = {
+        "type": "control_request",
+        "request_id": "quota",
+        "request": {"subtype": "get_usage", "skip_behaviors": True},
+    }
+    try:
+        run = launch.run(
+            [
+                binary,
+                "-p",
+                "--safe-mode",
+                "--no-session-persistence",
+                "--tools",
+                "",
+                "--strict-mcp-config",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+            ],
+            input=json.dumps(request) + "\n",
+            text=True,
+            timeout=15,
+        )
+        run.check_returncode()
+        for line in run.stdout.splitlines():
+            event = json.loads(line)
+            if event.get("type") != "control_response":
+                continue
+            reply = event.get("response", {})
+            if reply.get("request_id") != "quota" or reply.get("subtype") != "success":
+                continue
+            raw = reply.get("response", {}).get("rate_limits")
+            if not isinstance(raw, dict):
+                break
+            windows = []
+            for name, kind in STREAM_KINDS.items():
+                entry = raw.get(name)
+                if not isinstance(entry, dict):
+                    continue
+                pct = entry.get("utilization")
+                if (
+                    isinstance(pct, bool)
+                    or not isinstance(pct, (int, float))
+                    or not 0 <= pct <= 100
+                ):
+                    continue
+                reset = _timestamp(entry.get("resets_at"))
+                windows.append(
+                    QuotaWindow(
+                        kind,
+                        pct,
+                        _severity(pct, None),
+                        reset if reset and reset.tzinfo else None,
+                        False,
+                    )
+                )
+            if windows and identity == account_hash(account_id()):
+                return QuotaSnapshot(
+                    tuple(windows), boot_clock(), "Claude Code · get_usage", identity
+                )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    raise QuotaError("no_reading")
 
 
 PROVIDER = QuotaProvider(
@@ -84,6 +167,11 @@ PROVIDER = QuotaProvider(
     bar_windows=(("session", "5 hours"), ("weekly_all", "week")),
     available=installed("claude"),
     account=account_id,
+    fetch=fetch_limits,
+    read_token=lambda: shutil.which("claude"),
+    shared_cache=False,
+    poll_s=300,
+    turn_floor_s=300,
     # The five-hour window starts at the first message of a session and the
     # weekly ones roll on a fixed boundary, so in both cases the start is
     # `resets_at` minus the span. The stream says neither.

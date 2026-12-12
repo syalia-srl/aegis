@@ -14,6 +14,7 @@ renderers; ``aegis.quota.Quota`` turns readings into the wire snapshot.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import shutil
@@ -83,9 +84,10 @@ class QuotaError(Exception):
     is no subscription login to read, not that reading it failed.
     """
 
-    def __init__(self, kind: str) -> None:
+    def __init__(self, kind: str, *, account: str | None = None) -> None:
         super().__init__(kind)
         self.kind = kind
+        self.account = account
 
 
 @dataclass(frozen=True)
@@ -105,6 +107,8 @@ class QuotaWindow:
 class QuotaSnapshot:
     windows: tuple[QuotaWindow, ...]
     fetched_at: float  # monotonic
+    source: str | None = None
+    account: str | None = None  # hashed identity bound to this observation
 
     def window(self, kind: str) -> QuotaWindow | None:
         for w in self.windows:
@@ -125,11 +129,8 @@ class QuotaProvider:
 
     ``fetch`` and ``read_token`` are the only route to a provider, and both may
     be None. A provider whose quota arrives on the harness's stream (Claude)
-    sets neither and is fed through ``observe``; a provider with no permitted
-    source (Cursor, OpenCode Go) sets neither and stays unknown; Codex sets
-    both because its fetch is the official harness's own app-server. Nothing
-    in this package reaches a provider account directly (CONSTITUTION.md,
-    HARNESS-1).
+    can receive readings through ``observe``. A polling provider uses the
+    installed client or the documented quota exception in HARNESS-1.
     """
 
     name: str  # "claude" | "opencode-go"
@@ -157,6 +158,7 @@ class QuotaProvider:
     # its hash goes on the wire, so two linked servers on one account can show
     # its gauges once (links.py) without either learning the other's id.
     account: Callable[[], str | None] = lambda: None
+    shared_cache: bool = True
 
 
 def _severity(percent: float, given) -> str:
@@ -434,7 +436,7 @@ class QuotaService:
                 self._failure = "no_credentials"
                 self._save_cache()
                 return
-            self._drop_for_another_account()
+            self._drop_for_another_account(exc.account)
             if not (self._streamed and exc.kind == "unauthorized"):
                 self._note_failure(exc.kind, now)
             return
@@ -452,11 +454,11 @@ class QuotaService:
         and newer than any cached one."""
         self._streamed = True
         self._snapshot = snapshot
-        self._snapshot_tag = None
+        self._snapshot_tag = snapshot.account
         self._failure = ""
         self._save_cache()
 
-    def _drop_for_another_account(self) -> None:
+    def _drop_for_another_account(self, attempted_account: str | None = None) -> None:
         """Drop a reading that belongs to a login the harness no longer reports.
 
         A probe can name a different account even when the rate-limit read
@@ -465,13 +467,20 @@ class QuotaService:
         """
         if self._account_tag is None or self._snapshot is None:
             return
-        if self._account_tag() != self._snapshot_tag:
+        if self._snapshot.source:
+            same_account = (
+                self._snapshot.account is not None
+                and self._snapshot.account == (attempted_account or self._account_tag())
+            )
+        else:
+            same_account = self._account_tag() == self._snapshot_tag
+        if not same_account:
             self._snapshot = None
             self._snapshot_tag = None
 
     def _note_failure(self, kind: str, now: float) -> None:
         self._failure = kind
-        if kind == "rate_limited":
+        if kind in ("rate_limited", "no_reading"):
             self._backoff_until = now + BACKOFF_S
             self._save_cache()
 
@@ -574,6 +583,10 @@ class QuotaService:
         )
 
 
+def account_hash(account: str | None) -> str | None:
+    return hashlib.sha256(account.encode()).hexdigest()[:12] if account else None
+
+
 def installed(binary: str) -> Callable[[], bool]:
     """Whether a harness's executable is on PATH, as ``aegis serve`` finds it."""
     return lambda: shutil.which(binary) is not None
@@ -584,4 +597,5 @@ FAILURE_TEXT = {
     "unauthorized": "auth expired",
     "rate_limited": "rate limited",
     "unreachable": "unreachable",
+    "no_reading": "no quota windows reported for this account",
 }

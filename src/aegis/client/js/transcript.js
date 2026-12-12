@@ -787,11 +787,24 @@ export class Transcript {
 
   // -- the selection --------------------------------------------------------
 
+  // Reply chips live in a status row after #entries (#1220). j/k can land on
+  // it; Tab then walks only that row's buttons (walk), not the whole UI.
+  repliesRow() {
+    const n = this.scroller.querySelector(':scope > .row.replies[data-id="replies"]');
+    return n && !n.hidden ? n : null;
+  }
+
+  rowOf(id) {
+    if (!id) return null;
+    return this.nodes.get(id) || (id === "replies" ? this.repliesRow() : null);
+  }
+
   // Puts the mark on the selected entry's current node; a removed entry
   // clears the selection.
   mark() {
     this.list.querySelector(".row.sel")?.classList.remove("sel");
-    const n = this.selected ? this.nodes.get(this.selected) : null;
+    this.scroller.querySelector(":scope > .row.sel")?.classList.remove("sel");
+    const n = this.selected ? this.rowOf(this.selected) : null;
     if (n) n.classList.add("sel");
     else this.selected = null;
     this.list.querySelector(".row.since")?.classList.remove("since");
@@ -832,11 +845,14 @@ export class Transcript {
 
   // A hidden row is selected through the line of its run.
   select(id) {
-    this.selected = this.headOf.get(id) ?? id;
+    this.selected = id === "replies" ? id : (this.headOf.get(id) ?? id);
     const n = this.mark();
     if (!n) return;
     // A focused summary in another row would take the next Enter.
-    if (this.list.contains(document.activeElement)) this.scroller.focus({ preventScroll: true });
+    const a = document.activeElement;
+    if ((this.list.contains(a) || this.repliesRow()?.contains(a)) && !n.contains(a)) {
+      this.scroller.focus({ preventScroll: true });
+    }
     n.scrollIntoView({ block: "nearest" });
   }
 
@@ -884,16 +900,48 @@ export class Transcript {
   }
 
   // Walking up past the first mounted row mounts the page before it.
+  // Past the last entry, j lands on the reply-chip row when it is showing (#1220).
   move(delta, keep = () => true) {
+    if (this.selected && !this.rowOf(this.selected)) {
+      this.selected = null;
+      this.mark();
+    }
+    const replies = this.repliesRow();
+    if (this.selected === "replies") {
+      if (delta > 0) return;
+      const last = [...this.list.children].reverse().find((row) => this.shown(row) && keep(row));
+      if (last) this.select(last.dataset.id);
+      return;
+    }
     let n = this.selected ? this.nodes.get(this.selected) : null;
     if (!n) return this.pick();
     for (;;) {
       const next = delta > 0 ? n.nextElementSibling : n.previousElementSibling;
       if (!next && delta < 0 && this.mountEarlier()) continue;
+      if (!next && delta > 0) {
+        if (replies && keep(replies)) this.select("replies");
+        return;
+      }
       n = next;
       if (!n || (this.shown(n) && keep(n))) break;
     }
     if (n) this.select(n.dataset.id);
+  }
+
+  // Walk the selected reply row's chips without leaving the transcript.
+  walk(ev) {
+    const n = this.repliesRow();
+    if (!n) return;
+    const items = [...n.querySelectorAll(FOCUSABLE)].filter(
+      (el) => !el.disabled && el.getClientRects().length > 0,
+    );
+    if (!items.length) return;
+    const back = !!ev?.shiftKey;
+    const at = items.indexOf(document.activeElement);
+    const next =
+      at < 0 ? (back ? items[items.length - 1] : items[0]) : items[(at + (back ? -1 : 1) + items.length) % items.length];
+    next.focus({ preventScroll: true });
+    n.scrollIntoView({ block: "nearest" });
   }
 
   moveTurn(delta) {
@@ -941,8 +989,11 @@ export class Transcript {
   // The first entry is mounted on the way: an explicit jump may pay for it.
   edge(last) {
     if (!last) while (this.mountEarlier());
+    if (last) {
+      this.toBottom();
+      if (this.repliesRow()) return this.select("replies");
+    }
     const n = last ? this.list.lastElementChild : this.list.firstElementChild;
-    if (last) this.toBottom();
     if (n) this.select(n.dataset.id);
   }
 
@@ -957,7 +1008,7 @@ export class Transcript {
   }
 
   press() {
-    const n = this.selected ? this.nodes.get(this.selected) : null;
+    const n = this.selected ? this.rowOf(this.selected) : null;
     n?.querySelector("a.btn, button:not(.copy)")?.click();
   }
 

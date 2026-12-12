@@ -173,7 +173,7 @@ export class Models {
       const name = el("span", "mdl-model");
       name.append(el("strong", "", m.label), el("code", "", m.value), el("small", m.available ? "" : "mdl-warning", m.available ? "Listed by local harness" : m.reason));
       const scores = el("span", "mdl-score", m.rank == null ? "unranked" : `#${m.rank} · ${m.intelligence}`);
-      scores.title = `Coding Index: ${m.coding ?? "unranked"}`;
+      scores.title = [m.sources?.intelligence, m.sources?.coding].filter(Boolean).join(" / ");
       row.append(check, name, scores, el("span", m.free === true ? "mdl-free" : "mdl-price", cost(m)));
       this.list.append(row);
     }
@@ -285,7 +285,7 @@ export class Models {
     for (const m of this.selected.values()) {
       const card = el("section", "mdl-compare-card");
       card.append(el("h3", "", m.label || m.value), el("code", "", m.value));
-      for (const [label, value] of [["Token price / million", cost(m)], ["Price source", m.price_source || "unknown"], ["Intelligence", m.intelligence ?? "unranked"], ["Coding", m.coding ?? "unranked"], ["Context", m.window ?? "unknown"], ["Agent tools and text", m.can_agent == null ? "unknown" : m.can_agent ? "yes" : "no"], ["Listed by local harness", m.available == null ? "refresh selection" : m.available ? "yes" : "no"]]) card.append(el("p", "", `${label}: ${value}`));
+      for (const [label, value] of [["Token price / million", cost(m)], ["Price source", m.price_source || "unknown"], ["Intelligence", m.intelligence ?? "unranked"], ["Intelligence source", m.sources?.intelligence || "unknown"], ["Coding", m.coding ?? "unranked"], ["Coding source", m.sources?.coding || "unknown"], ["Context", m.window ?? "unknown"], ["Agent tools and text", m.can_agent == null ? "unknown" : m.can_agent ? "yes" : "no"], ["Listed by local harness", m.available == null ? "refresh selection" : m.available ? "yes" : "no"]]) card.append(el("p", "", `${label}: ${value}`));
       if (m.source_url) { const link = el("a", "", "Source"); link.href = m.source_url; link.target = "_blank"; link.rel = "noopener noreferrer"; card.append(link); }
       grid.append(card);
     }

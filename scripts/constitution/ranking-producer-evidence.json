@@ -1,0 +1,52 @@
+{
+  "producer": "scripts/refresh-model-ranking",
+  "mapping_source": "Aegis model catalogue mapping",
+  "witnesses": [
+    {
+      "revision": "f4512cecb0e91fbc46237cf587ce2eadbafd577f",
+      "association_source": "Aegis model catalogue mapping",
+      "models": {
+        "claude-fable-5": "claude-fable-5",
+        "claude-haiku-4-5-20251001": "claude-4-5-haiku",
+        "claude-opus-4-6": "claude-opus-4-6",
+        "claude-opus-4-7": "claude-opus-4-7",
+        "claude-opus-4-8": "claude-opus-4-8",
+        "claude-opus-5": "claude-opus-5",
+        "claude-sonnet-4-6": "claude-sonnet-4-6",
+        "claude-sonnet-5": "claude-sonnet-5",
+        "default": "claude-opus-5-5",
+        "fable": "claude-fable-5-1",
+        "haiku": "claude-haiku-5-5",
+        "opencode-go/claude-haiku-5-5": "claude-haiku-5-5",
+        "opencode-go/deepseek-v4-pro": "deepseek-v4-pro",
+        "opencode-go/deepseek-v4.1-flash": "deepseek-v4-1-flash",
+        "opencode-go/gemini-4-argon": "gemini-4-argon",
+        "opencode-go/glm-5.2": "glm-5-2",
+        "opencode-go/glm-5.3": "glm-5-3",
+        "opencode-go/glm-5.3-flash": "glm-5-3-flash",
+        "opencode-go/gpt-5.6-luna": "gpt-5-6-luna",
+        "opencode-go/gpt-6-luna": "gpt-6-luna",
+        "opencode-go/grok-4.7": "grok-4-7",
+        "opencode-go/hy3": "hy3",
+        "opencode-go/kimi-k2.7-code": "kimi-k2-7-code",
+        "opencode-go/kimi-k3": "kimi-k3",
+        "opencode-go/kimi-k3.1-pro": "kimi-k3-1-pro",
+        "opencode-go/longcat-2.0": "longcat-2-0",
+        "opencode-go/mimo-v2.5-pro": "mimo-v2-5-pro",
+        "opencode-go/mimo-v2.6-flash": "mimo-v2-6-flash",
+        "opencode-go/mimo-v2.6-pro": "mimo-v2-6-pro",
+        "opencode-go/minimax-m3": "minimax-m3",
+        "opencode-go/minimax-m3.1-flash": "minimax-m3-1-flash",
+        "opencode-go/qwen3.7-plus": "qwen3-7-plus",
+        "opencode-go/qwen3.8-max": "qwen3-8-max",
+        "opencode/deepseek-v4.1-flash-free": "deepseek-v4-1-flash",
+        "opencode/glm-5.3-flash-free": "glm-5-3-flash",
+        "opencode/mimo-v2.6-flash-free": "mimo-v2-6-flash",
+        "opencode/nemotron-3.5-lightning-free": "nemotron-3-5-lightning",
+        "opencode/nemotron-3.5-super-vl-free": "nemotron-3-5-super-vl",
+        "opus": "claude-opus-5-5",
+        "sonnet": "claude-sonnet-5-5"
+      }
+    }
+  ]
+}

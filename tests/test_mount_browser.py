@@ -554,6 +554,31 @@ def composer_send(page, text: str) -> None:
     box.press("Enter")
 
 
+def test_the_chat_reply_chip_menu_inserts_into_its_own_composer(
+    host,
+    browser,  # noqa: F811
+):
+    page, errors = open_page(browser, 1280)
+    page.goto(host["url"])
+    mounted(page)
+    reply = {"attention": "needs_you", "line": "Pick one", "replies": ["use this"]}
+    composer_send(page, f"/mcp turn_end {json.dumps(reply)}")
+    chip = page.locator("#chat #replies .rp", has_text="use this")
+    chip.wait_for()
+    body = page.locator("#chat #input")
+    body.fill("please")
+    chip.focus()
+    page.keyboard.press("Shift+F10")
+    menu = page.locator(".cmenu[role=menu]")
+    menu.wait_for()
+    assert menu.get_by_role("menuitem").all_inner_texts() == ["Insert into composer"]
+    page.keyboard.press("Enter")
+    assert body.input_value() == "please use this"
+    assert chip.is_visible()
+    assert errors == []
+    page.close()
+
+
 @pytest.mark.parametrize("width", [1280, 390])
 def test_the_composer_sends_from_the_mount_and_the_reply_streams(
     host,

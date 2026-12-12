@@ -85,6 +85,7 @@ function sentence(p, w, now) {
   if (w.rate != null) s += ` at ${w.rate} %/h`;
   s += ".";
   if (w.resets_at != null) s += ` Resets ${clock(w.resets_at)}, in ${countdown(w.resets_at - now)}.`;
+  if (p.source && p.read_at != null) s += ` Source: ${p.source}. Observed ${new Date(p.read_at * 1000).toLocaleString()}.`;
   if (p.state === "stale") s += ` This reading is ${age(now - p.read_at)} old: ${p.note}.`;
   return s;
 }

@@ -190,6 +190,16 @@ at the same interval on failure, into `models.json` in its state directory.
 GitHub's scheduled jobs may start late; the timestamps describe the data's
 age, not a guarantee that the provider still offers it at that price.
 
+External model values carry their declared sources. A price, score or offer
+field is unknown when the snapshot supplies no identifiable source for it.
+Installed harness prices take precedence over catalogue prices. Offer scores
+follow the model ID or a sourced association. When an offer joins a benchmark
+through an alias, `sources.aa` names the offer association source and
+`sources.benchmark_alias` names the benchmark-side alias source. An alias requires its own source declaration.
+Older downloads can use a packaged benchmark when the model ID and alias
+both agree. An older offer shows unknown tool support when its false flag
+could have come from missing metadata.
+
 Agents can call `models_catalog` without any provider login. It returns public
 advertised offers, not the models this machine has credentials or quota to run.
 Use `provider` to filter a provider ID, `free: true` for zero input and output
@@ -1063,10 +1073,12 @@ setup).
 ## The theme
 
 The theme is not in the file: each browser keeps its own. The Settings page
-starts with a row for this browser, where the Theme chip picks one of ten:
-Ink, Logbook, Electric, Phosphor, Blueprint, Amphora, Riso, Solari, Aizome and
-Poster. The whole page changes at once, the colours of code in the transcript
-and the pages agents send included.
+starts with a row for this browser, where the Theme chip picks one of eleven:
+Ink, Logbook, Electric, Phosphor, Blueprint, Amphora, Riso, Solari, Aizome,
+Poster and Cobalt. Cobalt is a neutral graphite dark theme with blue accents
+and higher-contrast thinking text; pick it in the same Theme chip. The whole
+page changes at once, the colours of code in the transcript and the pages
+agents send included.
 
 ## Check it
 

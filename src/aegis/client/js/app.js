@@ -114,6 +114,43 @@ const setHash = (hash, push = false) => {
 // A host's document is not ours to rename: the page's title is off limits.
 const setTitle = page ? setPageTitle : () => {};
 
+const TAB_ORIENTATION = "aegis.session-tabs.orientation";
+const TAB_COLLAPSED = "aegis.session-tabs.collapsed";
+let orientation = "horizontal";
+let sessionsCollapsed = false;
+if (page) {
+  try {
+    const savedOrientation = localStorage.getItem(TAB_ORIENTATION);
+    const savedCollapse = localStorage.getItem(TAB_COLLAPSED);
+    if (savedOrientation === "vertical") orientation = "vertical";
+    sessionsCollapsed = savedCollapse === "true";
+  } catch {
+    // Both preferences use their defaults when either read fails.
+  }
+}
+const saveTabPreference = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // The current page keeps the choice even when storage is unavailable.
+  }
+};
+const sessionTabs = page ? {
+  get hasHeader() { return route().view !== "window"; },
+  get orientation() { return orientation; },
+  set orientation(value) {
+    orientation = value;
+    saveTabPreference(TAB_ORIENTATION, value);
+    header.placeTabs();
+  },
+  get collapsed() { return sessionsCollapsed; },
+  toggle() {
+    sessionsCollapsed = !sessionsCollapsed;
+    saveTabPreference(TAB_COLLAPSED, String(sessionsCollapsed));
+    header.placeTabs();
+  },
+} : null;
+
 const phoneHeader = matchMedia("(max-width:760px)"); // the one-row header (client.css)
 
 // Every node below is found under the root the mount built; the page keeps no
@@ -124,6 +161,7 @@ const $ = (id) => byId(root, id);
 // owns the strip's folds, the quiet marks and the switcher. The page hands it
 // the actions only the router and the Fleet know.
 const header = new HeaderPart(app, root, {
+  sessionTabs,
   open: (id) => openSession(id),
   openCard: (key) => openCard(key),
   close: (id) => closeById(id),
@@ -241,6 +279,7 @@ const THEMES = [
   { value: "solari", label: "Solari" },
   { value: "aizome", label: "Aizome" },
   { value: "poster", label: "Poster" },
+  { value: "cobalt", label: "Cobalt" },
 ];
 function setTheme(name) {
   // A host's page keeps its own theme attribute and favicon (m5); the mount
@@ -563,13 +602,13 @@ const isTool = (m) => m.kind === "term" || m.kind === "browser";
 
 // -- routing: #fleet, #new[?<fill>], #settings, #journal, #usage, #knowledge[=<name>], #files[=<path>[:line]], #schedules, #help[=<page>], #s=<key>, #t=<key>, #read=<key>, #w=<n>:<key>, #g=<group key> --
 // A help ref is URI-encoded; a hand-typed malformed one is a page name nobody has.
-const unhash = (s) => {
+function unhash(s) {
   try {
     return decodeURIComponent(s);
   } catch {
     return s;
   }
-};
+}
 function route(hash = hashNow()) {
   const h = hash.slice(1);
   // A row's link (its menu's Copy link) names the entry to reveal after "&at=".
@@ -646,7 +685,9 @@ if (!page) {
 }
 
 function show(view, text) {
+  const windowChanged = (root.dataset.view === "window") !== (view === "window");
   root.dataset.view = view;
+  if (windowChanged) header.placeTabs();
   if (text) $("boot-text").textContent = text;
 }
 
@@ -817,6 +858,7 @@ teardown.push(() => modelsView.destroy());
 const settings = new Settings(app.conn, views.settings, {
   themes: THEMES,
   setTheme,
+  sessionTabs,
   speaker,
   lastSession: () => lastShown,
   openSession: (id) => openSession(id),
@@ -2297,17 +2339,17 @@ const offKeys = installKeys(
     fileNext: onTranscript(() => pageShownFile(1)),
     copy: onTranscript(() => transcript.selected && copyRow(transcript.selected, transcript.nodes.get(transcript.selected), copyDeps)),
     foldLevel: () => foldLevel((transcript.foldLevel + 1) % 3),
-    walk() {},
+    walk: onTranscript((ev) => transcript.walk(ev)),
     fleetNext: () => fleet.move(1),
     fleetPrev: () => fleet.move(-1),
     fleetOpen: () => fleet.openSel(),
     filter: () => fleet.filter(),
-    // The focused row's menu, else the selected transcript row's or Fleet card's.
+    // The focused chip/row's menu, else the selected transcript row's or Fleet card's.
     menuKey() {
-      const at = document.activeElement?.closest?.("[data-id], .trow");
+      const at = document.activeElement?.closest?.("[data-id], .trow, .rp");
       if (cmenu.openFor(at)) return;
       const v = route().view;
-      if (v === "session" || v === "read") cmenu.openFor(transcript.selected && transcript.nodes.get(transcript.selected));
+      if (v === "session" || v === "read") cmenu.openFor(transcript.selected && transcript.rowOf(transcript.selected));
       else if (v === "fleet") cmenu.openFor(fleet.selected());
     },
     spawn: () => spawn.open(),
@@ -2670,6 +2712,7 @@ function drawReplies(s) {
     b.className = "rp";
     b.textContent = text;
     b.addEventListener("mousedown", keepFocus);
+    // Click sends; insert/spawn live on the chip menu (#1052), including Menu/Shift+F10.
     b.addEventListener("click", () => sendLine(text, false));
     return b;
   });
@@ -3425,6 +3468,45 @@ function selectionItems(range) {
   ].filter(Boolean);
 }
 cmenu.bar($("entries"), selectionItems);
+
+// A reply chip's menu (#1052): insert into the composer, or open New session
+// with the chip as the starting prompt. The handoff chip keeps only its click.
+cmenu.attach(
+  $("replies-pills"),
+  (t) => {
+    if (!t?.matches?.(".rp") || t.classList.contains("hand")) return null;
+    const text = t.textContent;
+    const s = app.state.shown && app.state.sessions.get(app.state.shown);
+    if (!text || !s) return null;
+    return {
+      groups: [
+        [
+          {
+            id: "insert",
+            label: "Insert into composer",
+            icon: "prompt",
+            run: () => insertIntoComposer(text, { caret: true }),
+          },
+          {
+            id: "spawn",
+            label: "Spawn with this prompt",
+            icon: "start",
+            run: () =>
+              spawn.openWith({
+                server: s.server,
+                agent: s.agent,
+                model: s.model,
+                cwd: s.cwd,
+                from: s.server ? null : s.key,
+                prompt: text.endsWith("\n") ? text : `${text}\n`,
+              }),
+          },
+        ],
+      ],
+    };
+  },
+  { selector: ".rp" },
+);
 
 // What a selection or an element in a file or a page offers (spec 07): the
 // bar's items with the locator in front of the quote, and Comment. `to` is the
