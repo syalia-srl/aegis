@@ -174,7 +174,7 @@ class _artifact:
     async def create(
         self, *, title: str, caption: str | None = ..., state: Any = ...
     ) -> Any:
-        """Create a draft HTML component for a collaborative Canvas. Writes a working skeleton and returns its path and text. Edit the file, then call artifact_send. The host provides Markdown, annotations and Send to Agent. Use window.aegis.ready(fn) to receive component state and theme, aegis.state(value) to persist controls silently, and aegis.onState(fn) to receive updates. The host sends human messages after a deliberate gesture. Use file_send for final presentations."""
+        """Create a draft HTML component for a collaborative Canvas. Writes a working skeleton and returns its path and text. Edit the file, then call artifact_send. The host provides Markdown, annotations and Send to Agent. Use window.aegis.ready(fn) to receive component state and theme, aegis.state(value) to persist controls silently, and aegis.onState(fn) to receive updates. The host sends human messages after a deliberate gesture. Use file_send for final presentations. With the skeleton stylesheet, use the host theme tokens as given and use button.secondary for secondary actions."""
     async def emit(
         self,
         *,
