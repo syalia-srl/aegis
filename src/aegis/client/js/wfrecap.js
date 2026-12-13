@@ -52,13 +52,15 @@ function sync(card) {
       s.opening = true;
       s.call("workflow.recap.open", { run }).then((r) => {
         s.opening = false;
-        // A disabled recap has no view. A later draw or visibility change
-        // can check again when the configuration has changed.
-        if (!r?.view) return;
-        if (!card.isConnected || seen.get(card) !== s || runOf(card) !== run) {
-          s.call("workflow.recap.close", { run, view: r.view }).catch(() => {});
-        } else {
-          s.view = r.view;
+        if (r?.view) {
+          if (!card.isConnected || seen.get(card) !== s || runOf(card) !== run) {
+            s.call("workflow.recap.close", { run, view: r.view }).catch(() => {});
+          } else {
+            s.view = r.view;
+          }
+        } else if (runOf(card) === run) {
+          // A disabled run waits for a new draw. A different run already had its draw.
+          return;
         }
         if (card.isConnected && seen.get(card) === s) sync(card);
       }).catch(() => {

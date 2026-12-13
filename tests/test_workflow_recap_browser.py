@@ -59,9 +59,11 @@ def settled(pg, status: str, timeout: int = 20000) -> None:
     pg.wait_for_selector(f".wfcard[data-status={status}]", timeout=timeout)
 
 
-def test_a_disabled_recap_waits_for_another_draw(server, page):  # noqa: F811
+@pytest.mark.parametrize("switch_while_pending", [False, True])
+def test_disabled_recap_opens_the_next_run(server, page, switch_while_pending):  # noqa: F811
     page.goto(server.url)
-    result = page.evaluate("""async () => {
+    result = page.evaluate(
+        """async (switchWhilePending) => {
       const {watchRecap} = await import("/static/js/wfrecap.js");
       const card = document.createElement("button");
       card.dataset.run = "first";
@@ -76,16 +78,22 @@ def test_a_disabled_recap_waits_for_another_draw(server, page):  # noqa: F811
         return new Promise(resolve => { answer = resolve; });
       };
       watchRecap(card, call);
+      const switchRun = () => {
+        card.dataset.run = "second";
+        watchRecap(card, call);
+      };
+      if (switchWhilePending) switchRun();
       answer({status: "off"});
       await new Promise(resolve => setTimeout(resolve, 0));
-      const afterReply = opened.slice();
-      card.dataset.run = "second";
-      watchRecap(card, call);
+      if (!switchWhilePending) switchRun();
+      answer({status: "off"});
+      await new Promise(resolve => setTimeout(resolve, 0));
       card.remove();
-      return {afterReply, opened};
-    }""")
-    assert result["afterReply"] == [["workflow.recap.open", "first"]]
-    assert result["opened"] == [
+      return opened;
+    }""",
+        switch_while_pending,
+    )
+    assert result == [
         ["workflow.recap.open", "first"],
         ["workflow.recap.open", "second"],
     ]
