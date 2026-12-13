@@ -155,6 +155,8 @@ running the reviewer's alias at one fixed commit. The gate checks:
 | `verdict` | `pass` |
 | `result.exit` | `0` |
 | `issuer.agent` | `reviewer` |
+| `checks` | includes `independent-session` |
+| `author` and `issuer` | identified, distinct sessions; the reviewer agent cannot be the author agent |
 | `issued_at` / `expires_at` | unexpired |
 | `subject.commit` | the head, or its parent under the artifact rule |
 
@@ -174,6 +176,7 @@ attest:
     constitution-check:
       run: "uv run pytest -q tests/test_constitution_gate.py"
       agents: [reviewer]
+      independence: true
       timeout: 1800
 ```
 

@@ -128,6 +128,7 @@ def write_artifact(
     issuer: str = "reviewer",
     claim: str = "constitution-check",
     exit_code: int = 0,
+    review_fields: dict | None = None,
 ) -> Path:
     issued, expires = attest.now_stamp(72)
     body = {
@@ -158,10 +159,12 @@ def write_artifact(
         },
         "evidence": [],
         "schema": None,
-        "checks": ["subject-resolved", "agent-allowed"],
+        "checks": ["subject-resolved", "agent-allowed", "independent-session"],
         "issued_at": issued,
         "expires_at": expires,
     }
+    if review_fields:
+        body.update(review_fields)
     path = repo / ".constitution" / "review.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     document, raw = attest.finalize(body)
@@ -210,6 +213,33 @@ def test_valid_artifact_passes(tmp_path: Path, key: Path) -> None:
     assert "artifact" in report["checks"]
     assert "subject-parent" in report["checks"]
     assert report["subject"] == parent != report["head"]
+
+
+@pytest.mark.parametrize(
+    ("review_fields", "reason"),
+    [
+        ({"checks": []}, "independent-session"),
+        ({"author": None}, "identified author"),
+        (
+            {"author": {"session": "ses_reviewer", "agent": "coder"}},
+            "issued by the author",
+        ),
+        (
+            {"author": {"session": "ses_other", "agent": "reviewer"}},
+            "issued by the author",
+        ),
+    ],
+)
+def test_independence_evidence_is_required(tmp_path, key, review_fields, reason):
+    repo = new_repo(tmp_path / "repo")
+    write_trust(repo, key)
+    base = base_at(repo, commit(repo, "base"), tmp_path / "base")
+    (repo / "code.txt").write_text("change")
+    parent = commit(repo, "change")
+    write_artifact(repo, parent, key, review_fields=review_fields)
+    head = commit(repo, "artifact")
+    with pytest.raises(gate.GateError, match=reason):
+        merge(base, repo, head)
 
 
 def test_forged_artifact_fails(tmp_path: Path, key: Path) -> None:

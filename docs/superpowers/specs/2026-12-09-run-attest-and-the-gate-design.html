@@ -536,7 +536,7 @@ aegis attest key rotate</pre>
 <li>Verify <code>.constitution/review.json</code> and its <code>.sig</code> at the PR head: signature, claim, repository, commit equals the head, pull request number, <code>verdict</code> equal to <code>pass</code>, a zero exit code, and an unexpired <code>issued_at</code>.</li>
 <li>Require <code>issuer.agent</code> to be the reviewer named in the workflow, and <code>author.agent</code> to differ from it.</li>
 </ol>
-<p>That is the whole merge gate. It runs on <code>pull_request</code>, from the workflow on the base branch, so a PR cannot replace the gate that judges it. The release gate is the same with <code>--tag</code> and <code>.constitution/release.json</code>, which must cover all eleven articles.</p>
+<p>That is the whole merge gate. It runs on <code>pull_request_target</code>, from the workflow on the base branch, so a PR cannot replace the gate that judges it. The release gate is the same with <code>--tag</code> and <code>.constitution/release.json</code>, which must cover all applicable articles.</p>
 <div class="notice"><span class="lbl">bootstrap</span> On the founding PR, main has no gate yet. The workflow runs from the candidate and marks the report <code>bootstrap: true</code>. The founding merge is authorized by the maintainer's signature on the constitution, and the reviewer's attestation is required as it will be afterwards.</div>
 
 <h3 id="constitution-bootstrap">What the reviewer attests</h3>

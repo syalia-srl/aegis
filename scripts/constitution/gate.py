@@ -198,6 +198,7 @@ def verify_artifact(
     signers: Path,
     aegis: list[str],
     expects: dict[str, str],
+    receipt: dict,
 ) -> dict:
     """Authenticate the artifact with ``aegis attest verify`` and its expects."""
     document = candidate / path
@@ -220,6 +221,16 @@ def verify_artifact(
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
         raise GateError(f"{path} does not verify: {detail}")
+    checks = receipt.get("checks")
+    if not isinstance(checks, list) or "independent-session" not in checks:
+        raise GateError(f"{path} lacks the signed independent-session check")
+    author, issuer = receipt.get("author"), receipt.get("issuer")
+    for identity in (author, issuer):
+        session = identity.get("session") if isinstance(identity, dict) else None
+        if not isinstance(session, str) or not session.strip():
+            raise GateError(f"{path} lacks an identified author or reviewer session")
+    if author["session"] == issuer["session"] or author.get("agent") == issuer["agent"]:
+        raise GateError(f"{path} was issued by the author session or agent")
     return {"status": "pass", "fields": expects}
 
 
@@ -285,6 +296,7 @@ def merge(
             "issuer.agent": issuer,
             "result.exit": "0",
         },
+        document,
     )
     checks.append("artifact")
     bound = subject_rule(candidate, head_sha, subject)
@@ -342,6 +354,7 @@ def release(
             "issuer.agent": issuer,
             "result.exit": "0",
         },
+        document,
     )
     bound = subject_rule(candidate, head_sha, subject)
     return {
