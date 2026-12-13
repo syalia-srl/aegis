@@ -10391,16 +10391,25 @@ def test_the_working_row_types_its_verb_and_counts_the_turns_tokens(server, page
     counters show the turn's new input and output tokens; they start at zero
     on the next turn. The verb types while no tool runs (#1012)."""
     page.goto(server.url)
-    spawn(page, "hello")
+    spawn(page)
+    # Observe the first turn before it starts. A completed verb stays on
+    # screen for several seconds, including across consecutive turns.
+    page.evaluate("""() => {
+      const row = document.getElementById("working");
+      const verb = document.getElementById("working-verb");
+      const prefixes = new Set();
+      window.workingPrefixes = prefixes;
+      new MutationObserver(() => {
+        const text = verb.textContent;
+        if (!row.hidden && text && text !== "Working…" && "Working…".startsWith(text)) {
+          prefixes.add(text);
+        }
+      }).observe(verb, {childList: true, subtree: true, characterData: true});
+    }""")
     page.fill("#input", '/script [["sleep", 2]]')
     page.press("#input", "Enter")
-    page.wait_for_selector("#working", state="visible")
-    seen = set()
-    for _ in range(25):
-        seen.add(page.text_content("#working-verb"))
-        time.sleep(0.04)
-    assert len(seen) > 3, seen  # it types, not one word drawn at once
-    turns_done(page, 2)  # hello's, then the script's
+    page.wait_for_function("window.workingPrefixes.size >= 4", timeout=8000)
+    turns_done(page, 1)
     page.fill("#input", "/busy 4")
     page.press("#input", "Enter")
     page.wait_for_selector("#working", state="visible")
