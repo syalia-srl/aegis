@@ -97,6 +97,31 @@ async def test_create_send_read_update_close(world, tmp_path):
     assert said.startswith("mcp error: not_live")
 
 
+@pytest.mark.parametrize("resend", [False, True])
+async def test_canvas_send_checks_theme_tokens(world, resend):
+    session = await world.spawn()
+    made = ok(await turn(session, mcp("artifact_create", title="Theme")))
+    path = Path(made["path"])
+    aid = made["id"]
+    compliant = f'<link rel="stylesheet" href="{artifacts.STYLE_HREF}"><p>Body</p>'
+    path.write_text(compliant)
+    operation = mcp("artifact_send", id=aid)
+    if resend:
+        first = ok(await turn(session, operation))
+        operation = mcp("artifact_update", id=aid, resend=True)
+
+    path.write_text(compliant + "<style>:root { --ink: red }</style>")
+    result = await turn(session, operation)
+    assert result.startswith("mcp error: theme_tokens"), result
+    if resend:
+        assert arts(session)[0]["detail"]["url"] == first["url"]
+    else:
+        assert arts(session) == []
+
+    path.write_text(compliant)
+    ok(await turn(session, operation))
+
+
 async def test_plain_html_is_imported_even_without_widget_integration(world, tmp_path):
     a = await world.spawn()
     made = ok(await turn(a, mcp("artifact_create", title="T")))
