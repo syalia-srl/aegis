@@ -688,22 +688,65 @@ def test_harness2_passes_on_this_candidate() -> None:
     assert payload(process)["status"] == "pass"
 
 
-@pytest.mark.parametrize("filename", ["oauth.py", "pi/anthropic-api-key.mjs"])
-def test_harness2_fails_on_a_provider_auth_flow(tmp_path: Path, filename: str) -> None:
+@pytest.mark.parametrize(
+    ("filename", "body", "reason"),
+    [
+        (
+            "oauth.py",
+            'url = "https://provider.example/oauth/authorize"',
+            "authorization endpoint",
+        ),
+        (
+            "pi/policy.jsx",
+            'export const url = "https://provider.example/oauth/authorize"',
+            "authorization endpoint",
+        ),
+        (
+            "pi/policy.mjs",
+            'const params = {grant_type: "authorization_code"}',
+            "authorization code grant",
+        ),
+        (
+            "pi/policy.tsx",
+            """const params = {"grant_type": 'authorization_code'}""",
+            "authorization code grant",
+        ),
+        (
+            "pi/policy.cts",
+            'params.set("grant_type", "authorization_code")',
+            "authorization code grant",
+        ),
+        (
+            "pi/policy.mts",
+            'const form = "grant_type=authorization_code"',
+            "authorization code grant",
+        ),
+    ],
+)
+def test_harness2_fails_on_a_provider_auth_flow(
+    tmp_path: Path, filename: str, body: str, reason: str
+) -> None:
     candidate = repo(tmp_path / "repo")
     source = candidate / "src" / "aegis" / filename
     source.parent.mkdir(parents=True)
-    source.write_text(
-        'AUTHORIZE = "https://provider.example/oauth/authorize"\n'
-        'CLIENT_SECRET = "not-a-real-secret"\n'
-    )
+    source.write_text(body)
 
     process = article("HARNESS-2", candidate)
 
     assert process.returncode == 1
     reported = payload(process)
     assert reported["status"] == "fail"
-    assert "provider auth flow" in reported["reason"]
+    assert filename in reported["reason"] and reason in reported["reason"]
+
+
+def test_harness2_allows_unrelated_fields_in_one_module(tmp_path: Path) -> None:
+    candidate = repo(tmp_path / "repo")
+    source = candidate / "src/aegis/read-status.tsx"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        'const labels = {grant_type: "Grant type", authorization_code: "Code"}'
+    )
+    assert article("HARNESS-2", candidate).returncode == 0
 
 
 def scope2_repo(path: Path, *, violating: bool = False) -> Path:

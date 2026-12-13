@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -123,21 +125,19 @@ async def test_anthropic_auth_in_pi(source, allowed, tmp_path, monkeypatch):
             turns.append(event["params"])
             end.set()
 
-    proc = PiProcess(
-        bin_path,
-        Launch(
-            cwd=tmp_path,
-            model=f"canary/{MODEL}",
-            effort="",
-            permission="read",
-            resume_id=None,
-            mcp=None,
-            system_prompt=None,
-            stderr_path=tmp_path / "state/stderr/pi.log",
-            on_line=observe,
-            on_exit=lambda *_: None,
-        ),
+    launch = Launch(
+        cwd=tmp_path,
+        model=f"canary/{MODEL}",
+        effort="",
+        permission="read",
+        resume_id=None,
+        mcp=None,
+        system_prompt=None,
+        stderr_path=tmp_path / "state/stderr/pi.log",
+        on_line=observe,
+        on_exit=lambda *_: None,
     )
+    proc = PiProcess(bin_path, launch)
     try:
         await proc.start()
         await proc.send("test other provider")
@@ -176,6 +176,56 @@ async def test_anthropic_auth_in_pi(source, allowed, tmp_path, monkeypatch):
             await proc.send("test restarted Anthropic model")
             await asyncio.wait_for(end.wait(), 30)
             assert turns[-1]["stop_reason"] != "error" and headers == [True, True]
+
+            # Start without --model, then reopen the real Pi session file.
+            await proc.terminate()
+            (own / "settings.json").write_text(
+                json.dumps(
+                    {
+                        "defaultProvider": "anthropic",
+                        "defaultModel": MODEL,
+                    }
+                )
+            )
+            launch = replace(launch, model="", log_id="default-anthropic")
+            proc = PiProcess(bin_path, launch)
+            await proc.start()
+            assert proc.model == f"anthropic/{MODEL}"
+            end.clear()
+            await proc.send("test default Anthropic model")
+            await asyncio.wait_for(end.wait(), 30)
+            assert turns[-1]["stop_reason"] != "error" and headers == [True] * 3
+            assert proc.session_id and Path(proc.session_id).is_file()
+            launch = replace(launch, resume_id=proc.session_id)
+            await proc.terminate()
+
+            proc = PiProcess(bin_path, launch)
+            await proc.start()
+            assert (
+                proc.session_id == launch.resume_id
+                and proc.model == f"anthropic/{MODEL}"
+            )
+            end.clear()
+            await proc.send("test resumed key")
+            await asyncio.wait_for(end.wait(), 30)
+            assert turns[-1]["stop_reason"] != "error" and headers == [True] * 4
+            await proc.terminate()
+
+            monkeypatch.delenv("ANTHROPIC_API_KEY")
+            monkeypatch.setenv("ANTHROPIC_OAUTH_TOKEN", token)
+            # With an implicit model, newer Pi can select the other configured
+            # provider when the saved provider loses its key. Explicitly request
+            # Anthropic to exercise the rejected turn against this session file.
+            proc = PiProcess(bin_path, replace(launch, model=f"anthropic/{MODEL}"))
+            await proc.start()
+            assert (
+                proc.session_id == launch.resume_id
+                and proc.model == f"anthropic/{MODEL}"
+            )
+            end.clear()
+            await proc.send("test resumed OAuth refusal")
+            await asyncio.wait_for(end.wait(), 30)
+            assert turns[-1]["stop_reason"] == "error" and headers == [True] * 4
     finally:
         await proc.terminate()
         server.should_exit = server.force_exit = True

@@ -1593,14 +1593,16 @@ def check_harness1(ctx: Context) -> Result:
 AUTH_FLOW_PATTERNS = {
     "authorization endpoint": r"oauth/authorize|/authorize\?",
     "client secret": r"client_secret|client-secret",
-    "authorization code grant": r"grant_type\s*=\s*[\"']authorization_code",
+    # Form bodies, object properties and URLSearchParams express the same grant.
+    "authorization code grant": r"""\bgrant_type\b["'`]?(?:\s*\])?\s*[:=,]\s*["'`]?authorization_code\b""",
     "PKCE": r"code_challenge|code_verifier",
 }
 
 
 def check_harness2(ctx: Context) -> Result:
     sources = _implementation_sources(
-        ctx.root, ("*.py", "*.js", "*.mjs", "*.cjs", "*.ts")
+        ctx.root,
+        ("*.py", "*.js", "*.mjs", "*.cjs", "*.jsx", "*.ts", "*.mts", "*.cts", "*.tsx"),
     )
     hits = _scan(sources, AUTH_FLOW_PATTERNS, ctx.root)
     if hits:
