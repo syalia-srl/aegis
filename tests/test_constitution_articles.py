@@ -681,6 +681,45 @@ def test_new_generated_associations_require_independent_producer_evidence() -> N
     assert "establishes 'Aegis model catalogue mapping'" in fault[1]
 
 
+def commit_source(candidate: Path, source: Path) -> None:
+    subprocess.run(["git", "add", "--", str(source)], cwd=candidate, check=True)
+    subprocess.run(
+        ["git", "commit", "-qm", "test candidate"], cwd=candidate, check=True
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "const request = {grant_type: resolveGrant()}",
+        'const request = {grant_type: "authorization_".concat(kind)}',
+        'params.set(fieldName, "authorization_code")',
+    ],
+)
+def test_harness2_blocks_an_unresolved_grant(tmp_path: Path, body: str) -> None:
+    candidate = repo(tmp_path / "repo")
+    source = candidate / "scripts/provider-task"
+    source.parent.mkdir()
+    source.write_text(body)
+    commit_source(candidate, source)
+    result = article("HARNESS-2", candidate)
+    assert result.returncode == 1
+    assert payload(result)["status"] == "unresolved"
+    assert "scripts/provider-task" in payload(result)["reason"]
+
+
+def test_harness2_requires_an_inspectable_candidate(tmp_path: Path) -> None:
+    candidate = repo(tmp_path / "repo")
+    missing = article("HARNESS-2", candidate)
+    assert missing.returncode == 1 and payload(missing)["status"] == "unresolved"
+    source = candidate / "provider-worker"
+    source.write_bytes(b"\x7fELF\x00")
+    commit_source(candidate, source)
+    opaque = article("HARNESS-2", candidate)
+    assert opaque.returncode == 1 and payload(opaque)["status"] == "unresolved"
+    assert source.name in payload(opaque)["reason"]
+
+
 def test_harness2_passes_on_this_candidate() -> None:
     process = article("HARNESS-2", ROOT)
 
@@ -692,32 +731,47 @@ def test_harness2_passes_on_this_candidate() -> None:
     ("filename", "body", "reason"),
     [
         (
-            "oauth.py",
+            "scripts/provider-login.sh",
+            'curl -d "grant_type=authorization_code" https://provider.example/oauth/authorize',
+            "authorization endpoint",
+        ),
+        (
+            "scripts/provider-login",
+            'curl -d "grant_type=authorization_code" https://provider.example/token',
+            "authorization code grant",
+        ),
+        (
+            "src/aegis/pi/split.mjs",
+            'const body = {grant_type: "authorization_" + "code"}',
+            "authorization code grant",
+        ),
+        (
+            "src/aegis/oauth.py",
             'url = "https://provider.example/oauth/authorize"',
             "authorization endpoint",
         ),
         (
-            "pi/policy.jsx",
+            "src/aegis/pi/policy.jsx",
             'export const url = "https://provider.example/oauth/authorize"',
             "authorization endpoint",
         ),
         (
-            "pi/policy.mjs",
+            "src/aegis/pi/policy.mjs",
             'const params = {grant_type: "authorization_code"}',
             "authorization code grant",
         ),
         (
-            "pi/policy.tsx",
+            "src/aegis/pi/policy.tsx",
             """const params = {"grant_type": 'authorization_code'}""",
             "authorization code grant",
         ),
         (
-            "pi/policy.cts",
+            "src/aegis/pi/policy.cts",
             'params.set("grant_type", "authorization_code")',
             "authorization code grant",
         ),
         (
-            "pi/policy.mts",
+            "src/aegis/pi/policy.mts",
             'const form = "grant_type=authorization_code"',
             "authorization code grant",
         ),
@@ -727,9 +781,11 @@ def test_harness2_fails_on_a_provider_auth_flow(
     tmp_path: Path, filename: str, body: str, reason: str
 ) -> None:
     candidate = repo(tmp_path / "repo")
-    source = candidate / "src" / "aegis" / filename
+    source = candidate / filename
     source.parent.mkdir(parents=True)
     source.write_text(body)
+    commit_source(candidate, source)
+    source.unlink()  # The committed violation still applies.
 
     process = article("HARNESS-2", candidate)
 
@@ -746,6 +802,7 @@ def test_harness2_allows_unrelated_fields_in_one_module(tmp_path: Path) -> None:
     source.write_text(
         'const labels = {grant_type: "Grant type", authorization_code: "Code"}'
     )
+    commit_source(candidate, source)
     assert article("HARNESS-2", candidate).returncode == 0
 
 

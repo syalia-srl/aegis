@@ -89,17 +89,14 @@ def head_revision(root: Path) -> str:
     return result.stdout.strip()
 
 
-def _implementation_sources(
-    root: Path, patterns: tuple[str, ...] = ("*.py",)
-) -> list[Path]:
+def _python_sources(root: Path) -> list[Path]:
     candidates = [root / "src" / "aegis", root / "aegis", root / "scripts"]
     found: list[Path] = []
     for base in candidates:
         if base.is_dir():
             found.extend(
                 path
-                for pattern in patterns
-                for path in base.rglob(pattern)
+                for path in base.rglob("*.py")
                 if "__pycache__" not in path.parts
                 and "/constitution/" not in path.as_posix()
             )
@@ -322,7 +319,7 @@ def check_scope1(ctx: Context) -> Result:
             "aegis ships a user model: " + ", ".join(forbidden_files),
             _command("SCOPE-1"),
         )
-    hits = _scan(_implementation_sources(ctx.root), USER_MODEL_PATTERNS, ctx.root)
+    hits = _scan(_python_sources(ctx.root), USER_MODEL_PATTERNS, ctx.root)
     if hits:
         return Result(
             "SCOPE-1",
@@ -1599,25 +1596,111 @@ AUTH_FLOW_PATTERNS = {
 }
 
 
+# Exclude reference material and the rule that contains its own search patterns.
+# Everything else is inspected regardless of suffix, language or executable bit.
+_AUTH_REFERENCE_DIRS = {
+    ".constitution",
+    ".playground",
+    "changelog.d",
+    "docs",
+    "legacy",
+    "tests",
+}
+_AUTH_GRANT_FIELD = re.compile(r"""\bgrant_type\b["'`]?(?:\s*\])?\s*[:=,]\s*""")
+_AUTH_LITERAL = re.compile(r"""(["'`])([A-Za-z0-9 _-]*)\1""")
+_AUTH_JOIN = re.compile(r"""(?<=[A-Za-z0-9_])["'`]\s*\+\s*["'`](?=[A-Za-z0-9_])""")
+
+
+def _auth_flow_finding(text: str) -> tuple[str, str] | None:
+    # Normalize adjacent literal fragments without executing candidate code.
+    text = _AUTH_JOIN.sub("", text)
+    for reason, pattern in AUTH_FLOW_PATTERNS.items():
+        if re.search(pattern, text):
+            return "fail", reason
+    for grant in _AUTH_GRANT_FIELD.finditer(text):
+        value = _AUTH_LITERAL.match(text, grant.end())
+        if value is None or not re.match(r"\s*(?:$|[),;}\]&])", text[value.end() :]):
+            return (
+                "unresolved",
+                "cannot establish the OAuth grant type from its expression",
+            )
+        if value[2] in {"refresh_token", "client_credentials", "password"}:
+            return "fail", "provider token grant"
+    if re.search(r"""["'`]authorization_code["'`](?!\s*:)""", text):
+        return "unresolved", "cannot establish how the OAuth grant value is used"
+    return None
+
+
 def check_harness2(ctx: Context) -> Result:
-    sources = _implementation_sources(
-        ctx.root,
-        ("*.py", "*.js", "*.mjs", "*.cjs", "*.jsx", "*.ts", "*.mts", "*.cts", "*.tsx"),
+    command = _command("HARNESS-2")
+
+    def result(status: str, reason: str) -> Result:
+        return Result("HARNESS-2", status, reason, command)
+
+    listing = subprocess.run(
+        ["git", "-C", str(ctx.root), "ls-tree", "-r", "-z", ctx.revision],
+        capture_output=True,
     )
-    hits = _scan(sources, AUTH_FLOW_PATTERNS, ctx.root)
-    if hits:
-        return Result(
-            "HARNESS-2",
-            "fail",
-            "aegis implements a provider auth flow: " + "; ".join(hits[:6]),
-            _command("HARNESS-2"),
-        )
-    return Result(
-        "HARNESS-2",
+    if listing.returncode:
+        return result("unresolved", "cannot enumerate the candidate tree")
+    entries = []
+    for record in os.fsdecode(listing.stdout).split("\0"):
+        if not record:
+            continue
+        attributes, path = record.split("\t", 1)
+        if (
+            path.split("/", 1)[0] in _AUTH_REFERENCE_DIRS
+            or path == "scripts/constitution/checks.py"
+        ):
+            continue
+        mode, kind, oid = attributes.split()
+        if kind != "blob" or mode == "120000":
+            return result(
+                "unresolved", f"{path}: implementation target requires inspection"
+            )
+        entries.append((oid, mode, path))
+    if not entries:
+        return result("unresolved", "no candidate implementation to inspect")
+    # Read the named Git objects together. A local checkout, ignore rule or
+    # export-ignore attribute cannot hide a member of the committed population.
+    batch = subprocess.run(
+        ["git", "-C", str(ctx.root), "cat-file", "--batch"],
+        input="".join(oid + "\n" for oid, _, _ in entries).encode(),
+        capture_output=True,
+    )
+    if batch.returncode:
+        return result("unresolved", "cannot read the candidate objects")
+    stream = io.BytesIO(batch.stdout)
+    count = 0
+    for oid, mode, path in entries:
+        header = stream.readline().split()
+        if len(header) != 3 or header[:2] != [oid.encode(), b"blob"]:
+            return result("unresolved", f"{path}: missing candidate blob")
+        size = int(header[2])
+        blob = stream.read(size)
+        if len(blob) != size or stream.read(1) != b"\n":
+            return result("unresolved", f"{path}: incomplete candidate blob")
+        if b"\0" in blob:
+            if mode != "100755" and (
+                blob.startswith(
+                    (b"wOF2", b"\x89PNG\r\n\x1a\n", b"ID3", b"\xff\xd8\xff")
+                )
+                or blob[4:8] == b"ftyp"
+            ):
+                continue
+            return result("unresolved", f"{path}: uninspected binary implementation")
+        count += 1
+        try:
+            text = blob.decode("utf-8")
+        except UnicodeDecodeError:
+            return result("unresolved", f"{path}: implementation is not decodable text")
+        finding = _auth_flow_finding(text)
+        if finding:
+            status, reason = finding
+            return result(status, f"{path}: {reason}")
+    return result(
         "pass",
-        "no provider authorization endpoint, client secret or code grant in aegis; "
-        "sign-in is delegated to the harness",
-        _command("HARNESS-2"),
+        f"inspected {count} committed text files for provider authorization flows",
     )
 
 
