@@ -9763,6 +9763,31 @@ def test_sliding_to_audio_sends_the_draft_and_one_take(dict_server, mic_page, tm
     assert pg.errors == []
 
 
+def test_audio_chooser_reports_the_recorder_error(dict_server, mic_page):
+    pg = mic_page
+    pg.add_init_script("""window.MediaRecorder = class extends MediaRecorder {
+      start(...args) {
+        super.start(...args);
+        this.dispatchEvent(Object.assign(new Event("error"), {
+          error: new DOMException("Test encoder stopped", "EncodingError"),
+        }));
+      }
+    }""")
+    pg.goto(dict_server.url)
+    pg.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(pg)
+    pg.fill("#input", "keep this draft")
+    press_mic(pg)
+    move_to_target(pg, "audio")
+    pg.mouse.up()
+    pg.get_by_text("Cannot record: Test encoder stopped", exact=True).wait_for(
+        timeout=5000
+    )
+    assert pg.input_value("#input") == "keep this draft"
+    assert sends_of(dict_server, lid) == []
+    assert pg.errors == []
+
+
 def test_sliding_back_to_the_mic_dictates_and_escape_cancels(dict_server, mic_page):
     pg = mic_page
     pg.goto(dict_server.url)
