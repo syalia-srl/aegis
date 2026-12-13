@@ -156,7 +156,7 @@ running the reviewer's alias at one fixed commit. The gate checks:
 | `result.exit` | `0` |
 | `issuer.agent` | `reviewer` |
 | `checks` | includes `independent-session` |
-| `author` and `issuer` | identified, distinct sessions; the reviewer agent cannot be the author agent |
+| `author` and `issuer` | identified author and reviewer with distinct session IDs and distinct agent names |
 | `issued_at` / `expires_at` | unexpired |
 | `subject.commit` | the head, or its parent under the artifact rule |
 
@@ -204,7 +204,7 @@ constitutional article; the document records that the command ran and its verdic
 the gate reads the verdict, not the prose.
 
 ```bash
-aegis attest release-check --tag v2.23.0 --verdict pass \
+aegis attest constitution-release --tag v2.23.0 --verdict pass \
   --note "Reviewed the constitutional articles for the tagged tree." \
   --out .constitution/release.json
 ```

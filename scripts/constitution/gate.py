@@ -225,11 +225,12 @@ def verify_artifact(
     if not isinstance(checks, list) or "independent-session" not in checks:
         raise GateError(f"{path} lacks the signed independent-session check")
     author, issuer = receipt.get("author"), receipt.get("issuer")
-    for identity in (author, issuer):
-        session = identity.get("session") if isinstance(identity, dict) else None
-        if not isinstance(session, str) or not session.strip():
-            raise GateError(f"{path} lacks an identified author or reviewer session")
-    if author["session"] == issuer["session"] or author.get("agent") == issuer["agent"]:
+    for role, identity in (("author", author), ("reviewer", issuer)):
+        for field in ("session", "agent"):
+            value = identity.get(field) if isinstance(identity, dict) else None
+            if not isinstance(value, str) or not value or value != value.strip():
+                raise GateError(f"{path} lacks an identified {role} {field}")
+    if author["session"] == issuer["session"] or author["agent"] == issuer["agent"]:
         raise GateError(f"{path} was issued by the author session or agent")
     return {"status": "pass", "fields": expects}
 

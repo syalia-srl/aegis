@@ -220,6 +220,11 @@ def test_valid_artifact_passes(tmp_path: Path, key: Path) -> None:
     [
         ({"checks": []}, "independent-session"),
         ({"author": None}, "identified author"),
+        ({"author": {"session": "ses_author"}}, "identified author agent"),
+        (
+            {"author": {"session": "ses_author", "agent": " "}},
+            "identified author agent",
+        ),
         (
             {"author": {"session": "ses_reviewer", "agent": "coder"}},
             "issued by the author",
@@ -463,14 +468,20 @@ def test_bootstrap_requires_the_pinned_transition(tmp_path: Path, key: Path) -> 
         merge(base, repo, head)
 
 
-def test_release_passes_at_a_tag(tmp_path: Path, key: Path) -> None:
+@pytest.mark.parametrize("identified_author", [True, False])
+def test_release_requires_an_identified_author_at_a_tag(
+    tmp_path: Path, key: Path, identified_author: bool
+) -> None:
     repo = new_repo(tmp_path / "repo")
     (repo / "code.txt").write_text("one\n")
     write_trust(repo, key)
     commit(repo, "base")
     (repo / "code.txt").write_text("two\n")
     parent = commit(repo, "release")
-    write_artifact(repo, parent, key, claim="constitution-release")
+    fields = None if identified_author else {"author": {"session": "ses_author"}}
+    write_artifact(
+        repo, parent, key, claim="constitution-release", review_fields=fields
+    )
     (repo / ".constitution" / "review.json").replace(
         repo / ".constitution" / "release.json"
     )
@@ -492,6 +503,12 @@ def test_release_passes_at_a_tag(tmp_path: Path, key: Path) -> None:
         head,
     )
 
+    if not identified_author:
+        with pytest.raises(gate.GateError, match="identified author agent"):
+            gate.release(
+                candidate=repo, repository=REPOSITORY, tag="v2.23.0", aegis=AEGIS
+            )
+        return
     report = gate.release(
         candidate=repo,
         repository=REPOSITORY,
