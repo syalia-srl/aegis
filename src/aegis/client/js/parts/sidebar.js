@@ -897,10 +897,12 @@ export class SidebarPart {
     const p = this.provider(s);
     const windows = p && p.state !== "failed" ? p.windows : [];
     const pct = this.ctxPct(s);
-    const estimate = s.harness === "cursor" ? "≈" : "";
+    const caps = s.capabilities;
+    const estimate = (caps ? caps.context_estimated : s.harness === "cursor") ? "≈" : "";
     const tokens = s.context_tokens == null ? null :
       `${estimate}${this.fmtTokens(s.context_tokens)}`;
-    const cost = s.harness === "cursor" && s.cost_usd == null ? "" : money(s.cost_usd);
+    const hideEmpty = caps ? caps.cost_hidden_when_empty : s.harness === "cursor";
+    const cost = hideEmpty && s.cost_usd == null ? "" : `${s.cost_estimated || caps?.cost_estimated ? "≈" : ""}${money(s.cost_usd)}`;
     this.load.hidden = !s.load;
     if (s.load) this.loadV.textContent = this.loadText(s.load);
 
@@ -962,7 +964,8 @@ export class SidebarPart {
     this.quotaHead.textContent = p ? this.t("sidebar.quotaWith", { provider: p.label }) : this.t("sidebar.quota");
     if (!p) {
       this.quotaAge.textContent = "";
-      const what = s.harness === "opencode" ? (s.model || "").split("/")[0] || this.t("sidebar.thisModel") : s.harness_label;
+      const byPrefix = caps ? caps.quota_by_model_prefix : s.harness === "opencode";
+      const what = byPrefix ? (s.model || "").split("/")[0] || this.t("sidebar.thisModel") : s.harness_label;
       const n = document.createElement("p");
       n.className = "cnote";
       n.textContent = this.t("sidebar.noQuota", { what });

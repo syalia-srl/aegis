@@ -1999,10 +1999,17 @@ def register_knowledge_ops(app: App) -> None:
         )
 
     async def synthesize(task: Task, spec: SpawnSpec) -> str:
-        if spec.harness != "claude-code":
+        from .harness_ports import lookup
+
+        try:
+            offered = lookup(spec.harness).generator.available
+        except ValueError:
+            offered = False
+        if not offered:
             raise OpError(
                 "synthesis_off",
-                "the knowledge-synthesis queue requires a Claude Code agent",
+                "the knowledge-synthesis queue requires an agent whose harness "
+                "can make a one-shot call",
             )
         owner = task.owner or app.user
         caller = Caller(
@@ -2040,6 +2047,7 @@ def register_knowledge_ops(app: App) -> None:
                         instructions,
                         context,
                         pages,
+                        spec.harness,
                     )
                     if s := app.sessions.sessions.get(ref):
                         s.add_btw_cost(cost)

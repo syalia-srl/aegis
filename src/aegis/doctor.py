@@ -316,9 +316,9 @@ def _agent(a: Agent, f: Found | None) -> list[Finding]:
     if a.harness not in HARNESSES:
         return [
             Finding(
-                "error",
+                "warn",
                 f"{row}.harness",
-                f"aegis runs {', '.join(HARNESSES)}, not {a.harness!r}",
+                f"aegis runs {', '.join(HARNESSES)}, not {a.harness!r}; the name stays in the config",
                 row,
             )
         ]

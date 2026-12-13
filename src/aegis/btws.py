@@ -53,27 +53,25 @@ class SideNotes:
             "model": cfg["model"],
             "header": header,
         }
-        argv = oneshot.argv(
-            self.app._bin(cfg["harness"]),
-            cfg["model"],
-            btw.BtwOut,
-            btw.SYSTEM,
-            harness=cfg["harness"],
-        )
+        from .harness_ports import generator_for
+
         try:
-            out = await oneshot.run(
-                argv,
-                self.app.roots.state_root / "oneshot",
+            value, cost, ms = await generator_for(
+                cfg["harness"], self.app._bin(cfg["harness"])
+            ).complete(
+                cfg["model"],
+                btw.BtwOut,
+                btw.SYSTEM,
+                text,
                 btw.TIMEOUT_S,
-                oneshot.message(btw.SYSTEM, text, cfg["harness"]),
+                self.app.roots.state_root / "oneshot",
             )
-        except (oneshot.OneshotError, PermissionError) as e:
+        except (oneshot.OneshotError, PermissionError, ValueError) as e:
             self._answer(s, {**base, "status": "failed", "why": str(e)})
             return
         except asyncio.CancelledError:
             self._answer(s, {**base, "status": "cancelled"})
             raise
-        value, cost, ms = oneshot.parse(out, btw.BtwOut)
         s.add_btw_cost(cost)  # paid, even with nothing to show
         paid = {"cost_usd": cost, "duration_ms": ms}
         if value is None:

@@ -49,10 +49,25 @@ def load_generator(config_root: Path, key: str) -> dict | None:
         return {"error": f"{key}: names agent {name!r}, which agents: does not define"}
     if agent.error:
         return {"error": f"{key}: agent {name!r}: {agent.error}"}
-    if agent.harness not in HARNESSES:
+    from .harness_ports import lookup
+
+    try:
+        offered = lookup(agent.harness).generator.available
+    except ValueError:
+        offered = False
+    if not offered:
+        names = []
+        from .agents import HARNESSES as ALL
+
+        for h in ALL:
+            try:
+                if lookup(h).generator.available:
+                    names.append(h)
+            except ValueError:
+                pass
         return {
             "error": f"{key}: agent {name!r} runs on {agent.harness}, which has no "
-            f"one-shot calls; use one on {', '.join(HARNESSES)}"
+            f"one-shot calls; use one on {', '.join(names or HARNESSES)}"
         }
     return {"agent": name, "harness": agent.harness, "model": agent.model}
 
@@ -100,6 +115,17 @@ def argv(
             "plan",
             "--format",
             "json",
+        ]
+    if harness == "cursor":
+        return [
+            binary,
+            "-p",
+            "--model",
+            model,
+            "--output-format",
+            "json",
+            "--mode",
+            "ask",
         ]
     if harness == "codex":
         _, model_id = split_model(model)

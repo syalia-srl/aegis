@@ -54,12 +54,26 @@ OPENCODE_MODEL = (
 CODEX_MODEL = "a Codex model is provider/model, such as openai/gpt-5.5"
 
 
+def _caps(harness: str, model: str) -> dict | None:
+    try:
+        from .harness_ports import lookup
+
+        return lookup(harness).get_capabilities(model).wire()
+    except ValueError:
+        return None
+
+
 def _model_error(harness: str, model: str) -> str | None:
-    if harness == "opencode" and "/" not in model:
-        return OPENCODE_MODEL
-    if harness == "codex" and "/" not in model:
-        return CODEX_MODEL
-    return None
+    try:
+        from .harness_ports import lookup
+
+        return lookup(harness).check_model(model)
+    except ValueError:
+        if harness == "opencode" and "/" not in model:
+            return OPENCODE_MODEL
+        if harness == "codex" and "/" not in model:
+            return CODEX_MODEL
+        return None
 
 
 class ConfigError(Exception):
@@ -114,6 +128,7 @@ class Agent:
             "effort": self.effort,
             "permission": self.permission,
             "enabled": self.enabled,
+            "capabilities": _caps(self.harness, self.model),
             "error": self.error,
             "has_priming": bool(self.priming),
             **({"description": self.description} if self.description else {}),

@@ -80,13 +80,18 @@ class Gate:
 
 def pool_for(harness: str, model: str | None) -> str | None:
     """The pool a session draws on; the client's providerFor (gauges.js)."""
-    for name, h in POOLS.items():
-        if h != harness:
-            continue
-        if harness == "opencode" and not (model or "").startswith(f"{name}/"):
-            continue
-        return name
-    return None
+    from .harness_ports import lookup
+
+    try:
+        return lookup(harness).pool(model)
+    except ValueError:
+        for name, h in POOLS.items():
+            if h != harness:
+                continue
+            if harness == "opencode" and not (model or "").startswith(f"{name}/"):
+                continue
+            return name
+        return None
 
 
 def _reading(snapshot: dict, pool: str) -> dict | None:

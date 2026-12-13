@@ -82,15 +82,22 @@ async def collect(
 
 
 async def generate(
-    binary: str, model: str, task: str, context: str, pages: list[dict]
+    binary: str,
+    model: str,
+    task: str,
+    context: str,
+    pages: list[dict],
+    harness: str = "claude-code",
 ) -> tuple[dict, float]:
     prompt = json.dumps(
         {"task": task, "context": context, "pages": pages}, ensure_ascii=False
     )
-    argv = oneshot.argv(binary, model, Guide, SYSTEM)
+    from ..harness_ports import generator_for
+
     with TemporaryDirectory(prefix="aegis-synthesis-") as cwd:
-        stdout = await oneshot.run(argv, Path(cwd), SECONDS, prompt)
-    guide, cost, _ = oneshot.parse(stdout, Guide)
+        guide, cost, _ = await generator_for(harness, binary).complete(
+            model, Guide, SYSTEM, prompt, SECONDS, Path(cwd)
+        )
     if guide is None:
         raise OpError("bad_guide", "the synthesis worker returned no usable guide")
     for claim in guide.steps + guide.contradictions:

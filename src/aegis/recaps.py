@@ -57,17 +57,19 @@ class Recaps:
     async def _make(self, s, cfg: dict, upto: int) -> dict:
         prompt = recap.window(s.fold().entries(), s.unread, s.standing)
         try:
-            out = await oneshot.run(
-                recap.argv(
-                    self.app._bin(cfg["harness"]), cfg["model"], harness=cfg["harness"]
-                ),
-                self.app.roots.state_root / "oneshot",
+            from .harness_ports import generator_for
+
+            gen = generator_for(cfg["harness"], self.app._bin(cfg["harness"]))
+            value, cost, ms = await gen.complete(
+                cfg["model"],
+                recap.RecapOut,
+                recap.SYSTEM,
+                prompt,
                 recap.TIMEOUT_S,
-                oneshot.message(recap.SYSTEM, prompt, cfg["harness"]),
+                self.app.roots.state_root / "oneshot",
             )
-        except (oneshot.OneshotError, PermissionError) as e:
+        except (oneshot.OneshotError, PermissionError, ValueError) as e:
             return {"status": "failed", "why": str(e)}
-        value, cost, ms = recap.parse(out)
         if value is None:
             s.add_recap_cost(cost)  # paid, even with nothing to show
             return {"status": "failed", "why": "the model returned nothing usable"}

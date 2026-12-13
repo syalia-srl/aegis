@@ -599,7 +599,8 @@ class App:
             self.sessions, self.monitors, roots.state_root / "tasks.jsonl", self.config
         )
         self.confirmations = Confirmations()
-        self.quota = Quota(self.publish)
+        sources = self.sessions.harnesses.quota_sources()
+        self.quota = Quota(self.publish, providers=sources) if sources else Quota(self.publish)
         self.host = HostSampler(
             self.publish,
             self.channels.subscribers,
@@ -1857,7 +1858,7 @@ class App:
                     f"{m.transport}",
                 )
             out.append(mcp_servers.expand(m, os.environ))
-        if s.harness.name == "codex":
+        if getattr(s.harness, "mcp_env_conflict", False):
             from .codex.config import env_conflict
 
             if why := env_conflict(out, os.environ):
@@ -3209,7 +3210,14 @@ class App:
                 "agents": [a.as_dict() for a in agents],
                 "default": default,
                 "harnesses": [
-                    {"name": h, "supported": h in SUPPORTED_HARNESSES}
+                    {
+                        "name": h,
+                        "supported": h in SUPPORTED_HARNESSES,
+                        "capabilities": self.sessions.harnesses.capabilities(h),
+                        "label": self.sessions.harnesses.named(h).label
+                        if h in dict(self.sessions.harnesses.items())
+                        else h,
+                    }
                     for h in HARNESSES
                     if self.offers(caller, harness=h)
                 ],
@@ -3851,7 +3859,7 @@ class App:
             s = reg.open(p.log_id)
             if not s.running or s.pid is None:
                 return []
-            keep = s.spec.harness == "claude-code"
+            keep = bool(getattr(s.harness, "keeps_background", False))
             found = await asyncio.to_thread(
                 park.strays, s.pid, s.log_id, reg.cgroup_dir(s), keep_servers=keep
             )

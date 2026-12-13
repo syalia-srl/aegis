@@ -231,17 +231,19 @@ def test_agents_list(project, fake_claude):
     ]
     reviewer = r["agents"][1]
     assert reviewer["has_priming"] is True and "priming" not in reviewer
-    assert r["harnesses"] == [
-        {"name": "claude-code", "supported": True},
-        {"name": "opencode", "supported": True},
-        {"name": "codex", "supported": True},
-        {"name": "cursor", "supported": True},
-        {"name": "pi", "supported": True},
-        {"name": "web-gemini", "supported": True},
-        {"name": "web-deepseek", "supported": True},
-        {"name": "web-qwen", "supported": True},
-        {"name": "web-chatgpt", "supported": True},
+    assert [(h["name"], h["supported"]) for h in r["harnesses"]] == [
+        ("claude-code", True),
+        ("opencode", True),
+        ("codex", True),
+        ("cursor", True),
+        ("pi", True),
+        ("web-gemini", True),
+        ("web-deepseek", True),
+        ("web-qwen", True),
+        ("web-chatgpt", True),
     ]
+    assert r["harnesses"][0]["capabilities"]["label"] == "Claude Code"
+    assert r["harnesses"][3]["capabilities"]["cost_estimated"] is True
     assert r["models"] == {
         "claude-code": ["opus", "claude-sonnet-5"],
         "opencode": ["opencode-go/fake-pro"],

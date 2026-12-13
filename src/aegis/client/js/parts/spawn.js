@@ -403,7 +403,7 @@ export class SpawnPart {
     const before = Object.fromEntries(PICKS.map((k) => [k, this[k].value]));
     this.harness.options = this.roster.harnesses.map((h) => ({
       value: h.name,
-      label: h.supported ? HARNESS_LABEL[h.name] || h.name : `${h.name} (not supported yet)`,
+      label: h.supported ? h.label || h.capabilities?.label || HARNESS_LABEL[h.name] || h.name : `${h.name} (not supported yet)`,
       disabled: !h.supported,
     }));
     this.agentPick.options = this.roster.agents.map((a) => {
@@ -449,9 +449,10 @@ export class SpawnPart {
   }
 
   fillModels(harness) {
-    const web = harness?.startsWith("web-");
+    const caps = this.roster.harnesses.find((h) => h.name === harness)?.capabilities;
+    const web = caps ? !!caps.web || caps.models?.available === false : harness?.startsWith("web-");
     this.model.hidden = web;
-    this.effort.hidden = web;
+    this.effort.hidden = caps ? !(caps.efforts || []).length : web;
     if (web) this.model.value = "web";
     else if (this.model.value === "web") this.model.value = this.current()?.model || "";
     const selector = this.current()?.models;

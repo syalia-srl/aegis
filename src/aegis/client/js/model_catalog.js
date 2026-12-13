@@ -28,6 +28,12 @@ const picker = (values) => {
 const cost = (m) => m.free === true ? "free" : m.price_in == null || m.price_out == null ? "price unknown" : `$${m.price_in} / $${m.price_out}`;
 
 export class Models {
+  dynamicHarness() {
+    const found = this.harnesses?.find?.((h) => h.name === this.harness.value);
+    if (found?.capabilities) return !!found.capabilities.dynamic_models?.available;
+    return this.harness.value === "opencode";
+  }
+
   constructor(conn, root) {
     this.conn = conn;
     this.root = root;
@@ -183,7 +189,7 @@ export class Models {
     if (this.total != null) this.count.textContent = `${this.total} matching offers · ${this.selected.size} selected`;
     this.selection.replaceChildren();
     const dynamic = this.mode.value === "dynamic";
-    this.mode.options = this.mode.options.map((o) => ({ ...o, disabled: o.value === "dynamic" && this.harness.value !== "opencode" }));
+    this.mode.options = this.mode.options.map((o) => ({ ...o, disabled: o.value === "dynamic" && !this.dynamicHarness() }));
     if (dynamic) {
       this.selection.textContent = `Providers: ${this.providerIds().join(", ") || "select providers in the filter"}`;
       this.note.textContent = "Free tool models listed by the harness, ranked at each new session. A provider can still require sign-in. Search is not saved in the rule.";
@@ -197,7 +203,7 @@ export class Models {
       }
       this.note.textContent = "These exact IDs, in this order. Selection is kept across filters and pages.";
     }
-    this.reviewBtn.disabled = dynamic ? !this.providerIds().length || this.price.value !== "free" || this.harness.value !== "opencode" : !this.selected.size || [...this.selected.values()].some((m) => m.available === false);
+    this.reviewBtn.disabled = dynamic ? !this.providerIds().length || this.price.value !== "free" || !this.dynamicHarness() : !this.selected.size || [...this.selected.values()].some((m) => m.available === false);
     if (!dynamic && [...this.selected.values()].some((m) => m.available === false)) this.note.textContent = "You can compare these offers. To create an agent, remove offers not listed locally or without agent tools.";
     if (dynamic && this.price.value !== "free") this.note.textContent = "Choose Free only before reviewing a provider rule.";
   }

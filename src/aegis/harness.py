@@ -210,30 +210,32 @@ def harness_for(
     cursor_bin: str = "cursor-agent",
     pi_bin: str = "pi",
 ) -> Harness:
+    from .harness_ports import equip
+
     if name == "claude-code":
         from .claude.harness import ClaudeCode
 
-        return ClaudeCode(claude_bin)
+        return equip(ClaudeCode(claude_bin))
     if name == "opencode":
         from .opencode.harness import OpenCode
 
-        return OpenCode(opencode_bin)
+        return equip(OpenCode(opencode_bin))
     if name == "codex":
         from .codex.harness import Codex
 
-        return Codex(codex_bin)
+        return equip(Codex(codex_bin))
     if name == "cursor":
         from .cursor.harness import Cursor
 
-        return Cursor(cursor_bin)
+        return equip(Cursor(cursor_bin))
     if name == "pi":
         from .pi.harness import Pi
 
-        return Pi(pi_bin)
+        return equip(Pi(pi_bin))
     from .web_agent.providers import PROVIDERS
 
     if provider := PROVIDERS.get(name):
         from .web_agent.harness import WebHarness
 
-        return WebHarness(provider)
+        return equip(WebHarness(provider))
     raise ValueError(f"no harness named {name!r}")

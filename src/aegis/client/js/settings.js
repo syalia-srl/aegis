@@ -1595,7 +1595,7 @@ export class Settings {
     };
     let el;
     if (f.kind === "agent") {
-      const names = this.doc.agents.filter((a) => a.harness === "claude-code").map((a) => a.name);
+      const names = this.doc.agents.filter((a) => a.capabilities ? a.capabilities.settings_agent : a.harness === "claude-code").map((a) => a.name);
       el = select(k, ["", ...names], s[k] || "", (x) => x || "off");
       el.addEventListener("input", () => set(el.value || undefined));
     } else if (f.kind === "switch") {

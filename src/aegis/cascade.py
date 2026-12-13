@@ -166,9 +166,10 @@ def same_quota(harness: str, failed: str, candidate: str) -> bool:
 
 
 def _pool(harness: str, model: str) -> str:
-    if harness == "claude-code":
-        return "claude"
-    return pool_for(harness, model) or model.split("/", 1)[0]
+    found = pool_for(harness, model)
+    if found:
+        return found
+    return model.split("/", 1)[0]
 
 
 class Cooling:

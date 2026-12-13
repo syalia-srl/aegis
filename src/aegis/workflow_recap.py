@@ -417,22 +417,21 @@ class WorkflowRecaps:
     async def _make(self, run: str, cur: str, w: dict, cfg: dict) -> None:
         prompt = _lines(summary(w, self._recent(w)))
         try:
-            out = await oneshot.run(
-                oneshot.argv(
-                    self.app._bin(cfg["harness"]),
-                    cfg["model"],
-                    WorkflowRecapOut,
-                    SYSTEM,
-                    harness=cfg["harness"],
-                ),
-                self.app.roots.state_root / "oneshot",
+            from .harness_ports import generator_for
+
+            value, cost, ms = await generator_for(
+                cfg["harness"], self.app._bin(cfg["harness"])
+            ).complete(
+                cfg["model"],
+                WorkflowRecapOut,
+                SYSTEM,
+                prompt,
                 recap.TIMEOUT_S,
-                oneshot.message(SYSTEM, prompt, cfg["harness"]),
+                self.app.roots.state_root / "oneshot",
             )
-        except (oneshot.OneshotError, PermissionError) as e:
+        except (oneshot.OneshotError, PermissionError, ValueError) as e:
             self._failed[run] = (cur, str(e))
             return
-        value, cost, ms = oneshot.parse(out, WorkflowRecapOut)
         text = plain(value.text) if value is not None else ""
         if not text:
             self._failed[run] = (cur, "the model returned nothing usable")
