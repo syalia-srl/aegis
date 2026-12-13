@@ -9,7 +9,7 @@ max = "2.1.346"
 [codex]
 package = "@openai/codex"
 min = "0.163.0"
-max = "0.177.3"
+max = "0.177.4"
 
 [opencode]
 package = "@opencode/cli"

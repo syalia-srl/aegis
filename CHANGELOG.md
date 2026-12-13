@@ -13,7 +13,7 @@ host policy and embed the client.
 
 ### Harness compatibility
 
-- The release candidate targets Claude Code 2.1.296–2.1.346, Codex 0.163.0–0.177.3,
+- The release candidate targets Claude Code 2.1.296–2.1.346, Codex 0.163.0–0.177.4,
   OpenCode 2.4.2–2.5.1, Cursor 2026.10.14-0f9edde–2026.12.10-bbb5732,
   and Pi 1.5.0–1.10.0.
 - The Claude Code sign-in card recognizes both authorization URLs from
