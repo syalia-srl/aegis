@@ -709,24 +709,12 @@ Keep the declared sources of model prices, scores and offers, and leave unsource
   A host's `can()` must now accept `session=None` and the `"spawn"` action:
   return true for what its callers may start, or they are refused.
 
-- **A revision or an artifact now needs a constitutional verdict.** Admission
-  inventories all eleven articles, verifies the maintainer's signed transition
-  under a key obtained outside the candidate, evaluates the two-parent GitHub
-  merge candidate, authenticates independent review certificates against
-  author, committer, coauthor and signed-commit identities, and blocks on an
-  unresolved applicability decision. Publication
-  binds wheel, sdist and Pages bytes to a signed verdict before the credential
-  is used. The workflows stay dormant until a maintainer enables enforcement.
-
----
-"security": patch
----
-
-Move the constitutional verifier, trust root and protected admission/promotion
-path into this repository. The authority is the protected `authority` ref; the
-trusted workflows live on `main` and hold the issuer and deploy credentials in
-separate protected environments. No external authority repository or runtime
-is required.
+- Merges to `main` require a signed reviewer receipt for the pull request and
+  its reviewed commit. Changes to `CONSTITUTION.md` also require a transition
+  signed by the maintainer, who signs the enrollment of the reviewer's key.
+- Before publishing to PyPI, the release workflow verifies a separate reviewer
+  receipt for the version tag. The publish job checks the wheel and source
+  distribution against the checksums recorded by the build.
 
 ## [2.22.0] - 2026-11-04
 

@@ -196,13 +196,13 @@ commit that also changes code is refused.
 `.constitution/release.json` and its `.sig` travel in the tagged tree. Before
 anything is published, the release workflow verifies the same fields with claim
 `constitution-release`, against the tag's commit or the parent under the same
-artifact rule. The reviewer's alias for a release is expected to cover all
-eleven articles; the document records that the command ran and its verdict, and
+artifact rule. The reviewer's alias for a release is expected to cover every
+constitutional article; the document records that the command ran and its verdict, and
 the gate reads the verdict, not the prose.
 
 ```bash
 aegis attest release-check --tag v2.23.0 --verdict pass \
-  --note "All eleven articles; the tagged tree is the one reviewed." \
+  --note "Reviewed the constitutional articles for the tagged tree." \
   --out .constitution/release.json
 ```
 
