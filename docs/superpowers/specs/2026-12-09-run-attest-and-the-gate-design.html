@@ -361,16 +361,16 @@ pre .c{color:var(--faint)} pre .k{color:var(--accent)} pre .s{color:var(--ok)}
 <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
 <tbody>
 <tr><td><code>0</code></td><td>A non-empty final message, and a valid value when a schema was given.</td></tr>
+<tr><td><code>2</code></td><td>The CLI rejected its arguments or schema, or could not write the requested metadata file.</td></tr>
 <tr><td><code>10</code></td><td>The session ended with no final message.</td></tr>
 <tr><td><code>11</code></td><td>The message is not JSON.</td></tr>
 <tr><td><code>12</code></td><td>The value does not match the schema, after retries.</td></tr>
 <tr><td><code>13</code></td><td>Timeout.</td></tr>
 <tr><td><code>14</code></td><td>The harness or the session failed.</td></tr>
-<tr><td><code>15</code></td><td>The run was refused before it started: a bad parameter, an agent outside the caller's scope, a closed quota or no connection.</td></tr>
+<tr><td><code>15</code></td><td>The CLI could not connect, or the server refused the request (for example, an invalid parameter, an agent outside the caller's scope, or a closed quota).</td></tr>
 </tbody>
 </table>
-<p>A refusal (15) never started a session; a harness failure (14) did, and the
-session it left stays in the archive. A run inside a run is allowed to depth 3,
+<p>A server refusal before startup leaves no session transcript. If the connection was lost, check the session list to see whether the run started. A run inside a run is allowed to depth 3,
 carried in <code>AEGIS_RUN_DEPTH</code>. The same agent cannot call itself
 beyond that, <code>--allow-self</code> is off by default, and a preset that
 names its <code>tools.agents</code> cannot run one outside that list. Each run

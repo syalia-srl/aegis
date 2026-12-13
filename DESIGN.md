@@ -495,9 +495,10 @@ into the prompt with one instruction, it parses the message (a lone fenced
 session up to `retries` times. Its exit code is the contract, so a failure
 returns as a result instead of raising: 10 for no message, 11 for no JSON, 12
 for a schema violation, 13 for a timeout, 14 for a failed harness or session.
-A run that never starts raises instead, and the CLI exits 15: a bad parameter,
-an agent outside the caller's scope, a closed quota or no connection, so a
-script can tell a refusal from a crash. The CLI calls it on the server's
+The CLI exits 2 if it rejects its arguments or schema, or cannot write the
+requested metadata file. It exits 15 if it cannot connect or the server refuses
+the request, for example because the agent is outside the caller's scope or
+the quota is closed. The CLI calls the operation on the server's
 websocket as the root's admin; agents call it as the tool `run`. A run inside a
 run carries its depth in `AEGIS_RUN_DEPTH`: the child's environment gets the
 next depth, the server reads it back from the session's tag for a tool call,
