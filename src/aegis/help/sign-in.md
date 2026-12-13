@@ -93,11 +93,10 @@ see that a card is open but can never answer it.
 
 ## Quota with the harness's login
 
-A harness login signs a Claude session in; it does not give aegis a second way
-to read the account. Claude Code reports the five-hour, weekly and Opus windows
-on each turn, and the gauges show those readings. They update as sessions run
-and keep their last reading while none does; before the first turn reports,
-the reading is unknown.
+Aegis asks the installed Claude Code client for plan usage every five minutes.
+When that client reports a five-hour or weekly limit, the gauge can show it
+before you send a prompt. Claude Code can also report usage during a turn.
+If the client has no usable reading for the account, its quota is unknown.
 
 `aegis doctor` has no `claude.token` finding any more: there is no aegis-owned
 Claude token file to report.
