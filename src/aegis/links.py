@@ -184,7 +184,7 @@ async def probe(url: str, token: str, own: str, user: str) -> dict:
 
 
 def too_old(welcome: dict) -> str:
-    """Why a far server's welcome cannot carry a link: it predates 3.0."""
+    """Explain that the remote server lacks the two-way link capability."""
     build = welcome.get("build")
     version = build.get("version") if isinstance(build, dict) else None
     return (
