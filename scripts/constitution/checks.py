@@ -89,14 +89,17 @@ def head_revision(root: Path) -> str:
     return result.stdout.strip()
 
 
-def _python_sources(root: Path) -> list[Path]:
+def _implementation_sources(
+    root: Path, patterns: tuple[str, ...] = ("*.py",)
+) -> list[Path]:
     candidates = [root / "src" / "aegis", root / "aegis", root / "scripts"]
     found: list[Path] = []
     for base in candidates:
         if base.is_dir():
             found.extend(
                 path
-                for path in base.rglob("*.py")
+                for pattern in patterns
+                for path in base.rglob(pattern)
                 if "__pycache__" not in path.parts
                 and "/constitution/" not in path.as_posix()
             )
@@ -319,7 +322,7 @@ def check_scope1(ctx: Context) -> Result:
             "aegis ships a user model: " + ", ".join(forbidden_files),
             _command("SCOPE-1"),
         )
-    hits = _scan(_python_sources(ctx.root), USER_MODEL_PATTERNS, ctx.root)
+    hits = _scan(_implementation_sources(ctx.root), USER_MODEL_PATTERNS, ctx.root)
     if hits:
         return Result(
             "SCOPE-1",
@@ -1596,7 +1599,10 @@ AUTH_FLOW_PATTERNS = {
 
 
 def check_harness2(ctx: Context) -> Result:
-    hits = _scan(_python_sources(ctx.root), AUTH_FLOW_PATTERNS, ctx.root)
+    sources = _implementation_sources(
+        ctx.root, ("*.py", "*.js", "*.mjs", "*.cjs", "*.ts")
+    )
+    hits = _scan(sources, AUTH_FLOW_PATTERNS, ctx.root)
     if hits:
         return Result(
             "HARNESS-2",

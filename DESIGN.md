@@ -2044,6 +2044,12 @@ the JS heap is read after a forced collection: single samples moved 40 to
 samples are worse than base's in 90% of their pairs. A regression is a warning a reader
 has to weigh.
 
+Pi sessions load an Aegis extension through Pi's native provider API. For
+the Anthropic provider, it exposes developer API keys only and checks the
+resolved key and authentication headers at request time. Pi continues to
+manage credential storage and send requests. Each RPC child confirms that
+the provider policy is active before Aegis sends it a prompt.
+
 **A harness version outside the tested range asks a person and tells everyone
 else.** Each release ships `data/tested-harnesses.toml`, a min and a max per
 harness that the canary passed at. `Session._check_version` reads the binary's

@@ -688,9 +688,10 @@ def test_harness2_passes_on_this_candidate() -> None:
     assert payload(process)["status"] == "pass"
 
 
-def test_harness2_fails_on_a_provider_auth_flow(tmp_path: Path) -> None:
+@pytest.mark.parametrize("filename", ["oauth.py", "pi/anthropic-api-key.mjs"])
+def test_harness2_fails_on_a_provider_auth_flow(tmp_path: Path, filename: str) -> None:
     candidate = repo(tmp_path / "repo")
-    source = candidate / "src" / "aegis" / "oauth.py"
+    source = candidate / "src" / "aegis" / filename
     source.parent.mkdir(parents=True)
     source.write_text(
         'AUTHORIZE = "https://provider.example/oauth/authorize"\n'
