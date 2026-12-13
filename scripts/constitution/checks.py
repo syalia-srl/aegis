@@ -172,22 +172,25 @@ def _run_tests(
     return True, summary
 
 
-def _base_constitution(ctx: Context) -> bytes | None:
-    if not ctx.base:
-        return None
+def constitution_at(root: Path, revision: str | None) -> bytes | None:
+    """Read the committed text. Only a missing tree entry means absent."""
+    if not revision:
+        raise CheckError("a commit is required to establish the constitution text")
     commit = _git(
-        ctx.root, "rev-parse", "--verify", "--end-of-options", f"{ctx.base}^{{commit}}"
+        root, "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"
     )
     if commit.returncode:
-        raise CheckError("the base commit could not be resolved")
-    tree = _git(ctx.root, "ls-tree", commit.stdout.strip(), "--", "CONSTITUTION.md")
+        raise CheckError(f"cannot resolve constitution revision {revision!r}")
+    tree = _git(root, "ls-tree", commit.stdout.strip(), "--", "CONSTITUTION.md")
     if tree.returncode:
-        raise CheckError("the base constitution tree could not be read")
+        raise CheckError("the constitution tree could not be read")
     if not tree.stdout:
         return None
-    content = git_blob(ctx.root, commit.stdout.strip(), "CONSTITUTION.md")
-    if content is None or tree.stdout.split()[1] != "blob":
-        raise CheckError("the base constitution is not a readable blob")
+    if tree.stdout.split()[0] not in {"100644", "100755"}:
+        raise CheckError("the constitution is not a regular file")
+    content = git_blob(root, commit.stdout.strip(), "CONSTITUTION.md")
+    if content is None:
+        raise CheckError("the constitution blob could not be read")
     return content
 
 
@@ -199,13 +202,11 @@ def _command(article_id: str) -> str:
 
 
 def check_auth1(ctx: Context) -> Result:
-    new = (
-        (ctx.root / "CONSTITUTION.md").read_bytes()
-        if (ctx.root / "CONSTITUTION.md").is_file()
-        else None
-    )
     try:
-        old = _base_constitution(ctx)
+        if not ctx.base:
+            raise CheckError("AUTH-1 requires the base commit")
+        old = constitution_at(ctx.root, ctx.base)
+        new = constitution_at(ctx.root, ctx.revision)
     except CheckError as exc:
         return Result("AUTH-1", "unresolved", str(exc), _command("AUTH-1"))
     if old == new:

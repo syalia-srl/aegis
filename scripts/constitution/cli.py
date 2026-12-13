@@ -12,23 +12,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 from pathlib import Path
 from typing import Any
 
 from . import articles, authority, checks, signatures
 
-CONSTITUTION = "CONSTITUTION.md"
 SIGNERS = Path(".constitution") / "trust" / "maintainer.allowed_signers"
-
-
-def git_blob(root: Path, revision: str, path: str) -> bytes | None:
-    """The file's bytes at one revision, or None when the revision has no such file."""
-    result = subprocess.run(
-        ["git", "-C", str(root), "show", f"{revision}:{path}"],
-        capture_output=True,
-    )
-    return result.stdout if result.returncode == 0 else None
 
 
 def _print(value: Any) -> None:
@@ -37,8 +26,8 @@ def _print(value: Any) -> None:
 
 def cmd_verify_transition(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
-    old = git_blob(root, args.base, CONSTITUTION)
-    new = git_blob(root, args.revision, CONSTITUTION)
+    old = checks.constitution_at(root, args.base)
+    new = checks.constitution_at(root, args.revision)
     signers = (
         Path(args.allowed_signers).resolve() if args.allowed_signers else root / SIGNERS
     )

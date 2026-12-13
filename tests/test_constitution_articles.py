@@ -79,12 +79,15 @@ def test_auth1_distinguishes_an_unknown_base_from_an_absent_file(tmp_path):
         "syalia-srl/aegis",
         "--revision",
         "HEAD",
-        "--base",
     ]
-    valid = run(*args, "HEAD")
+    omitted = run(*args)
+    assert omitted.returncode != 0
+    assert payload(omitted)["status"] == "unresolved"
+    (root / "CONSTITUTION.md").write_text("uncommitted draft")
+    valid = run(*args, "--base", "HEAD")
     assert valid.returncode == 0
     assert payload(valid)["status"] == "pass"
-    unknown = run(*args, "0" * 40)
+    unknown = run(*args, "--base", "0" * 40)
     assert unknown.returncode != 0
     assert payload(unknown)["status"] == "unresolved"
 
