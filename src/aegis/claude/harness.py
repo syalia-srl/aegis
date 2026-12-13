@@ -176,7 +176,9 @@ class ClaudeGenerator(CliGenerator):
 
 
 class ClaudeMeter(Meter):
-    def billing(self, key_source: str | None, model: str | None, account: str | None) -> str:
+    def billing(
+        self, key_source: str | None, model: str | None, account: str | None
+    ) -> str:
         if key_source not in (None, "none"):
             return "api"
         return account or "api"
@@ -189,6 +191,8 @@ class ClaudeCode(Ports):
     name = "claude-code"
     src = "claude"
     label = "Claude Code"
+    default_bin = "claude"
+    sign_in_label = "Claude"
     steers_mid_turn = True  # a user message read at the next tool boundary
     steers_notices = True
     mcp_transports = frozenset({"http", "stdio"})
@@ -220,9 +224,16 @@ class ClaudeCode(Ports):
         }
 
     def classify(self, text: str):
-        from ..cascade import classify_claude
+        from ..cascade import CLAUDE_LIMIT, PROVIDER, QUOTA, match_fall
 
-        return classify_claude(text)
+        return match_fall(
+            [
+                (CLAUDE_LIMIT, "pool", True),
+                *((pattern, "model", True) for pattern in QUOTA),
+                *((pattern, "model", False) for pattern in PROVIDER),
+            ],
+            text,
+        )
 
     def install_command(self, r, path: str | None, raw_version: str | None):
         if "/.local/share/claude/versions/" in (path or ""):

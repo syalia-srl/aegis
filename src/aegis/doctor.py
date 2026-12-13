@@ -57,17 +57,15 @@ from .session import SpawnSpec
 
 PROBE_TIMEOUT_S = 20.0
 MARK = {"ok": "ok   ", "warn": "warn ", "error": "ERROR"}
-LABELS = {
-    "claude-code": "Claude Code",
-    "opencode": "OpenCode",
-    "codex": "Codex",
-    "cursor": "Cursor Agent",
-    "pi": "pi",
-    "web-gemini": "Gemini web",
-    "web-deepseek": "DeepSeek web",
-    "web-qwen": "Qwen web",
-    "web-chatgpt": "ChatGPT web",
-}
+
+
+def _labels() -> dict[str, str]:
+    from .harnesses import labels
+
+    return labels()
+
+
+LABELS = _labels()
 
 
 @dataclass(frozen=True)
@@ -107,13 +105,15 @@ async def _version(bin: str) -> str:
 
 
 async def _catalog(name: str, bins: dict[str, str], cwd: Path) -> Catalog:
+    from .harnesses import default_bin
+
     h = harness_for(
         name,
-        bins["claude-code"],
-        bins["opencode"],
-        bins["codex"],
-        bins["cursor"],
-        bins.get("pi", "pi"),
+        bins.get("claude-code", default_bin("claude-code")),
+        bins.get("opencode", default_bin("opencode")),
+        bins.get("codex", default_bin("codex")),
+        bins.get("cursor", default_bin("cursor")),
+        bins.get("pi", default_bin("pi")),
     )
     spec = SpawnSpec(
         agent="doctor", model="", effort="", permission="read", cwd=cwd, harness=name

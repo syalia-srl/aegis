@@ -17,6 +17,7 @@ class Pi(Ports):
     name = "pi"
     src = "pi"
     label = LABEL
+    default_bin = "pi"
     steers_mid_turn = True  # a mid-turn message goes as pi's own `steer`
     # Notices still ride on aegis tool results until a run with a real model
     # shows how pi's steer reads one.

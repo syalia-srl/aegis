@@ -35,7 +35,9 @@ class OpenCodeGenerator(CliGenerator):
 
 
 class OpenCodeMeter(Meter):
-    def billing(self, key_source: str | None, model: str | None, account: str | None) -> str:
+    def billing(
+        self, key_source: str | None, model: str | None, account: str | None
+    ) -> str:
         if not (model or "").startswith("opencode-go/"):
             return "api"
         return account or "api"
@@ -48,6 +50,8 @@ class OpenCode(Ports):
     name = "opencode"
     src = "opencode"
     label = LABEL
+    default_bin = "opencode"
+    sign_in_label = "OpenCode"
     # A notice written at a tool call is read inside the running turn: measured
     # on 2.1.2 with a real model, 2026-11-30 (#1205). A person's message still
     # waits for the turn to end, which is the route #880 left untested.
@@ -87,9 +91,16 @@ class OpenCode(Ports):
         }
 
     def classify(self, text: str):
-        from ..cascade import classify_opencode
+        from ..cascade import CLAUDE_LIMIT, PROVIDER, QUOTA, match_fall
 
-        return classify_opencode(text)
+        return match_fall(
+            [
+                *((pattern, "model", True) for pattern in QUOTA),
+                (CLAUDE_LIMIT, "model", True),
+                *((pattern, "model", False) for pattern in PROVIDER),
+            ],
+            text,
+        )
 
     def credential_probe(self, model: str) -> list[str] | None:
         return [

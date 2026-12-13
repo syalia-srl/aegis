@@ -211,31 +211,13 @@ def harness_for(
     pi_bin: str = "pi",
 ) -> Harness:
     from .harness_ports import equip
+    from .harnesses import build
 
-    if name == "claude-code":
-        from .claude.harness import ClaudeCode
-
-        return equip(ClaudeCode(claude_bin))
-    if name == "opencode":
-        from .opencode.harness import OpenCode
-
-        return equip(OpenCode(opencode_bin))
-    if name == "codex":
-        from .codex.harness import Codex
-
-        return equip(Codex(codex_bin))
-    if name == "cursor":
-        from .cursor.harness import Cursor
-
-        return equip(Cursor(cursor_bin))
-    if name == "pi":
-        from .pi.harness import Pi
-
-        return equip(Pi(pi_bin))
-    from .web_agent.providers import PROVIDERS
-
-    if provider := PROVIDERS.get(name):
-        from .web_agent.harness import WebHarness
-
-        return equip(WebHarness(provider))
-    raise ValueError(f"no harness named {name!r}")
+    bins = {
+        "claude-code": claude_bin,
+        "opencode": opencode_bin,
+        "codex": codex_bin,
+        "cursor": cursor_bin,
+        "pi": pi_bin,
+    }
+    return equip(build(name, bins.get(name)))

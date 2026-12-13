@@ -82,11 +82,9 @@ def register_config_ops(app: App) -> None:
 
     def bins() -> dict[str, str]:
         return {
-            "claude-code": app.claude_bin,
-            "opencode": app.opencode_bin,
-            "codex": app.codex_bin,
-            "cursor": app.cursor_bin,
-            "pi": getattr(app, "pi_bin", "pi"),
+            name: harness.bin
+            for name, harness in app.sessions.harnesses.items()
+            if harness.bin
         }
 
     async def checked():
@@ -390,9 +388,7 @@ def register_config_ops(app: App) -> None:
             "refreshed": rk.refreshed,
             "catalog_refreshed": rk.catalog_refreshed,
             "observed_at": app.model_catalog.observed_at,
-            "local_error": app.model_catalog.error
-            if offers_dynamic(p.harness)
-            else "",
+            "local_error": app.model_catalog.error if offers_dynamic(p.harness) else "",
         }
 
     @r.op("models.list", agent=True, read=True, access="read")

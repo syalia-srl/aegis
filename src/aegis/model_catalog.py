@@ -39,10 +39,9 @@ class ModelCatalog:
             found = await detect(
                 self.app.roots.config_root,
                 {
-                    "claude-code": self.app.claude_bin,
-                    "opencode": self.app.opencode_bin,
-                    "codex": self.app.codex_bin,
-                    "cursor": self.app.cursor_bin,
+                    name: harness.bin
+                    for name, harness in self.app.sessions.harnesses.items()
+                    if harness.bin
                 },
                 tuple(
                     name

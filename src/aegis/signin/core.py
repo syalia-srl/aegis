@@ -48,6 +48,16 @@ OPEN = ("starting", "open_url", "paste", "device_code", "choose", "checking")
 LABEL = {"claude-code": "Claude", "opencode": "OpenCode"}
 
 
+def _sign_label(harness: str) -> str:
+    try:
+        from ..harness_ports import lookup
+
+        found = lookup(harness)
+        return getattr(found, "sign_in_label", "") or LABEL.get(harness, harness)
+    except ValueError:
+        return LABEL.get(harness, harness)
+
+
 @dataclass
 class Card:
     card_id: str
@@ -97,7 +107,7 @@ async def restart_waiting(
             await s.restart()
             await s.deliver(
                 f"> from aegis:login · renewed · {stamp}",
-                f"The {LABEL.get(harness, harness)} sign-in was renewed. Continue where you stopped.",
+                f"The {_sign_label(harness)} sign-in was renewed. Continue where you stopped.",
             )
             restarted.append(s.handle)
         except Exception as e:  # one session must not keep the others down
@@ -145,7 +155,7 @@ class SignIns:
             return
         card = self._new_card(harness, s)
         self._toast(
-            f"{LABEL.get(harness, harness)} sign-in failed: {s.handle} needs a new sign-in",
+            f"{_sign_label(harness)} sign-in failed: {s.handle} needs a new sign-in",
             s,
         )
         self._spawn(self._run(card))
@@ -377,7 +387,7 @@ class SignIns:
             "kind": "sign_in",
             "card_id": card.card_id,
             "harness": card.harness,
-            "label": LABEL.get(card.harness, card.harness),
+            "label": _sign_label(card.harness),
             "step": card.step,
             "handles": [
                 self._sessions[k].handle for k in card.waiting if k in self._sessions
@@ -394,6 +404,12 @@ class SignIns:
             "expires",
         )
         rec |= {k: v for k, v in card.fields.items() if k in keep}
+        try:
+            from ..harness_ports import lookup
+
+            rec["capabilities"] = lookup(card.harness).get_capabilities().wire()
+        except ValueError:
+            pass
         holder.record_card(rec)
 
     def _spawn(self, coro) -> None:

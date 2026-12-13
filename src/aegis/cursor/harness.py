@@ -39,6 +39,7 @@ class Cursor(Ports):
     name = "cursor"
     src = "cursor"
     label = LABEL
+    default_bin = "cursor-agent"
     steers_mid_turn = False  # the process queues mid-turn input itself
     steers_notices = False
     mcp_transports = frozenset({"http", "stdio"})

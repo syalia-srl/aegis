@@ -11,6 +11,7 @@ class WebHarness(Ports):
     src = "web"
     tool_prefix = ""
     bin = ""  # built into aegis; no provider CLI to install or version-probe
+    default_bin = ""
     steers_mid_turn = False
     steers_notices = False
     mcp_transports = frozenset()

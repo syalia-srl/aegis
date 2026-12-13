@@ -378,13 +378,16 @@ def serve(
 
 
 def _bins(claude: str, opencode: str, codex: str, cursor: str) -> dict[str, str]:
-    return {
+    from .harnesses import build, default_bin
+
+    chosen = {
         "claude-code": claude,
         "opencode": opencode,
         "codex": codex,
         "cursor": cursor,
-        "pi": "pi",
+        "pi": default_bin("pi"),
     }
+    return {name: build(name, binary).bin for name, binary in chosen.items()}
 
 
 def _report(findings) -> int:

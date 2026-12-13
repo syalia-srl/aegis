@@ -77,7 +77,6 @@ from .artifact_ops import register_artifact_ops
 from .config_suggest import register_config_suggest
 from .secret_ops import register_secret_ops
 from .signin.core import SignIns
-from .signin.recipes import load_recipes
 from .agents import (
     EFFORTS,
     HARNESSES,
@@ -603,7 +602,9 @@ class App:
         )
         self.confirmations = Confirmations()
         sources = self.sessions.harnesses.quota_sources()
-        self.quota = Quota(self.publish, providers=sources) if sources else Quota(self.publish)
+        self.quota = (
+            Quota(self.publish, providers=sources) if sources else Quota(self.publish)
+        )
         self.host = HostSampler(
             self.publish,
             self.channels.subscribers,
@@ -833,16 +834,12 @@ class App:
         )
 
     def _sign_in_recipes(self) -> dict:
-        """The login recipes (signin/recipes.py), each run with the server's
-        own binary of its harness."""
-        recipes = load_recipes()
-        bins = {
-            "claude-code": ("claude", self.claude_bin),
-            "opencode": ("opencode", self.opencode_bin),
-        }
-        for harness, (name, binary) in bins.items():
-            if (r := recipes.get(harness)) is not None and r.cmd[0] == name:
-                r.cmd = [binary, *r.cmd[1:]]
+        """The login recipes, each taken from the harness that signs in."""
+        recipes = {}
+        for name, harness in self.sessions.harnesses.items():
+            recipe = harness.sign_in_recipe()
+            if recipe is not None:
+                recipes[name] = recipe
         return recipes
 
     async def _check_opencode(self, found: dict) -> str | None:
@@ -870,7 +867,7 @@ class App:
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
                 )  # fmt: skip
             except OSError as e:
-                return f"could not run {self.opencode_bin}: {e.strerror}"
+                return f"could not run {argv[0]}: {e.strerror}"
             try:
                 out, _ = await asyncio.wait_for(proc.communicate(), 90)
             except asyncio.TimeoutError:
@@ -1983,12 +1980,13 @@ class App:
         return True
 
     def _bin(self, harness: str) -> str:
-        return {
-            "opencode": self.opencode_bin,
-            "codex": self.codex_bin,
-            "cursor": self.cursor_bin,
-            "pi": self.pi_bin,
-        }.get(harness, self.claude_bin)
+        try:
+            found = self.sessions.harnesses.named(harness).bin
+        except ValueError:
+            found = ""
+        if found:
+            return found
+        return self.sessions.harnesses.named("claude-code").bin
 
     async def boot(self) -> None:
         # Before any session starts its own: the OpenCode servers a server or

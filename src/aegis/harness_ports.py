@@ -154,7 +154,10 @@ class NoPrice:
             key = model.split("[", 1)[0].strip().lower()
             if key in self._extra:
                 return self._extra[key]
-            if any(key.startswith(prefix) for prefix in self._prefixes) and "auto" in self._extra:
+            if (
+                any(key.startswith(prefix) for prefix in self._prefixes)
+                and "auto" in self._extra
+            ):
                 return self._extra["auto"]
         return None
 
@@ -221,7 +224,9 @@ class QuotaSource:
 
 
 class Meter:
-    def billing(self, key_source: str | None, model: str | None, account: str | None) -> str:
+    def billing(
+        self, key_source: str | None, model: str | None, account: str | None
+    ) -> str:
         return account or "api"
 
     def fee_window(self) -> str | None:
@@ -238,6 +243,8 @@ class Ports:
     sign_in = False
     sign_in_paste = False
     sign_in_note = ""
+    sign_in_label = ""
+    default_bin = ""
     dynamic_models = False
     cascade_offered = False
     settings_agent = False
@@ -272,6 +279,19 @@ class Ports:
 
     def credential_probe(self, model: str) -> list[str] | None:
         return None
+
+    def sign_in_recipe(self):
+        """This harness's login recipe, run with the binary it was given."""
+        if not self.sign_in:
+            return None
+        from .signin.recipes import load_recipes
+
+        recipe = load_recipes().get(getattr(self, "name", ""))
+        if recipe is None or not recipe.cmd:
+            return recipe
+        if recipe.cmd[0] == getattr(self, "default_bin", recipe.cmd[0]):
+            recipe.cmd = [getattr(self, "bin", recipe.cmd[0]), *recipe.cmd[1:]]
+        return recipe
 
     def get_capabilities(self, model: str | None = None) -> Capabilities:
         price = (
@@ -339,6 +359,8 @@ def equip(harness: Any) -> Any:
         "sign_in",
         "sign_in_paste",
         "sign_in_note",
+        "sign_in_label",
+        "default_bin",
         "dynamic_models",
         "cascade_offered",
         "settings_agent",
@@ -356,6 +378,7 @@ def equip(harness: Any) -> Any:
         "classify",
         "install_command",
         "credential_probe",
+        "sign_in_recipe",
         "get_capabilities",
     ):
         if not hasattr(harness, name):
@@ -438,15 +461,12 @@ def assemble(
     pi_bin: str = "pi",
     config_root: Path | None = None,
 ) -> HarnessMap:
-    from .agents import WEB_PROVIDERS
     from .harness import harness_for
+    from .harnesses import names as harness_names
 
-    names = ("claude-code", "opencode", "codex", "cursor", "pi", *WEB_PROVIDERS)
     built = {
-        name: harness_for(
-            name, claude_bin, opencode_bin, codex_bin, cursor_bin, pi_bin
-        )
-        for name in names
+        name: harness_for(name, claude_bin, opencode_bin, codex_bin, cursor_bin, pi_bin)
+        for name in harness_names()
     }
     if config_root is not None:
         built = bind_local(built, Path(config_root))
@@ -480,9 +500,15 @@ def bind_local(built: dict[str, Any], config_root: Path) -> dict[str, Any]:
     quota_file = local / "cursor_quota.py"
     if cursor is not None and quota_file.is_file():
         provider = _load_cursor_quota(quota_file)
-        if provider is not None and getattr(
-            cursor.quota.providers[0] if cursor.quota.providers else None, "fetch", None
-        ) is None:
+        if (
+            provider is not None
+            and getattr(
+                cursor.quota.providers[0] if cursor.quota.providers else None,
+                "fetch",
+                None,
+            )
+            is None
+        ):
             cursor.quota.replace((provider,))
             cursor.local_replaces_quota = "cursor-quota"
     bind = local / "harness_bind.py"

@@ -36,11 +36,16 @@ class CodexGenerator(CliGenerator):
     @property
     def available(self) -> bool:
         sample = self.argv(self.binary, "openai/model", type("S", (), {}), "")
-        return "--sandbox" in sample and sample[sample.index("--sandbox") + 1] == "read-only"
+        return (
+            "--sandbox" in sample
+            and sample[sample.index("--sandbox") + 1] == "read-only"
+        )
 
 
 class CodexMeter(Meter):
-    def billing(self, key_source: str | None, model: str | None, account: str | None) -> str:
+    def billing(
+        self, key_source: str | None, model: str | None, account: str | None
+    ) -> str:
         return "codex"
 
 
@@ -48,6 +53,7 @@ class Codex(Ports):
     name = "codex"
     src = "codex"
     label = LABEL
+    default_bin = "codex"
     steers_mid_turn = True  # turn/steer
     steers_notices = False  # not yet run with a real model
     mcp_transports = frozenset({"http", "stdio"})

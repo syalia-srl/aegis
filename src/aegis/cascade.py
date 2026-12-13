@@ -101,19 +101,19 @@ _STAY = [
 ]
 # A usage cap or a rate limit: continuing on another provider would switch
 # quota (SCOPE-2), so only a provable same-pool model may take the turn.
-_QUOTA = [
+QUOTA = [
     re.compile(p, re.I)
     for p in (
         r"FreeUsageLimit",
         r"\b429\b|rate.?limit|too many requests",
     )
 ]
-_CLAUDE_LIMIT = re.compile(
+CLAUDE_LIMIT = re.compile(
     r"usage limit|weekly limit|hit your limit|\d-hour limit", re.I
 )
 # The model or its provider is unavailable, but its quota is not exhausted:
 # another model or provider may recover the same turn.
-_PROVIDER = [
+PROVIDER = [
     re.compile(p, re.I)
     for p in (
         r"\b5\d\d\b|overloaded|unavailable|timed? ?out|deadline exceeded",
@@ -121,23 +121,11 @@ _PROVIDER = [
         r"ModelNotFound|\bmodel\b.*\bnot.?found",
     )
 ]
-_FALL: dict[str, list[tuple[re.Pattern[str], Scope, bool]]] = {
-    "opencode": [
-        *((p, "model", True) for p in _QUOTA),
-        (_CLAUDE_LIMIT, "model", True),
-        *((p, "model", False) for p in _PROVIDER),
-    ],
-    "claude-code": [
-        (_CLAUDE_LIMIT, "pool", True),
-        *((p, "model", True) for p in _QUOTA),
-        *((p, "model", False) for p in _PROVIDER),
-    ],
-}
 _RETRY = re.compile(r"retry(?:[ -]after)?:? (?:in )?(\d+(?:\.\d+)?) ?s", re.I)
 _EPOCH = re.compile(r"\|(\d{9,})\s*$")
 
 
-def _classify(patterns, text: str) -> Fall | None:
+def match_fall(patterns, text: str) -> Fall | None:
     if any(p.search(text) for p in _STAY):
         return None
     for pattern, scope, quota in patterns:
@@ -154,11 +142,15 @@ def _classify(patterns, text: str) -> Fall | None:
 
 
 def classify_claude(text: str) -> Fall | None:
-    return _classify(_FALL["claude-code"], text)
+    from .claude.harness import ClaudeCode
+
+    return ClaudeCode("claude").classify(text)
 
 
 def classify_opencode(text: str) -> Fall | None:
-    return _classify(_FALL["opencode"], text)
+    from .opencode.harness import OpenCode
+
+    return OpenCode("opencode").classify(text)
 
 
 def classify(harness: str, text: str) -> Fall | None:
@@ -168,7 +160,7 @@ def classify(harness: str, text: str) -> Fall | None:
     try:
         return lookup(harness).classify(text)
     except ValueError:
-        return _classify(_FALL.get(harness, ()), text)
+        return None
 
 
 def same_quota(harness: str, failed: str, candidate: str) -> bool:
