@@ -476,3 +476,33 @@ def test_the_pin_is_the_nearest_request_above_the_reading_area(server, browser, 
     state = place(page, 1, "bottom", 8)
     assert pin(page)["text"] == b, (state, brief(pin(page)))
     assert page.errors == []
+
+
+def test_folded_voice_blocks_preserve_the_latest_request_pin(server, page):  # noqa: F811
+    from .test_stream_browser import transcript_for_patches
+
+    transcript_for_patches(page, server)
+    got = page.evaluate("""() => {
+      const t = window.streamTranscript;
+      // Mount the isolated transcript under the real folding stylesheet.
+      document.getElementById("entries")?.removeAttribute("id");
+      t.list.id = "entries";
+      const voice = Array.from({length: 8}, (_, i) => ({
+        id: "voice-" + i, md: "Phrase " + i, kind: "user", rev: 1,
+        detail: {realtime: "capture", capture_state: "open"},
+      }));
+      const later = {id: "typed", md: "New typed request", kind: "user", rev: 1};
+      const tail = Array.from({length: 80}, (_, i) => ({
+        id: "prose-" + i, md: "A paragraph", kind: "prose", rev: 1,
+      }));
+      t.snapshot({rev: 1, entries: [...voice, later, ...tail]});
+      t.scroller.scrollTop = t.scroller.scrollHeight;
+      t.updatePin();
+      return {
+        hidden: t.nodes.get("voice-4").getBoundingClientRect().height === 0,
+        above: t.nodes.get("typed").getBoundingClientRect().bottom
+          <= t.scroller.getBoundingClientRect().top,
+        pinned: t.pinMsg.textContent.trim(),
+      };
+    }""")
+    assert got == {"hidden": True, "above": True, "pinned": "New typed request"}
