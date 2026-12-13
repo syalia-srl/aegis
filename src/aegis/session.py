@@ -516,7 +516,7 @@ class Session:
 
         equip(self.harness)
         self.cost_estimated = False
-        if self.harness.src == "web":
+        if getattr(self.harness, "web", False) or self.harness.src == "web":
             self.spec = dataclasses.replace(spec, notices=False)
         self._publish = publish
         self._metas = metas

@@ -535,6 +535,7 @@ class App:
         opencode_bin: str = "opencode",
         codex_bin: str = "codex",
         cursor_bin: str = "cursor-agent",
+        pi_bin: str = "pi",
         dictation_dir: Path | None = None,
         user: str | None = None,
         policy: HostPolicy | None = None,
@@ -549,6 +550,7 @@ class App:
         self.opencode_bin = opencode_bin
         self.codex_bin = codex_bin
         self.cursor_bin = cursor_bin
+        self.pi_bin = pi_bin
         self.dictation = dictation.Store(dictation_dir or dictation.default_dir())
         self.speech = speech.SpeechStore(speech.default_dir())
         self.channels = Channels(self._resolve)
@@ -568,6 +570,7 @@ class App:
             opencode_bin=opencode_bin,
             codex_bin=codex_bin,
             cursor_bin=cursor_bin,
+            pi_bin=pi_bin,
         )
         self.terminal_cgroups = None
         self.terminals = Terminals(
@@ -846,26 +849,19 @@ class App:
         """OpenCode stores a key without trying it: one short standalone turn
         (never the shared service, #897) on the first OpenCode agent's model
         says whether the provider takes it. With no such agent, nothing to try."""
-        model = next(
-            (
-                a.model
-                for a in self.config.current().agents
-                if a.harness == "opencode" and a.model
-            ),
-            None,
-        )
-        if model is None:
+        argv = None
+        for a in self.config.current().agents:
+            if not a.model:
+                continue
+            try:
+                probe = self.sessions._built(a.harness).credential_probe(a.model)
+            except ValueError:
+                probe = None
+            if probe:
+                argv = probe
+                break
+        if argv is None:
             return None
-        argv = [
-            self.opencode_bin,
-            "run",
-            "--standalone",
-            "-m",
-            model,
-            "--format",
-            "json",
-            "Reply with ok",
-        ]
         with tempfile.TemporaryDirectory(prefix="aegis-opencode-probe-") as scratch:
             try:
                 proc = await launch.child(
@@ -1410,7 +1406,11 @@ class App:
         another provider's quota. An availability failure still falls across
         the cascade, because no quota is being switched."""
         spec = s.spec
-        fall = classify(spec.harness, text)
+        fall = (
+            s.harness.classify(text)
+            if hasattr(s.harness, "classify")
+            else classify(spec.harness, text)
+        )
         if fall is None:
             return None
         until = self.cool(spec.harness, spec.model, fall)
@@ -1987,7 +1987,7 @@ class App:
             "opencode": self.opencode_bin,
             "codex": self.codex_bin,
             "cursor": self.cursor_bin,
-            "pi": "pi",
+            "pi": self.pi_bin,
         }.get(harness, self.claude_bin)
 
     async def boot(self) -> None:
@@ -2084,9 +2084,7 @@ class App:
         # harness_for runs inside the coroutine, so its exception is gathered
         # too, not raised past return_exceptions (#455).
         async def one(n: str) -> harness_versions.Verdict:
-            h = harness_for(
-                n, self.claude_bin, self.opencode_bin, self.codex_bin, self.cursor_bin
-            )
+            h = self.sessions._built(n)
             return await harness_versions.check(h, hv["accepted"])
 
         verdicts = await asyncio.gather(
@@ -2784,17 +2782,7 @@ class App:
         if caller.is_agent or caller.link is not None:
             return None
         cfg = self.config.current().harness_versions
-        h = (
-            s.harness
-            if s is not None
-            else harness_for(
-                harness,
-                self.claude_bin,
-                self.opencode_bin,
-                self.codex_bin,
-                self.cursor_bin,
-            )
-        )
+        h = s.harness if s is not None else self.sessions._built(harness)
         v = await harness_versions.check(h, cfg["accepted"])
         if v.path is None or not v.outside or cfg["person"] != "ask":
             return None  # a missing binary fails the launch as harness_not_found

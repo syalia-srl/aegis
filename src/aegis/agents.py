@@ -69,10 +69,6 @@ def _model_error(harness: str, model: str) -> str | None:
 
         return lookup(harness).check_model(model)
     except ValueError:
-        if harness == "opencode" and "/" not in model:
-            return OPENCODE_MODEL
-        if harness == "codex" and "/" not in model:
-            return CODEX_MODEL
         return None
 
 

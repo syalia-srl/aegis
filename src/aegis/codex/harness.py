@@ -6,12 +6,45 @@ from pathlib import Path
 
 from ..claude.control import Catalog
 from ..harness import Launch
+from ..harness_ports import CliGenerator, Meter, Ports, PriceTable, QuotaSource
+from ..quota.codex import PROVIDER as CODEX_QUOTA
+from ..usage.prices import codex_prices_for
+from .config import split_model
 from .process import CodexProcess, probe
 from .config import SERVER
 from .stream import LABEL
 
 
-class Codex:
+class CodexGenerator(CliGenerator):
+    asks_schema_in_message = True
+
+    def argv(self, binary: str, model: str, schema: type, system: str) -> list[str]:
+        _, model_id = split_model(model)
+        return [
+            binary or self.binary,
+            "exec",
+            "--ephemeral",
+            "--model",
+            model_id,
+            "--json",
+            "--sandbox",
+            "read-only",
+            "--skip-git-repo-check",
+            "-",
+        ]
+
+    @property
+    def available(self) -> bool:
+        sample = self.argv(self.binary, "openai/model", type("S", (), {}), "")
+        return "--sandbox" in sample and sample[sample.index("--sandbox") + 1] == "read-only"
+
+
+class CodexMeter(Meter):
+    def billing(self, key_source: str | None, model: str | None, account: str | None) -> str:
+        return "codex"
+
+
+class Codex(Ports):
     name = "codex"
     src = "codex"
     label = LABEL
@@ -21,9 +54,31 @@ class Codex:
     contains = frozenset()
     # The name Codex shows the model for aegis's server (config.SERVER).
     tool_prefix = f"mcp__{SERVER}__"
+    native_locks = True
+    mcp_env_conflict = True
 
     def __init__(self, bin: str) -> None:
         self.bin = bin
+        self.generator = CodexGenerator(bin)
+        self.pricer = PriceTable(codex_prices_for)
+        self.quota = QuotaSource((CODEX_QUOTA,))
+        self.meter = CodexMeter()
+
+    def check_model(self, model: str) -> str | None:
+        if "/" not in model:
+            return "a Codex model is provider/model, such as openai/gpt-5.5"
+        return None
+
+    def pool(self, model: str | None) -> str | None:
+        return "codex"
+
+    def launch_extras(self, native) -> dict:
+        env = {}
+        if native is not None:
+            from .. import file_lock_native
+
+            env[file_lock_native.SOCKET_ENV] = str(native.path)
+        return {"env": env, "pin_hook": None, "pin_plugin": None}
 
     def process(self, launch: Launch) -> CodexProcess:
         return CodexProcess(self.bin, launch)

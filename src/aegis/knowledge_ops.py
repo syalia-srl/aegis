@@ -51,6 +51,25 @@ from pathlib import Path, PurePosixPath
 from . import launch, oneshot
 from .skill_mcp import SkillToolError, stop_group
 from .knowledge import checks, history, importer, synthesis
+
+
+def _synthesis_offered(app) -> bool:
+    """True when the synthesis queue names an agent whose harness can generate."""
+    queue = app.queues.queues.get(synthesis.QUEUE)
+    if not queue or "error" in queue:
+        return False
+    agent = next(
+        (a for a in app.config.current().agents if a.name == queue.get("agent")),
+        None,
+    )
+    if agent is None:
+        return False
+    from .harness_ports import lookup
+
+    try:
+        return bool(lookup(agent.harness).get_capabilities(agent.model).synthesis.available)
+    except ValueError:
+        return False
 from .knowledge.items import (
     Item,
     check_name,
@@ -1920,7 +1939,7 @@ def register_knowledge_ops(app: App) -> None:
             **search_fields,
             **(
                 {"synthesis": True}
-                if ref and synthesis.QUEUE in app.queues.queues
+                if ref and _synthesis_offered(app)
                 else {}
             ),
             "items": all_rows,
@@ -1972,7 +1991,7 @@ def register_knowledge_ops(app: App) -> None:
         if queue is None or "error" in queue:
             raise OpError(
                 "synthesis_off",
-                "configure the knowledge-synthesis queue with a Claude Code agent",
+                "configure the knowledge-synthesis queue with an agent whose harness can make a one-shot call",
             )
         task = p.task.strip()
         if not task:

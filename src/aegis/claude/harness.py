@@ -14,6 +14,9 @@ from typing import TYPE_CHECKING
 import os
 
 from ..harness import Launch, session_env
+from ..harness_ports import CliGenerator, Meter, Ports, PriceTable, QuotaSource
+from ..quota.claude import PROVIDER as CLAUDE_QUOTA
+from ..usage.prices import prices_for
 from ..mcp_servers import by_ref
 from . import control
 from .control import Catalog
@@ -134,7 +137,55 @@ class ClaudeSession:
         await self._proc.terminate()
 
 
-class ClaudeCode:
+class ClaudeGenerator(CliGenerator):
+    def argv(self, binary: str, model: str, schema: type, system: str) -> list[str]:
+        import json
+
+        return [
+            binary or self.binary,
+            "-p",
+            "--model",
+            model,
+            "--output-format",
+            "json",
+            "--json-schema",
+            json.dumps(schema.model_json_schema()),
+            "--system-prompt",
+            system,
+            "--tools",
+            "",
+            "--setting-sources",
+            "",
+            "--mcp-config",
+            json.dumps({"mcpServers": {}}),
+            "--strict-mcp-config",
+        ]
+
+    def message(self, system: str, prompt: str, schema: type | None = None) -> str:
+        return prompt
+
+    @property
+    def available(self) -> bool:
+        class _Schema:
+            @staticmethod
+            def model_json_schema():
+                return {}
+
+        sample = self.argv(self.binary, "model", _Schema, "")
+        return "--tools" in sample and sample[sample.index("--tools") + 1] == ""
+
+
+class ClaudeMeter(Meter):
+    def billing(self, key_source: str | None, model: str | None, account: str | None) -> str:
+        if key_source not in (None, "none"):
+            return "api"
+        return account or "api"
+
+    def fee_window(self) -> str | None:
+        return "weekly_all"
+
+
+class ClaudeCode(Ports):
     name = "claude-code"
     src = "claude"
     label = "Claude Code"
@@ -143,9 +194,43 @@ class ClaudeCode:
     mcp_transports = frozenset({"http", "stdio"})
     contains = frozenset({"harness_tools", "isolated"})
     tool_prefix = "mcp__aegis__"
+    native_locks = True
+    keeps_background = True
+    cleans_resume = True
+    sign_in = True
+    sign_in_note = "official"
+    cascade_offered = True
+    settings_agent = True
 
     def __init__(self, bin: str) -> None:
         self.bin = bin
+        self.generator = ClaudeGenerator(bin)
+        self.pricer = PriceTable(prices_for)
+        self.quota = QuotaSource((CLAUDE_QUOTA,))
+        self.meter = ClaudeMeter()
+
+    def pool(self, model: str | None) -> str | None:
+        return "claude"
+
+    def launch_extras(self, native) -> dict:
+        return {
+            "env": {},
+            "pin_hook": None if native is None else native.claude_hook,
+            "pin_plugin": None,
+        }
+
+    def classify(self, text: str):
+        from ..cascade import classify_claude
+
+        return classify_claude(text)
+
+    def install_command(self, r, path: str | None, raw_version: str | None):
+        if "/.local/share/claude/versions/" in (path or ""):
+            return f"claude install {r.max_s}", (
+                "The native build updates itself unless DISABLE_AUTOUPDATER=1 is set,"
+                " so a pinned version does not stay pinned.",
+            )
+        return None
 
     def process(self, launch: Launch) -> ClaudeSession:
         return ClaudeSession(self.bin, launch)

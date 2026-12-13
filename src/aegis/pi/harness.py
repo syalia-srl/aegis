@@ -6,12 +6,14 @@ from pathlib import Path
 
 from ..claude.control import Catalog
 from ..harness import Launch
+from ..harness_ports import Ports, UnavailableGenerator
+from .config import EFFORTS as PI_EFFORTS
 from .config import SERVER
 from .process import PiProcess, probe
 from .stream import LABEL
 
 
-class Pi:
+class Pi(Ports):
     name = "pi"
     src = "pi"
     label = LABEL
@@ -23,9 +25,11 @@ class Pi:
     contains = frozenset()
     # pi names MCP tools as Claude Code does (measured: mcp__aegis__meta).
     tool_prefix = f"mcp__{SERVER}__"
+    efforts = PI_EFFORTS
 
     def __init__(self, bin: str) -> None:
         self.bin = bin
+        self.generator = UnavailableGenerator(f"{self.label} has no one-shot calls")
 
     def process(self, launch: Launch) -> PiProcess:
         return PiProcess(self.bin, launch)

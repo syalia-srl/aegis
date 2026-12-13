@@ -964,6 +964,7 @@ export class SidebarPart {
     this.quotaHead.textContent = p ? this.t("sidebar.quotaWith", { provider: p.label }) : this.t("sidebar.quota");
     if (!p) {
       this.quotaAge.textContent = "";
+      const caps = s.capabilities;
       const byPrefix = caps ? caps.quota_by_model_prefix : s.harness === "opencode";
       const what = byPrefix ? (s.model || "").split("/")[0] || this.t("sidebar.thisModel") : s.harness_label;
       const n = document.createElement("p");

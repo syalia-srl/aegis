@@ -85,12 +85,6 @@ def pool_for(harness: str, model: str | None) -> str | None:
     try:
         return lookup(harness).pool(model)
     except ValueError:
-        for name, h in POOLS.items():
-            if h != harness:
-                continue
-            if harness == "opencode" and not (model or "").startswith(f"{name}/"):
-                continue
-            return name
         return None
 
 

@@ -6,12 +6,36 @@ from pathlib import Path
 
 from ..claude.control import Catalog
 from ..harness import Launch
+from ..harness_ports import CliGenerator, Ports, PriceTable, QuotaSource
+from ..quota.cursor import PROVIDER as CURSOR_QUOTA
+from ..usage.prices import cursor_prices_for
 from .config import SERVER
 from .process import CursorProcess, probe
 from .stream import LABEL
 
 
-class Cursor:
+class CursorGenerator(CliGenerator):
+    asks_schema_in_message = True
+
+    def argv(self, binary: str, model: str, schema: type, system: str) -> list[str]:
+        return [
+            binary or self.binary,
+            "-p",
+            "--model",
+            model,
+            "--output-format",
+            "json",
+            "--mode",
+            "ask",
+        ]
+
+    @property
+    def available(self) -> bool:
+        sample = self.argv(self.binary, "model", type("S", (), {}), "")
+        return "--mode" in sample and sample[sample.index("--mode") + 1] == "ask"
+
+
+class Cursor(Ports):
     name = "cursor"
     src = "cursor"
     label = LABEL
@@ -22,9 +46,22 @@ class Cursor:
     # Cursor shows MCP tools under their bare name (measured: ``meta``), so
     # the fold strips aegis's prefix from what it prefixes.
     tool_prefix = f"mcp__{SERVER}__"
+    context_estimated = True
 
     def __init__(self, bin: str) -> None:
         self.bin = bin
+        self.generator = CursorGenerator(bin)
+        self.pricer = PriceTable(cursor_prices_for, estimated=True)
+        self.quota = QuotaSource((CURSOR_QUOTA,))
+
+    def pool(self, model: str | None) -> str | None:
+        return "cursor"
+
+    def install_command(self, r, path: str | None, raw_version: str | None):
+        return "curl https://cursor.com/install -fsS | bash", (
+            "Cursor's own installer, which always installs its latest build;"
+            " `npm install -g cursor-agent` is a different, unrelated package.",
+        )
 
     def process(self, launch: Launch) -> CursorProcess:
         return CursorProcess(self.bin, launch)

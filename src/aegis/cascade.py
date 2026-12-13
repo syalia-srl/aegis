@@ -137,11 +137,10 @@ _RETRY = re.compile(r"retry(?:[ -]after)?:? (?:in )?(\d+(?:\.\d+)?) ?s", re.I)
 _EPOCH = re.compile(r"\|(\d{9,})\s*$")
 
 
-def classify(harness: str, text: str) -> Fall | None:
-    """The fall a failed turn's error text asks for, or None to stay."""
+def _classify(patterns, text: str) -> Fall | None:
     if any(p.search(text) for p in _STAY):
         return None
-    for pattern, scope, quota in _FALL.get(harness, ()):
+    for pattern, scope, quota in patterns:
         if pattern.search(text):
             retry = _RETRY.search(text)
             epoch = _EPOCH.search(text)
@@ -152,6 +151,24 @@ def classify(harness: str, text: str) -> Fall | None:
                 quota,
             )
     return None
+
+
+def classify_claude(text: str) -> Fall | None:
+    return _classify(_FALL["claude-code"], text)
+
+
+def classify_opencode(text: str) -> Fall | None:
+    return _classify(_FALL["opencode"], text)
+
+
+def classify(harness: str, text: str) -> Fall | None:
+    """The fall a failed turn's error text asks for, or None to stay."""
+    from .harness_ports import lookup
+
+    try:
+        return lookup(harness).classify(text)
+    except ValueError:
+        return _classify(_FALL.get(harness, ()), text)
 
 
 def same_quota(harness: str, failed: str, candidate: str) -> bool:

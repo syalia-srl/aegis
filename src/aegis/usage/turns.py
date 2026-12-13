@@ -642,12 +642,6 @@ class UsageDeriver:
         try:
             return lookup(self.harness).pricer.rates(m.model or self.model)
         except ValueError:
-            if self.harness == "claude-code":
-                return prices_for(m.model or self.model)
-            if self.harness == "codex":
-                return codex_prices_for(m.model or self.model)
-            if self.harness == "cursor":
-                return cursor_prices_for(m.model or self.model)
             return None
 
     def _price(self, m: _Msg) -> Decimal | None:
@@ -784,14 +778,6 @@ class UsageDeriver:
                 self._key_source, self.model, self.info.account(self.harness)
             )
         except ValueError:
-            if self.harness == "codex":
-                return "codex"
-            if self.harness == "claude-code" and self._key_source not in (None, "none"):
-                return "api"
-            if self.harness == "opencode" and not (self.model or "").startswith(
-                "opencode-go/"
-            ):
-                return "api"
             return self.info.account(self.harness) or "api"
 
     def _shares(self, t: _Turn, msgs: list[_Msg], prices: dict) -> dict[str, Fraction]:

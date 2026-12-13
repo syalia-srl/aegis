@@ -477,8 +477,10 @@ hint names only aegis's.
 
 ## Synthesize a task
 
-Enable synthesis in a test workspace by adding a queue whose agent uses Claude
-Code and a model you have authorized for the selected Knowledge sources.
+Enable synthesis in a test workspace by adding a queue whose agent runs on a
+harness that can make a one-shot call, and a model you have authorized for the
+selected Knowledge sources. The button appears when that queue exists and the
+agent's harness declares synthesis available.
 
 ```yaml
 queues:

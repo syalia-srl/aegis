@@ -195,7 +195,14 @@ def run(
         drop("inbox", state_root / "inbox" / log_id)
         drop("stderr", state_root / "stderr" / f"{log_id}.log")
         rid = m.get("resume_id") or m.get("claude_session_id")
-        if (m.get("harness") or "claude-code") == "claude-code" and rid:
+        stored = m.get("harness") or "claude-code"
+        try:
+            from .harness_ports import lookup
+
+            owns_resume = bool(getattr(lookup(stored), "cleans_resume", False))
+        except ValueError:
+            owns_resume = stored == "claude-code"
+        if owns_resume and rid:
             if rid not in kept_resume and projects.is_dir():
                 for p in projects.glob(f"*/{rid}.jsonl"):
                     drop("claude", p)

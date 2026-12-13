@@ -536,7 +536,7 @@ function fillSignIn(card, e, t = card._t || en) {
       steps.append(c);
     }
     body.append(steps);
-    if (step === "paste" && (d.capabilities ? d.capabilities.sign_in_paste || d.harness !== "claude-code" : d.harness !== "claude-code")) {
+    if (step === "paste" && (d.capabilities ? !!d.capabilities.sign_in_paste : d.harness !== "claude-code")) {
       steps.append(el("li", null, d.prompt || t("entries.signin.approvePrompt")));
       const form = el("form", "sform");
       const input = el("input");

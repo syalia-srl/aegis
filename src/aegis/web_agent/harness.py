@@ -2,11 +2,12 @@
 
 from ..claude.control import Catalog, Model
 from ..harness import Launch
+from ..harness_ports import Ports, UnavailableGenerator
 from .process import WebProcess
 from .providers import Provider
 
 
-class WebHarness:
+class WebHarness(Ports):
     src = "web"
     tool_prefix = ""
     bin = ""  # built into aegis; no provider CLI to install or version-probe
@@ -14,10 +15,15 @@ class WebHarness:
     steers_notices = False
     mcp_transports = frozenset()
     contains = frozenset({"harness_tools"})
+    efforts = ()
+    models_available = False
+    models_why = "the model is chosen on the page"
+    web = True
 
     def __init__(self, provider: Provider) -> None:
         self.provider = provider
         self.name, self.label = provider.name, provider.label
+        self.generator = UnavailableGenerator(f"{self.label} has no one-shot calls")
 
     def process(self, launch: Launch) -> WebProcess:
         return WebProcess(launch, self.provider)

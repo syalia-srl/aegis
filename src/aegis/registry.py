@@ -94,13 +94,9 @@ def _public(meta: dict) -> dict:
     the harness's label as the wire does, for the side panel's model line."""
     out = {k: v for k, v in meta.items() if k not in ("priming", "standing", "tags")}
     try:
-        harness = harness_for(
-            meta.get("harness") or "claude-code",
-            "claude",
-            "opencode",
-            "codex",
-            "cursor-agent",
-        )
+        from .harness_ports import lookup
+
+        harness = lookup(meta.get("harness") or "claude-code")
     except ValueError:
         out["harness_label"] = meta.get("harness") or ""
         return out

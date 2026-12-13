@@ -83,71 +83,26 @@ def argv(
     """One call's argv. The prompt is not here: ``run`` writes ``message(...)``
     on stdin, since an argv is readable by every user on the host and a prompt
     holds a person's transcript."""
-    if harness == "claude-code":
-        return [
-            binary,
-            "-p",
-            "--model",
-            model,
-            "--output-format",
-            "json",
-            "--json-schema",
-            json.dumps(schema.model_json_schema()),
-            "--system-prompt",
-            system,
-            "--tools",
-            "",
-            "--setting-sources",
-            "",
-            "--mcp-config",
-            json.dumps({"mcpServers": {}}),
-            "--strict-mcp-config",
-        ]
-    if harness == "opencode":
-        # With no message argument, run reads it from stdin.
-        return [
-            binary,
-            "run",
-            "--standalone",
-            "--model",
-            model,
-            "--agent",
-            "plan",
-            "--format",
-            "json",
-        ]
-    if harness == "cursor":
-        return [
-            binary,
-            "-p",
-            "--model",
-            model,
-            "--output-format",
-            "json",
-            "--mode",
-            "ask",
-        ]
-    if harness == "codex":
-        _, model_id = split_model(model)
-        return [
-            binary,
-            "exec",
-            "--ephemeral",
-            "--model",
-            model_id,
-            "--json",
-            "--sandbox",
-            "read-only",
-            "--skip-git-repo-check",
-            "-",  # the prompt is read from stdin
-        ]
-    raise ValueError(f"unsupported one-shot harness: {harness}")
+    from .harness_ports import lookup
+
+    try:
+        generator = lookup(harness).generator
+    except ValueError as e:
+        raise ValueError(f"unsupported one-shot harness: {harness}") from e
+    if not generator.available:
+        raise ValueError(f"unsupported one-shot harness: {harness}")
+    return generator.argv(binary, model, schema, system)
 
 
 def message(system: str, prompt: str, harness: str = "claude-code") -> str:
     """What ``run`` writes on stdin: Claude Code takes the system prompt as a
     flag, the others read it at the head of the message."""
-    return prompt if harness == "claude-code" else f"{system}\n\n{prompt}"
+    from .harness_ports import lookup
+
+    try:
+        return lookup(harness).generator.message(system, prompt)
+    except ValueError:
+        return f"{system}\n\n{prompt}"
 
 
 def _json_values(stdout: str) -> list[dict]:

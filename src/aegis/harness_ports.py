@@ -1,8 +1,8 @@
 """Ports a harness offers the rest of Aegis.
 
-The caller receives a harness and asks that object. A missing capability is
-an object that refuses with a readable reason. ``get_capabilities`` is a
-local description: it does not start a CLI or touch the network.
+Each harness declares its own ports, inherits the defaults here, or leaves
+the absent port in place. ``get_capabilities`` is a local description: it
+does not start a CLI or touch the network.
 """
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Any
 
 from .agents import EFFORTS
-from .usage.prices import Prices, codex_prices_for, cursor_prices_for, prices_for
 
 PERMISSIONS = ("read", "write", "auto", "full")
 
@@ -64,9 +63,13 @@ class Capabilities:
 
 class UnavailableGenerator:
     available = False
+    tools_disabled = False
 
     def __init__(self, why: str) -> None:
         self.why = why
+
+    def bound(self, binary: str) -> UnavailableGenerator:
+        return self
 
     def argv(self, binary: str, model: str, schema: type, system: str) -> list[str]:
         raise ValueError(self.why)
@@ -78,43 +81,38 @@ class UnavailableGenerator:
         raise ValueError(self.why)
 
 
+def schema_request(schema: type) -> str:
+    return (
+        "Reply with one JSON object and nothing else: no markdown fence, no prose. "
+        "The object must match this schema:\n"
+        + json.dumps(schema.model_json_schema(), ensure_ascii=False)
+    )
+
+
 class CliGenerator:
-    """One tool-less generation. ``kind`` selects the harness command."""
+    """One tool-less generation. The harness supplies ``argv`` and ``message``."""
 
-    available = True
     why = ""
+    tools_disabled = True
+    asks_schema_in_message = False
 
-    def __init__(self, kind: str, binary: str) -> None:
-        self.kind = kind
+    def __init__(self, binary: str) -> None:
         self.binary = binary
 
-    def argv(self, binary: str, model: str, schema: type, system: str) -> list[str]:
-        from . import oneshot
+    @property
+    def available(self) -> bool:
+        return self.tools_disabled
 
-        if self.kind == "cursor":
-            return [
-                binary or self.binary,
-                "-p",
-                "--model",
-                model,
-                "--output-format",
-                "json",
-                "--mode",
-                "ask",
-            ]
-        return oneshot.argv(
-            binary or self.binary, model, schema, system, harness=self.kind
-        )
+    def bound(self, binary: str):
+        return type(self)(binary)
+
+    def argv(self, binary: str, model: str, schema: type, system: str) -> list[str]:
+        raise ValueError(f"{type(self).__name__} has no one-shot command")
 
     def message(self, system: str, prompt: str, schema: type | None = None) -> str:
-        from . import oneshot
-
-        if self.kind == "cursor":
-            text = f"{system}\n\n{prompt}"
-        else:
-            text = oneshot.message(system, prompt, self.kind)
-        if self.kind in {"opencode", "codex", "cursor"} and schema is not None:
-            text = f"{text}\n\n{oneshot_schema_request(schema)}"
+        text = f"{system}\n\n{prompt}"
+        if self.asks_schema_in_message and schema is not None:
+            text = f"{text}\n\n{schema_request(schema)}"
         return text
 
     async def complete(
@@ -137,41 +135,27 @@ class CliGenerator:
         return oneshot.parse(out, schema)
 
 
-def oneshot_schema_request(schema: type) -> str:
-    return (
-        "Reply with one JSON object and nothing else: no markdown fence, no prose. "
-        "The object must match this schema:\n"
-        + json.dumps(schema.model_json_schema(), ensure_ascii=False)
-    )
-
-
-class Pricer:
+class NoPrice:
     estimated = False
+    prices_offered = False
 
-    def __init__(self, kind: str) -> None:
-        self.kind = kind
-        self.estimated = kind == "cursor"
-        self._extra: dict[str, Prices] = {}
+    def __init__(self) -> None:
+        self._extra: dict = {}
         self._prefixes: tuple[str, ...] = ()
 
-    def overlay(self, extra: Mapping[str, Prices], prefixes: tuple[str, ...] = ()) -> None:
+    def overlay(self, extra: Mapping, prefixes: tuple[str, ...] = ()) -> None:
         self._extra = dict(extra)
         self._prefixes = prefixes
         self.estimated = True
+        self.prices_offered = True
 
-    def rates(self, model: str | None) -> Prices | None:
+    def rates(self, model: str | None):
         if model:
             key = model.split("[", 1)[0].strip().lower()
             if key in self._extra:
                 return self._extra[key]
             if any(key.startswith(prefix) for prefix in self._prefixes) and "auto" in self._extra:
                 return self._extra["auto"]
-        if self.kind == "claude-code":
-            return prices_for(model)
-        if self.kind == "codex":
-            return codex_prices_for(model)
-        if self.kind == "cursor":
-            return cursor_prices_for(model)
         return None
 
     def estimate(self, model: str | None, usage: Any) -> Decimal | None:
@@ -187,9 +171,25 @@ class Pricer:
         )
 
 
+class PriceTable(NoPrice):
+    prices_offered = True
+
+    def __init__(self, lookup, estimated: bool = False) -> None:
+        super().__init__()
+        self._lookup = lookup
+        self.estimated = estimated
+
+    def rates(self, model: str | None):
+        found = super().rates(model)
+        if found is not None:
+            return found
+        return self._lookup(model)
+
+
 class QuotaSource:
-    def __init__(self, providers: tuple = ()) -> None:
+    def __init__(self, providers: tuple = (), by_model_prefix: bool = False) -> None:
         self.providers = providers
+        self.by_model_prefix = by_model_prefix
 
     def available_for(self, model: str | None) -> bool:
         if not self.providers:
@@ -198,11 +198,8 @@ class QuotaSource:
         if getattr(provider, "fetch", None) is None and not getattr(
             provider, "reports", False
         ):
-            # A provider with no permitted fetch still shows as unknown when
-            # the harness is installed. The offer stays available so the
-            # gauges keep their place; the reading itself stays unknown.
             return bool(provider.available())
-        if provider.harness == "opencode":
+        if self.by_model_prefix:
             if model is None:
                 return True
             return any((model or "").startswith(f"{p.name}/") for p in self.providers)
@@ -224,150 +221,146 @@ class QuotaSource:
 
 
 class Meter:
-    def __init__(self, kind: str) -> None:
-        self.kind = kind
-
     def billing(self, key_source: str | None, model: str | None, account: str | None) -> str:
-        if self.kind == "codex":
-            return "codex"
-        if self.kind == "claude-code" and key_source not in (None, "none"):
-            return "api"
-        if self.kind == "opencode" and not (model or "").startswith("opencode-go/"):
-            return "api"
         return account or "api"
 
     def fee_window(self) -> str | None:
-        if self.kind == "claude-code":
-            return "weekly_all"
-        if self.kind == "opencode":
-            return "weekly"
         return None
 
 
-def _providers_for(name: str) -> tuple:
-    from .quota import PROVIDERS
+class Ports:
+    """Defaults a harness inherits until it declares a port of its own."""
 
-    return tuple(p for p in PROVIDERS if p.harness == name)
+    efforts: tuple[str, ...] = EFFORTS
+    permissions: tuple[str, ...] = PERMISSIONS
+    models_available = True
+    models_why = ""
+    sign_in = False
+    sign_in_paste = False
+    sign_in_note = ""
+    dynamic_models = False
+    cascade_offered = False
+    settings_agent = False
+    web = False
+    quota_by_model_prefix = False
+    context_estimated = False
+    native_locks = False
+    keeps_background = False
+    mcp_env_conflict = False
+    cleans_resume = False
 
-
-def equip(harness: Any) -> Any:
-    """Attach ports to a constructed harness. Safe to call more than once."""
-    if getattr(harness, "_equipped", False):
-        return harness
-    name = harness.name
-    web = getattr(harness, "src", "") == "web"
-    binary = getattr(harness, "bin", "") or ""
-    if name in {"claude-code", "opencode", "codex", "cursor"}:
-        harness.generator = CliGenerator(name, binary)
-    else:
-        harness.generator = UnavailableGenerator(
-            f"{harness.label} has no one-shot calls"
-        )
-    harness.pricer = Pricer(name if not web else "web")
-    harness.quota = QuotaSource(_providers_for(name))
-    harness.meter = Meter(name if not web else "web")
-    harness.native_locks = name in {"claude-code", "codex", "opencode"}
-    harness.keeps_background = name == "claude-code"
-    harness._equipped = True
-
-    def check_model(model: str) -> str | None:
-        if name == "opencode" and "/" not in model:
-            return "an OpenCode model is provider/model, such as opencode-go/deepseek-v4-pro"
-        if name == "codex" and "/" not in model:
-            return "a Codex model is provider/model, such as openai/gpt-5.5"
+    def check_model(self, model: str) -> str | None:
         return None
 
-    def pool(model: str | None) -> str | None:
-        from .quota_gate import POOLS
-
-        for pool_name, owner in POOLS.items():
-            if owner != name:
-                continue
-            if name == "opencode" and not (model or "").startswith(f"{pool_name}/"):
-                continue
-            return pool_name
+    def pool(self, model: str | None) -> str | None:
         return None
 
-    def launch_extras(native: Any) -> dict:
-        if native is None:
-            return {"env": {}, "pin_hook": None, "pin_plugin": None}
-        env = {}
-        if name == "codex":
-            from . import file_lock_native
+    def launch_extras(self, native: Any) -> dict:
+        return {"env": {}, "pin_hook": None, "pin_plugin": None}
 
-            env[file_lock_native.SOCKET_ENV] = str(native.path)
-        return {
-            "env": env,
-            "pin_hook": native.claude_hook if name == "claude-code" else None,
-            "pin_plugin": native.opencode_plugin() if name == "opencode" else None,
-        }
-
-    def parser():
+    def parser(self):
         from .transcript.entries import PARSERS
 
-        factory = PARSERS.get(harness.src)
+        factory = PARSERS.get(self.src)
         return None if factory is None else factory()
 
-    def classify(text: str):
-        from .cascade import classify as classify_fall
+    def classify(self, text: str):
+        return None
 
-        return classify_fall(name, text)
+    def install_command(self, r: Any, path: str | None, raw_version: str | None):
+        return None
 
-    def get_capabilities(model: str | None = None) -> Capabilities:
-        efforts: tuple[str, ...]
-        if web:
-            efforts = ()
-        elif name == "pi":
-            from .pi.config import EFFORTS as PI_EFFORTS
+    def credential_probe(self, model: str) -> list[str] | None:
+        return None
 
-            efforts = PI_EFFORTS
-        else:
-            efforts = EFFORTS
-        price = harness.pricer.rates(model) is not None if model else harness.pricer.kind in {
-            "claude-code",
-            "codex",
-            "cursor",
-        }
-        one = Offer(harness.generator.available, harness.generator.why)
-        quota_on = harness.quota.available_for(model)
+    def get_capabilities(self, model: str | None = None) -> Capabilities:
+        price = (
+            self.pricer.rates(model) is not None
+            if model
+            else bool(getattr(self.pricer, "prices_offered", False))
+        )
+        one = Offer(self.generator.available, self.generator.why)
+        quota_on = self.quota.available_for(model)
         return Capabilities(
-            label=harness.label,
-            efforts=efforts,
-            permissions=PERMISSIONS,
-            models=Offer(not web, "the model is chosen on the page" if web else ""),
+            label=self.label,
+            efforts=tuple(self.efforts),
+            permissions=tuple(self.permissions),
+            models=Offer(self.models_available, self.models_why),
             one_shot=one,
             synthesis=one,
-            quota=Offer(quota_on, harness.quota.why(model)),
-            quota_windows=harness.quota.windows,
+            quota=Offer(quota_on, self.quota.why(model)),
+            quota_windows=self.quota.windows,
             price=Offer(bool(price)),
-            cost_estimated=harness.pricer.estimated,
-            cost_hidden_when_empty=harness.pricer.estimated,
-            context_estimated=name == "cursor",
+            cost_estimated=self.pricer.estimated,
+            cost_hidden_when_empty=self.pricer.estimated,
+            context_estimated=self.context_estimated,
             context_window=Offer(True),
             cache=Offer(True),
-            steer=Offer(bool(harness.steers_mid_turn)),
-            harness_tools=Offer("harness_tools" in harness.contains),
-            isolated=Offer("isolated" in harness.contains),
-            sign_in=Offer(name in {"claude-code", "opencode"}),
-            sign_in_paste=name == "opencode",
-            sign_in_note="official" if name == "claude-code" else "",
-            dynamic_models=Offer(name == "opencode"),
+            steer=Offer(bool(self.steers_mid_turn)),
+            harness_tools=Offer("harness_tools" in self.contains),
+            isolated=Offer("isolated" in self.contains),
+            sign_in=Offer(self.sign_in),
+            sign_in_paste=self.sign_in_paste,
+            sign_in_note=self.sign_in_note,
+            dynamic_models=Offer(self.dynamic_models),
             park=Offer(True),
-            cascade=Offer(name in {"claude-code", "opencode"}),
-            mcp_transports=tuple(sorted(harness.mcp_transports)),
-            settings_agent=name == "claude-code",
-            web=web,
-            quota_by_model_prefix=name == "opencode",
+            cascade=Offer(self.cascade_offered),
+            mcp_transports=tuple(sorted(self.mcp_transports)),
+            settings_agent=self.settings_agent,
+            web=self.web,
+            quota_by_model_prefix=self.quota_by_model_prefix,
             extra={},
         )
 
-    harness.check_model = check_model
-    harness.pool = pool
-    harness.launch_extras = launch_extras
-    harness.parser = parser
-    harness.classify = classify
-    harness.get_capabilities = get_capabilities
-    harness.mcp_env_conflict = name == "codex"
+
+def equip(harness: Any) -> Any:
+    """Fill any port the harness left undeclared. Safe to call more than once."""
+    if getattr(harness, "_equipped", False):
+        return harness
+    if not hasattr(harness, "generator"):
+        harness.generator = UnavailableGenerator(
+            f"{getattr(harness, 'label', 'this harness')} has no one-shot calls"
+        )
+    if not hasattr(harness, "pricer"):
+        harness.pricer = NoPrice()
+    if not hasattr(harness, "quota"):
+        harness.quota = QuotaSource()
+    if not hasattr(harness, "meter"):
+        harness.meter = Meter()
+    for name in (
+        "native_locks",
+        "keeps_background",
+        "mcp_env_conflict",
+        "cleans_resume",
+        "efforts",
+        "permissions",
+        "models_available",
+        "models_why",
+        "sign_in",
+        "sign_in_paste",
+        "sign_in_note",
+        "dynamic_models",
+        "cascade_offered",
+        "settings_agent",
+        "web",
+        "quota_by_model_prefix",
+        "context_estimated",
+    ):
+        if not hasattr(harness, name):
+            setattr(harness, name, getattr(Ports, name))
+    for name in (
+        "check_model",
+        "pool",
+        "launch_extras",
+        "parser",
+        "classify",
+        "install_command",
+        "credential_probe",
+        "get_capabilities",
+    ):
+        if not hasattr(harness, name):
+            setattr(harness, name, getattr(Ports, name).__get__(harness, type(harness)))
+    harness._equipped = True
     return harness
 
 
@@ -427,9 +420,7 @@ def generator_for(name: str, binary: str) -> Any:
         gen = lookup(name).generator
     except ValueError:
         return UnavailableGenerator(f"no harness named {name!r}")
-    if isinstance(gen, CliGenerator):
-        return CliGenerator(gen.kind, binary)
-    return gen
+    return gen.bound(binary) if hasattr(gen, "bound") else gen
 
 
 def offers_dynamic(name: str) -> bool:
@@ -466,6 +457,8 @@ def assemble(
 
 def bind_local(built: dict[str, Any], config_root: Path) -> dict[str, Any]:
     """Apply workspace decorators. They live outside the installed package."""
+    from .usage.prices import Prices
+
     local = config_root / ".aegis" / "local"
     price_file = local / "cursor-default-price.json"
     cursor = built.get("cursor")
