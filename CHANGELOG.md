@@ -648,6 +648,12 @@ Alt+J lands with the start of the session's last message at the top of the trans
   no spaces, so `mimo flash` dropped every row. Each word now has to match the
   label, as the Journal's search does.
 
+- When a visible workflow card switches runs while waiting for a recap,
+  a disabled response for the old run lets the card request the new run's
+  recap. A card still showing the disabled run waits for a redraw or a
+  visibility change before trying again.
+  help: workflows#what-the-person-sees
+
 - **A workflow recap reads as a paragraph again.** Codex and OpenCode deliver
   the model's answer in their own `text` field, so a recap that obeyed the JSON
   request was saved and shown with its `{"text": "…"}` wrapper. The one-shot
