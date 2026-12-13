@@ -1629,6 +1629,17 @@ def _auth_reference_file(path: str, mode: str, blob: bytes) -> bool:
     )
 
 
+def _auth_static_string(node: ast.expr) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left = _auth_static_string(node.left)
+        right = _auth_static_string(node.right)
+        if left is not None and right is not None:
+            return left + right
+    return None
+
+
 def _auth_program_references(path: str, text: str):
     if path.endswith(".py"):
         try:
@@ -1638,6 +1649,7 @@ def _auth_program_references(path: str, text: str):
             pass
         else:
             strings = []
+            interpreter_targets = []
             launches = False
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
@@ -1674,10 +1686,25 @@ def _auth_program_references(path: str, text: str):
                         "create_subprocess_exec",
                         "create_subprocess_shell",
                     } or name.startswith(("execv", "execl", "spawnv", "spawnl"))
+                elif isinstance(node, (ast.List, ast.Tuple)) and len(node.elts) >= 2:
+                    program = _auth_static_string(node.elts[0])
+                    if program and re.fullmatch(
+                        r"(?:ba|da|z)?sh|python(?:[0-9.]+)?|node|ruby|perl",
+                        posixpath.basename(program),
+                    ):
+                        for arg in node.elts[1:]:
+                            value = _auth_static_string(arg)
+                            if value in ("-c", "-m", "-e", "--eval", "-"):
+                                break  # Inline code, a module name, or standard input.
+                            if value is not None and value.startswith("-"):
+                                continue
+                            interpreter_targets.append(value)
+                            break
                 elif isinstance(node, ast.Constant) and isinstance(node.value, str):
                     if "\n" not in node.value:
                         strings.append(node.value)
             if launches:
+                yield from interpreter_targets
                 for value in strings:
                     yield value
                     for _, argument, _ in _AUTH_PATH_TOKEN.findall(value):
@@ -1798,6 +1825,10 @@ def check_harness2(ctx: Context) -> Result:
         if path.endswith(".md") and path not in references:
             continue
         for value in _auth_program_references(path, text):
+            if value is None:
+                return result(
+                    "unresolved", f"{path}: cannot establish the interpreter script"
+                )
             direct = posixpath.normpath(value)
             relative = posixpath.normpath(
                 posixpath.join(posixpath.dirname(path), value)

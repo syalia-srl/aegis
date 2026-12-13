@@ -826,6 +826,30 @@ def test_harness2_keeps_referenced_programs_in_scope(
     assert target in payload(result)["reason"]
 
 
+@pytest.mark.parametrize(
+    ("target", "status", "reason"),
+    [
+        ('"docs/guide" + ".md"', "fail", "docs/guide.md: authorization endpoint"),
+        ("get_target()", "unresolved", "cannot establish the interpreter script"),
+    ],
+)
+def test_harness2_inspects_computed_interpreter_targets(
+    tmp_path: Path, target: str, status: str, reason: str
+) -> None:
+    candidate = repo(tmp_path / "repo")
+    guide = candidate / "docs/guide.md"
+    guide.parent.mkdir()
+    guide.write_text('url="https://provider.example/oauth/authorize"')
+    commit_source(candidate, guide)
+    caller = candidate / "driver.py"
+    caller.write_text(f'import subprocess\nsubprocess.run(["sh", {target}])')
+    commit_source(candidate, caller)
+    reported = article("HARNESS-2", candidate)
+    assert reported.returncode == 1
+    assert payload(reported)["status"] == status
+    assert reason in payload(reported)["reason"]
+
+
 def test_harness2_distinguishes_reference_prose_from_an_invoked_program(
     tmp_path: Path,
 ) -> None:
