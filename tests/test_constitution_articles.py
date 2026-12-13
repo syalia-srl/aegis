@@ -720,6 +720,7 @@ def test_harness2_requires_an_inspectable_candidate(tmp_path: Path) -> None:
     assert source.name in payload(opaque)["reason"]
 
 
+@pytest.mark.slow
 def test_harness2_passes_on_this_candidate() -> None:
     process = article("HARNESS-2", ROOT)
 
@@ -793,6 +794,54 @@ def test_harness2_fails_on_a_provider_auth_flow(
     reported = payload(process)
     assert reported["status"] == "fail"
     assert filename in reported["reason"] and reason in reported["reason"]
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "docs/bin/provider-login",
+        "docs/guide.md",
+        "tests/test_provider.py",
+    ],
+)
+def test_harness2_keeps_referenced_programs_in_scope(
+    tmp_path: Path, target: str
+) -> None:
+    candidate = repo(tmp_path / "repo")
+    source = candidate / target
+    source.parent.mkdir(parents=True)
+    source.write_text('url="https://provider.example/oauth/authorize"')
+    commit_source(candidate, source)
+    relay = candidate / "docs/run.md"
+    relay.parent.mkdir(exist_ok=True)
+    relay.write_text(f'sh "{target}"')
+    commit_source(candidate, relay)
+    caller = candidate / "src/aegis/driver.py"
+    caller.parent.mkdir(parents=True)
+    caller.write_text('import subprocess\nsubprocess.run(["sh", "docs/run.md"])')
+    commit_source(candidate, caller)
+    result = article("HARNESS-2", candidate)
+    assert result.returncode == 1
+    assert payload(result)["status"] == "fail"
+    assert target in payload(result)["reason"]
+
+
+def test_harness2_distinguishes_reference_prose_from_an_invoked_program(
+    tmp_path: Path,
+) -> None:
+    candidate = repo(tmp_path / "repo")
+    guide = candidate / "docs/example.md"
+    guide.parent.mkdir()
+    guide.write_text("Example endpoint: https://provider.example/oauth/authorize")
+    commit_source(candidate, guide)
+    empty = article("HARNESS-2", candidate)
+    assert empty.returncode == 1 and payload(empty)["status"] == "unresolved"
+
+    caller = candidate / "driver.py"
+    caller.write_text('import subprocess\nsubprocess.run(["pi", "login"])')
+    commit_source(candidate, caller)
+    permitted = article("HARNESS-2", candidate)
+    assert permitted.returncode == 0 and payload(permitted)["status"] == "pass"
 
 
 def test_harness2_allows_unrelated_fields_in_one_module(tmp_path: Path) -> None:

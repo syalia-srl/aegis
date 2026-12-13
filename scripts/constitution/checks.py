@@ -14,6 +14,7 @@ import ast
 import io
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -1596,8 +1597,8 @@ AUTH_FLOW_PATTERNS = {
 }
 
 
-# Exclude reference material and the rule that contains its own search patterns.
-# Everything else is inspected regardless of suffix, language or executable bit.
+# Documents and test inputs are reference material only while no operational
+# source uses them. Executable files and scripts are always in the population.
 _AUTH_REFERENCE_DIRS = {
     ".constitution",
     ".playground",
@@ -1606,6 +1607,87 @@ _AUTH_REFERENCE_DIRS = {
     "legacy",
     "tests",
 }
+_AUTH_PATH_TOKEN = re.compile(
+    r"""["'`]([.\w/-]+)["'`]|(?:^|\s)(?:sh|bash|source|exec|node|python[.\d]*|\.)\s+([.\w/-]+)"""
+    r"""|\b(?:from|import)\s+([.\w]+)""",
+    re.MULTILINE,
+)
+
+
+def _auth_reference_file(path: str, mode: str, blob: bytes) -> bool:
+    name = Path(path)
+    if (
+        mode == "100755"
+        or blob.startswith(b"#!")
+        or name.parts[0] not in _AUTH_REFERENCE_DIRS
+    ):
+        return False
+    if name.parts[0] == "legacy":
+        return True
+    return name.suffix in {".md", ".html", ".json", ".jsonl", ".sig"} or (
+        "tests" in name.parts and name.suffix == ".py"
+    )
+
+
+def _auth_program_references(path: str, text: str):
+    if path.endswith(".py"):
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            # A script can be invoked via an interpreter independent of suffix.
+            pass
+        else:
+            strings = []
+            launches = False
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        yield alias.name.replace(".", "/") + ".py"
+                elif isinstance(node, ast.ImportFrom):
+                    prefix = (node.module or "").replace(".", "/")
+                    yield prefix + ".py"
+                    for alias in node.names:
+                        yield posixpath.join(prefix, alias.name + ".py")
+                elif isinstance(node, ast.Call):
+                    func = node.func
+                    name = (
+                        func.attr
+                        if isinstance(func, ast.Attribute)
+                        else getattr(func, "id", "")
+                    )
+                    launches |= name in {
+                        "run",
+                        "call",
+                        "Popen",
+                        "check_call",
+                        "check_output",
+                        "system",
+                        "popen",
+                        "child",
+                        "capture",
+                        "spawn",
+                        "exec",
+                        "eval",
+                        "run_path",
+                        "import_module",
+                        "spec_from_file_location",
+                        "create_subprocess_exec",
+                        "create_subprocess_shell",
+                    } or name.startswith(("execv", "execl", "spawnv", "spawnl"))
+                elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    if "\n" not in node.value:
+                        strings.append(node.value)
+            if launches:
+                for value in strings:
+                    yield value
+                    for _, argument, _ in _AUTH_PATH_TOKEN.findall(value):
+                        if argument:
+                            yield argument
+            return
+    for literal, argument, module in _AUTH_PATH_TOKEN.findall(text):
+        yield literal or argument or (module.replace(".", "/") + ".py")
+
+
 _AUTH_GRANT_FIELD = re.compile(r"""\bgrant_type\b["'`]?(?:\s*\])?\s*[:=,]\s*""")
 _AUTH_LITERAL = re.compile(r"""(["'`])([A-Za-z0-9 _-]*)\1""")
 _AUTH_JOIN = re.compile(r"""(?<=[A-Za-z0-9_])["'`]\s*\+\s*["'`](?=[A-Za-z0-9_])""")
@@ -1648,10 +1730,8 @@ def check_harness2(ctx: Context) -> Result:
         if not record:
             continue
         attributes, path = record.split("\t", 1)
-        if (
-            path.split("/", 1)[0] in _AUTH_REFERENCE_DIRS
-            or path == "scripts/constitution/checks.py"
-        ):
+        # The verifier contains the signatures it searches for.
+        if path == "scripts/constitution/checks.py":
             continue
         mode, kind, oid = attributes.split()
         if kind != "blob" or mode == "120000":
@@ -1671,7 +1751,8 @@ def check_harness2(ctx: Context) -> Result:
     if batch.returncode:
         return result("unresolved", "cannot read the candidate objects")
     stream = io.BytesIO(batch.stdout)
-    count = 0
+    sources: dict[str, str] = {}
+    references: set[str] = set()
     for oid, mode, path in entries:
         header = stream.readline().split()
         if len(header) != 3 or header[:2] != [oid.encode(), b"blob"]:
@@ -1686,21 +1767,50 @@ def check_harness2(ctx: Context) -> Result:
                     (b"wOF2", b"\x89PNG\r\n\x1a\n", b"ID3", b"\xff\xd8\xff")
                 )
                 or blob[4:8] == b"ftyp"
+                or (blob[:4] == b"RIFF" and blob[8:12] == b"WAVE")
             ):
                 continue
             return result("unresolved", f"{path}: uninspected binary implementation")
-        count += 1
         try:
-            text = blob.decode("utf-8")
+            sources[path] = blob.decode("utf-8")
         except UnicodeDecodeError:
             return result("unresolved", f"{path}: implementation is not decodable text")
+        if _auth_reference_file(path, mode, blob):
+            references.add(path)
+
+    names: dict[str, set[str]] = {}
+    for path in references:
+        names.setdefault(posixpath.basename(path), set()).add(path)
+    pending = list(sources.keys() - references)
+    inspected: set[str] = set()
+    while pending:
+        path = pending.pop()
+        if path in inspected:
+            continue
+        inspected.add(path)
+        text = sources[path]
         finding = _auth_flow_finding(text)
         if finding:
             status, reason = finding
             return result(status, f"{path}: {reason}")
+        # Markdown prose quotes filenames and commands with backticks.
+        # A document explicitly invoked as a program is traversed below.
+        if path.endswith(".md") and path not in references:
+            continue
+        for value in _auth_program_references(path, text):
+            direct = posixpath.normpath(value)
+            relative = posixpath.normpath(
+                posixpath.join(posixpath.dirname(path), value)
+            )
+            targets = references.intersection((direct, relative))
+            if not targets and "/" not in value:
+                targets = names.get(value, set())
+            pending.extend(targets - inspected)
+    if not inspected:
+        return result("unresolved", "no candidate implementation to inspect")
     return result(
         "pass",
-        f"inspected {count} committed text files for provider authorization flows",
+        f"inspected {len(inspected)} committed text files for provider authorization flows",
     )
 
 
