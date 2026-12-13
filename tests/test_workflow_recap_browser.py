@@ -59,6 +59,38 @@ def settled(pg, status: str, timeout: int = 20000) -> None:
     pg.wait_for_selector(f".wfcard[data-status={status}]", timeout=timeout)
 
 
+def test_a_disabled_recap_waits_for_another_draw(server, page):  # noqa: F811
+    page.goto(server.url)
+    result = page.evaluate("""async () => {
+      const {watchRecap} = await import("/static/js/wfrecap.js");
+      const card = document.createElement("button");
+      card.dataset.run = "first";
+      card.dataset.expanded = "true";
+      card.style.position = "fixed";
+      card.style.top = "0";
+      document.body.append(card);
+      const opened = [];
+      let answer;
+      const call = (op, {run}) => {
+        opened.push([op, run]);
+        return new Promise(resolve => { answer = resolve; });
+      };
+      watchRecap(card, call);
+      answer({status: "off"});
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const afterReply = opened.slice();
+      card.dataset.run = "second";
+      watchRecap(card, call);
+      card.remove();
+      return {afterReply, opened};
+    }""")
+    assert result["afterReply"] == [["workflow.recap.open", "first"]]
+    assert result["opened"] == [
+        ["workflow.recap.open", "first"],
+        ["workflow.recap.open", "second"],
+    ]
+
+
 def test_the_recap_sits_above_the_steps_and_approval_still_works(server, page):  # noqa: F811
     page.set_viewport_size({"width": 1300, "height": 900})
     page.goto(server.url)

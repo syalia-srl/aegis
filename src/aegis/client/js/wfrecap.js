@@ -52,14 +52,15 @@ function sync(card) {
       s.opening = true;
       s.call("workflow.recap.open", { run }).then((r) => {
         s.opening = false;
-        if (r?.view && !card.isConnected) {
-          // It left the page while the call was out: close what just opened.
+        // A disabled recap has no view. A later draw or visibility change
+        // can check again when the configuration has changed.
+        if (!r?.view) return;
+        if (!card.isConnected || seen.get(card) !== s || runOf(card) !== run) {
           s.call("workflow.recap.close", { run, view: r.view }).catch(() => {});
         } else {
-          if (r?.view) s.view = r.view;
-          // It may have left the viewport while the call was out.
-          sync(card);
+          s.view = r.view;
         }
+        if (card.isConnected && seen.get(card) === s) sync(card);
       }).catch(() => {
         s.opening = false;
       });
