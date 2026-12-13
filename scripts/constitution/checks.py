@@ -175,7 +175,20 @@ def _run_tests(
 def _base_constitution(ctx: Context) -> bytes | None:
     if not ctx.base:
         return None
-    return git_blob(ctx.root, ctx.base, "CONSTITUTION.md")
+    commit = _git(
+        ctx.root, "rev-parse", "--verify", "--end-of-options", f"{ctx.base}^{{commit}}"
+    )
+    if commit.returncode:
+        raise CheckError("the base commit could not be resolved")
+    tree = _git(ctx.root, "ls-tree", commit.stdout.strip(), "--", "CONSTITUTION.md")
+    if tree.returncode:
+        raise CheckError("the base constitution tree could not be read")
+    if not tree.stdout:
+        return None
+    content = git_blob(ctx.root, commit.stdout.strip(), "CONSTITUTION.md")
+    if content is None or tree.stdout.split()[1] != "blob":
+        raise CheckError("the base constitution is not a readable blob")
+    return content
 
 
 def _command(article_id: str) -> str:
@@ -191,7 +204,10 @@ def check_auth1(ctx: Context) -> Result:
         if (ctx.root / "CONSTITUTION.md").is_file()
         else None
     )
-    old = _base_constitution(ctx)
+    try:
+        old = _base_constitution(ctx)
+    except CheckError as exc:
+        return Result("AUTH-1", "unresolved", str(exc), _command("AUTH-1"))
     if old == new:
         return Result(
             "AUTH-1",

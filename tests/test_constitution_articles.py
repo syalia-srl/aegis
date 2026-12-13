@@ -68,6 +68,27 @@ def repo(path: Path) -> Path:
     return path
 
 
+def test_auth1_distinguishes_an_unknown_base_from_an_absent_file(tmp_path):
+    root = repo(tmp_path / "repo")
+    args = [
+        "verify-article",
+        "AUTH-1",
+        "--root",
+        str(root),
+        "--repository",
+        "syalia-srl/aegis",
+        "--revision",
+        "HEAD",
+        "--base",
+    ]
+    valid = run(*args, "HEAD")
+    assert valid.returncode == 0
+    assert payload(valid)["status"] == "pass"
+    unknown = run(*args, "0" * 40)
+    assert unknown.returncode != 0
+    assert payload(unknown)["status"] == "unresolved"
+
+
 @pytest.mark.parametrize(
     ("case", "status", "reason"),
     [
