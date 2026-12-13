@@ -246,14 +246,19 @@ def test_a_long_handle_on_a_phone_keeps_the_page_its_width(server, browser):  # 
 
 
 def test_the_more_button_shows_only_when_the_strip_overflows(server, browser):  # noqa: F811
-    pg = browser.new_page(viewport={"width": 900, "height": 700})
+    # One generated handle fits at this width, while six tabs overflow.
+    pg = browser.new_page(viewport={"width": 1050, "height": 700})
     pg.goto(server.url)
     pg.wait_for_selector("#a2[data-view=fleet]")
     spawn(pg)
-    assert pg.is_hidden("#tab-more")
+    strip = pg.locator("#tablist")
+    pg.wait_for_selector("#tablist .tab[data-id]")
+    pg.locator("#tab-more").wait_for(state="hidden")
+    assert strip.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     for _ in range(5):
         spawn(pg)
     pg.wait_for_selector("#tab-more:visible")
+    assert strip.evaluate("el => el.scrollWidth > el.clientWidth + 1")
     assert pg.inner_text("#tab-more").strip() == "6"
     assert pg.locator('#tab-more use[href="#g-caret-d"]').count() == 1
     pg.close()
