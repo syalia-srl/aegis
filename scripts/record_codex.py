@@ -26,7 +26,7 @@ import threading
 import time
 from pathlib import Path
 
-from aegis.codex.stream import DELTAS, STORED
+from aegis.harnesses.codex.stream import DELTAS, STORED
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "tests" / "fixtures" / "codex"

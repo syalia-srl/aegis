@@ -20,6 +20,7 @@ Spec: docs/superpowers/specs/2026-11-05-harness-sign-in-design.html.
 """
 
 from __future__ import annotations
+from ..harnesses.catalog import default_name
 
 import asyncio
 import logging
@@ -45,17 +46,14 @@ TICK_S = 1.0
 TAIL_ROWS = 6
 ROWS = 40
 OPEN = ("starting", "open_url", "paste", "device_code", "choose", "checking")
-LABEL = {"claude-code": "Claude", "opencode": "OpenCode"}
-
-
 def _sign_label(harness: str) -> str:
     try:
         from ..harness_ports import lookup
 
         found = lookup(harness)
-        return getattr(found, "sign_in_label", "") or LABEL.get(harness, harness)
+        return getattr(found, "sign_in_label", "") or getattr(found, "label", harness)
     except ValueError:
-        return LABEL.get(harness, harness)
+        return harness
 
 
 @dataclass
@@ -142,7 +140,7 @@ class SignIns:
         return self._recipes()
 
     # -- what starts a card --------------------------------------------------
-    def failed(self, s: "Session", harness: str = "claude-code") -> None:
+    def failed(self, s: "Session", harness: str = default_name()) -> None:
         """A turn of ``s`` failed to sign in."""
         if harness not in self._recipes():
             return

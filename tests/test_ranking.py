@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from aegis import ranking as rk
-from aegis.claude.control import Model
-from aegis.opencode.config import catalog_from
+from aegis.harnesses.common import Model
+from aegis.harnesses.opencode.config import catalog_from
 from aegis.ranking import Ranking, Score, annotate, ranking
 
 

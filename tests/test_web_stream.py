@@ -1,11 +1,11 @@
 import importlib
 import json
 
-from aegis.claude.stream import Init, Result, Text, ToolCall, ToolOutput
+from aegis.harnesses.common import Init, Result, Text, ToolCall, ToolOutput
 
 
 def test_web_events_fold_to_the_existing_harness_event_types_without_usage():
-    parser = importlib.import_module("aegis.web_agent.stream").Parser()
+    parser = importlib.import_module("aegis.harnesses.web_agent.stream").Parser()
     init = parser.feed(
         json.dumps(
             {
@@ -88,9 +88,9 @@ def test_historical_bridge_echoes_are_not_person_messages():
 
 
 def test_a_real_chrome_message_can_repeat_an_aegis_prompt():
-    from aegis.claude.stream import ExternalUser
+    from aegis.harnesses.common import ExternalUser
 
-    parser = importlib.import_module("aegis.web_agent.stream").Parser()
+    parser = importlib.import_module("aegis.harnesses.web_agent.stream").Parser()
     parser.feed(json.dumps({"type": "echo", "text": "Try again"}))
     event = parser.feed(
         json.dumps({"type": "manual", "id": "human", "text": "Try again"})

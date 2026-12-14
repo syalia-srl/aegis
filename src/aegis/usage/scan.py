@@ -38,12 +38,12 @@ from .locality import (
     module_of,
     repos_mentioned,
 )
-from .prices import codex_prices_for, prices_for
+from ..harnesses.catalog import default_name
 from .store import lines, sessions, split_cache
 
 log = logging.getLogger(__name__)
 
-DEFAULT_PROVIDER = "claude-code"
+DEFAULT_PROVIDER = default_name()
 DEFAULT_MODEL = "opus"
 
 
@@ -110,12 +110,16 @@ def _cost_of(
 ) -> float | None:
     """Price one call; None when there is no price for it. Only Claude Code
     sessions have prices: another harness's model ids are not Claude's."""
-    if provider == DEFAULT_PROVIDER:
-        prices = prices_for(model)
-    elif provider == "codex":
-        prices = codex_prices_for(model)
-    else:
+    from ..harness_ports import lookup
+
+    try:
+        harness = lookup(provider)
+    except ValueError:
+        harness = None
+    if harness is None or not getattr(harness, "scan_prices", False):
         prices = None
+    else:
+        prices = harness.pricer.rates(model)
     if prices is None:
         return None
     return float(prices.cost(inp=inp, out=out, cc5=cc5, cc1=cc1, cache_read=cache_read))
@@ -316,17 +320,24 @@ class Scanner:
         """
         for stored in sessions(state_dir):
             provider = (
-                DEFAULT_PROVIDER if stored.harness == "claude-code" else stored.harness
+                DEFAULT_PROVIDER if stored.harness == default_name() else stored.harness
             )
             key = f"aegis:{stored.log_id}"
             cwd: str | None = None
-            # A Codex request never borrows Claude's default model's price.
-            model = "" if stored.harness == "codex" else DEFAULT_MODEL
+            from ..harness_ports import lookup
+            from ..harnesses.catalog import usage_reader
+
+            try:
+                model = lookup(stored.harness).scan_default_model
+            except ValueError:
+                model = DEFAULT_MODEL
             for line in lines(stored.path):
                 if line.src == "aegis" and line.obj.get("kind") == "spawn":
                     cwd = line.obj.get("cwd") or cwd
                     continue
-                if line.src not in ("claude", "opencode", "codex"):
+                reader = usage_reader(line.src)
+                style = getattr(reader, "STYLE", "")
+                if style not in ("messages", "requests"):
                     continue
                 obj = line.obj
                 if obj.get("type") == "system" and obj.get("subtype") == "init":
@@ -335,11 +346,10 @@ class Scanner:
                     continue
                 scan = self._session(key, "aegis", cwd, provider)
                 self._note_paths(scan, line.raw)
-                if line.src == "codex":
-                    model = self._codex_request(scan, line.ts or "", obj, model)
-                    continue
-                if line.src == "opencode":
-                    self._opencode_step(scan, line.ts or "", obj)
+                if style == "requests":
+                    model = self._request_usage(
+                        scan, line.ts or "", obj, model, reader, line.src
+                    )
                     continue
                 if obj.get("type") != "assistant":
                     continue
@@ -371,57 +381,33 @@ class Scanner:
                 else:
                     self._unsplit.append(call)
 
-    def _opencode_step(self, scan: SessionScan, ts: str, obj: dict) -> None:
-        """OpenCode reports a step's tokens when the step ends (or fails),
-        once per step. None of its models has a price here, so they count as
-        unpriced work rather than vanishing."""
-        if obj.get("type") not in ("session.step.ended", "session.step.failed"):
-            return
-        data = obj.get("data") or {}
-        tokens = data.get("tokens")
-        if not isinstance(tokens, dict):
-            return
-        key = f"opencode:{data.get('assistantMessageID')}"
-        if key in self.seen:
-            return
-        self.seen.add(key)
-        cache = tokens.get("cache") if isinstance(tokens.get("cache"), dict) else {}
-        self._add(
-            scan,
-            ts,
-            "opencode",
-            inp=int(tokens.get("input") or 0),
-            out=int(tokens.get("output") or 0) + int(tokens.get("reasoning") or 0),
-            cc5=int(cache.get("write") or 0),
-            cc1=0,
-            cache_read=int(cache.get("read") or 0),
+    def _request_usage(
+        self, scan: SessionScan, ts: str, obj: dict, model: str, reader, src: str
+    ) -> str:
+        """Tokens a harness reports per request. Returns the model in force."""
+        found = (
+            reader.read_obj(obj, 0, 0)
+            if getattr(reader, "READ_WITH_STAMP", False)
+            else reader.read_obj(obj)
         )
-
-    def _codex_request(self, scan: SessionScan, ts: str, obj: dict, model: str) -> str:
-        """Codex reports each request's tokens in ``thread/tokenUsage/updated``;
-        its model is the one its turn was sent with (``aegis/turn``). Returns
-        the model in force after this line. Each usage line is one request: the
-        store holds each once, and aegis's store is the only one Codex lines
-        are in, so there is nothing to deduplicate."""
-        params = obj.get("params") or {}
-        if obj.get("method") == "aegis/turn":
-            return str(params.get("model") or model)
-        if obj.get("method") != "thread/tokenUsage/updated":
+        if found is None:
             return model
-        last = (params.get("tokenUsage") or {}).get("last")
-        if not isinstance(last, dict):
-            return model
-        cached = int(last.get("cachedInputTokens") or 0)
-        write = int(last.get("cacheWriteInputTokens") or 0)
+        if found["kind"] == "model":
+            return str(found.get("model") or model)
+        key = found["key"]
+        if getattr(reader, "DEDUP", False):
+            if key in self.seen:
+                return model
+            self.seen.add(key)
         self._add(
             scan,
             ts,
-            model,
-            inp=max(0, int(last.get("inputTokens") or 0) - cached - write),
-            out=int(last.get("outputTokens") or 0),
-            cc5=write,
-            cc1=0,
-            cache_read=cached,
+            found.get("model") or model,
+            inp=found["inp"],
+            out=found["out"],
+            cc5=found["cc5"],
+            cc1=found["cc1"],
+            cache_read=found["cr"],
         )
         return model
 

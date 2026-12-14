@@ -34,6 +34,7 @@ that asks), ``workflow:<run>`` (one run whole, for its card; patches ``set``),
 """
 
 from __future__ import annotations
+from .harnesses.catalog import default_name
 
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as pkg_version
@@ -88,7 +89,8 @@ from .agents import (
 from .cascade import Cooling, Fall, Step, classify, pick, same_quota
 from .cgroups import SessionCgroups
 from .channels import Channels, Throttle
-from .claude.process import PERMISSION_MODE, ControlError
+from .harness_ports import PERMISSIONS
+from .harnesses.events import ControlError
 from .config import (
     CONTEXT_DEFAULTS,
     DEFAULT_KNOWLEDGE_SOURCES,
@@ -176,7 +178,6 @@ from .policy import (
 from .ops import Caller, NoParams, OpError, Principal, Registry as Ops
 from .scopes import check_name
 from . import launch
-from .opencode import sweep as opencode_sweep
 from .tokens import TokenStore
 from .fs_paths import Place
 from .registry import Registry
@@ -635,7 +636,12 @@ class App:
             self.terminals,
             self._sign_in_recipes,
             lambda text, s: self.toast(text, "error", source=s),
-            {"opencode": self._check_opencode},
+            {
+                name: self._check_opencode
+                for name, harness in self.sessions.harnesses.items()
+                if getattr(harness, "credential_probe", None)
+                and harness.credential_probe("") is not None
+            },
         )
         self.journal = Journal(
             roots.state_root,
@@ -873,19 +879,14 @@ class App:
             except asyncio.TimeoutError:
                 proc.kill()
                 await proc.wait()
-                return "OpenCode did not answer in 90s"
-        for line in out.decode("utf-8", "replace").splitlines():
-            try:
-                ev = json.loads(line)
-            except ValueError:
+                return "the harness did not answer in 90s"
+        text = out.decode("utf-8", "replace")
+        for name, harness in self.sessions.harnesses.items():
+            if harness.credential_probe("") is None:
                 continue
-            err = ev.get("error") if isinstance(ev, dict) else None
-            if isinstance(err, dict) and (
-                err.get("type") == "provider.auth" or err.get("status") == 401
-            ):
-                return (
-                    f"OpenCode refused it: {err.get('message') or 'invalid credential'}"
-                )
+            why = harness.credential_result(text)
+            if why:
+                return why
         return None
 
     def link_refusal(self, server: str) -> str | None:
@@ -1856,9 +1857,7 @@ class App:
                 )
             out.append(mcp_servers.expand(m, os.environ))
         if getattr(s.harness, "mcp_env_conflict", False):
-            from .codex.config import env_conflict
-
-            if why := env_conflict(out, os.environ):
+            if why := s.harness.mcp_conflict(out, os.environ):
                 raise OpError("mcp_conflict", why)
         return tuple(out)
 
@@ -1950,7 +1949,7 @@ class App:
             log_id=log_id,
             owner=meta.get("owner") or self.user,
             agent=str(meta.get("agent") or ""),
-            harness=str(meta.get("harness") or "claude-code"),
+            harness=str(meta.get("harness") or default_name()),
             model=str(meta.get("model") or ""),
             cwd=str(meta.get("cwd") or ""),
             spawned_from=meta.get("spawned_from"),
@@ -1986,12 +1985,15 @@ class App:
             found = ""
         if found:
             return found
-        return self.sessions.harnesses.named("claude-code").bin
+        from .harnesses.catalog import default_name
+
+        return self.sessions.harnesses.named(default_name()).bin
 
     async def boot(self) -> None:
         # Before any session starts its own: the OpenCode servers a server or
         # test that is gone left behind (#620).
-        opencode_sweep.sweep()
+        for _, harness in self.sessions.harnesses.items():
+            harness.sweep()
         self.model_catalog.start()
         self._config_task = asyncio.create_task(self.config.watch())
         # Before any session starts, so every harness child gets its cgroup.
@@ -2082,6 +2084,7 @@ class App:
         # harness_for runs inside the coroutine, so its exception is gathered
         # too, not raised past return_exceptions (#455).
         async def one(n: str) -> harness_versions.Verdict:
+            harness_for(n, "claude", "opencode")
             h = self.sessions._built(n)
             return await harness_versions.check(h, hv["accepted"])
 
@@ -2571,10 +2574,10 @@ class App:
                 raise OpError("bad_effort", f"an effort is one of {', '.join(EFFORTS)}")
             return await self._configure(s, None, arg, None)
         if name == "permission":
-            if arg not in PERMISSION_MODE:
+            if arg not in PERMISSIONS:
                 raise OpError(
                     "bad_permission",
-                    f"a permission is one of {', '.join(PERMISSION_MODE)}",
+                    f"a permission is one of {', '.join(PERMISSIONS)}",
                 )
             return await self._configure(s, None, None, arg)
         if name == "rename":
@@ -3755,7 +3758,7 @@ class App:
                     else []
                 ),
                 "models": cat.wire_models() if cat else [],
-                "permissions": list(PERMISSION_MODE),
+                "permissions": list(PERMISSIONS),
                 # What /workflow completes: the saved workflows that lint.
                 "workflows": [
                     {"id": w["id"], "title": w["title"], "source": w["source"]}

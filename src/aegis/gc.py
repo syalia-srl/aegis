@@ -195,13 +195,20 @@ def run(
         drop("inbox", state_root / "inbox" / log_id)
         drop("stderr", state_root / "stderr" / f"{log_id}.log")
         rid = m.get("resume_id") or m.get("claude_session_id")
-        stored = m.get("harness") or "claude-code"
+        from .harnesses.catalog import default_name
+
+        stored = m.get("harness") or default_name()
         try:
             from .harness_ports import lookup
 
             owns_resume = bool(getattr(lookup(stored), "cleans_resume", False))
         except ValueError:
-            owns_resume = stored == "claude-code"
+            try:
+                owns_resume = bool(
+                    getattr(lookup(default_name()), "cleans_resume", False)
+                ) and stored == default_name()
+            except ValueError:
+                owns_resume = False
         if owns_resume and rid:
             if rid not in kept_resume and projects.is_dir():
                 for p in projects.glob(f"*/{rid}.jsonl"):

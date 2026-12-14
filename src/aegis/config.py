@@ -46,7 +46,8 @@ from ruamel.yaml.util import load_yaml_guess_indent
 
 from .agents import EFFORTS, HARNESSES, PERMISSION_ORDER, Agent, agents_from
 from .session import SWITCHES
-from .claude.process import REPLACED_TOOLS
+from .harness_ports import lookup
+from .harnesses.catalog import default_name
 
 # Imported for their notice sources' declarations (notice_sources.py), so
 # the first parse of notices: knows them.
@@ -1343,9 +1344,12 @@ class Snapshot:
             "doc": self.doc.model_dump(),
             "vocab": {
                 "harnesses": list(HARNESSES),
+                "harness_labels": __import__(
+                    "aegis.harnesses", fromlist=["labels"]
+                ).labels(),
                 "efforts": list(EFFORTS),
                 "permissions": list(PERMISSION_ORDER),
-                "tools": list(REPLACED_TOOLS),
+                "tools": list(getattr(lookup(default_name()), "replaceable_tools", ())),
                 "restarts": list(RESTARTS),
             },
             "schema": fields(),

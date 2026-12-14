@@ -534,21 +534,23 @@ file swaps each header and env value for a variable of the child's environment
 
 **A harness is a module behind one interface.** `Session` asks a `Process`
 (`harness.py`) to start, send, interrupt, set and end, and the fold reads each
-stored line through the parser its `src` tag names. Claude Code
-(`claude/harness.py`) speaks stream-json on stdio; OpenCode
-(`opencode/process.py`) is one `opencode serve` per session over HTTP, because its
+stored line through the parser its `src` tag names. Each adapter lives under
+`harnesses/`, inherits `DefaultHarness` (`harnesses/common.py`) for the shared
+behavior, and owns its quota reader, prices and usage lines. Claude Code
+(`harnesses/claude/harness.py`) speaks stream-json on stdio; OpenCode
+(`harnesses/opencode/process.py`) is one `opencode serve` per session over HTTP, because its
 MCP token, like Claude's, is per process. Its server is of no use once the process that
 started it is gone (only that one knows its password) and holds about 300 MB,
 so it is started to die with its parent (`launch.child`'s `die_with_parent`,
 `setpriv --pdeathsig`), every failed or cancelled start or probe ends it, and
 `aegis serve` ends at boot any whose owner, named in its environment, is gone
-(`opencode/sweep.py`, #620). Codex (`codex/process.py`) is one
+(`harnesses/opencode/sweep.py`, #620). Codex (`harnesses/codex/process.py`) is one
 `codex app-server` per session over JSON-RPC on stdio, for the same reason, and
 the only harness whose model, effort and sandbox travel with every turn, so only
 a new provider restarts it. Its process writes `aegis/*` lines of its own for what
 only a response carries (the version, the thread, each turn's model), and kills
 its process group after any exit, because a grandchild of a dead child held the
-thread's writer lease and the child's pipes. Cursor (`cursor/process.py`) is one
+thread's writer lease and the child's pipes. Cursor (`harnesses/cursor/process.py`) is one
 `cursor-agent acp --trust` per session over ACP on stdio: `session/new` hands the
 session its own MCP server as a header (`mcpServers`), the only per-session
 channel Cursor offers, its model ids carry their effort so `set(effort)` only
@@ -561,29 +563,29 @@ the entry rules exist once. Token deltas, OpenCode's, Codex's and Claude's
 part's closing update carries the whole text, so the live view is ahead of a
 fresh fold only while a part is open. OpenCode's closing event names the same
 step and ordinal as its deltas; Claude's is the assistant line for that block, whose row replaces the one its
-deltas drew (`claude/stream.py`). OpenCode's and Codex's parts are stored
+deltas drew (`harnesses/claude/stream.py`). OpenCode's and Codex's parts are stored
 opening too, and the fold puts the entry in, empty, at the open, so a prompt
 read while a part streams sits after that part, live and on a reload (#373).
 Cursor is the exception on purpose: no update of its own ever repeats a block,
 so its chunk lines each carry the block's text so far as a keyed part and are
 stored — they are the only copy, and a fresh fold rebuilds exactly what
-streamed (`cursor/stream.py`).
+streamed (`harnesses/cursor/stream.py`).
 
-**Web agents share one driver and four page adapters.** `web_agent/process.py`
+**Web agents share one driver and four page adapters.** `harnesses/web_agent/process.py`
 implements the same Process contract as a lightweight asyncio task with no idle
 PID. Real Bash children use the normal launcher, cgroup and process group.
-`web_agent/providers.py` supplies provider selectors and a common DOM observer
-for Gemini, DeepSeek, Qwen and ChatGPT. `web_agent/terms.py` records each
+`harnesses/web_agent/providers.py` supplies provider selectors and a common DOM observer
+for Gemini, DeepSeek, Qwen and ChatGPT. `harnesses/web_agent/terms.py` records each
 provider's terms assessment, and a blocked adapter is refused when an agent
 resolves, a session starts or resumes, and the Chrome bridge is asked to read
 its page; saved transcripts and stored sessions stay readable. Qwen reads the matching rendered message's original Markdown rather than
 Monaco's visual headers, line numbers and nonbreaking spaces; an editor without
 its original source is not executable. Send readiness includes stable
 coordinates after instant scrolling. No provider branch enters Session's turn
-state machine; `web_agent/stream.py` emits its existing typed events and the
+state machine; `harnesses/web_agent/stream.py` emits its existing typed events and the
 native transcript records connection status as one updating row.
 
-`web_agent/transport.py` binds each session to one exclusive, explicitly granted
+`harnesses/web_agent/transport.py` binds each session to one exclusive, explicitly granted
 tab in the person's Chrome extension. Selecting the harness authorizes opening
 and assigning its own new provider tab with Scripts enabled through the
 existing extension protocol. Generic agent requests still need consent. Native submissions share an input
@@ -651,7 +653,7 @@ its source and timestamp. A Console workspace reading has no Go key identity.
 
 **Where aegis has a tool, the harness's twin is off.** A Claude Code session
 with aegis's tools starts with `--disallowedTools` naming every Claude Code tool
-aegis replaces (`claude/process.py` `REPLACED_TOOLS`: subagents, messaging,
+aegis replaces (`harnesses/claude/process.py` `REPLACED_TOOLS`: subagents, messaging,
 cron and wakeups, monitors, notifications, task lists). The primer already says
 to use aegis's, but a schema the agent is told not to use still ships on every
 request, about 5.9k input tokens a session on 2.1.296, and an agent that reaches
@@ -666,8 +668,8 @@ process of that session and its command menu follow the mode it began
 with; the session passes it as `Launch.knowledge_native`, and each harness turns
 its own off its own way: Claude Code adds `Skill` to the disallowed tools
 and runs with `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, Codex gets `-c` keys and
-`--disable memories` (`codex/config.py` `NATIVE`), OpenCode a rule denying
-the `skill` action (`opencode/config.py` `NATIVE`).
+`--disable memories` (`harnesses/codex/config.py` `NATIVE`), OpenCode a rule denying
+the `skill` action (`harnesses/opencode/config.py` `NATIVE`).
 
 **A `/` line is resolved on the server, and a typo costs nothing.** `session.send`
 runs an aegis command (`commands.py`) as the operation it stands for, passes a name
@@ -1105,7 +1107,7 @@ journal notes, reading, waiting on other sessions and `file_send`. The registry 
 session's current permission on each call, so the rule holds for every harness
 and follows a live `/permission`, and Claude Code is told to let every aegis
 tool through, because its plan mode refuses MCP calls an allow rule names
-(`ops.py`, `claude/process.py`).
+(`ops.py`, `harnesses/claude/process.py`).
 
 **One token, one person.** A server has one token, in `.aegis/state/token`
 (`tokens.py`), and whoever holds it may do anything. Every session and queue

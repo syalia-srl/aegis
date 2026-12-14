@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from aegis.claude.stream import Delta, Ignored, Parser, Text, Thinking, parse
+from aegis.harnesses.claude.stream import Delta, Ignored, Parser, Text, Thinking, parse
 from aegis.transcript.entries import Fold
 
 from .test_wire import rebuild

@@ -523,7 +523,7 @@ def bind_local(built: dict[str, Any], config_root: Path) -> dict[str, Any]:
 
 
 def _load_cursor_quota(path: Path):
-    spec = importlib.util.spec_from_file_location("aegis.quota.cursor_local", path)
+    spec = importlib.util.spec_from_file_location("aegis.harnesses.cursor.quota_local", path)
     if spec is None or spec.loader is None:
         return None
     module = importlib.util.module_from_spec(spec)

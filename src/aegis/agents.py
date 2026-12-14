@@ -28,7 +28,6 @@ from typing import Any
 
 from ruamel.yaml import YAML, YAMLError
 
-from .claude.process import PERMISSION_MODE, REPLACED_TOOLS
 from .guards import AGENT_ACTIONS, Guard
 from .harness import terms_refusal
 from . import budgets, guards
@@ -135,8 +134,11 @@ class Agent:
 def _invalid(field: str, value: str) -> str | None:
     if field == "effort" and value not in EFFORTS:
         return f"effort {value!r} is not one of {', '.join(EFFORTS)}"
-    if field == "permission" and value not in PERMISSION_MODE:
-        return f"permission {value!r} is not one of {', '.join(PERMISSION_MODE)}"
+    if field == "permission":
+        from .harness_ports import PERMISSIONS
+
+        if value not in PERMISSIONS:
+            return f"permission {value!r} is not one of {', '.join(PERMISSIONS)}"
     return None
 
 
@@ -163,8 +165,21 @@ def _agent(name: str, raw: Any) -> Agent:
             selector_error = "model providers must be a nonempty list of provider IDs"
         elif d.get("model") not in (None, ""):
             selector_error = "give model or models, not both"
-        elif d.get("harness") != "opencode":
-            selector_error = "free-provider selectors currently require OpenCode"
+        else:
+            from .harness_ports import lookup
+
+            try:
+                offered = bool(
+                    getattr(
+                        lookup(str(d.get("harness") or "")),
+                        "free_provider_selector",
+                        False,
+                    )
+                )
+            except ValueError:
+                offered = False
+            if not offered:
+                selector_error = "free-provider selectors currently require OpenCode"
     models, repeated, models_error = (
         _models({k: v for k, v in d.items() if k != "models"})
         if selector
@@ -262,11 +277,15 @@ def _keep(raw: Any) -> tuple[tuple[str, ...], str | None]:
         return (), None
     if not isinstance(raw, list) or not all(isinstance(n, str) for n in raw):
         return (), "keep_harness_tools must be a list of tool names"
-    unknown = [n for n in raw if n not in REPLACED_TOOLS]
+    from .harness_ports import lookup
+    from .harnesses.catalog import default_name
+
+    replaced = tuple(getattr(lookup(default_name()), "replaceable_tools", ()))
+    unknown = [n for n in raw if n not in replaced]
     if unknown:
         return (), (
             f"keep_harness_tools names {', '.join(unknown)}, which aegis does not "
-            f"turn off; it turns off {', '.join(REPLACED_TOOLS)}"
+            f"turn off; it turns off {', '.join(replaced)}"
         )
     return tuple(raw), None
 

@@ -898,10 +898,10 @@ export class SidebarPart {
     const windows = p && p.state !== "failed" ? p.windows : [];
     const pct = this.ctxPct(s);
     const caps = s.capabilities;
-    const estimate = (caps ? caps.context_estimated : s.harness === "cursor") ? "≈" : "";
+    const estimate = caps?.context_estimated ? "≈" : "";
     const tokens = s.context_tokens == null ? null :
       `${estimate}${this.fmtTokens(s.context_tokens)}`;
-    const hideEmpty = caps ? caps.cost_hidden_when_empty : s.harness === "cursor";
+    const hideEmpty = !!caps?.cost_hidden_when_empty;
     const cost = hideEmpty && s.cost_usd == null ? "" : `${s.cost_estimated || caps?.cost_estimated ? "≈" : ""}${money(s.cost_usd)}`;
     this.load.hidden = !s.load;
     if (s.load) this.loadV.textContent = this.loadText(s.load);
@@ -965,7 +965,7 @@ export class SidebarPart {
     if (!p) {
       this.quotaAge.textContent = "";
       const caps = s.capabilities;
-      const byPrefix = caps ? caps.quota_by_model_prefix : s.harness === "opencode";
+      const byPrefix = !!caps?.quota_by_model_prefix;
       const what = byPrefix ? (s.model || "").split("/")[0] || this.t("sidebar.thisModel") : s.harness_label;
       const n = document.createElement("p");
       n.className = "cnote";

@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from aegis.claude.stream import Delta, Echo, Init, Result, Step, Text, ToolCall, Usage
-from aegis.codex.stream import DELTAS, Parser, diff_pair
+from aegis.harnesses.common import Delta, Echo, Init, Result, Step, Text, ToolCall, Usage
+from aegis.harnesses.codex.stream import DELTAS, Parser, diff_pair
 from aegis.transcript.entries import Fold
 
 FIX = Path(__file__).parent / "fixtures" / "codex"
@@ -317,7 +317,7 @@ def test_a_priced_model_costs_its_requests_and_a_free_one_costs_nothing():
 
 
 def test_the_aegis_servers_tools_are_named_as_claude_names_them():
-    from aegis.codex.config import SERVER
+    from aegis.harnesses.codex.config import SERVER
 
     p = Parser()
     p.feed(

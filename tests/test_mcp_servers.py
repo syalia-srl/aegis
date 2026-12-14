@@ -10,7 +10,7 @@ import pytest
 from ruamel.yaml import YAML
 
 from aegis.app import App
-from aegis.claude.harness import ClaudeCode
+from aegis.harnesses.claude.harness import ClaudeCode
 from aegis.config import AgentDoc, ConfigDoc, doc_from, stamp_of, validate, write
 from aegis.doctor import doctor
 from aegis.mcp_servers import by_ref, expand, parse
@@ -372,7 +372,7 @@ async def test_two_values_under_one_reference_refuse_the_start(tmp_path, fake_cl
 
 
 def test_codex_refuses_an_env_key_that_would_change_its_own_environment():
-    from aegis.codex.config import env_conflict
+    from aegis.harnesses.codex.config import env_conflict
 
     env = {"PATH": "/usr/bin", "GITHUB_TOKEN": "g"}
 
@@ -394,7 +394,7 @@ def test_codex_refuses_an_env_key_that_would_change_its_own_environment():
 
 
 def test_codex_hides_from_its_shell_only_what_aegis_does_not_already_have():
-    from aegis.codex.config import argv
+    from aegis.harnesses.codex.config import argv
 
     s = McpServer.stdio("p", "x", [], {"GITHUB_TOKEN": "g", "PHONE_STATE": "/v"})
     out = argv("codex", "u", (), servers=(s,), environ={"GITHUB_TOKEN": "g"})

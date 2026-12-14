@@ -6,7 +6,7 @@ from datetime import timezone
 import pytest
 
 from aegis.quota.core import QuotaError
-from aegis.quota.opencode import fetch_usage, parse_usage, read_key
+from aegis.harnesses.opencode.quota import fetch_usage, parse_usage, read_key
 
 # Captured verbatim from a live GET against the endpoint.
 LIVE = {
@@ -248,7 +248,7 @@ def test_fetch_maps_truncated_body_to_unreachable():
 
 
 def test_a_fetch_stamps_its_reading_on_the_clock_that_counts_sleep(monkeypatch):
-    import aegis.quota.opencode as opencode
+    import aegis.harnesses.opencode.quota as opencode
 
     monkeypatch.setattr(opencode, "boot_clock", lambda: 42.0)
     snap = fetch_usage(
@@ -258,7 +258,7 @@ def test_a_fetch_stamps_its_reading_on_the_clock_that_counts_sleep(monkeypatch):
 
 
 def test_workspace_reading_takes_precedence_without_reading_key(monkeypatch):
-    from aegis.quota import opencode
+    from aegis.harnesses.opencode import quota as opencode
     import subprocess
 
     data = {"data": {"go": {"rolling": {"percent": 23, "resetsAt": 1800000000000}}}}
@@ -277,7 +277,7 @@ def test_workspace_reading_takes_precedence_without_reading_key(monkeypatch):
 
 
 def test_unlinked_workspace_uses_only_go_key(monkeypatch):
-    from aegis.quota import opencode
+    from aegis.harnesses.opencode import quota as opencode
     import subprocess
 
     monkeypatch.setattr(
@@ -305,7 +305,7 @@ def test_oauth_credentials_are_not_api_keys(tmp_path):
 
 
 def test_redirect_does_not_create_an_authorized_second_request():
-    from aegis.quota.opencode import _NoRedirect, URL
+    from aegis.harnesses.opencode.quota import _NoRedirect, URL
     import urllib.request
 
     req = urllib.request.Request(URL, headers={"Authorization": "Bearer example"})

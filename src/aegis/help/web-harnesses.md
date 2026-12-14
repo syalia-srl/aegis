@@ -23,7 +23,7 @@ session is deleted.
 | DeepSeek web | [DeepSeek Terms of Use](https://cdn.deepseek.com/policies/en-US/deepseek-terms-of-use.html) | March 27, 2026 | Capturing or copying any content of the Services with robots or other automatic setups is prohibited. |
 | Gemini web | [Google Terms of Service](https://policies.google.com/terms) | July 30, 2026 | Automated access to content in violation of the page's machine-readable instructions is prohibited; `gemini.google.com/robots.txt` disallows `/app/` and `/chat/`. |
 
-The assessment lives in `src/aegis/web_agent/terms.py` with the source URL, the
+The assessment lives in `src/aegis/harnesses/web_agent/terms.py` with the source URL, the
 clause and the date it was read. It is a reading of the primary text, not a
 legal opinion. A provider that changes its terms, or a written authorization
 that covers this use, changes that record in a reviewed commit.

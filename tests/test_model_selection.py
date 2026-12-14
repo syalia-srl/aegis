@@ -7,7 +7,7 @@ import pytest
 
 from aegis.agents import agents_from, resolve
 from aegis.app import App
-from aegis.claude.control import Model
+from aegis.harnesses.common import Model
 from aegis.config import doc_from, write
 from aegis.ops import Caller, OpError
 from aegis.ranking import Ranking

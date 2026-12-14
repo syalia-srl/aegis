@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from .claude.stream import Init
+from .harnesses.events import Init
 from .names import default_title
 from .transcript.entries import PARSERS, Fold
 from .transcript.store import read_store

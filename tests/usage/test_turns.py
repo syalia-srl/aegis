@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from aegis.claude.stream import Result, ToolCall, ToolOutput
+from aegis.harnesses.common import Result, ToolCall, ToolOutput
 from aegis.usage.prices import codex_prices_for, prices_for
 from aegis.usage.turns import SessionInfo, Settle, WaitRow
 
@@ -408,7 +408,7 @@ def test_a_cursor_turn_has_parts_with_no_tokens():
 
 def test_a_cursor_turn_with_estimated_usage_is_priced_at_api_rates():
     """Counterfactual (#1132): estimated Step tokens × Claude list prices."""
-    from aegis.claude.stream import Step, Usage
+    from aegis.harnesses.common import Step, Usage
     from aegis.usage.prices import prices_for
 
     d = _feed(
@@ -443,7 +443,7 @@ def test_a_cursor_turn_with_estimated_usage_is_priced_at_api_rates():
 
 
 def test_a_cursor_turn_with_an_unknown_model_stays_unpriced():
-    from aegis.claude.stream import Step, Usage
+    from aegis.harnesses.common import Step, Usage
 
     d = _feed(
         "cursor",

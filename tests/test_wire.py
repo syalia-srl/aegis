@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from aegis.opencode.stream import DELTAS
+from aegis.harnesses.opencode.stream import DELTAS
 from aegis.transcript.entries import Fold, fold_records
 from aegis.transcript.store import read_store
 from aegis.transcript.wire import LAZY, wire, wire_ops

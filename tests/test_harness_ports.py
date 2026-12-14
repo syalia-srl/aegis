@@ -1,7 +1,7 @@
 from decimal import Decimal
 from pathlib import Path
 
-from aegis.claude.harness import ClaudeCode
+from aegis.harnesses.claude.harness import ClaudeCode
 from aegis.harness import harness_for
 from aegis.harness_ports import assemble, bind_local
 

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from aegis.claude.control import Model
+from aegis.harnesses.common import Model
 from aegis.harness_versions import ranges
 from aegis.doctor import Found, detect, doctor, propose
 from aegis.roots import make_roots
@@ -224,6 +224,7 @@ def scores(monkeypatch):
     def use(scores: dict) -> None:
         ranked = Ranking.from_dict({"source": "Synthetic benchmark", "models": scores})
         monkeypatch.setattr("aegis.doctor.ranking", lambda: ranked)
+        monkeypatch.setattr("aegis.ranking.ranking", lambda: ranked)
 
     return use
 

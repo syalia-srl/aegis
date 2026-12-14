@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 from aegis.harness import Launch
-from aegis.opencode.process import OpenCodeProcess, probe
-from aegis.opencode.stream import TURN_ENDS
+from aegis.harnesses.opencode.process import OpenCodeProcess, probe
+from aegis.harnesses.opencode.stream import TURN_ENDS
 
 from .conftest import until
 
@@ -233,7 +233,7 @@ async def test_a_probe_cancelled_while_starting_ends_its_child(
 
 
 async def test_a_child_carries_its_owner(rig):
-    from aegis.opencode.sweep import OWNER, owner_tag
+    from aegis.harnesses.opencode.sweep import OWNER, owner_tag
 
     env = Path(f"/proc/{rig.proc.pid}/environ").read_bytes().split(b"\0")
     assert f"{OWNER}={owner_tag()}".encode() in env

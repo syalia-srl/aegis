@@ -31,6 +31,7 @@ so a crash and a clean stop read the same.
 """
 
 from __future__ import annotations
+from .harnesses.catalog import default_name
 
 import asyncio
 import contextlib
@@ -48,9 +49,9 @@ from . import attachments, cache, harness_versions, launch as launching, restart
 from . import layout as canvas
 from .artifacts import ArtifactError, Board
 from .cascade import Step, classify
-from .claude.control import Catalog
-from .claude.process import ControlError
-from .claude.stream import (
+from .harnesses.events import Catalog
+from .harnesses.events import ControlError
+from .harnesses.events import (
     TURN_BEARING,
     Compact,
     Delta,
@@ -293,7 +294,7 @@ class SpawnSpec:
     effort: str
     permission: str
     cwd: Path
-    harness: str = "claude-code"
+    harness: str = default_name()
     priming: str | None = None
     # The fields this spawn changed from its agent, such as ("model",).
     overridden: tuple[str, ...] = ()
@@ -397,7 +398,7 @@ class SpawnSpec:
             effort=str(d.get("effort") or "high"),
             permission=str(d.get("permission") or "auto"),
             cwd=Path(d.get("cwd") or cwd_default),
-            harness=str(d.get("harness") or "claude-code"),
+            harness=str(d.get("harness") or default_name()),
             priming=d.get("priming") or None,
             overridden=tuple(d.get("overridden") or ()),
             spawned_by=d.get("spawned_by"),

@@ -1,6 +1,6 @@
 import json
 
-from aegis.claude.stream import (
+from aegis.harnesses.claude.stream import (
     CommandEcho,
     CommandOutput,
     Compact,

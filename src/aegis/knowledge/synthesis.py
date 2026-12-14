@@ -1,5 +1,7 @@
 """Collect a bounded catalog neighborhood and synthesize from its text."""
 
+from ..harnesses.catalog import default_name
+
 from collections import deque
 import json
 from pathlib import Path
@@ -87,7 +89,7 @@ async def generate(
     task: str,
     context: str,
     pages: list[dict],
-    harness: str = "claude-code",
+    harness: str = default_name(),
 ) -> tuple[dict, float]:
     prompt = json.dumps(
         {"task": task, "context": context, "pages": pages}, ensure_ascii=False

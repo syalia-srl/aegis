@@ -219,7 +219,7 @@ def test_small_clock_skew_does_not_kill_the_projection():
 
 
 def test_claude_declares_its_window_spans():
-    from aegis.quota.claude import PROVIDER
+    from aegis.harnesses.claude.quota import PROVIDER
 
     assert PROVIDER.window_spans == {
         "session": H5,
@@ -230,7 +230,7 @@ def test_claude_declares_its_window_spans():
 
 
 def test_opencode_declares_its_window_spans():
-    from aegis.quota.opencode import PROVIDER
+    from aegis.harnesses.opencode.quota import PROVIDER
 
     assert PROVIDER.window_spans == {
         "rolling": H5,

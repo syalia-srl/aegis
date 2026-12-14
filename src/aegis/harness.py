@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from .claude.control import Catalog
+    from .harnesses.events import Catalog
     from .policy import McpServer
     from .session import SpawnSpec
 
@@ -195,7 +195,7 @@ class Harness(Protocol):
 
 def terms_refusal(name: str) -> str | None:
     """Why this consumer web adapter may not start, or None for any other."""
-    from .web_agent.providers import PROVIDERS
+    from .harnesses.web_agent.providers import PROVIDERS
 
     if (provider := PROVIDERS.get(name)) is None:
         return None
@@ -212,12 +212,7 @@ def harness_for(
 ) -> Harness:
     from .harness_ports import equip
     from .harnesses import build
+    from .harnesses.catalog import chosen_bins
 
-    bins = {
-        "claude-code": claude_bin,
-        "opencode": opencode_bin,
-        "codex": codex_bin,
-        "cursor": cursor_bin,
-        "pi": pi_bin,
-    }
+    bins = chosen_bins(claude_bin, opencode_bin, codex_bin, cursor_bin, pi_bin)
     return equip(build(name, bins.get(name)))

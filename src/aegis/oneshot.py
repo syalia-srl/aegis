@@ -20,13 +20,42 @@ from pydantic import BaseModel, ValidationError
 
 from . import launch
 from .agents import ConfigError, load_agents, read_config
-from .codex.config import split_model
 
 T = TypeVar("T", bound=BaseModel)
 
 
+def _oneshot_names() -> tuple[str, ...]:
+    from .harnesses import names
+    from .harness_ports import lookup
+
+    found = []
+    for name in names():
+        try:
+            if lookup(name).generator.available:
+                found.append(name)
+        except ValueError:
+            continue
+    return tuple(found)
+
+
+class _OneShotNames:
+    """Harnesses that can make a one-shot call, asked of each adapter."""
+
+    def __iter__(self):
+        return iter(_oneshot_names())
+
+    def __contains__(self, item):
+        return item in _oneshot_names()
+
+    def __bool__(self):
+        return bool(_oneshot_names())
+
+    def __repr__(self):
+        return repr(_oneshot_names())
+
+
 # The harnesses ``argv`` can make a one-shot call with.
-HARNESSES = ("claude-code", "opencode", "codex")
+HARNESSES = _OneShotNames()
 
 
 class OneshotError(Exception):
@@ -78,13 +107,16 @@ def argv(
     schema: type[BaseModel],
     system: str,
     *,
-    harness: str = "claude-code",
+    harness: str | None = None,
 ) -> list[str]:
     """One call's argv. The prompt is not here: ``run`` writes ``message(...)``
     on stdin, since an argv is readable by every user on the host and a prompt
     holds a person's transcript."""
     from .harness_ports import lookup
+    from .harnesses.catalog import default_name
 
+    if harness is None:
+        harness = default_name()
     try:
         generator = lookup(harness).generator
     except ValueError as e:
@@ -94,11 +126,14 @@ def argv(
     return generator.argv(binary, model, schema, system)
 
 
-def message(system: str, prompt: str, harness: str = "claude-code") -> str:
+def message(system: str, prompt: str, harness: str | None = None) -> str:
     """What ``run`` writes on stdin: Claude Code takes the system prompt as a
     flag, the others read it at the head of the message."""
     from .harness_ports import lookup
+    from .harnesses.catalog import default_name
 
+    if harness is None:
+        harness = default_name()
     try:
         return lookup(harness).generator.message(system, prompt)
     except ValueError:

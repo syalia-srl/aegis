@@ -26,8 +26,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .claude import control
-from .claude.control import Catalog
+from .harnesses.claude import control
+from .harnesses.events import Catalog
 from .ops import OpError
 from .ranking import annotate
 from .session import Session

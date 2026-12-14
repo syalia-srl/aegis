@@ -230,7 +230,7 @@ def test_the_product_switches_survive_the_spawn_record():
 
 
 async def test_a_harness_that_cannot_contain_refuses_the_start(world, monkeypatch):
-    from aegis.claude.harness import ClaudeCode
+    from aegis.harnesses.claude.harness import ClaudeCode
 
     monkeypatch.setattr(ClaudeCode, "contains", frozenset({"isolated"}))
     world.gate.rewrite = dict(SWITCHES)

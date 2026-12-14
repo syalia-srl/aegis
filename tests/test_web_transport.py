@@ -19,8 +19,8 @@ def permitted_web(monkeypatch):
     """These tests exercise the bridge; the terms gate has its own test."""
     from dataclasses import replace
 
-    from aegis.web_agent import providers
-    from aegis.web_agent.terms import PERMITTED
+    from aegis.harnesses.web_agent import providers
+    from aegis.harnesses.web_agent.terms import PERMITTED
 
     for name in tuple(providers.PROVIDERS):
         monkeypatch.setitem(
@@ -31,7 +31,7 @@ def permitted_web(monkeypatch):
 
 
 def setup_bridge(tmp_path, answer=None):
-    manager_type = importlib.import_module("aegis.web_agent.transport").WebBridges
+    manager_type = importlib.import_module("aegis.harnesses.web_agent.transport").WebBridges
     chrome = Chrome(tmp_path, lambda *_: None)
     records = []
     session = SimpleNamespace(
@@ -195,7 +195,7 @@ async def test_agents_cannot_use_the_persons_focus_action(world):
 async def test_provider_reports_the_actual_send_button_result(
     tmp_path, submitted, name, url
 ):
-    manager_type = importlib.import_module("aegis.web_agent.transport").WebBridges
+    manager_type = importlib.import_module("aegis.harnesses.web_agent.transport").WebBridges
     chrome = Chrome(tmp_path, lambda *_: None)
     session = SimpleNamespace(
         log_id="web-one",
@@ -311,7 +311,7 @@ async def test_native_submission_waits_for_stable_ready_button_without_retyping(
 
 
 async def test_gemini_press_follows_settled_text_insertion(tmp_path):
-    from aegis.web_agent.providers import PROVIDERS
+    from aegis.harnesses.web_agent.providers import PROVIDERS
 
     chrome, manager, bridge, ext, _ = setup_bridge(tmp_path)
     manager.bridges["web-one"].provider = PROVIDERS["web-gemini"]

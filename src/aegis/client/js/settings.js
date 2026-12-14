@@ -839,7 +839,7 @@ export class Settings {
   }
 
   harnessRow(r, note) {
-    const name = { "claude-code": "Claude Code", opencode: "OpenCode" }[r.harness] || r.harness;
+    const name = r.label || r.harness;
     const day = (t) => new Date(t * 1000).toISOString().slice(0, 10);
     const state = !r.installed
       ? "not installed"
@@ -1595,7 +1595,7 @@ export class Settings {
     };
     let el;
     if (f.kind === "agent") {
-      const names = this.doc.agents.filter((a) => a.capabilities ? a.capabilities.settings_agent : a.harness === "claude-code").map((a) => a.name);
+      const names = this.doc.agents.filter((a) => a.capabilities?.settings_agent).map((a) => a.name);
       el = select(k, ["", ...names], s[k] || "", (x) => x || "off");
       el.addEventListener("input", () => set(el.value || undefined));
     } else if (f.kind === "switch") {
@@ -1646,7 +1646,7 @@ export class Settings {
   // One number per harness: the minutes a session of it must be safe to end
   // before aegis ends its process (park.py). Blank is off.
   park() {
-    const harnesses = this.wire.vocab?.harnesses || ["claude-code", "opencode", "codex"];
+    const harnesses = this.wire.vocab?.harnesses || [];
     this.doc.park ||= {};
     const rows = harnesses.map((name) => {
       const mins = this.doc.park[name] ? Math.round(this.doc.park[name] / 60) : "";

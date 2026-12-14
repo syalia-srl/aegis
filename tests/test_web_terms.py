@@ -11,8 +11,8 @@ from aegis.meta import MetaStore
 from aegis.ops import OpError
 from aegis.session import Session, SpawnSpec
 from aegis.transcript.store import Store, read_store
-from aegis.web_agent.providers import PROVIDERS
-from aegis.web_agent.transport import WebBridges
+from aegis.harnesses.web_agent.providers import PROVIDERS
+from aegis.harnesses.web_agent.transport import WebBridges
 
 NAMES = ("web-gemini", "web-deepseek", "web-qwen", "web-chatgpt")
 

@@ -13,7 +13,7 @@ the store back.
 import json
 from pathlib import Path
 
-from aegis.cursor.stream import Parser
+from aegis.harnesses.cursor.stream import Parser
 from aegis.transcript.entries import fold_records
 
 FIXTURE = Path(__file__).parent / "fixtures" / "cursor" / "acp-turn.jsonl"
@@ -157,7 +157,7 @@ def test_turn_done_emits_an_estimated_usage_step():
     """Cursor ACP has no usage line (measured on the fixture: zero hits for
     usage/token). The parser estimates chars//4 and emits one Step on
     turn_done so the card's context gauge has a number (#1119)."""
-    from aegis.claude.stream import Step, Usage
+    from aegis.harnesses.common import Step, Usage
 
     p = Parser()
     steps: list[Step] = []
@@ -174,7 +174,7 @@ def test_turn_done_emits_an_estimated_usage_step():
 
 
 def test_window_of_reads_context_from_the_model_id():
-    from aegis.cursor.config import models_from, window_of
+    from aegis.harnesses.cursor.config import models_from, window_of
 
     assert window_of("claude-opus-5[thinking=true,context=300k,effort=high]") == 300_000
     assert window_of("x[context=200000]") == 200_000

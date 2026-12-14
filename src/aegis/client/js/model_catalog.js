@@ -22,7 +22,7 @@ const input = (value = "") => Object.assign(el("input"), { value });
 const picker = (values) => {
   const n = el("pick-chip", "pick");
   n.options = values.map(([v, t]) => option(v, t));
-  n.value = values[0][0];
+  n.value = values[0]?.[0] || "";
   return n;
 };
 const cost = (m) => m.free === true ? "free" : m.price_in == null || m.price_out == null ? "price unknown" : `$${m.price_in} / $${m.price_out}`;
@@ -31,7 +31,7 @@ export class Models {
   dynamicHarness() {
     const found = this.harnesses?.find?.((h) => h.name === this.harness.value);
     if (found?.capabilities) return !!found.capabilities.dynamic_models?.available;
-    return this.harness.value === "opencode";
+    return false;
   }
 
   constructor(conn, root) {
@@ -62,7 +62,7 @@ export class Models {
     this.search.setAttribute("aria-label", "Search models");
     this.price = picker([["free", "Free only"], ["all", "Any price"], ["paid", "Paid"], ["unknown", "Unknown price"]]);
     this.price.setAttribute("aria-label", "Price filter");
-    this.harness = picker([["opencode", "OpenCode"], ["claude-code", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"], ["pi", "pi"]]);
+    this.harness = picker([]);
     this.harness.setAttribute("aria-label", "Run with");
     this.providers = el("div", "mdl-providers");
     this.providers.setAttribute("aria-label", "Providers");
@@ -140,6 +140,11 @@ export class Models {
     try {
       this.config = await this.conn.call("config.read");
       this.doc = this.config.doc;
+      const labels = this.config.vocab?.harness_labels || {};
+      const names = this.config.vocab?.harnesses || [];
+      const chosen = this.harness.value;
+      this.harness.options = names.map((name) => option(name, labels[name] || name));
+      this.harness.value = chosen || names[0] || "";
       const value = this.edit.value;
       this.edit.options = [option("", "New agent"), ...this.doc.agents.map((a) => option(a.name))];
       this.edit.value = value;

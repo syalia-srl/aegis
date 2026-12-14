@@ -142,15 +142,11 @@ def match_fall(patterns, text: str) -> Fall | None:
 
 
 def classify_claude(text: str) -> Fall | None:
-    from .claude.harness import ClaudeCode
-
-    return ClaudeCode("claude").classify(text)
+    return classify("claude-code", text)
 
 
 def classify_opencode(text: str) -> Fall | None:
-    from .opencode.harness import OpenCode
-
-    return OpenCode("opencode").classify(text)
+    return classify("opencode", text)
 
 
 def classify(harness: str, text: str) -> Fall | None:

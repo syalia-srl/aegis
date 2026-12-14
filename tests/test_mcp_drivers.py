@@ -12,14 +12,14 @@ import pytest
 
 from aegis import launch as aegis_launch
 
-from aegis.claude.harness import ClaudeSession
-from aegis.codex.config import argv, child_env
-from aegis.cursor.config import mcp_servers
+from aegis.harnesses.claude.harness import ClaudeSession
+from aegis.harnesses.codex.config import argv, child_env
+from aegis.harnesses.cursor.config import mcp_servers
 from aegis.harness import Launch, harness_for
 from aegis.mcp import mcp_config
-from aegis.opencode.config import child_config
-from aegis.pi import config as pi
-from aegis.pi.config import agent_dir
+from aegis.harnesses.opencode.config import child_config
+from aegis.harnesses.pi import config as pi
+from aegis.harnesses.pi.config import agent_dir
 from aegis.policy import McpServer
 
 from .conftest import until

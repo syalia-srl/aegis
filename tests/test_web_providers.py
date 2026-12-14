@@ -20,7 +20,7 @@ def page():
 
 
 def provider(name):
-    return importlib.import_module("aegis.web_agent.providers").PROVIDERS[name]
+    return importlib.import_module("aegis.harnesses.web_agent.providers").PROVIDERS[name]
 
 
 PAGES = {
@@ -117,7 +117,7 @@ def test_executable_multiline_strings_preserve_every_newline(page):
         )
     )
     got = page.evaluate(provider("web-qwen").observe_script)
-    from aegis.web_agent.protocol import request
+    from aegis.harnesses.web_agent.protocol import request
 
     assert request(got["messages"][-1]["markdown"]).code == code + "\n"
 
@@ -216,7 +216,7 @@ def test_deepseek_virtual_items_keep_identity_when_older_answers_unmount(page):
 
 
 def test_qwen_reads_original_markdown_instead_of_monaco_visual_text(page):
-    from aegis.web_agent.protocol import request
+    from aegis.harnesses.web_agent.protocol import request
 
     code = "# aegis: execute\nprintf '%s' 'first\n\n\nlast'\n"
     source = "```bash\n" + code + "```"

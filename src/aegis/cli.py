@@ -379,14 +379,9 @@ def serve(
 
 def _bins(claude: str, opencode: str, codex: str, cursor: str) -> dict[str, str]:
     from .harnesses import build, default_bin
+    from .harnesses.catalog import chosen_bins
 
-    chosen = {
-        "claude-code": claude,
-        "opencode": opencode,
-        "codex": codex,
-        "cursor": cursor,
-        "pi": default_bin("pi"),
-    }
+    chosen = chosen_bins(claude, opencode, codex, cursor, default_bin("pi"))
     return {name: build(name, binary).bin for name, binary in chosen.items()}
 
 

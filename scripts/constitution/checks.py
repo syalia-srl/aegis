@@ -462,7 +462,7 @@ from types import SimpleNamespace
 package = Path(sys.argv[1])
 sys.path.insert(0, str(package.parent))
 import aegis.ranking as ranking
-from aegis.claude.control import Model
+from aegis.harnesses.claude.control import Model
 from aegis.config_ops import register_config_ops
 from aegis.ops import Registry
 

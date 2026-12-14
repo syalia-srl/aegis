@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from aegis.quota import Quota
-from aegis.quota.cursor import PROVIDER as CURSOR
+from aegis.harnesses.cursor.quota import PROVIDER as CURSOR
 
 HARNESS_ONLY = (CURSOR,)
 PROVIDER_HOSTS = ("api.anthropic.com", "api2.cursor.sh", "opencode.ai")
@@ -59,7 +59,8 @@ def test_harness_only_providers_have_no_fetch_and_no_credential_reader():
 
 
 def test_the_adapters_expose_no_direct_provider_route():
-    from aegis.quota import claude, cursor
+    from aegis.harnesses.claude import quota as claude
+    from aegis.harnesses.cursor import quota as cursor
 
     for module in (claude, cursor):
         for name in ("fetch_quota", "fetch_usage", "read_token", "read_key", "URL"):
@@ -67,10 +68,14 @@ def test_the_adapters_expose_no_direct_provider_route():
 
 
 def test_quota_sources_name_no_provider_endpoint_or_secret_field():
-    quota = Path(__file__).resolve().parents[1] / "src" / "aegis" / "quota"
-    text = "\n".join(
-        path.read_text() for path in quota.glob("*.py") if path.name != "opencode.py"
-    )
+    root = Path(__file__).resolve().parents[1] / "src" / "aegis"
+    files = list((root / "quota").glob("*.py"))
+    files += [
+        path
+        for path in (root / "harnesses").glob("*/quota.py")
+        if path.parent.name != "opencode"
+    ]
+    text = "\n".join(path.read_text() for path in files)
     for host in PROVIDER_HOSTS:
         assert host not in text
     for field in SECRET_FIELDS:

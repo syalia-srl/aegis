@@ -8,8 +8,8 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from aegis.codex.config import argv as codex_argv
-from aegis.opencode.config import child_config
+from aegis.harnesses.codex.config import argv as codex_argv
+from aegis.harnesses.opencode.config import child_config
 from aegis.session import SpawnSpec
 
 from .conftest import until

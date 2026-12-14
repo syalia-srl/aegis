@@ -29,7 +29,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .claude import PROVIDER as CLAUDE, parse_stream
+from ..harnesses.claude.quota import PROVIDER as CLAUDE, parse_stream
 from .core import (
     PACE_USUAL_DEFAULT,
     FAILURE_TEXT,
@@ -43,9 +43,9 @@ from .core import (
     severity_from,
     window_pace,
 )
-from .codex import PROVIDER as CODEX
-from .cursor import PROVIDER as CURSOR
-from .opencode import PROVIDER as OPENCODE_GO
+from ..harnesses.codex.quota import PROVIDER as CODEX
+from ..harnesses.cursor.quota import PROVIDER as CURSOR
+from ..harnesses.opencode.quota import PROVIDER as OPENCODE_GO
 from .projection import Projector, half_life
 
 log = logging.getLogger("aegis.quota")
@@ -310,13 +310,19 @@ class Quota:
             await cancel_and_wait(t)
         await cancel_and_wait(task)
 
-    def observe(self, windows: dict) -> None:
-        """A Claude session's stream reported the account's windows."""
-        snap = parse_stream(windows, now=self._clock())
-        if snap is None:
+    def observe(self, windows: dict, harness: str | None = None) -> None:
+        """A session's stream reported the account's windows."""
+        for provider in self._providers:
+            if provider.parse_report is None:
+                continue
+            if harness is not None and provider.harness != harness:
+                continue
+            snap = provider.parse_report(windows, now=self._clock())
+            if snap is None:
+                continue
+            self.services[provider.name].observe(snap)
+            self.check()
             return
-        self.services[CLAUDE.name].observe(snap)
-        self.check()
 
     def turn_ended(self, harness: str | None = None) -> None:
         """A turn just spent quota: refresh a provider that polls, before its

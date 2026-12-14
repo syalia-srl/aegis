@@ -13,6 +13,7 @@ names one conversation for as long as the server keeps it.
 """
 
 from __future__ import annotations
+from .harnesses.catalog import default_name
 
 import asyncio
 import dataclasses
@@ -96,7 +97,7 @@ def _public(meta: dict) -> dict:
     try:
         from .harness_ports import lookup
 
-        harness = lookup(meta.get("harness") or "claude-code")
+        harness = lookup(meta.get("harness") or default_name())
     except ValueError:
         out["harness_label"] = meta.get("harness") or ""
         return out
@@ -613,7 +614,7 @@ class Registry(Host):
 
     def rate_limit(self, session: Session, windows: dict) -> None:
         if self.quota is not None:
-            self.quota.observe(windows)
+            self.quota.observe(windows, session.spec.harness)
 
     def quota_hold(self, session: Session) -> str | None:
         """Why a session may not start a turn now: every session is paused
@@ -967,7 +968,7 @@ class Registry(Host):
             codex_bin=self._codex_bin,
             cursor_bin=self._cursor_bin,
             pi_bin=self._pi_bin,
-            harness=self._built(meta.get("harness") or "claude-code"),
+            harness=self._built(meta.get("harness") or default_name()),
             publish=self._publish,
             metas=self.metas,
             title=meta.get("title") or "",

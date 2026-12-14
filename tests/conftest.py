@@ -133,9 +133,10 @@ def installed_harnesses(monkeypatch):
     this name too (#1223)."""
     from types import SimpleNamespace
 
-    from aegis.quota import codex as quota_codex
+    from aegis.harnesses.codex import quota as quota_codex
     from aegis.quota import core as quota_core
-    from aegis.quota import claude as quota_claude, opencode as quota_opencode
+    from aegis.harnesses.claude import quota as quota_claude
+    from aegis.harnesses.opencode import quota as quota_opencode
 
     stub = SimpleNamespace(which=lambda name: None)
     monkeypatch.setattr(quota_core, "shutil", stub)
@@ -183,7 +184,7 @@ def _no_opencode_left(tmp_path_factory):
     the OOM killer. Every child this run caused, through a test or a test's
     `aegis serve`, inherits an OPENCODE_AUTH under this run's base temp
     (_no_real_quota), and nothing else does. Those left are ended by pid."""
-    from aegis.opencode.sweep import SERVE_ARGS
+    from aegis.harnesses.opencode.sweep import SERVE_ARGS
 
     mark = b"OPENCODE_AUTH=" + str(tmp_path_factory.getbasetemp()).encode()
     yield

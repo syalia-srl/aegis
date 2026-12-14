@@ -19,8 +19,8 @@ def permitted(monkeypatch):
     """Exercise the shared driver while the terms gate has its own test."""
     from dataclasses import replace
 
-    from aegis.web_agent import providers
-    from aegis.web_agent.terms import PERMITTED
+    from aegis.harnesses.web_agent import providers
+    from aegis.harnesses.web_agent.terms import PERMITTED
 
     monkeypatch.setitem(
         providers.PROVIDERS,

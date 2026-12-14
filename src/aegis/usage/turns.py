@@ -28,8 +28,8 @@ total that falls starts a new segment, as ``cost.py`` reads it.
 """
 
 from __future__ import annotations
+from ..harnesses.catalog import default_name
 
-import json
 import os
 import re
 from collections.abc import Callable
@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from fractions import Fraction
 
-from ..claude.stream import Echo, Init, Result, Step, ToolCall, ToolOutput, Usage
+from ..harnesses.events import Echo, Init, Result, Step, ToolCall, ToolOutput, Usage
 from ..journal import shell
 from ..journal.derive import REPO_FLAG, TURN_ENDS
 from ..transcript.entries import PARSERS
@@ -49,8 +49,7 @@ from .kinds import (
     is_shell_exit,
 )
 from .context import START, Replay, band
-from .prices import Prices, codex_prices_for, cursor_prices_for, prices_for
-from .store import split_cache
+from .prices import Prices
 
 MAX_WAIT = 28_800  # an idle gap counts at most 8 hours
 WAKE = re.compile(r"^> from ([\w-]+)")
@@ -71,7 +70,7 @@ PATH_KEYS = ("file_path", "notebook_path", "path")
 class SessionInfo:
     person: str = ""
     kind: str = "foreground"  # foreground, worker, workflow, schedule or outside
-    harness: str = "claude-code"
+    harness: str = default_name()
     continues: str | None = None
     # The agent preset, the queue for a worker, and the nearest starter's log
     # id (guards.LINKS): what a budget charges by lineage (budgets.py).
@@ -267,9 +266,13 @@ class UsageDeriver:
         if src in PARSERS:
             self._src = src
             line = record.get("line", "")
-            if src == "claude":
+            from ..harnesses.catalog import usage_reader
+
+            reader = usage_reader(src)
+            style = getattr(reader, "STYLE", "")
+            if style == "messages":
                 self._claude_line(i, line)
-            elif src in ("codex", "opencode"):
+            elif style == "requests":
                 self._usage_line(src, line)
             if events is None:
                 p = self._parsers.get(src)
@@ -291,102 +294,74 @@ class UsageDeriver:
     def _claude_line(self, i: int, line: str) -> None:
         """Claude's own message ids, models and usage, which the parsed
         events do not carry."""
-        try:
-            obj = json.loads(line)
-        except ValueError:
+        from ..harnesses.catalog import usage_reader
+
+        found = usage_reader("claude").read_line(line, i)
+        if found is None:
             return
-        if isinstance(obj, dict) and obj.get("type") == "result":
-            self._result_usage(obj)
+        if found["kind"] == "result":
+            self._result_usage(found)
             return
-        if isinstance(obj, dict) and obj.get("subtype") == "init":
-            self._key_source = obj.get("apiKeySource") or self._key_source
+        if found["kind"] == "init":
+            self._key_source = found.get("key_source") or self._key_source
             return
-        if not isinstance(obj, dict) or obj.get("type") != "assistant":
-            return
-        message = obj.get("message") or {}
-        mid = str(message.get("id") or f"r{i}")
+        mid = found["id"]
         t = self._open_turn(self._ts)
         m = t.msgs.get(mid)
         if m is None:
-            m = t.msgs[mid] = _Msg(model=message.get("model"))
-        u = message.get("usage")
+            m = t.msgs[mid] = _Msg(model=found.get("model"))
+        u = found.get("usage")
         if isinstance(u, dict):
-            m.cc5, m.cc1, _ = split_cache(u)
-            m.inp = int(u.get("input_tokens") or 0)
-            m.out = int(u.get("output_tokens") or 0)
-            m.cr = int(u.get("cache_read_input_tokens") or 0)
-        m.model = message.get("model") or m.model
-        for block in message.get("content") or []:
-            if isinstance(block, dict) and block.get("type") == "tool_use":
-                self._mid[str(block.get("id"))] = mid
+            m.inp, m.out = u["inp"], u["out"]
+            m.cc5, m.cc1, m.cr = u["cc5"], u["cc1"], u["cr"]
+        m.model = found.get("model") or m.model
+        for tool in found.get("tools") or []:
+            self._mid[tool] = mid
 
-    def _result_usage(self, obj: dict) -> None:
+    def _result_usage(self, found: dict) -> None:
         """A result's own usage, the turn's sum, stands in for its messages'
         when none of them reported any (an imported legacy log)."""
-        u = obj.get("usage")
+        u = found.get("usage")
         t = self._turn
         if not isinstance(u, dict) or (t and any(m.tokens for m in t.msgs.values())):
-            if t is None and obj.get("total_cost_usd") is not None:
+            if t is None and found.get("cost") is not None:
                 self._open_turn(self._ts)  # a billed turn with nothing else
             return
-        cc5, cc1, _ = split_cache(u)
         m = _Msg(
             model=None,
-            inp=int(u.get("input_tokens") or 0),
-            out=int(u.get("output_tokens") or 0),
-            cc5=cc5,
-            cc1=cc1,
-            cr=int(u.get("cache_read_input_tokens") or 0),
+            inp=u["inp"],
+            out=u["out"],
+            cc5=u["cc5"],
+            cc1=u["cc1"],
+            cr=u["cr"],
         )
-        if m.tokens or obj.get("total_cost_usd") is not None:
+        if m.tokens or found.get("cost") is not None:
             self._open_turn(self._ts).msgs["result"] = m
 
     def _usage_line(self, src: str, line: str) -> None:
-        """A Codex request's or an OpenCode step's tokens, read as
-        ``usage/scan.py`` reads them. The calls made since the previous one
-        are that request's."""
-        try:
-            obj = json.loads(line)
-        except ValueError:
-            return
-        if not isinstance(obj, dict):
-            return
-        if src == "codex":
-            params = obj.get("params") or {}
-            if obj.get("method") == "aegis/turn":
-                self.model = str(params.get("model") or self.model or "") or None
-                return
-            last = (params.get("tokenUsage") or {}).get("last")
-            if obj.get("method") != "thread/tokenUsage/updated" or not isinstance(
-                last, dict
-            ):
-                return
-            cached = int(last.get("cachedInputTokens") or 0)
-            write = int(last.get("cacheWriteInputTokens") or 0)
-            key = f"u{len(self._turn.msgs) if self._turn else 0}:{self._ts}"
-            m = _Msg(
-                model=self.model,
-                inp=max(0, int(last.get("inputTokens") or 0) - cached - write),
-                out=int(last.get("outputTokens") or 0),
-                cc5=write,
-                cr=cached,
-            )
+        """A request's tokens, read by the harness that wrote the line.
+        The calls made since the previous one are that request's."""
+        from ..harnesses.catalog import usage_reader
+
+        reader = usage_reader(src)
+        seen = len(self._turn.msgs) if self._turn else 0
+        if getattr(reader, "READ_WITH_STAMP", False):
+            found = reader.read_line(line, self._ts, seen)
         else:
-            if obj.get("type") not in ("session.step.ended", "session.step.failed"):
-                return
-            data = obj.get("data") or {}
-            tokens = data.get("tokens")
-            if not isinstance(tokens, dict):
-                return
-            cache = tokens.get("cache") if isinstance(tokens.get("cache"), dict) else {}
-            key = f"opencode:{data.get('assistantMessageID')}"
-            m = _Msg(
-                model=self.model,
-                inp=int(tokens.get("input") or 0),
-                out=int(tokens.get("output") or 0) + int(tokens.get("reasoning") or 0),
-                cc5=int(cache.get("write") or 0),
-                cr=int(cache.get("read") or 0),
-            )
+            found = reader.read_line(line)
+        if found is None:
+            return
+        if found["kind"] == "model":
+            self.model = found.get("model") or self.model
+            return
+        key = found["key"]
+        m = _Msg(
+            model=self.model,
+            inp=found["inp"],
+            out=found["out"],
+            cc5=found["cc5"],
+            cr=found["cr"],
+        )
         t = self._open_turn(self._ts)
         if key in t.msgs:
             return
@@ -406,33 +381,42 @@ class UsageDeriver:
         if isinstance(ev, ToolOutput):
             self._output(ts, ev)
             return Derived()
-        if isinstance(ev, Step) and self._src == "cursor":
+        from ..harnesses.catalog import usage_reader
+
+        reader = usage_reader(self._src)
+        if isinstance(ev, Step) and getattr(reader, "STYLE", "") == "steps":
             # Cursor's estimate (#1119): one Step per turn_done. OpenCode's
             # steps are read from the raw line in _usage_line instead.
             self._cursor_usage(ts, ev.usage, ev.context_tokens)
             return Derived()
         if isinstance(ev, Result):
-            cost = ev.cost_usd if self._src == "claude" else None
+            cost = (
+                ev.cost_usd
+                if getattr(usage_reader(self._src), "STYLE", "") == "messages"
+                else None
+            )
             return self._close(i, ts, cost, ev.duration_ms)
         return Derived()
 
     def _cursor_usage(self, ts: float, u: Usage, context: int | None) -> None:
         """The turn's estimated tokens as one message, so _close can price
         them at API list rates (#1132)."""
+        from ..harnesses.catalog import usage_reader
+
         t = self._open_turn(ts)
         if any(m.tokens for m in t.msgs.values()):
             return
-        key = f"cursor:{len(t.msgs)}"
+        found = usage_reader(self._src).from_step(u, context, self.model, len(t.msgs))
         m = _Msg(
-            model=self.model,
-            inp=u.input,
-            out=u.output,
-            cc5=u.cache_creation,
-            cr=u.cache_read,
-            estimated_context=context,
+            model=found["model"],
+            inp=found["inp"],
+            out=found["out"],
+            cc5=found["cc5"],
+            cr=found["cr"],
+            estimated_context=found.get("estimated_context"),
         )
         m.calls, t.pending = t.pending, []
-        t.msgs[key] = m
+        t.msgs[found["key"]] = m
 
     def _own(self, i: int, ts: float, rec: dict) -> Derived:
         kind = rec.get("kind")
@@ -505,7 +489,9 @@ class UsageDeriver:
             activity(ev.name, ev.input),
             repo or self._last_repo or self._cwd_repo(),
         )
-        if self._src == "claude":
+        from ..harnesses.catalog import usage_reader
+
+        if getattr(usage_reader(self._src), "STYLE", "") == "messages":
             # A call no message line named is its own message.
             mid = self._mid.get(ev.id, f"c:{ev.id}")
             t.msgs.setdefault(mid, _Msg(model=None)).calls.append(ev.id)
@@ -538,7 +524,12 @@ class UsageDeriver:
                 c.commits.append(
                     (self.repo_of(d) or c.repo, p or self._last_commit or "build")
                 )
-            if self._src == "claude" and ev.parent is None:
+            from ..harnesses.catalog import usage_reader
+
+            if (
+                getattr(usage_reader(self._src), "STYLE", "") == "messages"
+                and ev.parent is None
+            ):
                 self.cwd = shell.leading_cd(cmd, cwd) or self.cwd
 
     # -- purposes -----------------------------------------------------
