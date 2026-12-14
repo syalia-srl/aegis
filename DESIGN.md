@@ -1903,7 +1903,9 @@ agent update hands back a new work-copy path and retains the old directory
 so a late writer can recover its edits. Human Source edits take UTF-8 byte
 ranges against a visible revision. The source manifest identifies a complete
 revision independently of runtime state. Canvas v5 renders Markdown and an
-inert HTML/SVG projection in a script-disabled iframe. It loads the default
+inert HTML/SVG projection in a sandboxed iframe. The fixed shell's CSP
+blocks native scripts and inline handlers while the iframe supports native
+Canvas 2D bitmap rendering. It loads the default
 document sheet before author styles unless YAML requests replace. The host
 keeps one controller per owner, server and artifact in each tab and transfers
 the live frame between connected stages when the browser supports moving it.

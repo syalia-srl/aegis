@@ -13,7 +13,7 @@ const paint = new Set("fillStyle strokeStyle font lineWidth lineCap lineJoin mit
 // The trusted host can inspect this document. The document cannot execute
 // native scripts or submit forms. CSP independently denies resource loads.
 export const shell = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"
-content="default-src 'none'; style-src 'unsafe-inline'; img-src blob:; font-src blob:; base-uri 'none'; form-action 'none'"><body></body>`;
+content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src blob:; font-src blob:; base-uri 'none'; form-action 'none'"><body></body>`;
 
 const defaults = `
 html { color: var(--ink, #222); background: var(--bg, white); }

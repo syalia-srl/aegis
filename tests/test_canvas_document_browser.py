@@ -233,33 +233,88 @@ def test_v5_card_and_manifest_survive_a_serve_process_restart(server, page):  # 
     )
 
 
+def composed_pixels(pg, box, foreground, name=None):
+    screenshot = {}
+    if name and (folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS")):
+        screenshot["path"] = Path(folder) / f"{name}.png"
+    png = base64.b64encode(pg.screenshot(clip=box, **screenshot)).decode("ascii")
+    return pg.evaluate(
+        """async ([png, foreground]) => {
+            const bytes = Uint8Array.from(atob(png), char => char.charCodeAt(0));
+            const bitmap = await createImageBitmap(new Blob([bytes], {type: "image/png"}));
+            const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+            const context = canvas.getContext("2d");
+            context.drawImage(bitmap, 0, 0);
+            const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+            let count = 0;
+            for (let i = 0; i < data.length; i += 4) {
+                if (foreground.every((channel, j) => data[i + j] === channel)) count++;
+            }
+            return [Array.from(data.slice(0, 3)), count];
+        }""",
+        [png, foreground],
+    )
+
+
 def assert_graph_paint(pg, frame, background, foreground):
     # Screenshots include both the projected document and the host frame backdrop.
     for locator in (frame.get_by_role("heading", name="Graph"), frame.locator("svg")):
         box = locator.bounding_box()
         assert box is not None
-        png = base64.b64encode(pg.screenshot(clip=box)).decode("ascii")
-        sample, foreground_pixels = pg.evaluate(
-            """async ([png, foreground]) => {
-                const bytes = Uint8Array.from(atob(png), char => char.charCodeAt(0));
-                const bitmap = await createImageBitmap(new Blob([bytes], {type: "image/png"}));
-                const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-                const context = canvas.getContext("2d");
-                context.drawImage(bitmap, 0, 0);
-                const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
-                let count = 0;
-                for (let i = 0; i < data.length; i += 4) {
-                    if (foreground.every((channel, j) => data[i + j] === channel)) count++;
-                }
-                return [Array.from(data.slice(0, 3)), count];
-            }""",
-            [png, foreground],
-        )
+        sample, foreground_pixels = composed_pixels(pg, box, foreground)
         print(
             f"Composed graph paint: background={sample}, foreground pixels={foreground_pixels}"
         )
         assert sample == background
         assert foreground_pixels > 10
+
+
+def assert_plot_paint(pg, frame, value):
+    plot = frame.locator("#plot")
+    plot.scroll_into_view_if_needed()
+    expect(plot).to_be_visible()
+    # Width can change before artifact.js finishes painting the bitmap.
+    element = plot.element_handle()
+    assert element is not None
+    document = element.owner_frame()
+    assert document is not None
+    document.wait_for_function(
+        """value => {
+            const plot = document.querySelector('#plot');
+            const width = Math.round(plot.getBoundingClientRect().width);
+            return width > 24 && plot.width === width &&
+                plot.getAttribute('data-painted') === width + ':' + value;
+        }""",
+        arg=value,
+        timeout=5000,
+    )
+    box = plot.bounding_box()
+    assert box is not None
+    region = {
+        "x": round(box["x"] + box["width"] / 2) - 4,
+        "y": round(box["y"] + box["height"] / 2) - 4,
+        "width": 8,
+        "height": 8,
+    }
+    viewport = pg.viewport_size
+    assert 0 <= region["x"] <= viewport["width"] - 8
+    assert 0 <= region["y"] <= viewport["height"] - 8
+    color = [0, 128, 96] if value % 2 else [151, 34, 96]
+    sample, count = composed_pixels(
+        pg, region, color, f"plot-{value}-{round(box['width'])}"
+    )
+    bitmap = plot.evaluate("""node => {
+        const { width, height } = node;
+        const pixel = node.getContext('2d').getImageData(width >> 1, height >> 1, 1, 1);
+        return { width, height, rgba: Array.from(pixel.data),
+            display: getComputedStyle(node).display };
+    }""")
+    print(
+        f"Composed Canvas 2D: box={box}, region={region}, RGB={sample}, "
+        f"matching pixels={count}/64, bitmap={bitmap}"
+    )
+    assert count == 64, "Canvas 2D patch is missing from the composed screenshot"
+    assert bitmap["rgba"] == [*color, 255]
 
 
 @pytest.mark.parametrize(
@@ -326,7 +381,7 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
         f'---\nstyles: "{styles}" # cascade mode\n---\n# Graph\n\n'
         "<form><button type=button>Increase</button> <input type=range value=2 max=9>"
         "<svg width=130 height=40></svg></form><input id=draft aria-label=Draft>"
-        "<canvas id=plot height=40 hidden></canvas><output id=resize-result hidden></output>"
+        "<canvas id=plot height=40></canvas><output id=resize-result hidden></output>"
     )
     files = {
         "artifact.md": source,
@@ -335,7 +390,7 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
             if styles == "replace"
             else "button { color: var(--ink); background: var(--surface) }"
         )
-        + " svg { display: block; width: 100%; height: 40px } body.custom { background: rgb(238, 224, 192) }",
+        + " svg, canvas { display: block; width: 100%; height: 40px } body.custom { background: rgb(238, 224, 192) }",
         "artifact.js": """
           const slider = document.querySelector('input');
           const svg = document.querySelector('svg');
@@ -355,9 +410,10 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
             plot.width = width;
             const label = String(value);
             const textWidth = context.measureText(label).width;
-            context.fillStyle = '#008060';
-            context.fillRect(plot.width - 12, 0, 12, 40);
-            context.fillText(label, plot.width - 16 - textWidth, 24);
+            context.fillStyle = value % 2 ? '#008060' : '#972260';
+            context.fillRect(Math.floor(plot.width / 2) - 12, 8, 24, 24);
+            context.fillText(label, Math.floor(plot.width / 2) - 16 - textWidth, 24);
+            plot.setAttribute('data-painted', width + ':' + value);
           }
           window.addEventListener('resize', async () => {
             const value = slider.valueAsNumber;
@@ -369,12 +425,16 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
           });
           draw(slider.valueAsNumber);
           drawPlot(slider.valueAsNumber);
-          slider.addEventListener('input', () => draw(slider.valueAsNumber));
+          slider.addEventListener('input', () => {
+            draw(slider.valueAsNumber);
+            drawPlot(slider.valueAsNumber);
+          });
           document.querySelector('button').addEventListener('click', () => {
             const value = slider.valueAsNumber + 1;
             slider.valueAsNumber = value;
             if (value === 5) document.body.className = 'custom';
             draw(value);
+            drawPlot(value);
           });
         """,
     }
@@ -401,6 +461,22 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
         "points", re.compile(r"^0,32 \d+,26 \d+,32$"), timeout=20000
     )
     expect(row.locator(".canvas-v5")).to_have_attribute("data-revision", "1")
+    # Exercise the fixed shell's CSP independently of the HTML allowlist.
+    blocked = chat.locator("body").evaluate(
+        """body => new Promise(resolve => {
+            const doc = body.ownerDocument;
+            doc.addEventListener('securitypolicyviolation', event => {
+                resolve([event.violatedDirective, event.blockedURI, body.dataset.nativeScript]);
+            }, { once: true });
+            const script = doc.createElement('script');
+            script.textContent = "document.body.dataset.nativeScript = 'ran'";
+            body.append(script);
+            script.remove();
+            if (body.dataset.nativeScript) resolve(['executed']);
+        })"""
+    )
+    assert blocked == ["script-src-elem", "inline", None]
+    assert_plot_paint(graph, chat, 2)
     activate(chat.get_by_role("button", name="Increase"))
     expect(chat.locator("[type=range]")).to_have_value("3")
     body = chat.locator("body").evaluate(
@@ -416,6 +492,7 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
         assert guest_color == "rgb(111, 22, 33)" and host_color != guest_color
     else:
         assert guest_color == host_color == "rgb(220, 217, 207)"
+    assert_plot_paint(graph, chat, 3)
     capture(graph, f"v5-chat-{variant}")
     assert_graph_paint(graph, chat, background, ink)
 
@@ -476,6 +553,7 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
     )
     expect(pane.locator(".canvas-v5")).to_have_attribute("data-mode", "interact")
     expect(graph.locator(".canvas-editor")).to_have_count(0)
+    assert_plot_paint(graph, dock, 4)
     capture(graph, f"v5-dock-{variant}")
     assert_graph_paint(graph, dock, background, ink)
     if styles == "replace":
@@ -508,6 +586,7 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
     expect(viewer.locator("#draft")).to_have_value("Unsaved form text")
     expect_graph(viewer, value)
     plot = viewer.locator("#plot")
+    assert_plot_paint(graph, viewer, value)
     before = plot.evaluate("node => node.width")
     graph.set_viewport_size({"width": 320 if mobile else 980, "height": 800})
     expect(plot).not_to_have_attribute("width", str(before))
@@ -517,10 +596,7 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
     expect(viewer.locator("polyline")).to_have_attribute(
         "points", f"0,32 {width // 2},{32 - value * 3} {width},32"
     )
-    assert plot.evaluate("""node => {
-        const color = node.getContext('2d').getImageData(node.width - 2, 20, 1, 1).data;
-        return String(color) === '0,128,96,255';
-    }""")
+    assert_plot_paint(graph, viewer, value)
     expect(viewer.locator("#resize-result")).to_have_text("gesture_required")
     assert_graph_paint(
         graph, viewer, [238, 224, 192] if value >= 5 else background, ink
