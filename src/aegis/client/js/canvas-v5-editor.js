@@ -1,5 +1,6 @@
+import { originBlocks } from "./canvas-v5-origins.js";
 import { completedMarkup, projectSource } from "./canvas-v5-spans.js";
-import { inertDocument, shell, themeDocument } from "./canvas-v5-dom.js";
+import { inertDocument, inertMarkdown, shell, themeDocument } from "./canvas-v5-dom.js";
 
 const markdown = "artifact.md";
 const encoder = new TextEncoder();
@@ -218,7 +219,9 @@ export class CanvasV5Editor {
       this.replace = result.presentation.styles === "replace";
       this.describe(revision ? "saved" : "");
       if (!revision || merged || this.active === "edit" && !this.frame?.isConnected) this.render();
-      else if (this.active === "source" && selection && this.textarea) {
+      else if (this.active === "edit" && this.frame?.contentDocument?.body && this.rich) {
+        this.showGenerated(this.frame.contentDocument, this.draft[markdown]);
+      } else if (this.active === "source" && selection && this.textarea) {
         this.textarea.value = this.draft[this.file];
         this.textarea.setSelectionRange(...selection);
       }
@@ -289,6 +292,8 @@ export class CanvasV5Editor {
     this.surface.replaceChildren();
     this.textarea = null;
     this.frame = null;
+    this.rich = null;
+    this.generatedButtons = [];
     this.selection = null;
     this.describe();
     if (!this.original || this.active === "interact") return;
@@ -335,6 +340,10 @@ export class CanvasV5Editor {
       edge = Infinity;
     });
     this.surface.append(select, textarea);
+    if (this.focusSource) {
+      (this.focusSource === "file" ? select : textarea).focus();
+      this.focusSource = null;
+    }
   }
 
   renderRich() {
@@ -350,7 +359,31 @@ export class CanvasV5Editor {
       const prefix = this.draft[markdown].slice(0, this.prefix) === this.original[markdown].slice(0, this.prefix)
         ? this.prefix : this.draft[markdown].length;
       const caretStyle = doc.createElement("style");
-      caretStyle.textContent = ":where([" + this.marker + "-prose]) { white-space: break-spaces; }";
+      caretStyle.textContent = `
+        :where([${this.marker}-prose]) { white-space: break-spaces; }
+        button[${this.marker}-generated] {
+          all: revert !important;
+          display: block !important;
+          box-sizing: border-box !important;
+          max-width: 100% !important;
+          min-height: 36px !important;
+          margin: .25rem 0 .65rem !important;
+          padding: .2rem .55rem !important;
+          border: 1px solid currentColor !important;
+          border-radius: .35rem !important;
+          background: var(--bg, #fff) !important;
+          color: var(--ink, #222) !important;
+          font: 600 .82rem/1.35 system-ui, sans-serif !important;
+          overflow-wrap: anywhere !important;
+          cursor: pointer !important;
+        }
+        button[${this.marker}-generated]::before {
+          content: attr(aria-label) !important;
+        }
+        @media (pointer: coarse) {
+          button[${this.marker}-generated] { min-height: 44px !important; }
+        }
+      `;
       doc.head.append(caretStyle);
       const rich = this.project(doc, this.draft[markdown], prefix, true);
       this.install(doc, rich);
@@ -425,6 +458,7 @@ export class CanvasV5Editor {
 
   project(doc, source, prefix, initial = false, blockCaret = this.blockCaret) {
     const rich = projectSource(source, prefix, this.marker, blockCaret);
+    rich.source = source;
     rich.nodes = new WeakMap();
     rich.body = inertDocument(doc, rich.html, this.draft["artifact.css"], this.replace, (marker, node) => {
       if (!marker.startsWith(this.marker + ":")) return;
@@ -452,9 +486,54 @@ export class CanvasV5Editor {
     const scroll = [win.scrollX, win.scrollY];
     doc.body.replaceChildren(rich.body);
     this.rich = rich;
+    this.showGenerated(doc, rich.source);
     const start = this.locate(rich, at), finish = this.locate(rich, end);
     if (start && finish) doc.getSelection().setBaseAndExtent(...start, ...finish);
     win.scrollTo(...scroll);
+  }
+
+  showGenerated(doc, source) {
+    for (const button of this.generatedButtons ?? []) button.remove();
+    this.generatedButtons = [];
+    const origin = this.generated;
+    if (!origin || !origin.unknown && !origin.locations.length) return;
+
+    let blocks = [];
+    if (origin.revision === this.base && source === this.original[markdown] && origin.locations.length) {
+      const expected = originBlocks(inertMarkdown(doc, source.slice(this.prefix)));
+      const actual = originBlocks(doc.body).filter((node) => !this.rich.nodes.get(node)?.blank);
+      const text = (node) => node.textContent.replace(/\s+/g, " ").trim();
+      // Positions are ordinal within this exact revision, even for repeated prose.
+      // Refuse the mapping if the rich projection changed the block sequence.
+      if (expected.length === actual.length && expected.every((node, index) =>
+        node.localName === actual[index].localName && text(node) === text(actual[index]))) {
+        blocks = actual;
+      }
+    }
+
+    const indicator = (known) => {
+      const button = doc.createElement("button");
+      button.type = "button";
+      button.contentEditable = "false";
+      button.setAttribute(this.marker + "-generated", "");
+      button.setAttribute("aria-label", this.label(known
+        ? "canvas.editor.generatedScript" : "canvas.editor.generatedUnknown"));
+      button.addEventListener("click", (event) => {
+        if (!event.isTrusted || this.active !== "edit" || this.composing) return;
+        if (known) this.file = "artifact.js";
+        this.focusSource = known ? "text" : "file";
+        this.mode("source");
+      });
+      this.generatedButtons.push(button);
+      return button;
+    };
+    let unknown = origin.unknown;
+    for (const location of origin.locations) {
+      const block = blocks[Math.floor(location / 2)];
+      if (block) block[location % 2 ? "before" : "after"](indicator(true));
+      else unknown = true;
+    }
+    if (unknown) doc.body.prepend(indicator(false));
   }
 
   locate(rich, at) {
@@ -466,9 +545,13 @@ export class CanvasV5Editor {
 
   point(node, offset) {
     let span = this.rich.nodes.get(node);
-    if (!span && node === this.frame?.contentDocument.body && node.children.length === 1) {
-      span = this.rich.nodes.get(node.firstElementChild);
-      if (span?.blank) offset = 0;
+    if (!span && node === this.frame?.contentDocument.body) {
+      const editable = Array.from(node.children).filter((child) =>
+        !child.hasAttribute(this.marker + "-generated"));
+      if (editable.length === 1) {
+        span = this.rich.nodes.get(editable[0]);
+        if (span?.blank) offset = 0;
+      }
     }
     if (!span && node.nodeType === 1) {
       // Chromium may place a caret before or after a child at inline edges.

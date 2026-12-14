@@ -1,3 +1,4 @@
+import { runtimeOrigins } from "./canvas-v5-origins.js";
 import { CanvasV5Editor } from "./canvas-v5-editor.js";
 import { messageControls } from "./canvas-v5-messages.js";
 import { networkControls, resourceProjection } from "./canvas-v5-network.js";
@@ -402,6 +403,12 @@ class View {
     const run = this.run;
     if (!run) return;
     this.run = null;
+    if (run.origins) {
+      const { locations, unknown } = run.origins.snapshot();
+      this.editor.generated = {
+        revision: run.adoption ? null : run.revision, locations, unknown,
+      };
+    }
     run.abort.abort();
     this.setGrants(null);
     if (run.ref) this.call("unmount", run.ref).catch(() => {});
@@ -421,7 +428,12 @@ class View {
     if (mode === "interact") this.start(true);
     else {
       this.stop();
-      if (this.frame) this.frame.hidden = true;
+      if (this.frame) {
+        const win = this.frame.contentDocument?.defaultView;
+        if (win) this.scroll = [win.scrollX, win.scrollY];
+        this.frame.remove();
+        this.frame = null;
+      }
       this.notice("");
     }
     this.editor.show(mode);
@@ -487,7 +499,7 @@ class View {
       if (signal.aborted) return;
 
       const previous = this.frame?.contentDocument?.defaultView;
-      const scroll = [previous?.scrollX ?? 0, previous?.scrollY ?? 0];
+      const scroll = previous ? [previous.scrollX, previous.scrollY] : this.scroll ?? [0, 0];
       const frame = document.createElement("iframe");
       frame.title = this.title;
       frame.dataset.canvasFrame = "";
@@ -520,6 +532,7 @@ class View {
         this.recover(run, revision.recovery);
         return;
       }
+      this.editor.generated = null;
       const source = revision.files["artifact.js"];
       let outcome = "ready";
       if (source.trim()) {
@@ -534,13 +547,15 @@ class View {
         try {
           const { execute } = await import("./canvas-v5-engine.js");
           if (signal.aborted) return;
+          run.origins = runtimeOrigins(doc, signal);
           run.engine = await execute(doc, source, [revision.state_data, vars, revision.state_version],
             signal, () => {
               if (this.run === run && run.started) {
                 this.stop();
                 this.notice("canvas.runtime.failed", true);
               }
-            }, request, resources, stateWrite, (data, gesture) => this.sendMessage(run, data, gesture));
+            }, request, resources, stateWrite, (data, gesture) => this.sendMessage(run, data, gesture),
+            run.origins);
           outcome = run.engine?.outcome ?? "failed";
         } catch { outcome = "failed"; }
         if (signal.aborted) return;

@@ -4,7 +4,7 @@ import { domBridge } from "./canvas-v5-dom.js";
 import { guest } from "./canvas-v5-guest.js";
 
 let module;
-export async function execute(doc, source, initial, signal, failed, request, resources, stateWrite, sendMessage) {
+export async function execute(doc, source, initial, signal, failed, request, resources, stateWrite, sendMessage, origins) {
   module ??= loadQuickJS().catch((error) => { module = null; throw error; });
   const wasm = await module;
   if (signal.aborted) return null;
@@ -88,7 +88,7 @@ export async function execute(doc, source, initial, signal, failed, request, res
     }
   }
 
-  const dom = domBridge(doc, (event, ...message) => deliver(event, message), listeners.signal, resources);
+  const dom = domBridge(doc, (event, ...message) => deliver(event, message), listeners.signal, resources, origins.mark);
   let pointer;
   const verified = new WeakSet();
   doc.addEventListener("pointerup", (event) => {
@@ -165,7 +165,7 @@ export async function execute(doc, source, initial, signal, failed, request, res
           (error) => settle(null, String(error.message).slice(0, 256)),
         );
       }
-      else value = dom(...args);
+      else value = origins.collect(() => dom(...args));
       const result = JSON.stringify({ value });
       if (result.length > 65536) throw Error("Canvas result is too large");
       return vm.newString(result);

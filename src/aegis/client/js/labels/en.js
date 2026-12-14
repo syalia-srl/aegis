@@ -21,6 +21,8 @@ export default {
   "canvas.editor.undoInterpretation": "Undo interpretation",
   "canvas.editor.refresh": "Read latest",
   "canvas.editor.openSource": "Open Source",
+  "canvas.editor.generatedScript": "Generated · Open artifact.js",
+  "canvas.editor.generatedUnknown": "Generated · Choose source file",
   "canvas.editor.file": "Source file",
   "canvas.editor.base": "Base revision {revision}",
   "canvas.editor.newer": "New revision available",

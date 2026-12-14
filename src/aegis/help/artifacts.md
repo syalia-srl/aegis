@@ -442,6 +442,12 @@ clipboard. Use Ctrl+Shift+V (Command+Shift+V on macOS) or **Paste literal**
 to keep Markdown and HTML punctuation visible. If the browser requires a
 native paste gesture, choose **Paste literal** and then use its Paste command.
 
+After you use **Interact**, **Edit** can show a **Generated** button beside
+authored content that the script changed or drew on. The authored content
+remains editable. Choose **Generated · Open artifact.js** to open the script
+file, or **Generated · Choose source file** when the location or source
+association is uncertain.
+
 Choose **Source** to edit `artifact.md`, `artifact.css`, or `artifact.js`.
 **Save edits** submits your changes against the base revision displayed in
 the toolbar. Pending changes stay in this view if the server rejects the

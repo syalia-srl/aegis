@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 from uuid import uuid4
 
@@ -1152,3 +1153,162 @@ def test_selection_formatting_and_clipboard(server, browser, mobile):  # noqa: F
     actual = host_call(server, "canvas.source_read", owner)["files"]["artifact.md"]
     assert actual == wanted, (repr(actual), repr(wanted))
     assert not outside
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
+def test_generated_locations_and_source_navigation(server, browser, mobile, request):  # noqa: F811
+    if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
+        request.addfinalizer(
+            lambda: (Path(folder) / f"generated-{mobile}.serve.log").write_text(
+                "".join(server.lines)
+            )
+        )
+    page = browser.new_page(
+        viewport={"width": 390 if mobile else 1280, "height": 844},
+        has_touch=mobile,
+        is_mobile=mobile,
+    )
+    page.route(
+        "http**/*",
+        lambda route: (
+            route.continue_()
+            if route.request.url.startswith(f"http://127.0.0.1:{server.port}/")
+            else route.abort()
+        ),
+    )
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(page)
+
+    def mcp(turn, op, args):
+        page.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+        page.locator("#send").click()
+        turns_done(page, turn)
+        return page.locator(".row.prose .md").last.text_content().strip()
+
+    draft = json.loads(
+        mcp(1, "artifact_create", {"title": "Generated output"}).removeprefix(
+            "mcp ok: "
+        )
+    )
+    aid = draft["id"]
+    expected = {
+        "artifact.md": (
+            "Neighboring prose.\n\n"
+            "<input id='person' aria-label='Personal entry'>\n\n"
+            "<p id='panel'><button id='run'>Run</button> "
+            "<output id='value'>Authored value</output></p>\n\n"
+            "<canvas id='drawing' width='40' height='20'></canvas>\n\n"
+            "Another paragraph.\n"
+        ),
+        "artifact.js": """document.querySelector('#run').onclick = () => {
+  document.querySelector('#value').textContent = 'Runtime value';
+  const extra = document.createElement('span');
+  extra.textContent = 'Runtime insertion';
+  document.querySelector('#panel').appendChild(extra);
+  document.querySelector('#drawing').getContext('2d').fillRect(0, 0, 40, 20);
+  document.body.appendChild(document.createTextNode('Unanchored runtime text'));
+};\n""",
+        "artifact.css": "output { font-weight: bold; }\n",
+    }
+    for file, value in expected.items():
+        Path(draft["paths"][file]).write_bytes(value.encode())
+    mcp(2, "artifact_send", {"id": aid})
+
+    def activate(locator):
+        locator.scroll_into_view_if_needed()
+        (locator.tap if mobile else locator.click)()
+
+    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+
+    def control(name):
+        return stage.get_by_role("button", name=name, exact=True)
+
+    def verify_bytes():
+        result = host_call(
+            server, "canvas.source_read", {"log_id": lid, "artifact_id": aid}
+        )
+        assert {k: v.encode() for k, v in result["files"].items()} == {
+            k: v.encode() for k, v in expected.items()
+        }
+
+    frame = stage.locator("[data-canvas-frame]")
+    frame.evaluate("node => node.scrollIntoView({block: 'center'})")
+    live = stage.frame_locator("[data-canvas-frame]")
+    live.locator("#person").fill("Private input", timeout=10_000)
+    activate(live.locator("#run"))
+    expect(live.locator("#value")).to_have_text("Runtime value")
+    expect(live.locator("#panel")).to_contain_text("Runtime insertion")
+    expect(live.locator("body")).to_contain_text("Unanchored runtime text")
+    expect(live.locator("#drawing")).to_have_attribute(
+        "style", re.compile(r"content: url")
+    )
+    activate(control("Edit"))
+    edit = stage.frame_locator("[data-canvas-editor]")
+    expect(edit.locator("#value")).to_have_text("Authored value")
+    expect(edit.locator("#run")).to_have_attribute("inert", "")
+    expect(edit.locator("body")).not_to_contain_text("Runtime")
+    expect(edit.locator("#person")).to_have_value("")
+    known = edit.get_by_role("button", name="Generated · Open artifact.js", exact=True)
+    unknown = edit.get_by_role(
+        "button", name="Generated · Choose source file", exact=True
+    )
+    expect(known).to_have_count(2)
+    expect(known.first).to_be_visible()
+    assert (
+        known.first.evaluate("node => getComputedStyle(node, '::before').content")
+        == '"Generated · Open artifact.js"'
+    )
+    expect(stage.locator("[data-canvas-frame]")).to_have_count(0)
+    expect(unknown).to_have_count(1)
+    expect(edit.locator("#panel + button")).to_have_attribute(
+        "aria-label", "Generated · Open artifact.js"
+    )
+    expect(edit.locator(":is(#drawing, p:has(> #drawing)) + button")).to_have_attribute(
+        "aria-label", "Generated · Open artifact.js"
+    )
+    stage.locator("[data-canvas-editor]").evaluate(
+        "node => node.scrollIntoView({block: 'center'})"
+    )
+    known.first.evaluate("node => node.scrollIntoView({block: 'center'})")
+    capture(page, f"generated-{mobile}-edit")
+
+    activate(known.first)
+    expect(control("Source")).to_have_attribute("aria-pressed", "true")
+    selector = stage.get_by_role("combobox", name="Source file")
+    expect(selector).to_have_value("artifact.js")
+    expect(stage.get_by_role("textbox", name="artifact.js")).to_have_value(
+        expected["artifact.js"]
+    )
+    selector.evaluate("node => node.scrollIntoView({block: 'center'})")
+    capture(page, f"generated-{mobile}-source")
+    activate(control("Edit"))
+    activate(unknown)
+    expect(selector).to_be_focused()
+
+    activate(control("Edit"))
+    prose = edit.get_by_text("Neighboring prose.", exact=True)
+    activate(prose)
+    page.keyboard.press("End")
+    page.keyboard.insert_text(" Updated")
+    expected["artifact.md"] = expected["artifact.md"].replace(
+        "Neighboring prose.", "Neighboring prose. Updated"
+    )
+    expect(edit.get_by_text("Neighboring prose. Updated", exact=True)).to_be_visible()
+    activate(known.first)
+    expect(selector).to_have_value("artifact.js")
+    activate(control("Edit"))
+    expect(edit.get_by_text("Neighboring prose. Updated", exact=True)).to_be_visible()
+    activate(control("Save edits"))
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
+    expect(known).to_have_count(0)
+    expect(unknown).to_have_count(1)
+    verify_bytes()
+
+    page.reload()
+    stage.wait_for()
+    expect(control("Interact")).to_have_attribute("aria-pressed", "true")
+    activate(control("Edit"))
+    expect(edit.get_by_text("Neighboring prose. Updated", exact=True)).to_be_visible()
+    expect(edit.get_by_role("button", name=re.compile("^Generated"))).to_have_count(0)
+    verify_bytes()

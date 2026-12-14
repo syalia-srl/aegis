@@ -129,6 +129,10 @@ export function inertDocument(doc, markup, css, replace, identifyText, installSt
   return body;
 }
 
+export function inertMarkdown(doc, source) {
+  return inertDocument(doc, markdown.render(source), "", false);
+}
+
 export function project(doc, source, css, replace, resources, signal) {
   const style = (text) => {
     const node = doc.createElement("style");
@@ -244,7 +248,7 @@ function bitmapProjection(node, resources, signal) {
   };
 }
 
-export function domBridge(doc, dispatch, signal, resources) {
+export function domBridge(doc, dispatch, signal, resources, generated) {
   const viewport = doc.defaultView;
   const nodes = [null, doc.body];
   const ids = new WeakMap([[doc.body, 1]]);
@@ -305,6 +309,7 @@ export function domBridge(doc, dispatch, signal, resources) {
           return value === undefined ? node.getAttribute(a) : value;
         }
         attribute(node, name, b, resources);
+        if (node.namespaceURI === svgNS) generated(node);
         if (name === "width" || name === "height") bitmaps.get(node)?.();
         return;
       }
@@ -312,6 +317,7 @@ export function domBridge(doc, dispatch, signal, resources) {
         const name = node.namespaceURI === svgNS ? a : a.toLowerCase();
         if (resourceAttribute(node, name)) resources.set(node, name, null);
         else node.removeAttribute(a);
+        if (node.namespaceURI === svgNS) generated(node);
         if (name === "width" || name === "height") bitmaps.get(node)?.();
         return;
       }
@@ -327,6 +333,10 @@ export function domBridge(doc, dispatch, signal, resources) {
         if (node.localName === "canvas" && (a === "width" || a === "height")) {
           node[a] = canvasDimension(b);
           bitmaps.get(node)?.();
+        } else if (/^(value|valueAsNumber|checked|selected|selectedIndex)$/.test(a)) {
+          const previous = node[a];
+          node[a] = b;
+          if (node[a] !== previous) generated(node);
         } else node[a] = b;
         return;
       case "tag": return node.tagName ?? null;
@@ -396,7 +406,10 @@ export function domBridge(doc, dispatch, signal, resources) {
         const context = contexts.get(node);
         if (context && drawing.has(a) && Array.isArray(b) && b.length <= 8) {
           context[a](...b);
-          if (/^(fill|stroke|clearRect)/.test(a)) bitmaps.get(node)();
+          if (/^(fill|stroke|clearRect)/.test(a)) {
+            bitmaps.get(node)();
+            generated(node);
+          }
         }
         return;
       }
