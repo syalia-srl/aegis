@@ -2825,6 +2825,7 @@
 @media (pointer:coarse){.aegis .canvas-message-controls>.btn{min-height:44px}}
 
 .aegis .canvas-v5-toolbar{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:4px;background:var(--bg);color:var(--ink)}
+.aegis .canvas-v5-commands[hidden]{display:none}
 .aegis .canvas-v5-toolbar button[aria-pressed=true]{border-color:currentColor;font-weight:600}
 .aegis .canvas-v5-editor{width:100%;min-width:0}
 .aegis .canvas-v5.phone .canvas-v5-editor{width:min(390px,100%)}

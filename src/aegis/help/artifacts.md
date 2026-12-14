@@ -435,6 +435,13 @@ formatting. An HTML block can start in its own paragraph. Incomplete markup stay
 spelling while it is the latest edit, including after saving. Save the Undo
 to publish the literal spelling. Edit keeps the document's code inactive.
 
+Select text and use **Bold**, **Emphasis**, or **Inline code** to toggle a
+mark. On a keyboard use Ctrl+B, Ctrl+I, or Ctrl+backtick (Command on macOS).
+Paste inserts text, paragraph breaks, and supported inline marks from the
+clipboard. Use Ctrl+Shift+V (Command+Shift+V on macOS) or **Paste literal**
+to keep Markdown and HTML punctuation visible. If the browser requires a
+native paste gesture, choose **Paste literal** and then use its Paste command.
+
 Choose **Source** to edit `artifact.md`, `artifact.css`, or `artifact.js`.
 **Save edits** submits your changes against the base revision displayed in
 the toolbar. Pending changes stay in this view if the server rejects the

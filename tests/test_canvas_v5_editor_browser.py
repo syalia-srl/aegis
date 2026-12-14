@@ -737,15 +737,6 @@ def test_typed_completion_and_literal_undo(server, browser, mobile):  # noqa: F8
         page.keyboard.press("Backspace")
     expect(control(page, "Save edits")).to_be_disabled()
 
-    if not mobile:
-        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
-        page.evaluate("navigator.clipboard.writeText('**clipboard**')")
-        gesture(paragraph)
-        page.keyboard.press("Control+Shift+v")
-        expect(control(page, "Open Source")).to_be_visible()
-        expect(paragraph).to_have_text("Repeat 🐈: start" + typed + ". tail, next!")
-        expect(control(page, "Save edits")).to_be_disabled()
-
     paragraph.evaluate("""el => {
         el.ownerDocument.body.focus();
         const text = el.lastChild;
@@ -968,4 +959,196 @@ def test_standalone_typed_completion(server, browser, mobile, case):  # noqa: F8
     save(literal + " next")
     print(f"{shot}: independently reopened revisions {formatted} and {escaped}")
     assert page.locator(".row.prose .md").count() == 2
+    assert not outside
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
+def test_selection_formatting_and_clipboard(server, browser, mobile):  # noqa: F811
+    page = browser.new_page(
+        viewport={"width": 390 if mobile else 1280, "height": 844},
+        has_touch=mobile,
+        is_mobile=mobile,
+    )
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    outside = []
+
+    def route(request_route):
+        url = request_route.request.url
+        if url.startswith(f"http://127.0.0.1:{server.port}/"):
+            request_route.continue_()
+        else:
+            outside.append(url)
+            request_route.abort()
+
+    page.route("http**/*", route)
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(page)
+    session_url = page.url
+
+    def mcp(turn, op, args):
+        page.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+        page.locator("#send").click()
+        turns_done(page, turn)
+        return page.locator(".row.prose .md").last.text_content().strip()
+
+    draft = json.loads(
+        mcp(1, "artifact_create", {"title": "Selection proof"}).removeprefix("mcp ok: ")
+    )
+    aid = draft["id"]
+    owner = {"log_id": lid, "artifact_id": aid}
+    before = "---\r\nstyles: extend\r\n---\r\n<!-- keep &amp; 🐈 -->\n\n"
+    after = "\r\n\n<figure data-note=' keep '><figcaption>Café &amp; tail</figcaption></figure>\r\n"
+    Path(draft["paths"]["artifact.md"]).write_bytes(
+        (before + "Start word tail" + after).encode()
+    )
+    mcp(2, "artifact_send", {"id": aid})
+
+    def control(name):
+        return page.locator(f'.row[data-id="{aid}"] .canvas-v5').get_by_role(
+            "button", name=name, exact=True
+        )
+
+    def gesture(locator):
+        locator.scroll_into_view_if_needed()
+        if mobile:
+            locator.tap()
+        else:
+            locator.click()
+
+    def select(locator, start, end):
+        locator.evaluate(
+            """(el, [start, end]) => {
+                const doc = el.ownerDocument;
+                doc.body.focus();
+                doc.getSelection().setBaseAndExtent(el.firstChild, start, el.firstChild, end);
+            }""",
+            [start, end],
+        )
+
+    gesture(control("Edit"))
+    body = page.frame_locator("iframe[data-canvas-editor]").locator("body")
+    paragraph = body.locator("p").first
+    select(paragraph, 6, 10)
+    if mobile:
+        gesture(control("Bold"))
+    else:
+        page.keyboard.press("Control+b")
+    expect(paragraph.locator("strong")).to_have_text("word", timeout=2500)
+    capture(page, f"selection-{'phone' if mobile else 'desktop'}")
+    if mobile:
+        gesture(control("Bold"))
+    else:
+        page.keyboard.press("Control+b")
+    expect(paragraph.locator("strong")).to_have_count(0)
+    select(paragraph, 6, 10)
+    page.evaluate("navigator.clipboard.writeText('**literal** <em>text</em>')")
+    if mobile:
+        gesture(control("Paste literal"))
+    else:
+        page.keyboard.press("Control+Shift+v")
+    expect(paragraph).to_have_text("Start **literal** <em>text</em> tail")
+    expect(paragraph.locator("em,strong")).to_have_count(0)
+    page.keyboard.type("!")
+    wanted = (
+        before
+        + "Start &#42;&#42;literal&#42;&#42; &#60;em&#62;text&#60;&#47;em&#62;! tail"
+        + after
+    )
+    gesture(control("Save edits"))
+    expect(control("Save edits")).to_be_disabled()
+    assert (
+        host_call(server, "canvas.source_read", owner)["files"]["artifact.md"] == wanted
+    )
+    page.goto(session_url)
+    gesture(control("Edit"))
+    expect(paragraph).to_have_text("Start **literal** <em>text</em>! tail")
+    caption = body.locator("figcaption")
+    select(caption, 0, 4)
+    if mobile:
+        gesture(control("Emphasis"))
+    else:
+        page.keyboard.press("Control+i")
+    expect(caption.locator("em")).to_have_text("Café")
+    select(paragraph, 0, 5)
+    if mobile:
+        gesture(control("Inline code"))
+    else:
+        page.keyboard.press("Control+`")
+    expect(paragraph.locator("code")).to_have_text("Start")
+    if mobile:
+        gesture(control("Inline code"))
+    else:
+        page.keyboard.press("Control+`")
+    expect(paragraph.locator("code")).to_have_count(0)
+    select(paragraph, 0, 5)
+    page.evaluate(r"""() => navigator.clipboard.write([new ClipboardItem({
+        'text/plain': new Blob(['Rich\n\nNext'], {type: 'text/plain'}),
+        'text/html': new Blob([
+          '<p><span style="font-weight: 700">Rich</span></p><p><i>Next</i></p>'
+        ], {type: 'text/html'})
+    })])""")
+    page.keyboard.press("Control+v")
+    expect(body.locator("p").first.locator("strong")).to_have_text("Rich")
+    expect(body.locator("p").nth(1).locator("em")).to_have_text("Next")
+    page.keyboard.type("?")
+    expect(body.locator("p").nth(1)).to_contain_text("Next?")
+    capture(page, f"clipboard-{'phone' if mobile else 'desktop'}")
+    gesture(control("Save edits"))
+    expect(control("Save edits")).to_be_disabled()
+    wanted = wanted.replace("Start", "<strong>Rich</strong>\n\n<em>Next</em>?").replace(
+        "figcaption>Café", "figcaption><em>Café</em>"
+    )
+    actual = host_call(server, "canvas.source_read", owner)["files"]["artifact.md"]
+    assert actual == wanted, (repr(actual), repr(wanted))
+    page.goto(session_url)
+    gesture(control("Edit"))
+    expect(body.locator("p").nth(1)).to_contain_text(
+        "Next? **literal** <em>text</em>! tail"
+    )
+    expect(caption.locator("em")).to_have_text("Café")
+    mixed = body.evaluate(
+        """el => {
+            const doc = el.ownerDocument;
+            doc.body.focus();
+            const start = el.querySelector('p strong').firstChild;
+            const end = el.querySelector('figcaption em').firstChild;
+            const selection = doc.getSelection();
+            selection.setBaseAndExtent(start, 0, end, end.length);
+            return selection.toString();
+        }"""
+    )
+    gesture(control("Bold"))
+    expect(control("Open Source")).to_be_visible()
+    expect(control("Save edits")).to_be_disabled()
+    assert body.evaluate("el => el.ownerDocument.getSelection().toString()") == mixed
+    assert (
+        host_call(server, "canvas.source_read", owner)["files"]["artifact.md"] == wanted
+    )
+    next_paragraph = body.locator("p").nth(1)
+    select(next_paragraph.locator("em"), 0, 4)
+    gesture(control("Inline code"))
+    code = next_paragraph.locator("code")
+    expect(code).to_have_text("Next")
+    page.evaluate("navigator.clipboard.writeText('**x** <b>')")
+    page.keyboard.press("Control+v")
+    expect(code).to_have_text("**x** <b>")
+    expect(code.locator("b,strong")).to_have_count(0)
+    next_paragraph.evaluate("""el => {
+        const doc = el.ownerDocument;
+        doc.body.focus();
+        const text = el.lastChild;
+        doc.getSelection().collapse(text, text.length);
+    }""")
+    page.evaluate(r"navigator.clipboard.writeText(' one\n\ntwo')")
+    page.keyboard.press("Control+v")
+    expect(next_paragraph).to_contain_text("tail one")
+    expect(body.locator("p").nth(2)).to_have_text("two")
+    gesture(control("Save edits"))
+    expect(control("Save edits")).to_be_disabled()
+    wanted = wanted.replace("<em>Next</em>?", "<em>`**x** <b>`</em>?").replace(
+        "&#62;! tail", "&#62;! tail one\n\ntwo"
+    )
+    actual = host_call(server, "canvas.source_read", owner)["files"]["artifact.md"]
+    assert actual == wanted, (repr(actual), repr(wanted))
     assert not outside

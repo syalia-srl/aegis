@@ -8,6 +8,39 @@ const escape = (string) => string.replace(/[&<>"]/g, (char) =>
 const entity = (char) => `&#${char.charCodeAt(0)};`;
 const lf = (text) => text.replace(/\r\n?/g, "\n");
 
+const literalText = (text) => text.replace(/[!-/:-@[-`{-~]/g, entity);
+const formats = {
+  bold: { tag: "strong", aliases: "strong,b", delimiter: "**" },
+  emphasis: { tag: "em", aliases: "em,i", delimiter: "*" },
+  inlineCode: { tag: "code", aliases: "code", delimiter: "`" },
+};
+
+// Template contents never join the document. Rebuild text, paragraph
+// boundaries and supported marks without copying any clipboard attributes.
+function clipboardMarkup(doc, html) {
+  const template = doc.createElement("template");
+  template.innerHTML = html;
+  const blocks = new Set("p div h1 h2 h3 h4 h5 h6 blockquote li pre tr".split(" "));
+  function visit(node, encode) {
+    if (node.nodeType === 3) return encode(node.data);
+    if (node.nodeType !== 1 || /^(script|style|template|iframe|object|svg|math)$/.test(node.localName)) return "";
+    const tag = node.localName;
+    if (tag === "br") return "<br>";
+    const content = Array.from(node.childNodes, (child) => visit(child, encode)).join("");
+    if (blocks.has(tag)) return "\n\n" + content.trim() + "\n\n";
+    const style = node.style;
+    const marks = [
+      /^(b|strong)$/.test(tag) || /^(bold|[6-9]00)$/.test(style.fontWeight) ? "strong" : "",
+      /^(i|em)$/.test(tag) || /^(italic|oblique)$/.test(style.fontStyle) ? "em" : "",
+      tag === "code" ? "code" : "",
+    ];
+    return marks.filter(Boolean).reduceRight((text, mark) => text ? `<${mark}>${text}</${mark}>` : "", content);
+  }
+  const render = (encode) => Array.from(template.content.childNodes, (node) => visit(node, encode))
+    .join("").trim().replace(/\n{3,}/g, "\n\n");
+  return { text: render(literalText), rendered: render(escape) };
+}
+
 function patch(file, source, start, end, text) {
   return {
     file, start_byte: encoder.encode(source.slice(0, start)).length,
@@ -94,8 +127,20 @@ export class CanvasV5Editor {
       if (doc && this.undo(doc)) doc.body.focus();
     });
     this.sourceButton = this.button(this.controls, "openSource", () => mode("source"));
+    this.commands = document.createElement("div");
+    this.commands.className = "canvas-v5-toolbar canvas-v5-commands";
+    for (const name of Object.keys(formats)) {
+      this.button(this.commands, name, () => {
+        const doc = this.frame?.contentDocument;
+        if (doc) this.format(doc, this.richPrefix, name);
+      });
+    }
+    this.pasteButton = this.button(this.commands, "pasteLiteral", () => this.pasteFromHost());
+    this.commands.addEventListener("pointerdown", (event) => {
+      if (event.target.closest("button")) event.preventDefault();
+    });
     this.surface = document.createElement("div");
-    this.root.append(this.controls, this.surface);
+    this.root.append(this.controls, this.commands, this.surface);
     this.file = markdown;
     this.show("interact");
   }
@@ -114,6 +159,8 @@ export class CanvasV5Editor {
 
   show(mode) {
     this.active = mode;
+    this.literalPaste = this.literalChord = false;
+    this.commands.hidden = mode !== "edit";
     this.typing = null;
     this.buttons.forEach((button, index) => button.setAttribute("aria-pressed", modes[index] === mode));
     this.root.hidden = mode === "interact";
@@ -141,6 +188,10 @@ export class CanvasV5Editor {
     this.refreshButton.disabled = this.dirty || this.saving || this.reading || this.composing;
     this.undoButton.hidden = this.active !== "edit" || !this.conversion;
     this.undoButton.disabled = !this.canUndo();
+    this.pasteButton.setAttribute("aria-pressed", String(this.literalPaste));
+    for (const button of this.commands.children) {
+      button.disabled = !this.original || this.saving || this.reading || this.composing;
+    }
     this.sourceButton.hidden = this.active !== "edit" || this.message !== "refused";
   }
 
@@ -238,6 +289,7 @@ export class CanvasV5Editor {
     this.surface.replaceChildren();
     this.textarea = null;
     this.frame = null;
+    this.selection = null;
     this.describe();
     if (!this.original || this.active === "interact") return;
     if (this.active === "source") this.renderSource();
@@ -305,10 +357,35 @@ export class CanvasV5Editor {
       doc.body.contentEditable = "true";
       doc.body.setAttribute("aria-label", this.label("canvas.editor.edit"));
       doc.addEventListener("keydown", this.shortcut, true);
+      this.richPrefix = prefix;
+      doc.addEventListener("selectionchange", () => {
+        const range = this.selected(doc);
+        if (range) this.selection = range.cloneRange();
+      });
       doc.addEventListener("keydown", (event) => {
-        if (event.isTrusted && !event.defaultPrevented && !event.isComposing &&
-            !event.altKey && !event.shiftKey && (event.ctrlKey || event.metaKey) &&
-            event.key.toLowerCase() === "z" && this.undo(doc, prefix)) event.preventDefault();
+        if (!event.isTrusted || event.defaultPrevented || event.isComposing || event.altKey ||
+            !(event.ctrlKey || event.metaKey)) return;
+        const key = event.key.toLowerCase();
+        if (event.shiftKey && key === "v") {
+          this.literalChord = true;
+          return;
+        }
+        if (event.shiftKey) return;
+        const format = { b: "bold", i: "emphasis", "`": "inlineCode" }[key];
+        if (format && this.selected(doc)?.collapsed === false) {
+          event.preventDefault();
+          this.format(doc, prefix, format);
+        } else if (key === "z" && this.undo(doc, prefix)) event.preventDefault();
+      });
+      doc.addEventListener("keyup", () => { this.literalChord = false; });
+      doc.addEventListener("paste", (event) => {
+        if (!event.isTrusted) return;
+        event.preventDefault();
+        const literal = this.literalPaste || this.literalChord;
+        this.literalPaste = this.literalChord = false;
+        this.describe();
+        if (event.clipboardData) this.paste(doc, prefix, event.clipboardData.getData("text/plain"),
+          event.clipboardData.getData("text/html"), literal);
       });
       let composition;
       doc.addEventListener("compositionstart", () => {
@@ -404,6 +481,163 @@ export class CanvasV5Editor {
     if (at !== undefined && !span.node.parentElement?.closest("[inert]")) return { at, span, offset };
   }
 
+  selected(doc) {
+    const selection = doc.getSelection();
+    const range = selection.rangeCount && selection.getRangeAt(0);
+    if (range && doc.body.contains(range.commonAncestorContainer)) return range;
+  }
+
+  actionRange(doc) {
+    if (this.active !== "edit" || this.saving || this.reading || this.composing) return;
+    const range = this.selected(doc) ?? this.selection;
+    if (!range || !doc.body.contains(range.commonAncestorContainer)) return;
+    const start = this.point(range.startContainer, range.startOffset);
+    const end = this.point(range.endContainer, range.endOffset);
+    if (start && end) return { start, end };
+  }
+
+  action(doc, prefix, from, to, text, expected, at, end = at) {
+    const source = this.draft[markdown];
+    const blockCaret = this.blockCaret === undefined ? null
+      : this.blockCaret < to ? this.blockCaret : this.blockCaret + text.length - (to - from);
+    const rich = this.project(doc, source.slice(0, from) + text + source.slice(to), prefix, false, blockCaret);
+    if (!this.locate(rich, at) || !this.locate(rich, end) ||
+        this.blockMarkup(doc, rich.html) !== this.blockMarkup(doc, expected)) return false;
+    doc.body.focus();
+    this.install(doc, rich, at, end);
+    this.selection = this.selected(doc)?.cloneRange();
+    this.change(markdown, { start: from, end: to, text });
+    this.blockCaret = blockCaret ?? undefined;
+    return true;
+  }
+
+  markedRun(span) {
+    const index = this.rich.spans.indexOf(span);
+    if (span.blank) return `<p ${this.marker}="${index}"><br></p>`;
+    if (span.edge) return `<span ${this.marker}="${index}"></span>`;
+    return `<!--${this.marker}:${index}-->` + escape(span.text);
+  }
+
+  format(doc, prefix, name) {
+    const range = this.actionRange(doc);
+    if (!range || range.start.at === range.end.at) return this.describe("refused");
+    const { start, end } = range;
+    const { span } = start;
+    const source = this.draft[markdown];
+    const { tag, aliases, delimiter } = formats[name];
+    const parent = span.node.parentElement;
+    const other = end.span;
+    if (other !== span && (span.html !== other.html || other.node.parentElement !== parent ||
+        other.paragraph !== span.paragraph || tag === "code")) return this.describe("refused");
+    let run = this.markedRun(span);
+    let value = escape(span.text.slice(start.offset, end.offset));
+    const before = escape(span.text.slice(0, start.offset));
+    const after = escape(other.text.slice(end.offset));
+    const selected = source.slice(start.at, end.at);
+    if (other !== span) {
+      const first = this.rich.html.indexOf(run);
+      const lastRun = this.markedRun(other);
+      const last = this.rich.html.indexOf(lastRun, first + run.length);
+      if (first < 0 || last < 0 || other.edge) return this.describe("refused");
+      value = escape(span.text.slice(start.offset)) + this.rich.html.slice(first + run.length, last) +
+        escape(other.text.slice(0, end.offset));
+      run = this.rich.html.slice(first, last + lastRun.length);
+    }
+    const enclosing = parent.closest(aliases);
+    if (enclosing) {
+      if (other !== span || enclosing !== parent || parent.childNodes.length !== 1 || parent.attributes.length) {
+        return this.describe("refused");
+      }
+      const left = span.offsets[0], right = span.offsets.at(-1);
+      const htmlOpen = `<${parent.localName}>`, htmlClose = `</${parent.localName}>`;
+      const delimiters = [delimiter, delimiter.replace(/\*/g, "_")];
+      const wrapper = [[htmlOpen, htmlClose], ...delimiters.map((d) => [d, d])]
+        .find(([open, close]) => source.slice(left - open.length, left).toLowerCase() === open &&
+          source.slice(right, right + close.length).toLowerCase() === close);
+      if (!wrapper) return this.describe("refused");
+      const [open, close] = wrapper;
+      const wrap = (text, start, end) => text ? start + text + end : "";
+      const leftText = wrap(source.slice(left, start.at), open, close);
+      const visible = span.text.slice(start.offset, end.offset);
+      const selectedText = tag === "code" && !span.html && /[^\w ]/.test(visible) ? literalText(visible) : selected;
+      const text = leftText + selectedText + wrap(source.slice(end.at, right), open, close);
+      const expected = this.rich.html.replace(htmlOpen + run + htmlClose, () =>
+        wrap(before, htmlOpen, htmlClose) + value + wrap(after, htmlOpen, htmlClose));
+      const at = left - open.length + leftText.length;
+      if (expected !== this.rich.html && this.action(doc, prefix, left - open.length,
+          right + close.length, text, expected, at, at + selectedText.length)) return;
+      return this.describe("refused");
+    }
+    if (!value.trim() || /[\r\n]/.test(selected) || parent.closest("code, pre")) return this.describe("refused");
+    const expected = this.rich.html.replace(run, () => before + `<${tag}>${value}</${tag}>` + after);
+    const wrappers = [[`<${tag}>`, `</${tag}>`]];
+    if (!span.html && (tag !== "code" || selected === span.text.slice(start.offset, end.offset) && !selected.includes("`"))) {
+      wrappers.unshift([delimiter, delimiter]);
+    }
+    for (const [open, close] of wrappers) {
+      const at = start.at + open.length;
+      if (this.action(doc, prefix, start.at, end.at, open + selected + close, expected,
+          at, at + selected.length)) return;
+    }
+    this.describe("refused");
+  }
+
+  async pasteFromHost() {
+    const doc = this.frame?.contentDocument;
+    if (!doc || !this.actionRange(doc)) return this.describe("refused");
+    this.literalPaste = !this.literalPaste;
+    this.describe(this.literalPaste ? "pasteReady" : "");
+    doc.body.focus();
+    if (!this.literalPaste) return;
+    const selection = this.selected(doc)?.cloneRange();
+    const draft = this.draft[markdown];
+    try {
+      const text = await navigator.clipboard.readText();
+      const current = this.selected(doc);
+      if (!this.literalPaste || doc !== this.frame?.contentDocument || draft !== this.draft[markdown] ||
+          !selection || !current || current.compareBoundaryPoints(Range.START_TO_START, selection) ||
+          current.compareBoundaryPoints(Range.END_TO_END, selection)) return;
+      this.literalPaste = false;
+      this.describe("");
+      if (text) this.paste(doc, this.richPrefix, text, "", true);
+    } catch {
+      // If direct access is unavailable, the next native Paste is literal.
+    }
+  }
+
+  paste(doc, prefix, plain, html, asLiteral) {
+    const range = this.actionRange(doc);
+    if (!range || range.start.span !== range.end.span) return this.describe("refused");
+    const { start, end } = range;
+    const { span } = start;
+    if (!plain && !html) return;
+    const parent = span.node.parentElement;
+    const code = parent?.closest("code, pre");
+    const input = lf(plain).replace(/\0/g, "\uFFFD");
+    const breaks = (value) => value.replace(/(?<!\n)\n(?!\n)/g, "<br>");
+    const rich = !asLiteral && !code && html ? clipboardMarkup(doc, html) : null;
+    let { text, rendered } = rich?.text ? rich
+      : { text: breaks(literalText(input)), rendered: breaks(escape(input)) };
+    if (code) {
+      const raw = this.draft[markdown];
+      const markdownCode = !span.html && /`$/.test(raw.slice(0, span.offsets[0]));
+      if (input.includes("\n") || markdownCode && input.includes("`")) return this.describe("refused");
+      text = markdownCode ? input : escape(input);
+      rendered = escape(input);
+    }
+    if (/\n\n/.test(text) && !span.blank && (!span.paragraph?.ordinary || parent.localName !== "p")) {
+      return this.describe("refused");
+    }
+    const replacement = escape(span.text.slice(0, start.offset)) +
+      rendered.replace(/\n{2,}/g, "</p><p>") + escape(span.text.slice(end.offset));
+    const expected = this.rich.html.replace(this.markedRun(span), () =>
+      span.blank ? `<p>${replacement}</p>` : replacement);
+    const { before = "", after = "" } = span.blank ?? {};
+    if (this.action(doc, prefix, start.at, end.at, before + text + after, expected,
+        start.at + before.length + text.length)) return;
+    this.describe("refused");
+  }
+
   richInput(doc, event, prefix) {
     if (!event.isTrusted || !event.cancelable) return;
     if (event.inputType === "historyUndo") {
@@ -425,7 +659,9 @@ export class CanvasV5Editor {
     if (deletion && live.collapsed && caret && start?.span.paragraph !== end?.span.paragraph) {
       start = end = caret;
     }
-    if (event.inputType === "insertText" && live.collapsed && (caret?.span.edge || caret?.span.blank)) start = end = caret;
+    // Equivalent visual positions around a mark have different authored
+    // offsets. Continue from the live caret restored by the previous edit.
+    if (event.inputType === "insertText" && live.collapsed && caret) start = end = caret;
     this.edit(doc, prefix, event.inputType, event.data ?? "", start, end, live.collapsed,
       event.inputType === "insertText" && live.collapsed && !event.isComposing);
   }
