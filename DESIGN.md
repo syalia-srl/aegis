@@ -468,6 +468,12 @@ carries the originating browser scope outside operation parameters and
 retires its scopes when the link closes. A dock or viewer transfer that
 keeps the same view can keep its mount on the same connection.
 
+The Interact document frame disables native scripts in its sandbox and in
+its CSP. QuickJS uses the host DOM bridge for drawing. The host composites
+the backing 2D bitmap as local blob-image content on the original canvas
+element. It coalesces updates per animation frame and releases the image
+URLs with the runtime.
+
 Interact adopts stylesheet updates and supported source-backed prose
 corrections in place. The owner reserves an exact base and published target
 for that mount. The browser checks that the original text nodes still match

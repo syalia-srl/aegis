@@ -475,9 +475,7 @@ class View {
       frame.dataset.canvasFrame = "";
       frame.dataset.canvasStyles = revision.presentation.styles;
       frame.style.visibility = "hidden";
-      // Canvas displays fallback content when the frame disables scripting.
-      // The fixed shell's CSP blocks native scripts, including inline handlers.
-      frame.setAttribute("sandbox", "allow-same-origin allow-scripts");
+      frame.setAttribute("sandbox", "allow-same-origin");
       frame.srcdoc = shell;
       const loaded = new Promise((resolve) => {
         frame.addEventListener("load", resolve, { once: true, signal });

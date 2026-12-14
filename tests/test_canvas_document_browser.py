@@ -4,6 +4,7 @@ import base64
 import json
 import os
 import re
+import time
 from pathlib import Path
 from uuid import uuid4
 
@@ -302,13 +303,21 @@ def assert_plot_paint(pg, frame, value):
     assert 0 <= region["x"] <= viewport["width"] - 8
     assert 0 <= region["y"] <= viewport["height"] - 8
     color = [0, 128, 96] if value % 2 else [151, 34, 96]
-    sample, count = composed_pixels(
-        pg, region, color, f"plot-{value}-{round(box['width'])}"
-    )
+    # The host encodes and loads a local image after the guest drawing turn.
+    deadline = time.monotonic() + 2
+    while True:
+        sample, count = composed_pixels(
+            pg, region, color, f"plot-{value}-{round(box['width'])}"
+        )
+        if count == 64 or time.monotonic() >= deadline:
+            break
     bitmap = plot.evaluate("""node => {
         const { width, height } = node;
         const pixel = node.getContext('2d').getImageData(width >> 1, height >> 1, 1, 1);
-        return { width, height, rgba: Array.from(pixel.data),
+        const rect = node.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        return { width, height, rgba: Array.from(pixel.data), hit: hit === node,
+            transparentEdge: node.getContext('2d').getImageData(0, 0, 1, 1).data[3] === 0,
             display: getComputedStyle(node).display };
     }""")
     print(
@@ -317,6 +326,7 @@ def assert_plot_paint(pg, frame, value):
     )
     assert count == 64, "Canvas 2D patch is missing from the composed screenshot"
     assert bitmap["rgba"] == [*color, 255]
+    assert bitmap["hit"] and bitmap["transparentEdge"]
 
 
 @pytest.mark.parametrize(
@@ -463,21 +473,21 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
         "points", re.compile(r"^0,32 \d+,26 \d+,32$"), timeout=20000
     )
     expect(row.locator(".canvas-v5")).to_have_attribute("data-revision", "1")
-    # Exercise the fixed shell's CSP independently of the HTML allowlist.
+    expect(chat.owner).to_have_attribute("sandbox", "allow-same-origin")
+    assert "script-src 'none'" in chat.locator(
+        'meta[http-equiv="Content-Security-Policy"]'
+    ).get_attribute("content").split("; ")
+    # Insert through the trusted driver, independently of the HTML allowlist.
     blocked = chat.locator("body").evaluate(
-        """body => new Promise(resolve => {
-            const doc = body.ownerDocument;
-            doc.addEventListener('securitypolicyviolation', event => {
-                resolve([event.violatedDirective, event.blockedURI, body.dataset.nativeScript]);
-            }, { once: true });
-            const script = doc.createElement('script');
+        """body => {
+            const script = body.ownerDocument.createElement('script');
             script.textContent = "document.body.dataset.nativeScript = 'ran'";
             body.append(script);
             script.remove();
-            if (body.dataset.nativeScript) resolve(['executed']);
-        })"""
+            return !body.hasAttribute('data-native-script');
+        }"""
     )
-    assert blocked == ["script-src-elem", "inline", None]
+    assert blocked
     assert_plot_paint(graph, chat, 2)
     activate(chat.get_by_role("button", name="Increase"))
     expect(chat.locator("[type=range]")).to_have_value("3")

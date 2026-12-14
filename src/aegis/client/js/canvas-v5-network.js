@@ -197,6 +197,16 @@ export function resourceProjection(doc, request, signal) {
     budget = 0;
   }
 
+  const bitmapURLs = new WeakMap();
+  const inlineStyles = new WeakMap();
+  function paintInlineStyle(node) {
+    const authored = inlineStyles.get(node);
+    if (authored == null) node.removeAttribute("style");
+    else node.setAttribute("style", authored);
+    const bitmap = bitmapURLs.get(node);
+    if (bitmap) node.style.setProperty("content", `url("${bitmap}")`, "important");
+  }
+
   function paint(node) {
     for (const [name, source] of sources.get(node)) {
       let value;
@@ -219,7 +229,12 @@ export function resourceProjection(doc, request, signal) {
       }
       if (name === "stylesheet" || name === "css") {
         if (node.textContent !== (value ?? "")) node.textContent = value ?? "";
-      } else if (value || name === "style" && value === "") {
+      } else if (name === "style") {
+        if (inlineStyles.get(node) !== value) {
+          inlineStyles.set(node, value);
+          paintInlineStyle(node);
+        }
+      } else if (value) {
         if (node.getAttribute(name) === value) continue;
         if (name === "xlink:href") node.setAttributeNS("http://www.w3.org/1999/xlink", name, value);
         else node.setAttribute(name, value);
@@ -245,7 +260,10 @@ export function resourceProjection(doc, request, signal) {
     active.clear();
   }, { once: true });
   return {
-    get: (node, name) => sources.get(node)?.get(name),
+    get(node, name) {
+      const source = sources.get(node)?.get(name);
+      return name === "style" && bitmapURLs.get(node) ? source ?? null : source;
+    },
     set(node, name, source) {
       if (!sources.has(node)) sources.set(node, new Map());
       sources.get(node).set(name, source);
@@ -254,6 +272,12 @@ export function resourceProjection(doc, request, signal) {
         paint(node);
         schedule();
       }
+    },
+    bitmap(node, url) {
+      if (url) {
+        bitmapURLs.set(node, url);
+        node.style.setProperty("content", `url("${url}")`, "important");
+      } else if (bitmapURLs.delete(node)) paintInlineStyle(node);
     },
     grants(next) {
       if (next.length === origins.size && next.every((origin) => origins.has(origin))) return;

@@ -166,11 +166,63 @@ export function themeDocument(doc, vars) {
   }
 }
 
+// Chromium renders fallback content when the frame disables scripting. Use the
+// actual backing bitmap as replaced content on the same element. Encode at most
+// once per animation frame and keep only one encode in flight per canvas.
+function bitmapProjection(node, resources, signal) {
+  let frame = null;
+  let encoding = false;
+  let dirty = false;
+  let sizeVersion = 0;
+  let width = node.width;
+  let height = node.height;
+  let url;
+  function show(next) {
+    resources.bitmap(node, next);
+    if (url) URL.revokeObjectURL(url);
+    url = next;
+  }
+  function schedule() {
+    if (frame !== null || encoding || signal.aborted) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      dirty = false;
+      if (!width || !height) {
+        show(undefined);
+        return;
+      }
+      const captured = sizeVersion;
+      encoding = true;
+      node.toBlob((blob) => {
+        encoding = false;
+        if (signal.aborted) return;
+        if (captured === sizeVersion && blob) show(URL.createObjectURL(blob));
+        if (dirty) schedule();
+      });
+    });
+  }
+  signal.addEventListener("abort", () => {
+    if (frame !== null) cancelAnimationFrame(frame);
+    show(undefined);
+  }, { once: true });
+  return () => {
+    if (node.width !== width || node.height !== height) {
+      width = node.width;
+      height = node.height;
+      sizeVersion++;
+      show(undefined);
+    }
+    dirty = true;
+    schedule();
+  };
+}
+
 export function domBridge(doc, dispatch, signal, resources) {
   const viewport = doc.defaultView;
   const nodes = [null, doc.body];
   const ids = new WeakMap([[doc.body, 1]]);
   const contexts = new WeakMap();
+  const bitmaps = new WeakMap();
   const authored = doc.createElement("div").style;
   let contextCount = 0;
   const listeners = new Map();
@@ -226,12 +278,14 @@ export function domBridge(doc, dispatch, signal, resources) {
           return value === undefined ? node.getAttribute(a) : value;
         }
         attribute(node, name, b, resources);
+        if (name === "width" || name === "height") bitmaps.get(node)?.();
         return;
       }
       case "dropAttr": {
         const name = node.namespaceURI === svgNS ? a : a.toLowerCase();
         if (resourceAttribute(node, name)) resources.set(node, name, null);
         else node.removeAttribute(a);
+        if (name === "width" || name === "height") bitmaps.get(node)?.();
         return;
       }
       case "get": if (properties.has(a)) return node[a]; return;
@@ -243,7 +297,10 @@ export function domBridge(doc, dispatch, signal, resources) {
           resources.set(node, "css", String(b));
           return;
         }
-        node[a] = node.localName === "canvas" && ["width", "height"].includes(a) ? canvasDimension(b) : b;
+        if (node.localName === "canvas" && (a === "width" || a === "height")) {
+          node[a] = canvasDimension(b);
+          bitmaps.get(node)?.();
+        } else node[a] = b;
         return;
       case "tag": return node.tagName ?? null;
       case "style":
@@ -302,12 +359,18 @@ export function domBridge(doc, dispatch, signal, resources) {
         const context = node.getContext("2d");
         if (!context) return false;
         contexts.set(node, context);
+        const bitmap = bitmapProjection(node, resources, signal);
+        bitmaps.set(node, bitmap);
+        bitmap();
         contextCount++;
         return true;
       }
       case "draw": {
         const context = contexts.get(node);
-        if (context && drawing.has(a) && Array.isArray(b) && b.length <= 8) context[a](...b);
+        if (context && drawing.has(a) && Array.isArray(b) && b.length <= 8) {
+          context[a](...b);
+          if (/^(fill|stroke|clearRect)/.test(a)) bitmaps.get(node)();
+        }
         return;
       }
       case "measureText": {
