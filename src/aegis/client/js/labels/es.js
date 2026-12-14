@@ -14,6 +14,7 @@ export default {
   "canvas.editor.edit": "Editar",
   "canvas.editor.source": "Fuente",
   "canvas.editor.save": "Guardar cambios",
+  "canvas.editor.undoInterpretation": "Deshacer interpretación",
   "canvas.editor.refresh": "Leer última revisión",
   "canvas.editor.openSource": "Abrir Fuente",
   "canvas.editor.file": "Archivo fuente",

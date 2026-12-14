@@ -1911,7 +1911,10 @@ ranges against a visible revision. The source manifest identifies a complete
 revision independently of runtime state. The trusted mode toolbar stops the
 Interact mount before opening Edit or Source. Edit projects authored markup
 into a separate inert frame and validates direct text changes against mapped
-source spans. Source keeps the exact strings beside the textarea so that its
+source spans. Typed inline completion reprojects the authored fragment and
+checks that the surrounding projection is unchanged. Undo records the latest
+interpretation in the view and writes literal escaping to the same source span.
+Source keeps the exact strings beside the textarea so that its
 line-ending conversion cannot rewrite untouched bytes. Both publish against
 the displayed base with a request ID. Rejected proposals stay local to the
 view. Canvas v5 renders Markdown and an

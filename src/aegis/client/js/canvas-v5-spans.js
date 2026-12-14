@@ -1,8 +1,53 @@
 import markdownit from "../vendor/markdown-it.mjs";
 
 const md = markdownit({ html: true });
-const htmlLexeme = /<!--[\s\S]*?-->|<\/?[a-z][\w:-]*(?:[^<>"']|"[^"]*"|'[^']*')*>|[^<]+/giy;
+const htmlToken = /<!--[\s\S]*?-->|<\/?[a-z][\w:-]*(?:[^<>"']|"[^"]*"|'[^']*')*>/;
+const htmlLexeme = new RegExp(htmlToken.source + "|[^<]+", "giy");
 const spelling = /&(?:#[xX][0-9a-fA-F]+|#\d+|[a-zA-Z][\w]*);|\\[!-/:-@[-`{-~]|[\s\S]/uy;
+
+// Restrict automatic interpretation to inline elements with explicit balanced
+// tags. Larger edits, active elements and ambiguous parser repairs use Source.
+const phrasing = new Set("abbr b bdi bdo cite del dfn em i ins kbd mark q s samp small span strong sub sup time u var".split(" "));
+
+export function completedInline(typed) {
+  if (typed.endsWith(">")) {
+    const stack = [];
+    let outer;
+    for (const match of typed.matchAll(new RegExp(htmlToken.source, "gi"))) {
+      const tag = /^<(\/?)([a-z][\w:-]*)/i.exec(match[0]);
+      if (!tag) continue;
+      const name = tag[2].toLowerCase();
+      if (tag[1]) {
+        if (stack.pop() !== name) return;
+        if (!stack.length && match.index + match[0].length === typed.length) {
+          const raw = typed.slice(outer);
+          const tokens = md.parseInline(raw, {})[0].children;
+          if (!tokens.every((token) => token.type === "text" || token.type === "html_inline" ||
+              /^(em|strong|s)_(open|close)$/.test(token.type))) return;
+          return { raw, html: md.renderer.renderInline(tokens, md.options, {}), kind: "html" };
+        }
+      } else {
+        if (!phrasing.has(name) || /\/\s*>$/.test(match[0])) return;
+        if (!stack.length) outer = match.index;
+        stack.push(name);
+      }
+    }
+    return;
+  }
+  if (!/[*_~]$/.test(typed) || /[<`]/.test(typed)) return;
+  for (const match of typed.matchAll(/([*_~])\1*/g)) {
+    const raw = typed.slice(match.index);
+    const tokens = md.parseInline(raw, {})[0].children.filter((token) => token.type !== "text" || token.content);
+    if (/^(em|strong|s)_open$/.test(tokens[0]?.type) &&
+        /^(em|strong|s)_close$/.test(tokens.at(-1)?.type) &&
+        tokens.every((token) => token.type === "text" || /^(em|strong|s)_(open|close)$/.test(token.type))) {
+      // The first and last tokens must delimit one fragment.
+      let depth = 0;
+      if (tokens.some(({ nesting }, index) => !(depth += nesting) && index < tokens.length - 1)) continue;
+      return { raw, html: md.renderer.renderInline(tokens, md.options, {}), kind: "markdown" };
+    }
+  }
+}
 
 function textOffsets(raw, cursor, text, html) {
   const offsets = [cursor];
@@ -102,6 +147,18 @@ export function projectSource(source, prefix, marker) {
         if (!gap) break;
         cursor += gap[0].length;
         mapped.push({ child, offsets: [start, cursor], newline: true });
+      } else if (child.type === "code_inline") {
+        const literal = child.markup + child.content + child.markup;
+        if (child.content.includes("\n") || !raw.startsWith(literal, cursor)) break;
+        cursor += child.markup.length;
+        const offsets = [cursor];
+        let index = 0;
+        for (const point of child.content) {
+          index += point.length;
+          offsets[index] = cursor + index;
+        }
+        cursor += index + child.markup.length;
+        mapped.push({ child, offsets });
       } else if (child.type === "html_inline" || /^(em|strong|s)_(open|close)$/.test(child.type)) {
         const literal = child.type === "html_inline" ? child.content : child.markup;
         if (!raw.startsWith(literal, cursor)) break;
@@ -112,6 +169,10 @@ export function projectSource(source, prefix, marker) {
     if (mapped.length !== inline.children.length || cursor !== at + inline.content.length) continue;
     const runs = [];
     for (const [childIndex, { child, offsets, newline }] of mapped.entries()) {
+      if (child.type === "code_inline") {
+        runs.push({ text: child.content, offsets, code: true });
+        continue;
+      }
       if (!offsets || child.type === "hardbreak") {
         runs.push({ markup: md.renderer.renderInline([child], md.options, {}) });
         continue;
@@ -123,16 +184,34 @@ export function projectSource(source, prefix, marker) {
       }
       if (!text) continue;
       const previous = runs.at(-1);
-      if (previous?.offsets?.at(-1) === offsets[0]) {
+      if (!previous?.code && previous?.offsets?.at(-1) === offsets[0]) {
         previous.text += text;
         previous.offsets = previous.offsets.concat(offsets.slice(1));
       } else runs.push({ text, offsets });
     }
+    const lastChild = mapped.findLast(({ child }) => child.type !== "text" || child.content)?.child;
+    if (/^(em|strong|s)_close$/.test(lastChild?.type) ||
+        lastChild?.type === "html_inline" && /^<\//.test(lastChild.content)) {
+      const trailing = raw.slice(cursor);
+      if (/^ *$/.test(trailing)) {
+        if (trailing) runs.push({ text: trailing, offsets: Array.from({ length: trailing.length + 1 }, (_, index) => cursor + index) });
+        else {
+          runs.push({ edge: true });
+        }
+      }
+    }
     token.attrSet(marker + "-prose", "");
     inline.children = [{
       type: "html_inline",
-      content: runs.map(({ markup, text, offsets }) =>
-        markup ?? render(text, offsets.map((offset) => offset + first), paragraph)).join(""),
+      content: runs.map(({ markup, text, offsets, edge, code }) => {
+        if (markup !== undefined) return markup;
+        if (!edge) {
+          const content = render(text, offsets.map((offset) => offset + first), paragraph);
+          return code ? "<code>" + content + "</code>" : content;
+        }
+        const index = spans.push({ text: "", offsets: [positions[first + cursor]], paragraph, edge }) - 1;
+        return `<span ${marker}="${index}"></span>`;
+      }).join(""),
     }];
   }
 

@@ -1,8 +1,11 @@
-import { projectSource } from "./canvas-v5-spans.js";
+import { completedInline, projectSource } from "./canvas-v5-spans.js";
 import { inertDocument, shell, themeDocument } from "./canvas-v5-dom.js";
 
 const markdown = "artifact.md";
 const encoder = new TextEncoder();
+const escape = (string) => string.replace(/[&<>"]/g, (char) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]);
+const entity = (char) => `&#${char.charCodeAt(0)};`;
 const lf = (text) => text.replace(/\r\n?/g, "\n");
 
 function patch(file, source, start, end, text) {
@@ -86,6 +89,10 @@ export class CanvasV5Editor {
     this.controls.append(this.status);
     this.saveButton = this.button(this.controls, "save", () => this.save());
     this.refreshButton = this.button(this.controls, "refresh", () => this.read());
+    this.undoButton = this.button(this.controls, "undoInterpretation", () => {
+      const doc = this.frame?.contentDocument;
+      if (doc && this.undo(doc)) doc.body.focus();
+    });
     this.sourceButton = this.button(this.controls, "openSource", () => mode("source"));
     this.surface = document.createElement("div");
     this.root.append(this.controls, this.surface);
@@ -107,6 +114,7 @@ export class CanvasV5Editor {
 
   show(mode) {
     this.active = mode;
+    this.typing = null;
     this.buttons.forEach((button, index) => button.setAttribute("aria-pressed", modes[index] === mode));
     this.root.hidden = mode === "interact";
     if (mode === "interact") return;
@@ -131,6 +139,8 @@ export class CanvasV5Editor {
       .filter(Boolean).join(" · ");
     this.saveButton.disabled = !this.dirty || this.saving || this.reading || this.composing;
     this.refreshButton.disabled = this.dirty || this.saving || this.reading || this.composing;
+    this.undoButton.hidden = this.active !== "edit" || !this.conversion;
+    this.undoButton.disabled = !this.canUndo();
     this.sourceButton.hidden = this.active !== "edit" || this.message !== "refused";
   }
 
@@ -142,6 +152,8 @@ export class CanvasV5Editor {
     try {
       const result = await this.call("source_read", revision ? { revision } : {});
       const merged = files.some((file) => result.files[file] !== this.draft?.[file]);
+      if (!revision || merged) this.conversion = null;
+      this.typing = null;
       this.base = result.revision;
       this.latest = Math.max(this.latest ?? 0, result.published_revision);
       this.original = result.files;
@@ -161,6 +173,8 @@ export class CanvasV5Editor {
   }
 
   change(file, { start, end, text }) {
+    this.conversion = null;
+    this.typing = null;
     const source = this.draft[file];
     if (file === markdown) {
       this.pieces = [...slices(this.pieces, 0, start), text, ...slices(this.pieces, end, source.length)];
@@ -287,9 +301,15 @@ export class CanvasV5Editor {
       doc.body.contentEditable = "true";
       doc.body.setAttribute("aria-label", this.label("canvas.editor.edit"));
       doc.addEventListener("keydown", this.shortcut, true);
+      doc.addEventListener("keydown", (event) => {
+        if (event.isTrusted && !event.defaultPrevented && !event.isComposing &&
+            !event.altKey && !event.shiftKey && (event.ctrlKey || event.metaKey) &&
+            event.key.toLowerCase() === "z" && this.undo(doc, prefix)) event.preventDefault();
+      });
       let composition;
       doc.addEventListener("compositionstart", () => {
         if (this.saving || this.reading) return;
+        this.typing = null;
         const selection = doc.getSelection();
         if (!selection.rangeCount) return;
         const range = selection.getRangeAt(0);
@@ -334,10 +354,14 @@ export class CanvasV5Editor {
     }, initial);
     for (const node of rich.body.querySelectorAll(`[${this.marker}]`)) {
       const span = rich.spans[Number(node.getAttribute(this.marker))];
-      if (!span?.blank) continue;
-      span.node = node;
-      rich.nodes.set(node, span);
+      if (!span?.blank && !span?.edge) continue;
       node.removeAttribute(this.marker);
+      span.node = node;
+      if (span.edge) {
+        span.node = doc.createTextNode("");
+        node.replaceWith(span.node);
+      }
+      rich.nodes.set(span.node, span);
     }
     return rich;
   }
@@ -377,7 +401,11 @@ export class CanvasV5Editor {
   }
 
   richInput(doc, event, prefix) {
-    if (!event.cancelable) return;
+    if (!event.isTrusted || !event.cancelable) return;
+    if (event.inputType === "historyUndo") {
+      if (this.undo(doc, prefix)) event.preventDefault();
+      return;
+    }
     event.preventDefault();
     if (this.saving || this.reading) return;
     const selection = doc.getSelection();
@@ -393,10 +421,14 @@ export class CanvasV5Editor {
     if (deletion && live.collapsed && caret && start?.span.paragraph !== end?.span.paragraph) {
       start = end = caret;
     }
-    this.edit(doc, prefix, event.inputType, event.data ?? "", start, end, live.collapsed);
+    if (event.inputType === "insertText" && live.collapsed && caret?.span.edge) start = end = caret;
+    this.edit(doc, prefix, event.inputType, event.data ?? "", start, end, live.collapsed,
+      event.inputType === "insertText" && live.collapsed && !event.isComposing);
   }
 
-  edit(doc, prefix, type, value, start, end, collapsed = false) {
+  edit(doc, prefix, type, value, start, end, collapsed = false, typed = false) {
+    const run = this.typing;
+    this.typing = null;
     const refuse = () => this.describe("refused");
     if (!start || !end || this.saving || this.reading) return refuse();
     const source = this.draft[markdown];
@@ -438,13 +470,15 @@ export class CanvasV5Editor {
     caret ??= from + text.length;
     const index = this.rich.spans.indexOf(span);
     const expected = span.text.slice(0, start.offset) + value + span.text.slice(end.offset);
-    const escape = (string) => string.replace(/[&<>"]/g, (char) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]);
     const marker = `<!--${this.marker}:${index}-->`;
-    const unchangedMarkup = this.rich.html.replace(marker + escape(span.text), () => marker + escape(expected));
+    const previous = span.edge ? `<span ${this.marker}="${index}"></span>` : marker + escape(span.text);
+    const unchangedMarkup = this.rich.html.replace(previous, () => marker + escape(expected));
     const validText = () => rich.spans[index]?.text === expected && rich.spans[index].node &&
       rich.html === unchangedMarkup;
-    const literal = (input) => input.replace(/[ -/:-@[-`{-~]/g, (char) => `&#${char.charCodeAt(0)};`);
+    const typing = typed && from === to && !span.html && !span.node.parentElement?.closest("code, pre")
+      ? ((run?.node === span.node && run.end === from ? run.text : "") + value).slice(-1024) : "";
+    if (!structural && typing && this.complete(doc, prefix, span, start.offset, typing, from, value, previous)) return;
+    const literal = (input) => input.replace(/[ -/:-@[-`{-~]/g, entity);
     const atCaret = () => this.locate(rich, caret);
     if (!deletion && !enter && !span.html && (!atCaret() || !structural && !validText())) {
       const replacement = literal(value);
@@ -471,5 +505,66 @@ export class CanvasV5Editor {
       doc.getSelection().collapse(...this.locate(rich, caret));
     } else this.install(doc, rich, caret);
     this.change(markdown, { start: from, end: to, text });
+    if (typing) this.typing = { node: this.locate(rich, caret)[0], end: caret, text: typing };
+  }
+
+  // Check the whole projection for incidental parsing changes outside the
+  // intended fragment. Source coordinates still come from the original run.
+  projectionMarkup(html) {
+    return html.replace(new RegExp(`<!--${this.marker}:\\d+-->| ${this.marker}-prose=""|<span ${this.marker}="\\d+"></span>`, "g"), "");
+  }
+
+  complete(doc, prefix, span, offset, typing, end, value, previous) {
+    const fragment = completedInline(typing);
+    if (!fragment) return false;
+    const left = offset - (fragment.raw.length - value.length);
+    if (left < 0 || !fragment.raw.endsWith(value) ||
+        span.text.slice(left, offset) + value !== fragment.raw) return false;
+    const start = span.offsets[left];
+    if (start === undefined) return false;
+    const source = this.draft[markdown];
+    const expected = this.rich.html.replace(previous, () =>
+      escape(span.text.slice(0, left)) + fragment.html + escape(span.text.slice(offset)));
+    const caret = start + fragment.raw.length;
+    const rich = this.project(doc, source.slice(0, start) + fragment.raw + source.slice(end), prefix);
+    if (!this.locate(rich, caret) || this.projectionMarkup(rich.html) !== this.projectionMarkup(expected)) return false;
+    const literalMarkup = this.projectionMarkup(this.rich.html.replace(previous, () =>
+      escape(span.text.slice(0, offset) + value + span.text.slice(offset))));
+    this.install(doc, rich, caret);
+    this.change(markdown, { start, end, text: fragment.raw });
+    this.conversion = { start, end: caret, raw: fragment.raw, kind: fragment.kind, prefix, literalMarkup };
+    this.describe();
+    return true;
+  }
+
+  canUndo() {
+    return !!this.conversion && !this.saving && !this.reading && !this.composing &&
+      this.latest <= this.base;
+  }
+
+  undo(doc, prefix = this.conversion?.prefix) {
+    if (!this.canUndo() || !this.rich || doc !== this.frame?.contentDocument) return false;
+    const { start, end, raw, kind, literalMarkup } = this.conversion;
+    const source = this.draft[markdown];
+    if (source.slice(start, end) !== raw) return false;
+    const project = (text) => this.project(doc, source.slice(0, start) + text + source.slice(end), prefix);
+    let text = kind === "html" ? raw.replace(/[&<>]/g, escape) : raw.replace(/[*_~]/g, entity);
+    let rich = project(text);
+    if (this.projectionMarkup(rich.html) !== literalMarkup) {
+      // Markup inside a fragment can also be significant in the surrounding
+      // Markdown after the tags are escaped.
+      text = raw.replace(/[!-\/:-@[-`{-~]/g, (char) => /[&<>]/.test(char) ? escape(char) : entity(char));
+      rich = project(text);
+    }
+    const caret = start + text.length;
+    const position = this.locate(rich, caret);
+    const span = position && rich.nodes.get(position[0]);
+    if (!span?.text.slice(0, position[1]).endsWith(raw) || this.projectionMarkup(rich.html) !== literalMarkup) {
+      this.describe("refused");
+      return false;
+    }
+    this.install(doc, rich, caret);
+    this.change(markdown, { start, end, text });
+    return true;
   }
 }

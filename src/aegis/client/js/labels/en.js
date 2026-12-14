@@ -13,6 +13,7 @@ export default {
   "canvas.editor.edit": "Edit",
   "canvas.editor.source": "Source",
   "canvas.editor.save": "Save edits",
+  "canvas.editor.undoInterpretation": "Undo interpretation",
   "canvas.editor.refresh": "Read latest",
   "canvas.editor.openSource": "Open Source",
   "canvas.editor.file": "Source file",

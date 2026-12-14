@@ -553,3 +553,226 @@ def test_continuous_authored_writing(server, browser, mobile):  # noqa: F811
         assert read()["files"] == expected
         assert page.locator(".row.prose .md").count() == turns
         assert not outside
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
+def test_typed_completion_and_literal_undo(server, browser, mobile):  # noqa: F811
+    def profile():
+        page = browser.new_page(
+            viewport={"width": 390 if mobile else 1280, "height": 844},
+            has_touch=mobile,
+            is_mobile=mobile,
+        )
+
+        def route(request_route):
+            url = request_route.request.url
+            if (
+                url.startswith(f"http://127.0.0.1:{server.port}/")
+                and "/unused-image" not in url
+            ):
+                request_route.continue_()
+            else:
+                outside.append(url)
+                request_route.abort()
+
+        page.route("http**/*", route)
+        return page
+
+    def gesture(locator):
+        locator.evaluate("el => el.scrollIntoView({block: 'center'})")
+        if mobile:
+            locator.tap()
+        else:
+            locator.click()
+
+    outside = []
+    page = profile()
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(page)
+    session_url = page.url
+
+    def mcp(turn, op, args):
+        page.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+        page.locator("#send").click()
+        turns_done(page, turn)
+        return page.locator(".row.prose .md").last.text_content().strip()
+
+    draft = json.loads(
+        mcp(1, "artifact_create", {"title": "Typing proof"}).removeprefix("mcp ok: ")
+    )
+    aid = draft["id"]
+    owner = {"log_id": lid, "artifact_id": aid}
+    before = "---\r\nstyles: extend\r\n---\r\nRepeat 🐈: "
+    after = "\r\n\r\n<!-- Repeat 🐈  -->\r\n\r\nKeep `**literal**`."
+    expected = {
+        "artifact.md": before + "start" + after,
+        "artifact.css": CSS,
+        "artifact.js": "",
+    }
+    for file, value in expected.items():
+        Path(draft["paths"][file]).write_bytes(value.encode())
+    mcp(2, "artifact_send", {"id": aid})
+
+    def stage(p):
+        return p.locator(f'.row[data-id="{aid}"] .canvas-v5')
+
+    def control(p, name):
+        return stage(p).get_by_role("button", name=name, exact=True)
+
+    def body(p):
+        return stage(p).frame_locator("iframe[data-canvas-editor]").locator("body")
+
+    def read(wanted):
+        result = host_call(server, "canvas.source_read", owner)
+        assert result["files"] == {**expected, "artifact.md": before + wanted + after}
+        return result["revision"]
+
+    def save(wanted):
+        gesture(control(page, "Save edits"))
+        expect(stage(page).locator(".canvas-v5-editor [aria-live]")).to_contain_text(
+            "Saved"
+        )
+        return read(wanted)
+
+    def reopen(wanted, formatted, literal=None):
+        other = profile()
+        try:
+            other.goto(server.url)
+            other.goto(session_url)
+            gesture(control(other, "Edit"))
+            paragraph = body(other).locator("p").first
+            if formatted:
+                expect(paragraph.locator("strong")).to_have_text("hola")
+            else:
+                expect(paragraph).to_have_text("Repeat 🐈: start" + literal)
+            expect(body(other).locator("code")).to_have_text("**literal**")
+            gesture(control(other, "Source"))
+            actual = stage(other).get_by_role("textbox", name="artifact.md", exact=True)
+            expect(actual).to_have_value(
+                (before + "start" + wanted + after).replace("\r\n", "\n")
+            )
+        finally:
+            other.context.close()
+
+    gesture(control(page, "Edit"))
+    name = "phone" if mobile else "desktop"
+    for index, (typed, escaped) in enumerate(
+        [
+            (" **hola**", " &#42;&#42;hola&#42;&#42;"),
+            (" <strong>hola</strong>", " &lt;strong&gt;hola&lt;/strong&gt;"),
+            (
+                " <strong title='a > b' onclick='void 0'><em>hola</em></strong>",
+                " &lt;strong title='a &gt; b' onclick='void 0'&gt;&lt;em&gt;hola&lt;/em&gt;&lt;/strong&gt;",
+            ),
+        ]
+    ):
+        paragraph = body(page).locator("p").first
+        gesture(paragraph)
+        page.keyboard.press("End")
+        page.keyboard.type(typed[:-1])
+        expect(paragraph).to_have_text("Repeat 🐈: start" + typed[:-1])
+        capture(page, f"completion-{name}-{index}-incomplete")
+        page.keyboard.type(typed[-1])
+        expect(paragraph.locator("strong")).to_have_text("hola", timeout=2500)
+        if index == 2:
+            expect(paragraph.locator("strong")).to_have_attribute("title", "a > b")
+            assert paragraph.locator("strong").get_attribute("onclick") is None
+            expect(paragraph.locator("strong em")).to_have_text("hola")
+        capture(page, f"completion-{name}-{index}-formatted")
+        formatted = save("start" + typed)
+        reopen(typed, formatted=True)
+        for mode in ("Source", "Interact", "Edit"):
+            gesture(control(page, mode))
+        if mobile:
+            gesture(control(page, "Undo interpretation"))
+        else:
+            gesture(paragraph)
+            page.keyboard.press("Control+z")
+        expect(paragraph).to_have_text("Repeat 🐈: start" + typed)
+        expect(paragraph.locator("strong")).to_have_count(0)
+        capture(page, f"completion-{name}-{index}-literal")
+        literal = save("start" + escaped)
+        reopen(escaped, formatted=False, literal=typed)
+        print(
+            f"{name} case {index}: independently reopened revisions {formatted} and {literal}"
+        )
+        page.reload()
+        gesture(control(page, "Edit"))
+        expect(body(page).locator("p").first).to_have_text("Repeat 🐈: start" + typed)
+        if index < 2:
+            # Remove the literal fragment with ordinary keystrokes to repeat at the same offset.
+            paragraph = body(page).locator("p").first
+            gesture(paragraph)
+            page.keyboard.press("End")
+            for _ in typed:
+                page.keyboard.press("Backspace")
+            save("start")
+
+    paragraph.evaluate("""el => {
+        el.ownerDocument.body.focus();
+        const text = el.lastChild;
+        el.ownerDocument.getSelection().collapse(text, text.length);
+    }""")
+    page.keyboard.type(". _tail_")
+    expect(paragraph.locator("em")).to_have_text("tail")
+    page.keyboard.type(", next!")
+    expect(paragraph.locator("em")).to_have_text("tail")
+    expect(paragraph).to_have_text("Repeat 🐈: start" + typed + ". tail, next!")
+    expect(control(page, "Undo interpretation")).to_be_hidden()
+    page.keyboard.press("Control+z")
+    expect(paragraph).to_have_text("Repeat 🐈: start" + typed + ". tail, next!")
+    save("start" + escaped + ". _tail_, next!")
+    code = body(page).locator("code")
+    code.evaluate("""el => {
+        el.ownerDocument.body.focus();
+        const text = el.firstChild;
+        el.ownerDocument.getSelection().collapse(text, text.length);
+    }""")
+    literal_code = " **code** <em>code</em>"
+    page.keyboard.type(literal_code)
+    expect(code).to_have_text("**literal**" + literal_code)
+    expect(code.locator("strong, em")).to_have_count(0)
+    for _ in literal_code:
+        page.keyboard.press("Backspace")
+    expect(control(page, "Save edits")).to_be_disabled()
+
+    if not mobile:
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        page.evaluate("navigator.clipboard.writeText('**clipboard**')")
+        gesture(paragraph)
+        page.keyboard.press("Control+Shift+v")
+        expect(control(page, "Open Source")).to_be_visible()
+        expect(paragraph).to_have_text("Repeat 🐈: start" + typed + ". tail, next!")
+        expect(control(page, "Save edits")).to_be_disabled()
+
+    paragraph.evaluate("""el => {
+        el.ownerDocument.body.focus();
+        const text = el.lastChild;
+        el.ownerDocument.getSelection().collapse(text, text.length);
+    }""")
+    page.keyboard.type(" **stale**")
+    expect(paragraph.locator("strong")).to_have_text("stale")
+    base = save("start" + escaped + ". _tail_, next! **stale**")
+    result = host_call(
+        server,
+        "canvas.source_edit",
+        {
+            **owner,
+            "base": base,
+            "request_id": str(uuid4()),
+            "patches": [
+                {
+                    "file": "artifact.css",
+                    "start_byte": 0,
+                    "end_byte": 0,
+                    "text": "/* newer */",
+                }
+            ],
+        },
+    )
+    assert result["status"] == "ok"
+    expect(control(page, "Undo interpretation")).to_be_disabled()
+    page.keyboard.press("Control+z")
+    expect(paragraph.locator("strong")).to_have_text("stale")
+    assert not outside
