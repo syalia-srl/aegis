@@ -15,11 +15,13 @@ and `artifact.js`. Write Markdown, YAML front matter and embedded HTML to the
 first file. The other two hold document CSS and optional behavior. Send the
 draft with `artifact_send` to publish revision 1. Its source manifest identifies
 the owner session, artifact, revision and file digests. The initial mode is
-Interact, with Manual messaging and no network grants. These source operations
-are available before the v5 runtime and editing controls are connected.
+Interact. The first-send receipt records the publishing session as the
+initial recipient, Manual as the initial messaging permission, and an empty
+list of HTTPS grants. Retrying the send returns the original receipt.
 
 Use `artifact_read` for the published snapshot and its attributed history.
-Pass `through` to read a specific revision. For another session's document,
+Pass `through` to read a specific revision. Source reads omit messaging policy
+and HTTPS grants. Interact's trusted host controls show the current settings. For another session's document,
 pass its log ID as `owner` and the artifact ID as `id`. The session's normal
 access policy applies. `artifact_checkout` creates a work copy for your
 session. Pass a UUID as the request ID. Use the base and paths it returns.

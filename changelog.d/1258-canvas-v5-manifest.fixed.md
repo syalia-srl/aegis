@@ -1,0 +1,1 @@
+- Canvas v5 source reads omit initial policy defaults. Interact shows current messaging and HTTPS settings.

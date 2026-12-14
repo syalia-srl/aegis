@@ -828,3 +828,70 @@ async def test_script_message_owner_acceptance_and_revision_fencing(world):
             "Accepted inbox rows",
             [row["title"] for row in destination.entries() if row["kind"] == "inbox"],
         )
+
+
+async def test_source_manifest_excludes_current_host_policy(world, origins):
+    origins.inject(world.app)
+    publisher, destination = await world.spawn(), await world.spawn()
+    draft = await tool(publisher, "create", title="Policy metadata")
+    send = {"id": draft["id"], "request_id": request()}
+    first = await tool(publisher, "send", **send)
+    address = {"log_id": publisher.log_id, "artifact_id": draft["id"]}
+    agent_address = {"owner": publisher.log_id, "id": draft["id"]}
+    fields = {"recipient", "message_permission", "network_origins"}
+
+    async with Browser(browser_node(world)) as host:
+        initial = value(await call(host, "messages", address))
+        assert (initial["recipient"], initial["permission"]) == (
+            publisher.log_id,
+            "manual",
+        )
+        assert value(await call(host, "grants", address))["origins"] == []
+        changed = value(
+            await call(
+                host,
+                "message_settings",
+                address,
+                version=initial["version"],
+                recipient=destination.log_id,
+                permission="disabled",
+            )
+        )
+        await grant(host, address, origins.first)
+        restored = await tool(
+            publisher,
+            "restore",
+            **agent_address,
+            base=1,
+            revision=1,
+            request_id=request(),
+        )
+        assert restored["revision"] == 2
+        old = value(await host.call("canvas.source_read", **address, revision=1))
+        peer = await tool(destination, "read", **agent_address)
+        _, mounted = await start(host, address)
+        assert value(await call(host, "messages", address)) == changed
+        assert changed["recipient"] == destination.log_id
+        assert changed["permission"] == "disabled"
+        assert value(await call(host, "grants", address))["origins"] == [origins.first]
+        assert mounted["network_origins"] == [origins.first]
+        assert (old["revision"], old["published_revision"]) == (1, 2)
+        assert old["files"] == first["files"] == peer["files"]
+        assert await tool(publisher, "send", **send) == first
+        print(
+            "Current host policy",
+            changed["recipient"],
+            changed["permission"],
+            mounted["network_origins"],
+        )
+        print(
+            "Historical source policy fields",
+            {key: old[key] for key in fields & old.keys()},
+        )
+        print(
+            "Peer source policy fields",
+            {key: peer[key] for key in fields & peer.keys()},
+        )
+        assert fields.isdisjoint(old)
+        assert fields.isdisjoint(peer)
+        assert {"recipient", "message_permission"}.isdisjoint(mounted)

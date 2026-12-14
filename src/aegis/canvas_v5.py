@@ -283,6 +283,7 @@ def messaging(doc: dict) -> dict:
 
 
 def manifest(doc: dict, item: dict) -> dict:
+    """Describe a source snapshot and its position in published history."""
     return {
         "format": "canvas_v5",
         "owner": doc["owner"],
@@ -292,9 +293,6 @@ def manifest(doc: dict, item: dict) -> dict:
         "files": item["files"],
         "digests": item["digests"],
         "initial_mode": "interact",
-        "recipient": doc["owner"],
-        "message_permission": "manual",
-        "network_origins": [],
     }
 
 

@@ -164,6 +164,10 @@ def send(session, p):
     result = {
         "status": "ok",
         **source.manifest(doc, item),
+        # First-send receipts retain the initial defaults on every replay.
+        "recipient": doc["owner"],
+        "message_permission": "manual",
+        "network_origins": [],
         "copy": source.copy_info(session.state_root, doc, session.log_id),
     }
     source.remember(doc, key, identity, result)
