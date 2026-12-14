@@ -9,6 +9,23 @@
 // quien traduce puede mover la variable dentro de la frase. El plural de un
 // conteo se elige en el código y aquí solo vive el sustantivo.
 export default {
+  "canvas.editor.mode": "Modo de Canvas",
+  "canvas.editor.interact": "Interactuar",
+  "canvas.editor.edit": "Editar",
+  "canvas.editor.source": "Fuente",
+  "canvas.editor.save": "Guardar cambios",
+  "canvas.editor.refresh": "Leer última revisión",
+  "canvas.editor.openSource": "Abrir Fuente",
+  "canvas.editor.file": "Archivo fuente",
+  "canvas.editor.base": "Revisión de origen {revision}",
+  "canvas.editor.newer": "Hay una revisión nueva",
+  "canvas.editor.loading": "Leyendo la fuente…",
+  "canvas.editor.saved": "Guardado",
+  "canvas.editor.readError": "No se pudo leer la fuente",
+  "canvas.editor.pending": "Pendiente",
+  "canvas.editor.rejected": "Edición rechazada. Tu borrador sigue aquí.",
+  "canvas.editor.unconfirmed": "Guardado sin confirmar. Tu borrador sigue aquí.",
+  "canvas.editor.refused": "Este cambio requiere Fuente.",
   "canvas.runtime.reload": "Recargar Canvas",
   "canvas.runtime.available": "Nueva versión disponible",
   "canvas.runtime.loading": "Cargando Canvas…",

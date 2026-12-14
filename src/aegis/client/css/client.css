@@ -2823,3 +2823,12 @@
 @media (pointer:coarse){.aegis :is(.canvas-network,.canvas-messages) :is(summary,input,select,.btn){box-sizing:border-box;min-height:44px}}
 .aegis .canvas-message-controls>.btn{margin:4px 12px}
 @media (pointer:coarse){.aegis .canvas-message-controls>.btn{min-height:44px}}
+
+.aegis .canvas-v5-toolbar{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:4px}
+.aegis .canvas-v5-toolbar button[aria-pressed=true]{border-color:currentColor;font-weight:600}
+.aegis .canvas-v5-editor{width:100%;min-width:0}
+.aegis .canvas-v5.phone .canvas-v5-editor{width:min(390px,100%)}
+.aegis .canvas-v5-editor iframe{display:block;width:100%;height:clamp(240px,45vh,640px);border:0;background:var(--bg)}
+.aegis .canvas-v5-editor [data-canvas-editor=replace]{background:white}
+@media (pointer:coarse){.aegis .canvas-v5-toolbar .btn{min-height:44px}}
+.aegis .canvas-v5-editor textarea{display:block;box-sizing:border-box;width:100%;min-height:240px;font:inherit;font-family:monospace}

@@ -1,3 +1,4 @@
+import { CanvasV5Editor } from "./canvas-v5-editor.js";
 import { messageControls } from "./canvas-v5-messages.js";
 import { networkControls, resourceProjection } from "./canvas-v5-network.js";
 
@@ -20,6 +21,7 @@ function reconcile() {
       view.shortcut?.abort();
       clearInterval(view.messagePoll);
       view.frame?.remove();
+      view.editor.root.remove();
       controllers.delete(key);
       continue;
     }
@@ -39,10 +41,12 @@ export function parkCanvasV5(container) {
   // A normal DOM removal destroys the iframe's browsing context, even when
   // a replacement slot for this artifact is connected in the same task.
   // Keep the frame connected until reconcile can move it to the next slot.
-  for (const frame of container.querySelectorAll("iframe[data-canvas-frame]")) {
-    if (frame.isConnected && stages.get(frame.parentElement)?.frame === frame) {
-      parking.moveBefore(frame, null);
-    }
+  const slots = container.matches?.(".canvas-v5") ? [container] : container.querySelectorAll(".canvas-v5");
+  for (const stage of slots) {
+    const view = stages.get(stage);
+    if (!view) continue;
+    if (view.frame?.parentElement === stage) parking.moveBefore(view.frame, null);
+    if (view.editor.root.parentElement === stage) parking.moveBefore(view.editor.root, null);
   }
 }
 
@@ -147,6 +151,14 @@ class View {
       this.messageRefresh = (this.messageRefresh ?? 0) + 1;
       return result;
     });
+    this.editor = new CanvasV5Editor({
+      label: host.label,
+      call: (op, params) => host.call("canvas." + op, { ...this.address, ...params }, this.server),
+      mode: (mode) => canvasV5Mode(this.stage, mode),
+      requestId: () => crypto.randomUUID?.() ?? viewId(),
+      theme: host.theme,
+      shortcut: (event) => reserveShortcut(event, this.stage),
+    });
     this.refreshMessages();
     this.messagePoll = setInterval(() => this.refreshMessages(), 750);
   }
@@ -195,7 +207,7 @@ class View {
 
   attach(stage) {
     if (this.stage === stage && this.status.parentNode === stage &&
-        (!this.frame || this.frame.parentNode === stage)) return;
+        this.editor.root.parentNode === stage && (!this.frame || this.frame.parentNode === stage)) return;
     let needsMount = !this.stage;
     this.shortcut?.abort();
     this.shortcut = new AbortController();
@@ -205,7 +217,9 @@ class View {
     stage.dataset.mode = this.mode;
     if (this.executed) stage.dataset.revision = String(this.executed);
     if (this.published) stage.dataset.publishedRevision = String(this.published);
-    stage.prepend(this.messages.root, this.network.root);
+    stage.prepend(this.editor.toolbar, this.messages.root, this.network.root);
+    if (this.editor.root.isConnected && stage.moveBefore) stage.moveBefore(this.editor.root, null);
+    else stage.append(this.editor.root);
     stage.append(this.status);
     if (this.frame && this.frame.parentNode !== stage) {
       if (this.frame.isConnected && stage.moveBefore) stage.moveBefore(this.frame, this.status);
@@ -275,6 +289,7 @@ class View {
     const revision = entry.detail.canvas_revision ?? entry.detail.manifest.revision;
     if (revision <= (this.published ?? 0)) return;
     this.published = revision;
+    this.editor.published(revision);
     if (this.stage) this.stage.dataset.publishedRevision = String(revision);
     if (this.run?.ref) this.check(this.run);
     if (this.messages) this.refreshMessages();
@@ -394,23 +409,26 @@ class View {
 
   disconnect() {
     this.stop();
-    this.notice("canvas.runtime.disconnected");
+    if (this.mode === "interact") this.notice("canvas.runtime.disconnected");
   }
 
   setMode(mode) {
-    if (!["interact", "edit", "source"].includes(mode) || this.mode === mode) return;
+    if (!["interact", "edit", "source"].includes(mode) || this.mode === mode ||
+        this.editor.composing) return;
     this.mode = mode;
     this.stage.dataset.mode = mode;
     this.network.root.hidden = mode !== "interact";
-    if (mode === "interact") this.start();
+    if (mode === "interact") this.start(true);
     else {
       this.stop();
       if (this.frame) this.frame.hidden = true;
       this.notice("");
     }
+    this.editor.show(mode);
   }
 
   theme(vars) {
+    this.editor.setTheme(vars);
     if (!this.frame?.contentDocument || !this.applyTheme) return;
     this.applyTheme(this.frame.contentDocument, vars);
     this.run?.engine?.dispatch("theme", vars);

@@ -102,6 +102,26 @@ function sourceSignature(node) {
   return node.nodeType === 1 ? node.outerHTML : [node.nodeType, node.data].join(":");
 }
 
+// Edit receives only authored markup. The shell blocks all network access,
+// while this projection omits URL attributes and every active element.
+export function inertDocument(doc, markup, css, replace) {
+  const localStyles = {
+    set(node, name, value) {
+      if (name === "css") node.textContent = value;
+      if (name === "style") node.setAttribute("style", value);
+    },
+  };
+  for (const text of replace ? [css] : [defaults, css]) {
+    const sheet = doc.createElement("style");
+    sheet.textContent = text;
+    doc.head.append(sheet);
+  }
+  doc.body.append(fragment(doc, markup, localStyles));
+  for (const control of doc.querySelectorAll("input, button, select, textarea, audio, video, summary")) {
+    control.inert = true;
+  }
+}
+
 export function project(doc, source, css, replace, resources, signal) {
   const style = (text) => {
     const node = doc.createElement("style");

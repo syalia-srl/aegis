@@ -1908,7 +1908,13 @@ published revision and repairs missing projections at fold load. An accepted
 agent update hands back a new work-copy path and retains the old directory
 so a late writer can recover its edits. Human Source edits take UTF-8 byte
 ranges against a visible revision. The source manifest identifies a complete
-revision independently of runtime state. Canvas v5 renders Markdown and an
+revision independently of runtime state. The trusted mode toolbar stops the
+Interact mount before opening Edit or Source. Edit projects authored markup
+into a separate inert frame and validates direct text changes against mapped
+source spans. Source keeps the exact strings beside the textarea so that its
+line-ending conversion cannot rewrite untouched bytes. Both publish against
+the displayed base with a request ID. Rejected proposals stay local to the
+view. Canvas v5 renders Markdown and an
 inert HTML/SVG projection in a sandboxed iframe. The fixed shell's CSP
 blocks native scripts and inline handlers while the iframe supports native
 Canvas 2D bitmap rendering. It loads the default

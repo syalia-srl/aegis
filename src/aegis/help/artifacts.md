@@ -421,6 +421,20 @@ The projection supports common CSS url() and @import references, image
 src/srcset, video posters and SVG raster image references. Browser-native
 media, nested documents and external SVG documents are unavailable.
 
+## Edit and Source
+
+Choose **Edit** in the Canvas toolbar to correct text in a plain Markdown
+paragraph or heading, or in a plain caption inside an HTML figure. The
+application pauses while you edit. If a selection crosses a structure the
+editor cannot change faithfully, it stays selected and **Open Source** is
+available.
+
+Choose **Source** to edit `artifact.md`, `artifact.css`, or `artifact.js`.
+**Save edits** submits your changes against the base revision displayed in
+the toolbar. Pending changes stay in this view if the server rejects the
+save. With no pending edits, **Read latest** opens the current published
+revision in your selected mode. Choose **Interact** to resume the application.
+
 ## Canvas v5 script messages
 
 The Agent messages control shows the destination and permission. The

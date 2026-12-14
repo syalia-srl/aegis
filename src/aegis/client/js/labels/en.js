@@ -8,6 +8,23 @@
 // can move the variable within the sentence. A count's plural is chosen in
 // code and only its noun comes from here.
 export default {
+  "canvas.editor.mode": "Canvas mode",
+  "canvas.editor.interact": "Interact",
+  "canvas.editor.edit": "Edit",
+  "canvas.editor.source": "Source",
+  "canvas.editor.save": "Save edits",
+  "canvas.editor.refresh": "Read latest",
+  "canvas.editor.openSource": "Open Source",
+  "canvas.editor.file": "Source file",
+  "canvas.editor.base": "Base revision {revision}",
+  "canvas.editor.newer": "New revision available",
+  "canvas.editor.loading": "Reading source…",
+  "canvas.editor.saved": "Saved",
+  "canvas.editor.readError": "Could not read source",
+  "canvas.editor.pending": "Pending",
+  "canvas.editor.rejected": "Edit rejected. Your draft is still here.",
+  "canvas.editor.unconfirmed": "Save unconfirmed. Your draft is still here.",
+  "canvas.editor.refused": "This edit needs Source.",
   "canvas.runtime.reload": "Reload Canvas",
   "canvas.runtime.available": "New version available",
   "canvas.runtime.loading": "Loading Canvas…",

@@ -366,7 +366,18 @@ def register(app):
             raise OpError("person_only", "Use artifact_read")
         session = app.sessions.open(p.log_id)
         document(session, p.artifact_id, live=False)
-        return read(session, p.artifact_id, None, p.revision)
+        from .canvas_runtime import presentation
+
+        snapshot = read(session, p.artifact_id, None, p.revision)
+        if "files" in snapshot:
+            markdown = snapshot["files"]["artifact.md"]
+            rendered = presentation(markdown)
+            front_matter = markdown[: len(markdown) - len(rendered["markdown"])]
+            snapshot["presentation"] = {
+                "start_byte": len(front_matter.encode("utf-8")),
+                "styles": rendered["styles"],
+            }
+        return snapshot
 
     @r.op("canvas.source_edit", HostEdit, names=(("log_id", "session"),))
     async def source_edit(p: HostEdit, caller):
