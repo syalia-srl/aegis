@@ -34,9 +34,48 @@ SCRIPT = (
 )
 
 
-@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
-def test_person_edits_exact_sources_and_reopens(server, browser, mobile, request):  # noqa: F811
-    name = "phone" if mobile else "desktop"
+def contrast(locator):
+    foreground, background = locator.evaluate(
+        """element => {
+          const style = getComputedStyle(element);
+          return [style.color, style.backgroundColor];
+        }"""
+    )
+
+    def luminance(rgb):
+        assert rgb.startswith("rgb("), rgb
+        channels = [int(value) / 255 for value in rgb[4:-1].split(", ")]
+        linear = [
+            c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+            for c in channels
+        ]
+        return sum(c * weight for c, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+
+    dark, light = sorted(map(luminance, (foreground, background)))
+    ratio = (light + 0.05) / (dark + 0.05)
+    print(f"{locator}: {foreground} on {background}, {ratio:.2f}:1")
+    return ratio
+
+
+@pytest.mark.parametrize(
+    ("mobile", "theme"),
+    [
+        pytest.param(False, "ink", id="desktop"),
+        pytest.param(True, "ink", id="phone"),
+        pytest.param(False, "logbook", id="desktop-logbook"),
+        pytest.param(True, "logbook", id="phone-logbook"),
+        pytest.param(False, "cobalt", id="desktop-cobalt"),
+        pytest.param(True, "cobalt", id="phone-cobalt"),
+    ],
+)
+def test_person_edits_exact_sources_and_reopens(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    mobile,
+    theme,
+    request,
+):
+    name = f"{'phone' if mobile else 'desktop'}-{theme}"
     if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
 
         def save_server_log():
@@ -62,7 +101,9 @@ def test_person_edits_exact_sources_and_reopens(server, browser, mobile, request
             request_route.abort()
 
     page.route("http**/*", route)
+    page.add_init_script(f"localStorage.setItem('aegis.theme', {json.dumps(theme)})")
     page.goto(server.url)
+    expect(page.locator("html")).to_have_attribute("data-theme", theme)
     page.wait_for_selector("#a2[data-view=fleet]")
     lid = spawn(page)
 
@@ -76,7 +117,12 @@ def test_person_edits_exact_sources_and_reopens(server, browser, mobile, request
         mcp(1, "artifact_create", {"title": "Editor proof"}).removeprefix("mcp ok: ")
     )
     aid = draft["id"]
-    expected = {"artifact.md": MARKUP, "artifact.css": CSS, "artifact.js": SCRIPT}
+    markup = (
+        MARKUP
+        if theme == "ink"
+        else MARKUP.replace("styles: extend", "styles: replace")
+    )
+    expected = {"artifact.md": markup, "artifact.css": CSS, "artifact.js": SCRIPT}
     for file, text in expected.items():
         Path(draft["paths"][file]).write_bytes(text.encode())
     mcp(2, "artifact_send", {"id": aid})
@@ -94,7 +140,7 @@ def test_person_edits_exact_sources_and_reopens(server, browser, mobile, request
 
     with pytest.raises(AssertionError):
         assert_bytes(
-            {**expected, "artifact.md": MARKUP.replace("\r\n", "\n")}, expected
+            {**expected, "artifact.md": markup.replace("\r\n", "\n")}, expected
         )
 
     stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
@@ -145,6 +191,9 @@ def test_person_edits_exact_sources_and_reopens(server, browser, mobile, request
     expect(edit.locator("#result")).to_be_empty()
     expect(edit.locator("script")).to_have_count(0)
     expect(edit.locator("img")).not_to_have_attribute("src", "/unused-image")
+    heading = edit.get_by_role("heading", name="Café 🐈")
+    expect(heading).to_be_in_viewport()
+    assert heading.evaluate("el => el.getBoundingClientRect().top") >= 0
 
     def caret(locator, offset):
         click(locator)
@@ -161,9 +210,16 @@ def test_person_edits_exact_sources_and_reopens(server, browser, mobile, request
     expect(paragraph).to_have_text("Repeat café 🐈")
     expect(caption).to_have_text("Repeated 🐈")
     expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Pending")
+    print(
+        "Edit frame after caption editing:",
+        heading.evaluate(
+            "el => ({ headingTop: el.getBoundingClientRect().top, "
+            "scrollY: el.ownerDocument.defaultView.scrollY })"
+        ),
+    )
     shot("edit")
     save()
-    expected["artifact.md"] = MARKUP.replace("Repeat 🐈  ", "Repeat café 🐈  ").replace(
+    expected["artifact.md"] = markup.replace("Repeat 🐈  ", "Repeat café 🐈  ").replace(
         ">Repeat 🐈</figcaption>", ">Repeated 🐈</figcaption>"
     )
     assert_bytes(read()["files"], expected)
@@ -190,8 +246,9 @@ def test_person_edits_exact_sources_and_reopens(server, browser, mobile, request
     assert_bytes(read()["files"], expected)
     shot("refused")
     click(control("Open Source"))
+    picker = stage.get_by_role("combobox", name="Source file")
     for file in expected:
-        stage.get_by_role("combobox", name="Source file").select_option(file)
+        picker.select_option(file)
         textarea = stage.get_by_role("textbox", name=file, exact=True)
         textarea.press("Control+Home")
         page.keyboard.insert_text(
@@ -203,6 +260,38 @@ def test_person_edits_exact_sources_and_reopens(server, browser, mobile, request
         save()
         assert_bytes(read()["files"], expected)
     shot("source")
+    # Use the actual picker and the textarea's keyboard selection, including
+    # a final line beyond the initially visible portion of the source.
+    click(picker)
+    page.keyboard.press("Home")
+    page.keyboard.press("Enter")
+    expect(picker).to_have_value("artifact.md")
+    textarea = stage.get_by_role("textbox", name="artifact.md", exact=True)
+    click(textarea)
+    page.keyboard.press("Control+End")
+    page.keyboard.insert_text("<!-- final editable line -->")
+    page.keyboard.press("Shift+Home")
+    assert (
+        textarea.evaluate("el => el.value.slice(el.selectionStart, el.selectionEnd)")
+        == "<!-- final editable line -->"
+    )
+    textarea.evaluate("el => el.scrollIntoView({block: 'end'})")
+    capture(page, f"editor-{name}-final-line")
+    hit = textarea.evaluate(
+        """el => {
+          const rect = el.getBoundingClientRect();
+          const target = document.elementFromPoint(rect.right - 32, rect.bottom - 12);
+          return target === el ? 'textarea' : target?.closest('#nav') ? 'navigator' : target?.tagName;
+        }"""
+    )
+    print(f"Source bottom edge hit target: {hit}")
+    ratios = [contrast(picker), contrast(textarea)]
+    expected["artifact.md"] += "<!-- final editable line -->"
+    save()
+    assert_bytes(read()["files"], expected)
+    assert min(ratios) >= 4.5, ratios
+    assert hit == "textarea", hit
+    expect(page.locator("#nav")).to_be_visible()
 
     click(control("Interact"))
     expect(control("Interact")).to_have_attribute("aria-pressed", "true")
