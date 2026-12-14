@@ -1882,8 +1882,18 @@ published revision and repairs missing projections at fold load. An accepted
 agent update hands back a new work-copy path and retains the old directory
 so a late writer can recover its edits. Human Source edits take UTF-8 byte
 ranges against a visible revision. The source manifest identifies a complete
-revision independently of runtime state. Canvas v5 mounts no legacy HTML
-frame while its own isolated runtime is being wired.
+revision independently of runtime state. Canvas v5 renders Markdown and an
+inert HTML/SVG projection in a script-disabled iframe. It loads the default
+document sheet before author styles unless YAML requests replace. The host
+keeps one controller per owner, server and artifact in each tab and transfers
+the live frame between connected stages when the browser supports moving it.
+A publication offers explicit reload while the old revision remains running.
+Only a live Interact mount can start a per-view QuickJS context. A bounded JSON
+bridge projects guest DOM operations onto the document and relays native
+events. The iframe has no legacy message channel. The trusted controller
+owns mount identity, disconnection, teardown, theme and the reserved keyboard
+shortcut. Guest network, shared state and message delivery are disabled
+during this delivery.
 
 **A secret crosses between an agent and a person without a transcript holding
 it.** `secret.send` reads the agent's file on the server, keeps a random pad of

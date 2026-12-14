@@ -1,0 +1,231 @@
+// Serialized into QuickJS. All browser values cross as bounded JSON.
+export function guest(exchange) {
+  const stringify = JSON.stringify;
+  const parse = JSON.parse;
+  const nodes = new Map();
+  const handlers = new Map();
+  const timers = new Map();
+  const ready = [];
+  const state = [];
+  let sequence = 0;
+  let initial;
+
+  function op(...args) {
+    const reply = parse(exchange(stringify(args)));
+    if (reply.error) throw Error(reply.error);
+    return reply.value;
+  }
+
+  const cssName = (name) => name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
+  function style(read, write) {
+    return new Proxy({
+      getPropertyValue: read,
+      setProperty: write,
+      removeProperty(name) { const old = read(name); write(name, ""); return old; },
+    }, {
+      get(target, key) { return target[key] ?? read(cssName(key)); },
+      set(_, key, value) { write(cssName(key), String(value)); return true; },
+    });
+  }
+
+  class Element {
+    #id;
+    #listeners = [];
+    constructor(id) { this.#id = id; }
+    querySelector(s) { return wrap(op("query", this.#id, String(s))); }
+    querySelectorAll(s) { return op("queryAll", this.#id, String(s)).map(wrap); }
+    closest(s) { return wrap(op("closest", this.#id, String(s))); }
+    matches(s) { return op("matches", this.#id, String(s)); }
+    get children() { return op("children", this.#id).map(wrap); }
+    get childNodes() { return op("children", this.#id, null, true).map(wrap); }
+    get firstChild() { return wrap(op("relative", this.#id, "first")); }
+    get nextSibling() { return wrap(op("relative", this.#id, "next")); }
+    get parentNode() { return wrap(op("relative", this.#id, "parent")); }
+    get parentElement() { return this.parentNode; }
+    get tagName() { return op("tag", this.#id); }
+    get style() {
+      return style((key) => op("style", this.#id, key),
+        (key, value, priority) => op("style", this.#id, key, String(value), priority));
+    }
+    get classList() {
+      const current = () => (this.getAttribute("class") ?? "").match(/\S+/g) ?? [];
+      const save = (items) => this.setAttribute("class", [...new Set(items)].join(" "));
+      return {
+        contains: (name) => current().includes(name),
+        add: (...names) => save([...current(), ...names]),
+        remove: (...names) => save(current().filter((item) => !names.includes(item))),
+        toggle: (name, force = !current().includes(name)) => {
+          if (force) save([...current(), name]);
+          else save(current().filter((item) => item !== name));
+          return !!force;
+        },
+      };
+    }
+    get dataset() {
+      return new Proxy({}, {
+        get: (_, key) => this.getAttribute("data-" + cssName(key)) ?? undefined,
+        set: (_, key, value) => { this.setAttribute("data-" + cssName(key), value); return true; },
+        deleteProperty: (_, key) => { this.removeAttribute("data-" + cssName(key)); return true; },
+      });
+    }
+    get innerHTML() { return op("html", this.#id); }
+    set innerHTML(text) { op("html", this.#id, String(text), true); }
+    getBoundingClientRect() { return op("rect", this.#id); }
+    computedStyle() { return style((key) => op("computed", this.#id, key)); }
+    focus() { op("focus", this.#id); }
+    remove() { op("remove", this.#id); }
+    appendChild(child) { op("append", this.#id, child.#id); return child; }
+    insertBefore(child, reference) {
+      if (!reference) return this.appendChild(child);
+      op("insert", this.#id, child.#id, reference.#id);
+      return child;
+    }
+    append(...children) {
+      for (const child of children) this.appendChild(child instanceof Element ? child : document.createTextNode(String(child)));
+    }
+    replaceChildren(...children) { this.textContent = ""; this.append(...children); }
+    getAttribute(name) { return op("attr", this.#id, String(name)); }
+    hasAttribute(name) { return this.getAttribute(name) !== null; }
+    setAttribute(name, value) { op("attr", this.#id, String(name), String(value)); }
+    removeAttribute(name) { op("dropAttr", this.#id, String(name)); }
+    addEventListener(type, fn, options) {
+      if (typeof fn !== "function") return;
+      const capture = typeof options === "boolean" ? options : !!options?.capture;
+      if (this.#listeners.some((item) => item.type === type && item.fn === fn && item.capture === capture)) return;
+      const key = ++sequence;
+      op("listen", this.#id, type, key, capture);
+      this.#listeners.push({ type, fn, capture, key });
+      handlers.set(key, { node: this, fn, once: options?.once, capture });
+    }
+    removeEventListener(type, fn, options) {
+      const capture = typeof options === "boolean" ? options : !!options?.capture;
+      const index = this.#listeners.findIndex((item) => item.type === type && item.fn === fn && item.capture === capture);
+      if (index < 0) return;
+      const [{ key }] = this.#listeners.splice(index, 1);
+      handlers.delete(key);
+      op("unlisten", this.#id, key);
+    }
+    dispatchEvent(event) { return op("emit", this.#id, event.type, event.bubbles, event.cancelable); }
+    getContext(type) {
+      if (!op("context", this.#id, type)) return null;
+      const context = { canvas: this };
+      for (const name of "beginPath closePath moveTo lineTo bezierCurveTo quadraticCurveTo arc arcTo ellipse rect roundRect fill stroke clip fillRect strokeRect clearRect fillText strokeText save restore rotate scale translate transform setTransform resetTransform setLineDash".split(" ")) {
+        context[name] = (...args) => op("draw", this.#id, name, args);
+      }
+      for (const name of "fillStyle strokeStyle font lineWidth lineCap lineJoin miterLimit lineDashOffset textAlign textBaseline globalAlpha globalCompositeOperation shadowColor shadowBlur shadowOffsetX shadowOffsetY".split(" ")) {
+        Object.defineProperty(context, name, {
+          get: () => op("paint", this.#id, name),
+          set: (value) => op("paint", this.#id, name, value),
+        });
+      }
+      return context;
+    }
+    static install() {
+      for (const name of "textContent id className value valueAsNumber checked disabled selected selectedIndex name type min max step placeholder hidden open tabIndex title width height clientWidth clientHeight offsetWidth offsetHeight scrollWidth scrollHeight scrollTop scrollLeft".split(" ")) {
+        Object.defineProperty(Element.prototype, name, {
+          get() { return op("get", this.#id, name); },
+          set(value) { op("set", this.#id, name, value); },
+        });
+      }
+      for (const type of "click input change submit reset keydown keyup pointerdown pointerup pointermove mousedown mouseup mousemove touchstart touchend".split(" ")) {
+        const callbacks = new WeakMap();
+        Object.defineProperty(Element.prototype, "on" + type, {
+          get() { return callbacks.get(this) ?? null; },
+          set(fn) {
+            this.removeEventListener(type, callbacks.get(this));
+            callbacks.set(this, fn);
+            this.addEventListener(type, fn);
+          },
+        });
+      }
+    }
+  }
+  Element.install();
+
+  function wrap(id) {
+    if (id === null) return null;
+    if (!nodes.has(id)) nodes.set(id, new Element(id));
+    return nodes.get(id);
+  }
+
+  const root = wrap(1);
+  const loaded = [];
+  const document = {
+    body: root,
+    get readyState() { return initial ? "complete" : "loading"; },
+    querySelector: (s) => s === "body" ? root : root.querySelector(s),
+    querySelectorAll: (s) => s === "body" ? [root] : root.querySelectorAll(s),
+    getElementById: (id) => wrap(op("byId", 1, String(id))),
+    createElement: (tag) => wrap(op("create", 1, "http://www.w3.org/1999/xhtml", String(tag).toLowerCase())),
+    createElementNS: (ns, tag) => wrap(op("create", 1, String(ns), String(tag))),
+    createTextNode: (text) => wrap(op("textNode", 1, String(text))),
+    addEventListener(type, fn, options) {
+      if (type === "DOMContentLoaded") loaded.push(fn);
+      else root.addEventListener(type, fn, options);
+    },
+    removeEventListener: root.removeEventListener.bind(root),
+  };
+
+  function timer(repeat, fn, delay, args) {
+    if (typeof fn !== "function") throw TypeError("Canvas timers require a function");
+    const id = ++sequence;
+    op("timer", id, repeat, Number(delay) || 0);
+    timers.set(id, { fn, args, repeat });
+    return id;
+  }
+  function cancel(id) { timers.delete(id); op("cancelTimer", id); }
+  Object.assign(globalThis, {
+    window: globalThis, document,
+    Event: class { constructor(type, options = {}) { Object.assign(this, options, { type }); } },
+    getComputedStyle: (node) => node.computedStyle(),
+    setTimeout: (fn, delay, ...args) => timer(false, fn, delay, args),
+    setInterval: (fn, delay, ...args) => timer(true, fn, delay, args),
+    clearTimeout: cancel, clearInterval: cancel,
+    requestAnimationFrame: (fn) => timer(false, () => fn(Date.now()), 16, []),
+    cancelAnimationFrame: cancel,
+    addEventListener(type, fn, options) {
+      if (type === "load") loaded.push(fn);
+      else root.addEventListener(type, fn, options);
+    },
+    removeEventListener: root.removeEventListener.bind(root),
+    fetch: async (url, options) => op("fetch", String(url), options),
+    aegis: Object.freeze({
+      ready(fn) { if (initial) return fn(...initial); ready.push(fn); },
+      onState(fn) { state.push(fn); },
+      async state(value, options) { return op("state", value, options?.base); },
+      async send(value) { return op("send", value); },
+    }),
+  });
+  return (message) => {
+    const [kind, ...args] = parse(message);
+    if (kind === "event") {
+      const [id, target, info] = args;
+      const handler = handlers.get(id);
+      if (!handler) return;
+      const { node, fn, once, capture } = handler;
+      if (once) node.removeEventListener(info.type, fn, capture);
+      const result = {};
+      fn.call(node, {
+        ...info, target: wrap(target), currentTarget: node,
+        preventDefault() { result.prevent = true; },
+        stopPropagation() { result.stop = true; },
+      });
+      return stringify(result);
+    }
+    if (kind === "timer") {
+      const timer = timers.get(args[0]);
+      if (!timer) return;
+      if (!timer.repeat) timers.delete(args[0]);
+      timer.fn(...timer.args);
+    }
+    if (kind === "ready") {
+      initial = args;
+      for (const fn of ready) {
+        if (fn(...args)?.status === "incompatible") return '{"incompatible":true}';
+      }
+      for (const fn of loaded) fn({ type: "DOMContentLoaded", target: document });
+    }
+    if (kind === "theme" && initial) initial[1] = args[0];
+    if (kind === "state") for (const fn of state) fn(...args);
+  };
+}

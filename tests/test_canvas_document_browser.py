@@ -9,12 +9,14 @@ from uuid import uuid4
 import pytest
 from playwright.sync_api import expect
 from websockets.sync.client import connect
+from websockets.typing import Origin
 
 from aegis.links import PROTO
 
 from .test_browser import (  # noqa: F401
     _artifact,
     browser,
+    linked,
     page,
     server,
     spawn,
@@ -27,6 +29,20 @@ pytestmark = [pytest.mark.browser, pytest.mark.slow]
 def capture(pg, name):
     if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
         pg.screenshot(path=Path(folder) / f"{name}.png")
+
+
+def host_call(instance, op, params):
+    token = (instance.root / ".aegis" / "state" / "token").read_text().strip()
+    origin = f"http://127.0.0.1:{instance.port}"
+    with connect(f"ws://127.0.0.1:{instance.port}/ws", origin=Origin(origin)) as ws:
+        ws.send(json.dumps({"t": "hello", "token": token, "proto": PROTO}))
+        ws.recv(timeout=10)
+        ws.send(json.dumps({"t": "call", "id": 1, "op": op, "params": params}))
+        while True:
+            answer = json.loads(ws.recv(timeout=10))
+            if answer.get("t") == "reply" and answer.get("id") == 1:
+                assert "error" not in answer, answer
+                return answer["result"]
 
 
 def test_table_canvas_saves_markdown_on_phone_and_sends_from_the_host(server, page):  # noqa: F811
@@ -70,73 +86,138 @@ def test_v5_card_and_manifest_survive_a_serve_process_restart(server, page):  # 
     line = page.locator(".row.prose .md").last.text_content().strip()
     draft = json.loads(line.removeprefix("mcp ok: "))
     aid = draft["id"]
-    Path(draft["paths"]["artifact.md"]).write_text("# Before\n", encoding="utf-8")
-    Path(draft["paths"]["artifact.js"]).write_text(
-        "parent.postMessage({type: 'legacy-artifact'}, '*');", encoding="utf-8"
+    source = (
+        "---\nstyles: extend\n---\n# Before\n\n"
+        "<label>Amplitude <input id=amp type=range min=1 max=10 value=2></label>\n"
+        "<button id=step>Increase</button> <output id=count></output>\n"
+        "<svg id=plot width=140 height=60></svg><canvas id=paint width=50 height=20></canvas>\n"
+        "<img src='https://synthetic.invalid/image' onerror='window.bad=true'>"
+        "<script>document.body.dataset.bad = 'native'</script>\n"
     )
-    mcp_call(2, "artifact_send", {"id": aid, "dock": "right"})
-    expect(page.locator(f'.pane[data-pane="{aid}"] .stage')).to_have_attribute(
-        "data-mode", "interact"
+    script = """
+        const amp = document.querySelector('#amp');
+        const plot = document.getElementById('plot');
+        const pen = document.getElementById('paint').getContext('2d');
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+        line.setAttribute('fill', 'none');
+        line.setAttribute('stroke', 'black');
+        plot.append(line);
+        function draw() {
+          line.setAttribute('points', '0,40 70,' + (40 - 4 * amp.value) + ' 140,40');
+          document.querySelector('#count').textContent = amp.value;
+          pen.fillStyle = 'red';
+          pen.fillRect(0, 0, amp.value * 5, 10);
+        }
+        amp.addEventListener('input', draw);
+        document.getElementById('step').onclick = () => { amp.valueAsNumber += 1; draw(); };
+        aegis.ready(draw);
+        fetch('https://synthetic.invalid/script').catch(() => {});
+    """
+    css = "body { font-size: 19px; color: rgb(111, 22, 33) }"
+    for name, value in (("md", source), ("css", css), ("js", script)):
+        Path(draft["paths"][f"artifact.{name}"]).write_text(value, encoding="utf-8")
+    external = []
+    page.route("https://synthetic.invalid/**", lambda route: route.abort())
+    page.on(
+        "request",
+        lambda request: (
+            external.append(request.url) if "synthetic.invalid" in request.url else None
+        ),
     )
-    expect(page.locator(f'.pane[data-pane="{aid}"] iframe')).to_have_count(0)
+    mcp_call(2, "artifact_send", {"id": aid})
+    chat_stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    chat = chat_stage.frame_locator("iframe")
+    expect(chat.locator("#count")).to_have_text("2")
+    expect(chat.locator("polyline")).to_have_attribute("points", "0,40 70,32 140,40")
+    chat.get_by_role("button", name="Increase").click()
+    expect(chat.locator("#amp")).to_have_value("3")
+    expect(chat.locator("body")).not_to_have_attribute("data-bad", "native")
+    font = chat.locator("body").evaluate(
+        "node => { const s = getComputedStyle(node); return [s.fontSize, s.fontFamily, s.color]; }"
+    )
+    assert font == ["19px", "system-ui, sans-serif", "rgb(111, 22, 33)"]
+    capture(page, "v5-chat-desktop")
+    page.locator(f'.row[data-id="{aid}"] .acard .dock').click()
+    pane = page.locator(f'.pane[data-pane="{aid}"]')
+    dock = pane.frame_locator("iframe")
+    expect(dock.locator("#amp")).to_have_value("3")
+    dock.get_by_role("button", name="Increase").click()
+    expect(dock.locator("#amp")).to_have_value("4")
+    capture(page, "v5-dock-desktop")
     preview = page.locator(f'.row[data-id="{aid}"] .acard .view')
     preview.click()
-    expect(page.locator(f'.pane[data-pane="{aid}"].flash')).to_be_visible()
-    page.locator(f'.pane[data-pane="{aid}"] .undock').click()
-    expect(page.locator(f'.pane[data-pane="{aid}"]')).to_have_count(0)
+    expect(pane).to_have_class(re.compile("flash"))
+    pane.locator(".undock").click()
+    expect(pane).to_have_count(0)
     preview.click()
-    expect(page.locator("#viewer .stage")).to_have_attribute("data-mode", "interact")
-    expect(page.locator("#viewer iframe")).to_have_count(0)
-
+    viewer_stage = page.locator("#viewer .canvas-v5")
+    expect(viewer_stage).to_have_attribute("data-mode", "interact")
+    viewer = viewer_stage.frame_locator("iframe")
+    expect(viewer.locator("#amp")).to_have_value("4")
     capture(page, "v5-viewer-restart")
+    assert external == []
+    print(json.dumps({"extend_typography": font, "unmanaged_requests": external}))
     address = {"log_id": lid, "artifact_id": aid}
+    before_files = {"artifact.md": source, "artifact.css": css, "artifact.js": script}
+    after_files = {
+        "artifact.md": source.replace("Before", "After"),
+        "artifact.css": css.replace("19px", "21px"),
+        "artifact.js": script.replace(
+            "aegis.ready(draw);", "aegis.ready(() => { amp.value = 6; draw(); });"
+        ),
+    }
     patch = {
         **address,
         "base": 1,
         "request_id": str(uuid4()),
         "patches": [
-            {"file": "artifact.md", "start_byte": 2, "end_byte": 8, "text": "After"}
+            {
+                "file": name,
+                "start_byte": 0,
+                "end_byte": len(before.encode()),
+                "text": after_files[name],
+            }
+            for name, before in before_files.items()
         ],
     }
 
-    def call(op, params):
-        token = (server.root / ".aegis" / "state" / "token").read_text().strip()
-        origin = f"http://127.0.0.1:{server.port}"
-        with connect(f"ws://127.0.0.1:{server.port}/ws", origin=origin) as ws:
-            ws.send(json.dumps({"t": "hello", "token": token, "proto": PROTO}))
-            ws.recv(timeout=10)
-            ws.send(json.dumps({"t": "call", "id": 1, "op": op, "params": params}))
-            while True:
-                answer = json.loads(ws.recv(timeout=10))
-                if answer.get("t") == "reply" and answer.get("id") == 1:
-                    assert "error" not in answer, answer
-                    return answer["result"]
-
     origin = "https://synthetic.invalid"
     view = {**address, "view_id": str(uuid4())}
-    running = call("canvas.runtime_mount", view)
+    running = host_call(server, "canvas.runtime_mount", view)
     assert running["executing_revision"] == 1
     assert running["network_origins"] == []
-    assert call(
-        "canvas.runtime_grant", {**address, "origin": origin, "enabled": True}
+    assert running["message_permission"] == "manual"
+    assert running["files"] == before_files
+    assert host_call(
+        server, "canvas.runtime_grant", {**address, "origin": origin, "enabled": True}
     ) == {"origins": [origin]}
-    assert call("canvas.source_edit", patch)["revision"] == 2
+    assert host_call(server, "canvas.source_edit", patch)["revision"] == 2
+    expect(viewer_stage.get_by_role("status")).to_contain_text("New version available")
+    expect(viewer.locator("h1")).to_have_text("Before")
+    expect(viewer.locator("#amp")).to_have_value("4")
+    viewer_stage.get_by_role("button", name="Reload").click()
+    expect(viewer.locator("h1")).to_have_text("After")
+    expect(viewer.locator("#amp")).to_have_value("6")
+    assert (
+        viewer.locator("body").evaluate("node => getComputedStyle(node).fontSize")
+        == "21px"
+    )
     old_pid = server.proc.pid
     server.stop()
     server.start()
     assert server.proc.pid != old_pid
-    current_mount = call("canvas.runtime_mount", view)
+    current_mount = host_call(server, "canvas.runtime_mount", view)
     assert (
         current_mount["executing_revision"] == current_mount["published_revision"] == 2
     )
     assert current_mount["mount_id"] != running["mount_id"]
     assert current_mount["network_origins"] == [origin]
-    latest = call("canvas.source_read", address)
-    assert latest["files"]["artifact.md"] == "# After\n"
+    latest = host_call(server, "canvas.source_read", address)
+    assert latest["files"] == after_files
     assert (
         latest["revision"] == 2 and latest["history"][-1]["author"]["kind"] == "person"
     )
-    assert call("canvas.source_edit", patch)["revision"] == 2
+    assert host_call(server, "canvas.source_edit", patch)["revision"] == 2
     print(
         json.dumps(
             {
@@ -147,6 +228,161 @@ def test_v5_card_and_manifest_survive_a_serve_process_restart(server, page):  # 
             }
         )
     )
+
+
+def test_v5_first_phone_tap_and_replace_styles(server, browser):  # noqa: F811
+    phone = browser.new_page(
+        viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True
+    )
+    phone.goto(server.url)
+    phone.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(phone)
+
+    def mcp(turn, name, args):
+        phone.locator("#input").fill(f"/mcp {name} {json.dumps(args)}")
+        phone.locator("#send").tap()
+        turns_done(phone, turn)
+
+    mcp(1, "artifact_create", {"title": "Phone graph"})
+    line = phone.locator(".row.prose .md").last.text_content().strip()
+    draft = json.loads(line.removeprefix("mcp ok: "))
+    aid = draft["id"]
+    source = (
+        '---\nstyles: "replace" # only artifact styles\n---\n# Graph\n\n'
+        "<form><button type=button>Increase</button> <input type=range value=2 max=9>"
+        "<svg width=130 height=40></svg></form>"
+    )
+    files = {
+        "artifact.md": source,
+        "artifact.css": "button { color: rgb(111, 22, 33) }",
+        "artifact.js": """
+          const slider = document.querySelector('input');
+          const svg = document.querySelector('svg');
+          const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+          svg.appendChild(line);
+          const draw = () => {
+            line.setAttribute('points', '0,32 65,' + (32 - slider.value * 3) + ' 130,32');
+            line.setAttribute('stroke', 'black');
+          };
+          draw();
+          document.querySelector('button').addEventListener('click', () => {
+            slider.valueAsNumber += 1;
+            draw();
+          });
+        """,
+    }
+    for name, value in files.items():
+        Path(draft["paths"][name]).write_text(value, encoding="utf-8")
+    mcp(2, "artifact_send", {"id": aid})
+
+    row = phone.locator(f'.row[data-id="{aid}"]')
+    chat = row.frame_locator("iframe[data-canvas-frame]")
+    expect(chat.locator("polyline")).to_have_attribute("points", "0,32 65,26 130,32")
+    chat.get_by_role("button", name="Increase").tap()
+    expect(chat.locator("input")).to_have_value("3")
+    body = chat.locator("body").evaluate(
+        "node => [getComputedStyle(node).margin, getComputedStyle(node).lineHeight]"
+    )
+    assert body == ["8px", "normal"]
+    guest_color = chat.get_by_role("button").evaluate(
+        "node => getComputedStyle(node).color"
+    )
+    dock_button = row.locator(".dock")
+    host_color = dock_button.evaluate("node => getComputedStyle(node).color")
+    assert guest_color == "rgb(111, 22, 33)" and host_color != guest_color
+    capture(phone, "v5-chat-phone")
+
+    dock_button.tap()
+    pane = phone.locator(f'.pane[data-pane="{aid}"]')
+    dock = pane.frame_locator("iframe[data-canvas-frame]")
+    if not pane.is_visible():
+        row.locator(".view").tap()
+    expect(dock.locator("input")).to_have_value("3")
+    dock.get_by_role("button", name="Increase").tap()
+    expect(dock.locator("input")).to_have_value("4")
+    expect(dock.locator("polyline")).to_have_attribute("points", "0,32 65,20 130,32")
+    expect(pane.locator(".canvas-v5")).to_have_attribute("data-mode", "interact")
+    expect(phone.locator(".canvas-editor")).to_have_count(0)
+    capture(phone, "v5-dock-phone")
+    current = host_call(
+        server, "canvas.source_read", {"log_id": lid, "artifact_id": aid}
+    )
+    assert current["files"] == files
+    assert (
+        current["network_origins"] == [] and current["message_permission"] == "manual"
+    )
+    print(
+        json.dumps(
+            {
+                "replace_body": body,
+                "guest_button": guest_color,
+                "host_button": host_color,
+            }
+        )
+    )
+
+
+def test_v5_peer_dock_uses_the_publishing_server(linked, browser, page):  # noqa: F811
+    origin = browser.new_page()
+    origin.goto(linked.beta.url)
+    origin.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(origin)
+    origin.locator("#input").fill('/mcp artifact_create {"title":"Peer graph"}')
+    origin.locator("#input").press("Enter")
+    turns_done(origin, 1)
+    line = origin.locator(".row.prose .md").last.text_content().strip()
+    draft = json.loads(line.removeprefix("mcp ok: "))
+    aid = draft["id"]
+    Path(draft["paths"]["artifact.md"]).write_text("<button id=change>Before</button>")
+    Path(draft["paths"]["artifact.js"]).write_text(
+        "const button = document.getElementById('change');"
+        "button.onclick = () => { button.textContent += '!'; };"
+    )
+    origin.locator("#input").fill(
+        f"/mcp artifact_send {json.dumps({'id': aid, 'dock': 'right'})}"
+    )
+    origin.locator("#input").press("Enter")
+    turns_done(origin, 2)
+    origin.close()
+
+    page.goto(linked.alpha.url)
+    page.locator(f"#tablist .tab[data-id='beta/{lid}']").click()
+    pane = page.locator(f'.pane[data-pane="{aid}"]')
+    peer = pane.frame_locator("iframe[data-canvas-frame]")
+    peer.get_by_role("button", name="Before").click()
+    expect(peer.locator("#change")).to_have_text("Before!")
+    capture(page, "v5-peer-dock")
+    linked.beta.stop()
+    expect(pane.get_by_role("status")).to_have_text(
+        "Canvas disconnected", timeout=15_000
+    )
+    peer.locator("#change").click()
+    expect(peer.locator("#change")).to_have_text("Before!")
+    linked.beta.start()
+    expect(peer.get_by_role("button", name="Before")).to_be_visible(timeout=20_000)
+
+
+def test_v5_interrupt_preserves_the_document_and_host(server, page):  # noqa: F811
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    spawn(page)
+    page.locator("#input").fill('/mcp artifact_create {"title":"Bounded app"}')
+    page.locator("#input").press("Enter")
+    turns_done(page, 1)
+    line = page.locator(".row.prose .md").last.text_content().strip()
+    draft = json.loads(line.removeprefix("mcp ok: "))
+    aid = draft["id"]
+    Path(draft["paths"]["artifact.md"]).write_text("# Still readable")
+    Path(draft["paths"]["artifact.js"]).write_text("while (true) {}")
+    page.locator("#input").fill(f"/mcp artifact_send {json.dumps({'id': aid})}")
+    page.locator("#input").press("Enter")
+    turns_done(page, 2)
+    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    expect(stage.get_by_role("status")).to_contain_text(re.compile("interrupted", re.I))
+    expect(stage.frame_locator("iframe").get_by_role("heading")).to_have_text(
+        "Still readable"
+    )
+    expect(page.locator("#input")).to_be_editable()
 
 
 def test_forged_iframe_send_cannot_start_a_human_turn(server, page):  # noqa: F811

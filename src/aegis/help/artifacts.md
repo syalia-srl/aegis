@@ -369,3 +369,24 @@ The person tunes a report's margin and watches the PDF change:
 4. When a turn headed `> from artifact:<id> · margin` arrives, render the PDF
    again with the new margin and `file_send` the same path. The pane under
    the controls shows the new version.
+
+## Interact
+
+Canvas v5 opens in Interact in chat, in the dock and in the viewer. An artifact
+with JavaScript starts automatically. When a new revision arrives, Reload
+restarts the app with all three files from that revision.
+
+Markdown can embed HTML and SVG. The YAML field `styles: replace` omits the
+default document stylesheet. The default `styles: extend` loads it before the
+artifact's styles. The toolbar uses the Aegis theme.
+
+The isolated app supports common DOM selectors, element and text creation,
+attributes, form values, layout and style reads, native events, timers, SVG
+and basic Canvas 2D paths, fills, strokes and text. Geometry and styling run
+in the browser, while script runs in QuickJS. This API has limited DOM
+coverage. Browser modules, storage, observers, nested documents, file inputs,
+SVG animation and Canvas 2D image, pixel and gradient APIs are unavailable.
+Inline HTML event handlers are inert. Use listeners in `artifact.js`. URL
+resources and outbound requests are disabled. `aegis.ready` receives the
+initial data, theme and version. Shared state and script messaging are
+unavailable in this delivery.

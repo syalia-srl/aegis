@@ -221,7 +221,7 @@ def _file_hash(path: Path, st: os.stat_result) -> str:
 
 
 def client_files(version: str, prefix: str = "") -> dict:
-    """The client as a service worker keeps it: every file under CLIENT_DIR by
+    """The client as a service worker keeps it: the shell files under CLIENT_DIR by
     the URL the page asks for it, with a content hash each, and a build id
     hashed from each file's path, size and mtime, the worker's own and the
     version, so a change to sw.js alone is a new build with a cache of its
@@ -243,6 +243,10 @@ def client_files(version: str, prefix: str = "") -> dict:
         rel = path.relative_to(CLIENT_DIR).as_posix()
         st = path.stat()
         h.update(f"{rel}\0{st.st_size}\0{st.st_mtime_ns}\n".encode())
+        # Canvas apps load the isolated engine on demand. Its assets still
+        # contribute to the client build identity.
+        if rel.startswith("vendor/quickjs/"):
+            continue
         files.append(
             {
                 "url": f"{prefix}/"

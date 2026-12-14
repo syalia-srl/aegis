@@ -1,3 +1,4 @@
+import { parkCanvasV5, updateCanvasV5 } from "./canvas-v5.js";
 // The canvas: the session's docked pages and files beside the transcript, in
 // columns of stacked panes (layout.py on the server says what may go where).
 //
@@ -475,6 +476,7 @@ export class Canvas {
   drop(id, node) {
     node._annotation?.destroy();
     node._browser?.dispose();
+    parkCanvasV5(node);
     node.remove();
     this.panes.delete(id);
     if (id.startsWith("art-") && !this.away.has(id)) hold(id, null, this.entryOf(id));
@@ -644,6 +646,7 @@ export class Canvas {
       this.draw(e.id, e);
       return this.syncStrip(); // its tab gets its title
     }
+    if (updateCanvasV5(node, e)) return;
     const frame = node.querySelector("iframe[data-artifact]");
     if (patchCanvasFrame(frame, e)) return;
     if (frame && frame.dataset.status === e.status && frame.getAttribute("src") === fileUrl(e.detail?.url)) {

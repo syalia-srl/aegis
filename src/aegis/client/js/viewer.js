@@ -1,3 +1,4 @@
+import { parkCanvasV5, updateCanvasV5 } from "./canvas-v5.js";
 // The viewer: a sent file or an agent's page, shown whole over the session's
 // column (the transcript, the navigator and the composer) while the tabs and
 // the session panel stay in reach. Each session keeps its own: a tab switch
@@ -279,7 +280,10 @@ export class Viewer {
   }
 
   release(item) {
-    if (item?.artifact) hold(item.artifact, null, this.entry(item.artifact));
+    if (item?.artifact) {
+      parkCanvasV5(this.root);
+      hold(item.artifact, null, this.entry(item.artifact));
+    }
   }
 
   render(e) {
@@ -443,6 +447,7 @@ export class Viewer {
   onArtifact(e) {
     const item = this.isOpen ? this.items.get(this.key) : null;
     if (item?.artifact !== e.id) return;
+    if (updateCanvasV5(this.root, e)) return;
     const frame = this.root.querySelector("iframe[data-artifact]");
     if (patchCanvasFrame(frame, e, this.base ?? undefined)) return;
     if (frame && frame.dataset.status === e.status && frame.getAttribute("src") === fileUrl(e.detail?.url, this.base ?? undefined)) return;

@@ -1,0 +1,212 @@
+import markdownit from "../vendor/markdown-it.mjs";
+
+const markdown = markdownit({ html: true });
+const html = new Set("a abbr address article aside audio b bdi bdo blockquote br button canvas caption cite code col colgroup data datalist dd del details dfn dialog div dl dt em fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr i img input ins kbd label legend li main mark meter nav ol optgroup option output p picture pre progress q rp rt ruby s samp section select small span strong sub summary sup table tbody td textarea tfoot th thead time tr u ul var video wbr".split(" "));
+const svg = new Set("svg g defs symbol use path rect circle ellipse line polyline polygon text tspan textPath title desc clipPath mask pattern marker linearGradient radialGradient stop filter feBlend feColorMatrix feComponentTransfer feComposite feFlood feGaussianBlur feMerge feMergeNode feOffset".split(" "));
+const svgNS = "http://www.w3.org/2000/svg";
+const denied = /^(on|xmlns)|^(is|href|xlink:href|src|srcset|srcdoc|poster|ping|action|formaction|target|download|background|autofocus|accesskey|autoplay|attributionsrc|cite|manifest|data|codebase|archive|integrity|nonce|crossorigin|referrerpolicy)$/i;
+const properties = new Set("textContent id className value valueAsNumber checked disabled selected selectedIndex name type min max step placeholder hidden open tabIndex title width height clientWidth clientHeight offsetWidth offsetHeight scrollWidth scrollHeight scrollTop scrollLeft".split(" "));
+const eventNames = new Set("click dblclick input change submit reset focus blur focusin focusout keydown keyup pointerdown pointerup pointermove pointercancel pointerenter pointerleave mousedown mouseup mousemove mouseenter mouseleave touchstart touchend touchmove touchcancel wheel scroll".split(" "));
+const drawing = new Set("beginPath closePath moveTo lineTo bezierCurveTo quadraticCurveTo arc arcTo ellipse rect roundRect fill stroke clip fillRect strokeRect clearRect fillText strokeText save restore rotate scale translate transform setTransform resetTransform setLineDash".split(" "));
+const paint = new Set("fillStyle strokeStyle font lineWidth lineCap lineJoin miterLimit lineDashOffset textAlign textBaseline globalAlpha globalCompositeOperation shadowColor shadowBlur shadowOffsetX shadowOffsetY".split(" "));
+
+// The trusted host can inspect this document. The document cannot execute
+// native scripts or submit forms. CSP independently denies resource loads.
+export const shell = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"
+content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><body></body>`;
+
+const defaults = `
+html { color: var(--ink, #222); background: var(--bg, white); }
+body { margin: 0; padding: 1rem; color: var(--ink, #222); font: 16px/1.55 system-ui, sans-serif; overflow-wrap: anywhere; }
+h1, h2, h3 { line-height: 1.2; }
+p { margin: .75em 0; }
+pre { overflow: auto; padding: .75em; }
+img, svg, canvas { max-width: 100%; }
+table { border-collapse: collapse; }
+td, th { border: 1px solid currentColor; padding: .25em .5em; }
+`;
+
+function allowed(ns, tag) {
+  return ns === svgNS ? svg.has(tag) : ns === "http://www.w3.org/1999/xhtml" && html.has(tag);
+}
+
+function attribute(node, name, value) {
+  // Resource references are withheld at this boundary until the trusted
+  // loader is wired. Local SVG fragments cannot select another document.
+  if (node.namespaceURI === svgNS && /^(href|xlink:href)$/.test(name) && /^#[\w.-]+$/.test(value)) {
+    if (name === "href") node.setAttribute(name, value);
+    else node.setAttributeNS("http://www.w3.org/1999/xlink", name, value);
+  } else if (!denied.test(name)) {
+    if (node.localName === "canvas" && /^(width|height)$/i.test(name)) value = canvasDimension(value);
+    if (node.localName === "input" && name.toLowerCase() === "type" && value.toLowerCase() === "file") return;
+    node.setAttribute(name, value);
+  }
+}
+
+const canvasDimension = (value) => String(Math.max(0, Math.min(2048, Number(value) || 0)));
+
+function fragment(doc, source) {
+  const template = doc.createElement("template");
+  template.innerHTML = source;
+  const clean = doc.createDocumentFragment();
+  let remaining = 12000;
+  function append(children, target, depth) {
+    if (depth > 64) return;
+    for (const child of children) {
+      if (--remaining < 0) throw Error("Canvas document node limit exceeded");
+      if (child.nodeType === 3) target.append(doc.createTextNode(child.data));
+      if (child.nodeType !== 1) continue;
+      const { namespaceURI: ns, localName: tag } = child;
+      if (tag === "style" && depth < 64) {
+        const style = doc.createElement("style");
+        style.textContent = child.textContent;
+        target.append(style);
+      } else if (allowed(ns, tag)) {
+        const node = doc.createElementNS(ns, tag);
+        for (const attr of child.attributes) attribute(node, attr.name, attr.value);
+        append(child.childNodes, node, depth + 1);
+        target.append(node);
+      }
+    }
+  }
+  append(template.content.childNodes, clean, 0);
+  return clean;
+}
+
+export function project(doc, source, css, replace) {
+  const style = (text) => {
+    const node = doc.createElement("style");
+    node.textContent = text;
+    doc.head.append(node);
+  };
+  if (!replace) style(defaults);
+  doc.body.append(fragment(doc, markdown.render(source)));
+  style(css);
+}
+
+export function themeDocument(doc, vars) {
+  for (const [key, value] of Object.entries(vars)) {
+    if (key.startsWith("--")) doc.documentElement.style.setProperty(key, value);
+  }
+}
+
+export function domBridge(doc, dispatch, signal) {
+  const nodes = [null, doc.body];
+  const ids = new WeakMap([[doc.body, 1]]);
+  const contexts = new WeakMap();
+  let contextCount = 0;
+  const listeners = new Map();
+  function identify(node) {
+    if (!node) return null;
+    if (!ids.has(node)) {
+      if (nodes.length >= 8192) throw Error("Canvas node limit exceeded");
+      ids.set(node, nodes.push(node) - 1);
+    }
+    return ids.get(node);
+  }
+  function within(node) {
+    return node && (doc.body.contains(node) || ids.has(node) && !node.isConnected);
+  }
+  const lookup = (node) => within(node) ? identify(node) : null;
+  const many = (list) => Array.from(list, lookup).filter((id) => id !== null);
+  doc.addEventListener("submit", (event) => event.preventDefault(), { capture: true, signal });
+  doc.addEventListener("click", (event) => {
+    if (event.target.closest?.("a")) event.preventDefault();
+  }, { capture: true, signal });
+
+  return (op, id, ...args) => {
+    const node = nodes[id];
+    if (!within(node)) throw Error("Unknown Canvas node");
+    const [a, b, c] = args;
+    switch (op) {
+      case "query": return lookup(node.querySelector(a));
+      case "queryAll": return many(node.querySelectorAll(a));
+      case "byId": return lookup(doc.getElementById(a));
+      case "closest": return lookup(node.closest(a));
+      case "matches": return node.matches(a);
+      case "children": return many(node[b ? "childNodes" : "children"] ?? []);
+      case "relative": return lookup(node[a === "parent" ? "parentNode" : a === "first" ? "firstChild" : "nextSibling"]);
+      case "create": {
+        if (!allowed(a, b)) throw Error("Unsupported Canvas element");
+        return identify(doc.createElementNS(a, b));
+      }
+      case "textNode": return identify(doc.createTextNode(a));
+      case "append":
+      case "insert": {
+        if (!within(nodes[a]) || nodes[a] === doc.body) throw Error("Invalid child");
+        if (op === "insert" && !within(nodes[b])) throw Error("Invalid reference node");
+        node.insertBefore(nodes[a], op === "append" ? null : nodes[b]);
+        return a;
+      }
+      case "remove": if (node !== doc.body) node.remove(); return;
+      case "html": if (b) node.replaceChildren(fragment(doc, a)); else return node.innerHTML;
+        return;
+      case "attr": if (b === undefined) return node.getAttribute(a);
+        attribute(node, a, b); return;
+      case "dropAttr": node.removeAttribute(a); return;
+      case "get": if (properties.has(a)) return node[a]; return;
+      case "set":
+        if (!properties.has(a) || !["string", "number", "boolean"].includes(typeof b)) return;
+        if (node.localName === "input" && a === "type" && String(b).toLowerCase() === "file") return;
+        node[a] = node.localName === "canvas" && ["width", "height"].includes(a) ? canvasDimension(b) : b;
+        return;
+      case "tag": return node.tagName ?? null;
+      case "style": if (b === undefined) return node.style.getPropertyValue(a);
+        node.style.setProperty(a, b, c === "important" ? c : ""); return;
+      case "computed": return doc.defaultView.getComputedStyle(node).getPropertyValue(a);
+      case "rect": return node.getBoundingClientRect().toJSON();
+      case "focus": node.focus(); return;
+      case "listen": {
+        if (!eventNames.has(a)) throw Error("Unsupported Canvas event");
+        if (listeners.size >= 256) throw Error("Canvas listener limit exceeded");
+        const listener = (event) => {
+          const { type, isTrusted, key, code, button, buttons, clientX, clientY, offsetX, offsetY,
+            pointerId, pointerType, altKey, ctrlKey, metaKey, shiftKey, deltaX, deltaY } = event;
+          const touches = Array.from(event.touches ?? [], ({ identifier, clientX, clientY }) => ({ identifier, clientX, clientY }));
+          const result = dispatch("event", b, lookup(event.target), {
+            type, isTrusted, key, code, button, buttons, clientX, clientY, offsetX, offsetY,
+            pointerId, pointerType, altKey, ctrlKey, metaKey, shiftKey, deltaX, deltaY, touches,
+          });
+          if (result?.prevent) event.preventDefault();
+          if (result?.stop) event.stopPropagation();
+        };
+        node.addEventListener(a, listener, { capture: Boolean(c), passive: false, signal });
+        listeners.set(b, [node, a, listener, Boolean(c)]);
+        return;
+      }
+      case "unlisten": {
+        const listener = listeners.get(a);
+        if (listener) listener[0].removeEventListener(...listener.slice(1));
+        listeners.delete(a);
+        return;
+      }
+      case "emit": {
+        if (!eventNames.has(a)) throw Error("Unsupported Canvas event");
+        return node.dispatchEvent(new Event(a, { bubbles: Boolean(b), cancelable: Boolean(c) }));
+      }
+      case "context": {
+        if (node.localName !== "canvas" || a !== "2d") return false;
+        if (contexts.has(node)) return true;
+        if (contextCount >= 8) throw Error("Canvas drawing context limit exceeded");
+        const context = node.getContext("2d");
+        if (!context) return false;
+        contexts.set(node, context);
+        contextCount++;
+        return true;
+      }
+      case "draw": {
+        const context = contexts.get(node);
+        if (context && drawing.has(a) && Array.isArray(b) && b.length <= 8) context[a](...b);
+        return;
+      }
+      case "paint": {
+        const context = contexts.get(node);
+        if (!context || !paint.has(a)) return;
+        if (b === undefined) return context[a];
+        context[a] = b;
+        return;
+      }
+      default: throw Error("Unsupported Canvas operation");
+    }
+  };
+}
