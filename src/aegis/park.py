@@ -250,7 +250,7 @@ class Parker:
         reg = self._registry
         found = ()
         if deep and s.pid:
-            keep = s.spec.harness == "claude-code"
+            keep = bool(getattr(s.harness, "keeps_background", False))
             found = tuple(strays(s.pid, s.log_id, reg.cgroup_dir(s), keep_servers=keep))
         attention = reg.card(s)["attention"]
         ended = s.standing.get("ended") or {}

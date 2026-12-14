@@ -180,23 +180,16 @@ def install_command(
 ) -> tuple[str, tuple[str, ...]]:
     """(the command that installs the tested max, notes to show under it)."""
     npm = f"npm install -g {r.package}@{r.max_s}"
-    if r.harness == "cursor":
-        return "curl https://cursor.com/install -fsS | bash", (
-            "Cursor's own installer, which always installs its latest build;"
-            " `npm install -g cursor-agent` is a different, unrelated package.",
-        )
+    from .harness_ports import lookup
+
+    try:
+        custom = lookup(r.harness).install_command(r, path, raw_version)
+    except ValueError:
+        custom = None
+    if custom is not None:
+        return custom
     p = path or ""
-    if "/.local/share/claude/versions/" in p:
-        return f"claude install {r.max_s}", (
-            "The native build updates itself unless DISABLE_AUTOUPDATER=1 is set,"
-            " so a pinned version does not stay pinned.",
-        )
     if "/node_modules/" in p:
-        if r.harness == "opencode" and "/node_modules/opencode-ai/" in p:
-            return f"npm uninstall -g opencode-ai && {npm}", (
-                "The old opencode-ai package must go first,"
-                " or its opencode binary shadows the new one.",
-            )
         return npm, ()
     if any(d in p for d in ("/Cellar/", "/homebrew/", "/linuxbrew/")):
         m = re.search(r"/Cellar/([^/]+)/", p)

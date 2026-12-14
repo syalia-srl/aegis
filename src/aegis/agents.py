@@ -28,7 +28,6 @@ from typing import Any
 
 from ruamel.yaml import YAML, YAMLError
 
-from .claude.process import PERMISSION_MODE, REPLACED_TOOLS
 from .guards import AGENT_ACTIONS, Guard
 from .harness import terms_refusal
 from . import budgets, guards
@@ -36,11 +35,11 @@ from .ops import OpError
 from . import scopes
 from .roots import CONFIG_FILE
 from .scopes import Scope
-from .web_agent.providers import PROVIDERS as WEB_PROVIDERS
+from .harnesses import names as harness_names
 from .session import SWITCHES, SpawnSpec
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-HARNESSES = ("claude-code", "opencode", "codex", "cursor", "pi", *WEB_PROVIDERS)
+HARNESSES = harness_names()
 SUPPORTED_HARNESSES = HARNESSES
 FIELDS = ("harness", "model", "effort", "permission")
 # Least to most: an agent spawns sessions with at most its own permission.
@@ -54,12 +53,22 @@ OPENCODE_MODEL = (
 CODEX_MODEL = "a Codex model is provider/model, such as openai/gpt-5.5"
 
 
+def _caps(harness: str, model: str) -> dict | None:
+    try:
+        from .harness_ports import lookup
+
+        return lookup(harness).get_capabilities(model).wire()
+    except ValueError:
+        return None
+
+
 def _model_error(harness: str, model: str) -> str | None:
-    if harness == "opencode" and "/" not in model:
-        return OPENCODE_MODEL
-    if harness == "codex" and "/" not in model:
-        return CODEX_MODEL
-    return None
+    try:
+        from .harness_ports import lookup
+
+        return lookup(harness).check_model(model)
+    except ValueError:
+        return None
 
 
 class ConfigError(Exception):
@@ -114,6 +123,7 @@ class Agent:
             "effort": self.effort,
             "permission": self.permission,
             "enabled": self.enabled,
+            "capabilities": _caps(self.harness, self.model),
             "error": self.error,
             "has_priming": bool(self.priming),
             **({"description": self.description} if self.description else {}),
@@ -124,8 +134,11 @@ class Agent:
 def _invalid(field: str, value: str) -> str | None:
     if field == "effort" and value not in EFFORTS:
         return f"effort {value!r} is not one of {', '.join(EFFORTS)}"
-    if field == "permission" and value not in PERMISSION_MODE:
-        return f"permission {value!r} is not one of {', '.join(PERMISSION_MODE)}"
+    if field == "permission":
+        from .harness_ports import PERMISSIONS
+
+        if value not in PERMISSIONS:
+            return f"permission {value!r} is not one of {', '.join(PERMISSIONS)}"
     return None
 
 
@@ -152,8 +165,21 @@ def _agent(name: str, raw: Any) -> Agent:
             selector_error = "model providers must be a nonempty list of provider IDs"
         elif d.get("model") not in (None, ""):
             selector_error = "give model or models, not both"
-        elif d.get("harness") != "opencode":
-            selector_error = "free-provider selectors currently require OpenCode"
+        else:
+            from .harness_ports import lookup
+
+            try:
+                offered = bool(
+                    getattr(
+                        lookup(str(d.get("harness") or "")),
+                        "free_provider_selector",
+                        False,
+                    )
+                )
+            except ValueError:
+                offered = False
+            if not offered:
+                selector_error = "free-provider selectors currently require OpenCode"
     models, repeated, models_error = (
         _models({k: v for k, v in d.items() if k != "models"})
         if selector
@@ -175,7 +201,7 @@ def _agent(name: str, raw: Any) -> Agent:
         )  # fmt: skip
     error = selector_error or models_error or error
     priming = d.get("priming")
-    keep, keep_error = _keep(d.get("keep_harness_tools"))
+    keep, keep_error = _keep(d.get("keep_harness_tools"), str(d.get("harness") or ""))
     mcp = d.get("mcp")
     mcp_ok = mcp is None or (
         isinstance(mcp, list) and all(isinstance(n, str) and n for n in mcp)
@@ -243,7 +269,7 @@ def _models(d: dict) -> tuple[tuple[str, ...], tuple[str, ...], str | None]:
     return models, repeated, None
 
 
-def _keep(raw: Any) -> tuple[tuple[str, ...], str | None]:
+def _keep(raw: Any, harness: str = "") -> tuple[tuple[str, ...], str | None]:
     """``keep_harness_tools`` as names, or the error that stops the agent. A
     name aegis does not turn off is refused rather than ignored: it is most
     likely a typo, and a typo would silently keep nothing."""
@@ -251,11 +277,19 @@ def _keep(raw: Any) -> tuple[tuple[str, ...], str | None]:
         return (), None
     if not isinstance(raw, list) or not all(isinstance(n, str) for n in raw):
         return (), "keep_harness_tools must be a list of tool names"
-    unknown = [n for n in raw if n not in REPLACED_TOOLS]
+    from .harness_ports import lookup
+    from .harnesses.catalog import default_name
+
+    name = harness or default_name()
+    try:
+        replaced = tuple(getattr(lookup(name), "replaceable_tools", ()))
+    except ValueError:
+        replaced = tuple(getattr(lookup(default_name()), "replaceable_tools", ()))
+    unknown = [n for n in raw if n not in replaced]
     if unknown:
         return (), (
             f"keep_harness_tools names {', '.join(unknown)}, which aegis does not "
-            f"turn off; it turns off {', '.join(REPLACED_TOOLS)}"
+            f"turn off; it turns off {', '.join(replaced)}"
         )
     return tuple(raw), None
 

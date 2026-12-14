@@ -1,0 +1,1 @@
+- **The session card shows the quota note when aegis reads none.** The note named an undefined value, so the card stopped drawing for a session with no quota provider.

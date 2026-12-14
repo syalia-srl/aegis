@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from aegis.meta import MetaStore
-from aegis.claude.process import ControlError
+from aegis.harnesses.claude.process import ControlError
 from aegis.session import Host, Session, SpawnSpec
 from aegis.transcript.entries import fold_records
 from aegis.transcript.store import Store, read_store

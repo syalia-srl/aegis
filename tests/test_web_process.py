@@ -81,8 +81,8 @@ def make(tmp_path, browser, *, permission="full", **extra):
         web=browser,
         **extra,
     )
-    module = importlib.import_module("aegis.web_agent.process")
-    providers = importlib.import_module("aegis.web_agent.providers")
+    module = importlib.import_module("aegis.harnesses.web_agent.process")
+    providers = importlib.import_module("aegis.harnesses.web_agent.providers")
     return module.WebProcess(launch, providers.PROVIDERS["web-qwen"]), events
 
 
@@ -259,8 +259,8 @@ async def test_the_session_token_is_not_exposed_in_the_shell_environment_or_resu
         log_id="web-test",
         web=browser,
     )
-    cls = importlib.import_module("aegis.web_agent.process").WebProcess
-    provider = importlib.import_module("aegis.web_agent.providers").PROVIDERS[
+    cls = importlib.import_module("aegis.harnesses.web_agent.process").WebProcess
+    provider = importlib.import_module("aegis.harnesses.web_agent.providers").PROVIDERS[
         "web-qwen"
     ]
     process = cls(launch, provider)
@@ -280,7 +280,7 @@ async def test_the_session_token_is_not_exposed_in_the_shell_environment_or_resu
 async def test_human_verification_pauses_before_any_browser_submission(
     tmp_path, monkeypatch
 ):
-    module = importlib.import_module("aegis.web_agent.process")
+    module = importlib.import_module("aegis.harnesses.web_agent.process")
     monkeypatch.setattr(module, "POLL_S", 0.01)
     browser = Browser("touch allowed-after-confirmation")
     browser.intervention = "Confirm your age to continue"
@@ -300,7 +300,7 @@ async def test_human_verification_pauses_before_any_browser_submission(
 async def test_command_timeout_kills_the_child_and_returns_a_real_failure(
     tmp_path, monkeypatch
 ):
-    module = importlib.import_module("aegis.web_agent.process")
+    module = importlib.import_module("aegis.harnesses.web_agent.process")
     monkeypatch.setattr(module, "COMMAND_TIMEOUT_S", 0.05)
     browser = Browser("sleep 30; touch forbidden.txt")
     process, events = make(tmp_path, browser)
@@ -481,7 +481,7 @@ async def test_background_descendant_cannot_outlive_the_command_boundary(
 ):
     import asyncio
 
-    module = importlib.import_module("aegis.web_agent.process")
+    module = importlib.import_module("aegis.harnesses.web_agent.process")
     monkeypatch.setattr(module, "COMMAND_TIMEOUT_S", 0.03 if stop == "deadline" else 5)
     browser = Browser("(sleep 0.2; touch descendant-survived) &")
     process, events = make(tmp_path, browser)
@@ -508,7 +508,7 @@ async def test_return_from_manual_control_revalidates_the_captured_command(
 ):
     from aegis.chrome import CallError
 
-    module = importlib.import_module("aegis.web_agent.process")
+    module = importlib.import_module("aegis.harnesses.web_agent.process")
     monkeypatch.setattr(module, "POLL_S", 0.01)
 
     class ChangedBrowser(Browser):
@@ -673,9 +673,9 @@ async def test_chatgpt_pins_the_canonical_chat_after_its_provisional_route(tmp_p
 
     browser = ChatGPT("printf 'verified' > canonical-proof")
     process, events = make(tmp_path, browser)
-    process.provider = importlib.import_module("aegis.web_agent.providers").PROVIDERS[
-        "web-chatgpt"
-    ]
+    process.provider = importlib.import_module(
+        "aegis.harnesses.web_agent.providers"
+    ).PROVIDERS["web-chatgpt"]
     await process.start()
     try:
         await process.send("Verify this conversation")

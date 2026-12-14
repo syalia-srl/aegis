@@ -82,11 +82,9 @@ def register_config_ops(app: App) -> None:
 
     def bins() -> dict[str, str]:
         return {
-            "claude-code": app.claude_bin,
-            "opencode": app.opencode_bin,
-            "codex": app.codex_bin,
-            "cursor": app.cursor_bin,
-            "pi": "pi",
+            name: harness.bin
+            for name, harness in app.sessions.harnesses.items()
+            if harness.bin
         }
 
     async def checked():
@@ -190,7 +188,9 @@ def register_config_ops(app: App) -> None:
         }
 
     async def local_models(harness):
-        if harness == "opencode":
+        from .harness_ports import offers_dynamic
+
+        if offers_dynamic(harness):
             await app.model_catalog.refresh()
             return (
                 list(app.model_catalog.models.values())
@@ -297,7 +297,11 @@ def register_config_ops(app: App) -> None:
         rk = ranking()
         rows = []
         provider_names = {}
-        values = set(rk.offers) | set(local) if p.harness == "opencode" else set(local)
+        from .harness_ports import offers_dynamic
+
+        values = (
+            set(rk.offers) | set(local) if offers_dynamic(p.harness) else set(local)
+        )
         benchmarks = rk.catalogue_benchmarks()
         for value in sorted(values):
             if not app.offers(caller, harness=p.harness, model=value):
@@ -321,7 +325,7 @@ def register_config_ops(app: App) -> None:
                 free = None
             why = (
                 app.model_catalog.reason({"providers": [provider], "free": True}, value)
-                if p.harness == "opencode"
+                if offers_dynamic(p.harness)
                 else None
             )
             benchmark = benchmarks.get(value)
@@ -384,7 +388,7 @@ def register_config_ops(app: App) -> None:
             "refreshed": rk.refreshed,
             "catalog_refreshed": rk.catalog_refreshed,
             "observed_at": app.model_catalog.observed_at,
-            "local_error": app.model_catalog.error if p.harness == "opencode" else "",
+            "local_error": app.model_catalog.error if offers_dynamic(p.harness) else "",
         }
 
     @r.op("models.list", agent=True, read=True, access="read")

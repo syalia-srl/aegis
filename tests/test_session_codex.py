@@ -172,7 +172,7 @@ async def test_a_child_that_ignores_stdin_is_ended_by_its_group(
 ):
     monkeypatch.setenv("FAKE_CODEX_HANG", "1")
     monkeypatch.setattr(
-        "aegis.codex.process.TERM_GRACE_S", 0.5
+        "aegis.harnesses.codex.process.TERM_GRACE_S", 0.5
     )  # the gate caps a test at 3 s
     h = CX(tmp_path, fake_codex)
     await h.session.start()
@@ -353,7 +353,7 @@ async def test_a_stop_during_a_provider_restart_leaves_no_child(
     import contextlib
 
     monkeypatch.setenv("FAKE_CODEX_HANG", "1")
-    monkeypatch.setattr("aegis.codex.process.TERM_GRACE_S", 0.3)
+    monkeypatch.setattr("aegis.harnesses.codex.process.TERM_GRACE_S", 0.3)
     h = CX(tmp_path, fake_codex)
     await h.session.start()
     await h.turn("hello")

@@ -206,7 +206,7 @@ class KnowHow:
                 st.dirs.add(d)
                 new.append(d)
         # Only Claude Code's Bash keeps its directory between calls.
-        if isinstance(command, str) and s.harness.src == "claude":
+        if isinstance(command, str) and getattr(s.harness, "keeps_shell_cwd", False):
             st.cwd = shell.leading_cd(command, st.cwd) or st.cwd
         if new:
             asyncio.get_running_loop().create_task(self._look_and_steer(s, new))

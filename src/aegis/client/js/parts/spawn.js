@@ -403,7 +403,7 @@ export class SpawnPart {
     const before = Object.fromEntries(PICKS.map((k) => [k, this[k].value]));
     this.harness.options = this.roster.harnesses.map((h) => ({
       value: h.name,
-      label: h.supported ? HARNESS_LABEL[h.name] || h.name : `${h.name} (not supported yet)`,
+      label: h.supported ? h.label || h.capabilities?.label || h.name : `${h.name} (not supported yet)`,
       disabled: !h.supported,
     }));
     this.agentPick.options = this.roster.agents.map((a) => {
@@ -449,9 +449,10 @@ export class SpawnPart {
   }
 
   fillModels(harness) {
-    const web = harness?.startsWith("web-");
+    const caps = this.roster.harnesses.find((h) => h.name === harness)?.capabilities;
+    const web = caps ? !!caps.web : harness?.startsWith("web-");
     this.model.hidden = web;
-    this.effort.hidden = web;
+    this.effort.hidden = caps ? !(caps.efforts || []).length : web;
     if (web) this.model.value = "web";
     else if (this.model.value === "web") this.model.value = this.current()?.model || "";
     const selector = this.current()?.models;
@@ -605,7 +606,7 @@ export class SpawnPart {
     const [head, name] = where.split(".");
     if (head === "agents" && name) return this.t("spawn.findingAgent", { name });
     if (head === "queues" && name) return this.t("spawn.findingQueue", { name });
-    if (head === "harness" && name) return HARNESS_LABEL[name] || name;
+    if (head === "harness" && name) return this.roster?.harnesses?.find((h) => h.name === name)?.label || name;
     if (head === "service" && name) {
       // service.<unit>.<Directive>, and a unit's name has its own dot.
       const rest = where.slice(8);
@@ -893,5 +894,4 @@ export class SpawnPart {
 }
 
 const TIP_MS = 8000;
-const HARNESS_LABEL = { "claude-code": "Claude Code", opencode: "OpenCode", codex: "Codex", cursor: "Cursor Agent", "web-gemini": "Gemini web", "web-deepseek": "DeepSeek web", "web-qwen": "Qwen web", "web-chatgpt": "ChatGPT web" };
 

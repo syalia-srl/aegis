@@ -15,11 +15,11 @@ import pytest
 
 from aegis import cgroups
 from aegis.cgroups import SessionCgroups, own_cgroup, parse_size, wrap
-from aegis.claude.harness import ClaudeCode
-from aegis.codex.process import CodexProcess
+from aegis.harnesses.claude.harness import ClaudeCode
+from aegis.harnesses.codex.process import CodexProcess
 from aegis.config import session_memory_max_from
 from aegis.harness import Launch
-from aegis.opencode.process import OpenCodeProcess
+from aegis.harnesses.opencode.process import OpenCodeProcess
 from aegis.session import Host
 
 from .conftest import until

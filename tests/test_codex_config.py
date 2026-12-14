@@ -1,5 +1,5 @@
-from aegis.claude.control import Model
-from aegis.codex.config import (
+from aegis.harnesses.common import Model
+from aegis.harnesses.codex.config import (
     SERVER,
     PERMISSIONS,
     SANDBOX_MODE,
@@ -100,7 +100,7 @@ def test_a_provider_entry_without_an_id_is_skipped():
 
 
 def test_the_aegis_server_has_a_name_no_person_uses():
-    from aegis.codex.config import SERVER
+    from aegis.harnesses.codex.config import SERVER
 
     assert SERVER != "aegis"
     assert f"mcp_servers.{SERVER}.url=" in " ".join(argv("codex", "http://h/mcp"))

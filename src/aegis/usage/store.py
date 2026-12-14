@@ -13,6 +13,7 @@ so nothing here reads the legacy directory.
 """
 
 from __future__ import annotations
+from ..harnesses.catalog import default_name
 
 import json
 from collections.abc import Iterator
@@ -61,7 +62,7 @@ def sessions(state_dir: Path) -> Iterator[StoredSession]:
         yield StoredSession(
             log_id=path.stem,
             handle=str(meta.get("handle") or path.stem),
-            harness=str(meta.get("harness") or "claude-code"),
+            harness=str(meta.get("harness") or default_name()),
             path=path,
         )
 
@@ -94,7 +95,11 @@ def lines(path: Path) -> Iterator[Line]:
                 continue
             src = str(rec.get("src") or "")
             obj = rec
-            if src in ("claude", "opencode", "codex"):
+            from ..harnesses.catalog import usage_reader
+
+            reader = usage_reader(src)
+            reads = getattr(reader, "reads_stored_json", None)
+            if reader is not None and reads is not None and reads():
                 try:
                     obj = json.loads(rec.get("line") or "")
                 except (ValueError, TypeError):

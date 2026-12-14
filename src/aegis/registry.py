@@ -13,6 +13,7 @@ names one conversation for as long as the server keeps it.
 """
 
 from __future__ import annotations
+from .harnesses.catalog import default_name
 
 import asyncio
 import dataclasses
@@ -93,14 +94,15 @@ def _public(meta: dict) -> dict:
     standing stay on the server, like ``Session.wire`` keeps them. It carries
     the harness's label as the wire does, for the side panel's model line."""
     out = {k: v for k, v in meta.items() if k not in ("priming", "standing", "tags")}
-    harness = harness_for(
-        meta.get("harness") or "claude-code",
-        "claude",
-        "opencode",
-        "codex",
-        "cursor-agent",
-    )
+    try:
+        from .harness_ports import lookup
+
+        harness = lookup(meta.get("harness") or default_name())
+    except ValueError:
+        out["harness_label"] = meta.get("harness") or ""
+        return out
     out["harness_label"] = harness.label
+    out["capabilities"] = harness.get_capabilities(meta.get("model")).wire()
     return out
 
 
@@ -118,6 +120,7 @@ class Registry(Host):
         opencode_bin: str = "opencode",
         codex_bin: str = "codex",
         cursor_bin: str = "cursor-agent",
+        pi_bin: str = "pi",
     ) -> None:
         self.roots = roots
         self._publish = publish
@@ -125,7 +128,18 @@ class Registry(Host):
         self._opencode_bin = opencode_bin
         self._codex_bin = codex_bin
         self._cursor_bin = cursor_bin
+        self._pi_bin = pi_bin
         self._interrupt_timeout = interrupt_timeout
+        from .harness_ports import assemble
+
+        self.harnesses = assemble(
+            claude_bin,
+            opencode_bin,
+            codex_bin,
+            cursor_bin,
+            pi_bin,
+            config_root=roots.config_root,
+        )
         self.metas = MetaStore(roots.state_root / "sessions")
         # The records of named groups (#1039), beside the metas store.
         self.groups = GroupStore(roots.state_root / "groups.json")
@@ -600,7 +614,7 @@ class Registry(Host):
 
     def rate_limit(self, session: Session, windows: dict) -> None:
         if self.quota is not None:
-            self.quota.observe(windows)
+            self.quota.observe(windows, session.spec.harness)
 
     def quota_hold(self, session: Session) -> str | None:
         """Why a session may not start a turn now: every session is paused
@@ -929,6 +943,19 @@ class Registry(Host):
         }
 
     # -- building sessions -------------------------------------------------------
+    def _built(self, name: str):
+        try:
+            return self.harnesses.named(name)
+        except ValueError:
+            return harness_for(
+                name,
+                self._claude_bin,
+                self._opencode_bin,
+                self._codex_bin,
+                self._cursor_bin,
+                self._pi_bin,
+            )
+
     def _session(self, meta: dict) -> Session:
         return Session(
             log_id=meta["log_id"],
@@ -940,6 +967,8 @@ class Registry(Host):
             opencode_bin=self._opencode_bin,
             codex_bin=self._codex_bin,
             cursor_bin=self._cursor_bin,
+            pi_bin=self._pi_bin,
+            harness=self._built(meta.get("harness") or default_name()),
             publish=self._publish,
             metas=self.metas,
             title=meta.get("title") or "",

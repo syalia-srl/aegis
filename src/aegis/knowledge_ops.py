@@ -51,6 +51,7 @@ from pathlib import Path, PurePosixPath
 from . import launch, oneshot
 from .skill_mcp import SkillToolError, stop_group
 from .knowledge import checks, history, importer, synthesis
+
 from .knowledge.items import (
     Item,
     check_name,
@@ -71,6 +72,28 @@ if TYPE_CHECKING:
     from .session import SpawnSpec
 
 log = logging.getLogger("aegis.knowledge")
+
+
+def _synthesis_offered(app) -> bool:
+    """True when the synthesis queue names an agent whose harness can generate."""
+    queue = app.queues.queues.get(synthesis.QUEUE)
+    if not queue or "error" in queue:
+        return False
+    agent = next(
+        (a for a in app.config.current().agents if a.name == queue.get("agent")),
+        None,
+    )
+    if agent is None:
+        return False
+    from .harness_ports import lookup
+
+    try:
+        return bool(
+            lookup(agent.harness).get_capabilities(agent.model).synthesis.available
+        )
+    except ValueError:
+        return False
+
 
 # Items one knowledge.import call takes: a library of 70 is two calls.
 MAX_IMPORT_ITEMS = 50
@@ -1918,11 +1941,7 @@ def register_knowledge_ops(app: App) -> None:
             )
         return {
             **search_fields,
-            **(
-                {"synthesis": True}
-                if ref and synthesis.QUEUE in app.queues.queues
-                else {}
-            ),
+            **({"synthesis": True} if ref and _synthesis_offered(app) else {}),
             "items": all_rows,
             "sources": [
                 {
@@ -1972,7 +1991,7 @@ def register_knowledge_ops(app: App) -> None:
         if queue is None or "error" in queue:
             raise OpError(
                 "synthesis_off",
-                "configure the knowledge-synthesis queue with a Claude Code agent",
+                "configure the knowledge-synthesis queue with an agent whose harness can make a one-shot call",
             )
         task = p.task.strip()
         if not task:
@@ -1999,10 +2018,17 @@ def register_knowledge_ops(app: App) -> None:
         )
 
     async def synthesize(task: Task, spec: SpawnSpec) -> str:
-        if spec.harness != "claude-code":
+        from .harness_ports import lookup
+
+        try:
+            offered = lookup(spec.harness).generator.available
+        except ValueError:
+            offered = False
+        if not offered:
             raise OpError(
                 "synthesis_off",
-                "the knowledge-synthesis queue requires a Claude Code agent",
+                "the knowledge-synthesis queue requires an agent whose harness "
+                "can make a one-shot call",
             )
         owner = task.owner or app.user
         caller = Caller(
@@ -2040,6 +2066,7 @@ def register_knowledge_ops(app: App) -> None:
                         instructions,
                         context,
                         pages,
+                        spec.harness,
                     )
                     if s := app.sessions.sessions.get(ref):
                         s.add_btw_cost(cost)

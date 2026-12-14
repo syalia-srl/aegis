@@ -6,7 +6,7 @@ import pytest
 
 
 def protocol():
-    return importlib.import_module("aegis.web_agent.protocol")
+    return importlib.import_module("aegis.harnesses.web_agent.protocol")
 
 
 def test_only_the_marked_top_level_block_is_executable():
@@ -50,7 +50,7 @@ def test_a_blank_line_before_the_marker_and_tilde_fences_are_supported():
 
 
 def ledger_type():
-    return importlib.import_module("aegis.web_agent.ledger").Ledger
+    return importlib.import_module("aegis.harnesses.web_agent.ledger").Ledger
 
 
 def test_an_execution_started_before_a_crash_is_uncertain(tmp_path):

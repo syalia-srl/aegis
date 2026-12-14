@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from aegis.quota import account_hash
-from aegis.quota.claude import PROVIDER, account_id, parse_stream
+from aegis.harnesses.claude.quota import PROVIDER, account_id, parse_stream
 
 
 def test_parse_stream_reads_the_harness_windows():
@@ -43,7 +43,7 @@ def test_a_reading_names_its_account_by_hash_only(tmp_path, monkeypatch):
 
 def test_native_usage_is_already_a_percentage(monkeypatch):
     import subprocess
-    from aegis.quota.claude import fetch_limits
+    from aegis.harnesses.claude.quota import fetch_limits
 
     def run(argv, **kwargs):
         request = json.loads(kwargs["input"])

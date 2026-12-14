@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from aegis.claude.process import ControlError
+from aegis.harnesses.claude.process import ControlError
 from aegis.harness import Launch
-from aegis.pi.process import PiProcess
+from aegis.harnesses.pi.process import PiProcess
 
 FAKE = Path(__file__).parent / "fake_pi.py"
 

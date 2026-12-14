@@ -35,7 +35,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from .claude.control import Model
+from .harnesses.events import Model
 
 
 AA_URL = "https://artificialanalysis.ai"

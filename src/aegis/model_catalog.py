@@ -39,14 +39,19 @@ class ModelCatalog:
             found = await detect(
                 self.app.roots.config_root,
                 {
-                    "claude-code": self.app.claude_bin,
-                    "opencode": self.app.opencode_bin,
-                    "codex": self.app.codex_bin,
-                    "cursor": self.app.cursor_bin,
+                    name: harness.bin
+                    for name, harness in self.app.sessions.harnesses.items()
+                    if harness.bin
                 },
-                ("opencode",),
+                tuple(
+                    name
+                    for name, harness in self.app.sessions.harnesses.items()
+                    if getattr(harness, "dynamic_models", False)
+                ),
             )
-            f = next((f for f in found if f.harness == "opencode"), None)
+            from .harness_ports import offers_dynamic
+
+            f = next((f for f in found if offers_dynamic(f.harness)), None)
             if f is None or f.error:
                 self.error = (
                     f.error if f is not None else "OpenCode gave no model catalogue"

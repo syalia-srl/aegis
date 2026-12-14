@@ -7,7 +7,9 @@ from decimal import Decimal
 
 import pytest
 
-from aegis.usage.prices import PRICES, codex_prices_for, cursor_prices_for, prices_for
+from aegis.harnesses.claude.prices import PRICES, prices_for
+from aegis.harnesses.codex.prices import codex_prices_for
+from aegis.harnesses.cursor.prices import cursor_prices_for
 
 
 def test_a_dated_id_and_a_context_suffix_price_as_the_base_model():

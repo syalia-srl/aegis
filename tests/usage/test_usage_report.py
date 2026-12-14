@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from aegis.journal.service import Journal
-from aegis.usage.prices import prices_for
+from aegis.harnesses.claude.prices import prices_for
 from aegis.usage.query import UsageQuery, run
 
 from .stores import epoch, store

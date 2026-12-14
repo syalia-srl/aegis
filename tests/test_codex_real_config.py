@@ -9,13 +9,13 @@ import subprocess
 
 import pytest
 
-from aegis.codex.config import SERVER, TOKEN_ENV, argv, child_env
+from aegis.harnesses.codex.config import SERVER, TOKEN_ENV, argv, child_env
 
 pytestmark = pytest.mark.skipif(shutil.which("codex") is None, reason="needs codex")
 
 
 def test_a_persons_own_aegis_server_and_excludes_survive(tmp_path, monkeypatch):
-    from aegis.codex.process import person_excludes
+    from aegis.harnesses.codex.process import person_excludes
 
     home = tmp_path / "codex-home"
     home.mkdir()

@@ -15,9 +15,9 @@ from pathlib import Path
 
 import pytest
 
-from aegis.claude.stream import RateLimit, Result, parse
+from aegis.harnesses.claude.stream import RateLimit, Result, parse
 from aegis.ops import OpError
-from aegis.quota.claude import parse_stream
+from aegis.harnesses.claude.quota import parse_stream
 from aegis.quota.core import QuotaError, QuotaService
 
 from .conftest import until

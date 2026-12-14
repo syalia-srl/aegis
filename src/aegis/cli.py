@@ -72,6 +72,7 @@ def _root(
             opencode="opencode",
             codex="codex",
             cursor="cursor-agent",
+            pi="pi",
             log_level="warning",
             window=True,
             browser=os.environ.get("AEGIS_BROWSER"),
@@ -154,6 +155,7 @@ def _detach(
     name: str | None = None,
     codex: str = "codex",
     cursor: str = "cursor-agent",
+    pi: str = "pi",
 ) -> None:
     """Run this serve again, undetached, in its own session; return once it listens.
 
@@ -178,6 +180,7 @@ def _detach(
         "--opencode", opencode,
         "--codex", codex,
         "--cursor", cursor,
+        "--pi", pi,
         "--log-level", log_level,
     ]  # fmt: skip
     for o in origins:
@@ -239,6 +242,7 @@ def serve(
     cursor: str = typer.Option(
         "cursor-agent", help="The cursor-agent executable to run."
     ),
+    pi: str = typer.Option("pi", help="The pi executable to run."),
     log_level: str = typer.Option(
         "warning", help="debug, info, warning or error; info logs every operation."
     ),
@@ -329,6 +333,7 @@ def serve(
             name,
             codex,
             cursor,
+            pi=pi,
         )
         if window:
             from .window import open_window
@@ -344,6 +349,7 @@ def serve(
         opencode_bin=opencode,
         codex_bin=codex,
         cursor_bin=cursor,
+        pi_bin=pi,
         base_url=f"http://{local}:{port}",
         server_name=name or _socket.gethostname(),
     )
@@ -373,13 +379,11 @@ def serve(
 
 
 def _bins(claude: str, opencode: str, codex: str, cursor: str) -> dict[str, str]:
-    return {
-        "claude-code": claude,
-        "opencode": opencode,
-        "codex": codex,
-        "cursor": cursor,
-        "pi": "pi",
-    }
+    from .harnesses import build, default_bin
+    from .harnesses.catalog import chosen_bins
+
+    chosen = chosen_bins(claude, opencode, codex, cursor, default_bin("pi"))
+    return {name: build(name, binary).bin for name, binary in chosen.items()}
 
 
 def _report(findings) -> int:

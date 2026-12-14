@@ -26,9 +26,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import launch
-from .agents import EFFORTS, HARNESSES, Agent
+from .agents import HARNESSES, Agent
 from .cgroups import parse_size, total_ram
-from .claude.control import Catalog, Model
+from .harnesses.events import Catalog, Model
 from .config import (
     AGENT_KEYS,
     QUEUE_KEYS,
@@ -42,7 +42,6 @@ from .config import (
     load,
     overlay,
 )
-from .harness import harness_for
 from .links import LinkStore
 from . import mcp_servers, scopes
 from .ops import OpError
@@ -57,17 +56,15 @@ from .session import SpawnSpec
 
 PROBE_TIMEOUT_S = 20.0
 MARK = {"ok": "ok   ", "warn": "warn ", "error": "ERROR"}
-LABELS = {
-    "claude-code": "Claude Code",
-    "opencode": "OpenCode",
-    "codex": "Codex",
-    "cursor": "Cursor Agent",
-    "pi": "pi",
-    "web-gemini": "Gemini web",
-    "web-deepseek": "DeepSeek web",
-    "web-qwen": "Qwen web",
-    "web-chatgpt": "ChatGPT web",
-}
+
+
+def _labels() -> dict[str, str]:
+    from .harnesses import labels
+
+    return labels()
+
+
+LABELS = _labels()
 
 
 @dataclass(frozen=True)
@@ -107,14 +104,9 @@ async def _version(bin: str) -> str:
 
 
 async def _catalog(name: str, bins: dict[str, str], cwd: Path) -> Catalog:
-    h = harness_for(
-        name,
-        bins["claude-code"],
-        bins["opencode"],
-        bins["codex"],
-        bins["cursor"],
-        bins.get("pi", "pi"),
-    )
+    from .harnesses.catalog import build_from_bins
+
+    h = build_from_bins(name, bins)
     spec = SpawnSpec(
         agent="doctor", model="", effort="", permission="read", cwd=cwd, harness=name
     )
@@ -137,9 +129,7 @@ async def _find(
     if name.startswith("web-"):
         from importlib.metadata import version
 
-        cat = await _catalog(
-            name, {"claude-code": "", "opencode": "", "codex": "", "cursor": ""}, cwd
-        )
+        cat = await _catalog(name, {}, cwd)
         return Found(name, None, version("aegis-harness"), cat.models)
     bin = shutil.which(bins.get(name, name))
     if bin is None:
@@ -181,44 +171,19 @@ async def detect(
 
 
 def propose(found: list[Found]) -> ConfigDoc:
+    from .harness_ports import lookup
+
     have = {f.harness: f for f in found if f.bin}
     agents: list[AgentDoc] = []
-    if "claude-code" in have:
-        agents.append(
-            AgentDoc(
-                name="opus",
-                harness="claude-code",
-                model="opus",
-                effort="high",
-                permission="full",
-            )
-        )
-    catalog = have["opencode"].models if "opencode" in have else ()
-    # Every model that costs nothing and can run an agent, best first, so a
-    # first config spends no money and falls to the next free model when one
-    # runs out. A paid model joins no cascade; with nothing free, the best
-    # model alone is proposed, as before cascades, so an install with only
-    # paid models still gets an agent.
-    free = ranking().order([m.value for m in catalog if m.free])
-    paid = [] if free else ranking().order([m.value for m in catalog])[:1]
-    if free or paid:
-        pick = free or paid
-        first = next(m for m in catalog if m.value == pick[0])
-        offered = [e for e in first.efforts if e in EFFORTS]
-        effort = "high" if "high" in offered or not offered else offered[0]
-        name = "free" if free else pick[0].rsplit("/", 1)[-1]
-        if any(a.name == name for a in agents):
-            name += "-opencode"
-        agents.append(
-            AgentDoc(
-                name=name,
-                harness="opencode",
-                model=pick[0],
-                models=free if len(free) > 1 else [],
-                effort=effort,
-                permission="full",
-            )
-        )
+    free = False
+    for name, item in have.items():
+        try:
+            harness = lookup(name)
+        except ValueError:
+            continue
+        for spec in harness.propose(item, tuple(a.name for a in agents)):
+            free = free or bool(spec.pop("free", False))
+            agents.append(AgentDoc(**spec))
     if not agents:
         return ConfigDoc()
     default = agents[0].name
@@ -316,9 +281,9 @@ def _agent(a: Agent, f: Found | None) -> list[Finding]:
     if a.harness not in HARNESSES:
         return [
             Finding(
-                "error",
+                "warn",
                 f"{row}.harness",
-                f"aegis runs {', '.join(HARNESSES)}, not {a.harness!r}",
+                f"aegis runs {', '.join(HARNESSES)}, not {a.harness!r}; the name stays in the config",
                 row,
             )
         ]
@@ -471,7 +436,16 @@ def _park(park: dict) -> Finding:
     )
     # Cursor resumes by session/load on the same session id, which the probe
     # and the stop/resume test measured (the conversation survived).
-    unmeasured = [h for h in park if h not in ("claude-code", "cursor")]
+    from .harness_ports import lookup
+
+    unmeasured = []
+    for h in park:
+        try:
+            measured = bool(getattr(lookup(h), "park_measured", False))
+        except ValueError:
+            measured = False
+        if not measured:
+            unmeasured.append(h)
     if unmeasured:
         return Finding(
             "warn",

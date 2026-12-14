@@ -19,7 +19,7 @@ from .browsers import SNAPSHOT_MAX, event_line
 from .chrome import CallError, Chrome, PairError
 from .monitors import iso_now
 from .ops import Caller, OpError
-from .web_agent.transport import WebBridges
+from .harnesses.web_agent.transport import WebBridges
 
 if TYPE_CHECKING:
     from .app import App

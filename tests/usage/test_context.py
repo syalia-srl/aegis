@@ -5,7 +5,7 @@ from decimal import Decimal
 from aegis.journal import db
 from aegis.usage import tables
 from aegis.usage.context import THRESHOLDS, Replay, band, reread_cost
-from aegis.usage.prices import prices_for
+from aegis.harnesses.claude.prices import prices_for
 from aegis.usage.turns import Derived, PartRow, SessionInfo, TurnRow
 
 from .records import UseRec, run

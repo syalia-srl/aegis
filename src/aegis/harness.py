@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from .claude.control import Catalog
+    from .harnesses.events import Catalog
     from .policy import McpServer
     from .session import SpawnSpec
 
@@ -195,7 +195,7 @@ class Harness(Protocol):
 
 def terms_refusal(name: str) -> str | None:
     """Why this consumer web adapter may not start, or None for any other."""
-    from .web_agent.providers import PROVIDERS
+    from .harnesses.web_agent.providers import PROVIDERS
 
     if (provider := PROVIDERS.get(name)) is None:
         return None
@@ -210,30 +210,9 @@ def harness_for(
     cursor_bin: str = "cursor-agent",
     pi_bin: str = "pi",
 ) -> Harness:
-    if name == "claude-code":
-        from .claude.harness import ClaudeCode
+    from .harness_ports import equip
+    from .harnesses import build
+    from .harnesses.catalog import chosen_bins
 
-        return ClaudeCode(claude_bin)
-    if name == "opencode":
-        from .opencode.harness import OpenCode
-
-        return OpenCode(opencode_bin)
-    if name == "codex":
-        from .codex.harness import Codex
-
-        return Codex(codex_bin)
-    if name == "cursor":
-        from .cursor.harness import Cursor
-
-        return Cursor(cursor_bin)
-    if name == "pi":
-        from .pi.harness import Pi
-
-        return Pi(pi_bin)
-    from .web_agent.providers import PROVIDERS
-
-    if provider := PROVIDERS.get(name):
-        from .web_agent.harness import WebHarness
-
-        return WebHarness(provider)
-    raise ValueError(f"no harness named {name!r}")
+    bins = chosen_bins(claude_bin, opencode_bin, codex_bin, cursor_bin, pi_bin)
+    return equip(build(name, bins.get(name)))

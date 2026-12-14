@@ -715,7 +715,7 @@ def test_init_and_exit_name_their_harness():
 
 
 def test_a_live_entry_whose_part_never_closed_is_dropped_at_the_turns_end():
-    from aegis.claude.stream import Delta, Result
+    from aegis.harnesses.common import Delta, Result
 
     f = Fold()
     f.live([Delta(key="prt_1", kind="prose", text="half an ans")])
@@ -727,7 +727,7 @@ def test_a_live_entry_whose_part_never_closed_is_dropped_at_the_turns_end():
 
 @pytest.mark.parametrize("cls", ["Text", "Thinking"])
 def test_a_part_that_opened_and_closed_empty_leaves_no_entry(cls):
-    from aegis.claude import stream
+    from aegis.harnesses.claude import stream
 
     part = getattr(stream, cls)
     f = Fold()

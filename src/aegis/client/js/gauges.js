@@ -251,7 +251,7 @@ export function providerFor(s, providers) {
   if (!s) return null;
   return (
     providers.find(
-      (p) => p.harness === s.harness && (s.harness !== "opencode" || (s.model || "").startsWith(`${p.name}/`)),
+      (p) => p.harness === s.harness && (!s.capabilities?.quota_by_model_prefix || (s.model || "").startsWith(`${p.name}/`)),
     ) || null
   );
 }

@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from aegis.claude.process import ClaudeProcess, build_argv
-from aegis.codex.process import CodexProcess
+from aegis.harnesses.claude.process import ClaudeProcess, build_argv
+from aegis.harnesses.codex.process import CodexProcess
 from aegis.harness import OOM_SCORE_ADJ, Launch, raise_oom_score
-from aegis.opencode.process import OpenCodeProcess
+from aegis.harnesses.opencode.process import OpenCodeProcess
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux", reason="oom_score_adj is a Linux /proc file"

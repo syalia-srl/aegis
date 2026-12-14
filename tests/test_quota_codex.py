@@ -6,9 +6,15 @@ from pathlib import Path
 
 import pytest
 
-from aegis.quota import CODEX, Quota, account_hash
-from aegis.quota import codex
-from aegis.quota.codex import account_id, fetch_usage, parse_limits, read_token
+from aegis.harnesses.codex.quota import PROVIDER as CODEX
+from aegis.quota import Quota, account_hash
+from aegis.harnesses.codex import quota as codex
+from aegis.harnesses.codex.quota import (
+    account_id,
+    fetch_usage,
+    parse_limits,
+    read_token,
+)
 from aegis.quota.core import QuotaError
 
 

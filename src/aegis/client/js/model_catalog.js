@@ -22,12 +22,18 @@ const input = (value = "") => Object.assign(el("input"), { value });
 const picker = (values) => {
   const n = el("pick-chip", "pick");
   n.options = values.map(([v, t]) => option(v, t));
-  n.value = values[0][0];
+  n.value = values[0]?.[0] || "";
   return n;
 };
 const cost = (m) => m.free === true ? "free" : m.price_in == null || m.price_out == null ? "price unknown" : `$${m.price_in} / $${m.price_out}`;
 
 export class Models {
+  dynamicHarness() {
+    const found = this.harnesses?.find?.((h) => h.name === this.harness.value);
+    if (found?.capabilities) return !!found.capabilities.dynamic_models?.available;
+    return false;
+  }
+
   constructor(conn, root) {
     this.conn = conn;
     this.root = root;
@@ -56,7 +62,7 @@ export class Models {
     this.search.setAttribute("aria-label", "Search models");
     this.price = picker([["free", "Free only"], ["all", "Any price"], ["paid", "Paid"], ["unknown", "Unknown price"]]);
     this.price.setAttribute("aria-label", "Price filter");
-    this.harness = picker([["opencode", "OpenCode"], ["claude-code", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"], ["pi", "pi"]]);
+    this.harness = picker([]);
     this.harness.setAttribute("aria-label", "Run with");
     this.providers = el("div", "mdl-providers");
     this.providers.setAttribute("aria-label", "Providers");
@@ -134,10 +140,18 @@ export class Models {
     try {
       this.config = await this.conn.call("config.read");
       this.doc = this.config.doc;
+      const labels = this.config.vocab?.harness_labels || {};
+      const names = this.config.vocab?.harnesses || [];
+      const caps = this.config.vocab?.harness_capabilities || {};
+      this.harnesses = names.map((name) => ({ name, capabilities: caps[name] }));
+      const chosen = this.harness.value;
+      this.harness.options = names.map((name) => option(name, labels[name] || name));
+      this.harness.value = chosen || names[0] || "";
       const value = this.edit.value;
       this.edit.options = [option("", "New agent"), ...this.doc.agents.map((a) => option(a.name))];
       this.edit.value = value;
       await this.load();
+      this.drawSelection();
     } catch (e) { this.error.textContent = e.message; }
   }
 
@@ -183,7 +197,7 @@ export class Models {
     if (this.total != null) this.count.textContent = `${this.total} matching offers · ${this.selected.size} selected`;
     this.selection.replaceChildren();
     const dynamic = this.mode.value === "dynamic";
-    this.mode.options = this.mode.options.map((o) => ({ ...o, disabled: o.value === "dynamic" && this.harness.value !== "opencode" }));
+    this.mode.options = this.mode.options.map((o) => ({ ...o, disabled: o.value === "dynamic" && !this.dynamicHarness() }));
     if (dynamic) {
       this.selection.textContent = `Providers: ${this.providerIds().join(", ") || "select providers in the filter"}`;
       this.note.textContent = "Free tool models listed by the harness, ranked at each new session. A provider can still require sign-in. Search is not saved in the rule.";
@@ -197,7 +211,7 @@ export class Models {
       }
       this.note.textContent = "These exact IDs, in this order. Selection is kept across filters and pages.";
     }
-    this.reviewBtn.disabled = dynamic ? !this.providerIds().length || this.price.value !== "free" || this.harness.value !== "opencode" : !this.selected.size || [...this.selected.values()].some((m) => m.available === false);
+    this.reviewBtn.disabled = dynamic ? !this.providerIds().length || this.price.value !== "free" || !this.dynamicHarness() : !this.selected.size || [...this.selected.values()].some((m) => m.available === false);
     if (!dynamic && [...this.selected.values()].some((m) => m.available === false)) this.note.textContent = "You can compare these offers. To create an agent, remove offers not listed locally or without agent tools.";
     if (dynamic && this.price.value !== "free") this.note.textContent = "Choose Free only before reviewing a provider rule.";
   }

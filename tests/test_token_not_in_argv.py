@@ -5,7 +5,7 @@ the process's own user can read; Claude Code expands ${VAR} in --mcp-config."""
 
 from dataclasses import replace
 
-from aegis.claude.harness import ClaudeSession
+from aegis.harnesses.claude.harness import ClaudeSession
 from aegis.harness import TOKEN_VAR
 
 from .test_replaced_tools import launch

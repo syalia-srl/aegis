@@ -20,13 +20,42 @@ from pydantic import BaseModel, ValidationError
 
 from . import launch
 from .agents import ConfigError, load_agents, read_config
-from .codex.config import split_model
 
 T = TypeVar("T", bound=BaseModel)
 
 
+def _oneshot_names() -> tuple[str, ...]:
+    from .harnesses import names
+    from .harness_ports import lookup
+
+    found = []
+    for name in names():
+        try:
+            if lookup(name).generator.available:
+                found.append(name)
+        except ValueError:
+            continue
+    return tuple(found)
+
+
+class _OneShotNames:
+    """Harnesses that can make a one-shot call, asked of each adapter."""
+
+    def __iter__(self):
+        return iter(_oneshot_names())
+
+    def __contains__(self, item):
+        return item in _oneshot_names()
+
+    def __bool__(self):
+        return bool(_oneshot_names())
+
+    def __repr__(self):
+        return repr(_oneshot_names())
+
+
 # The harnesses ``argv`` can make a one-shot call with.
-HARNESSES = ("claude-code", "opencode", "codex")
+HARNESSES = _OneShotNames()
 
 
 class OneshotError(Exception):
@@ -49,10 +78,25 @@ def load_generator(config_root: Path, key: str) -> dict | None:
         return {"error": f"{key}: names agent {name!r}, which agents: does not define"}
     if agent.error:
         return {"error": f"{key}: agent {name!r}: {agent.error}"}
-    if agent.harness not in HARNESSES:
+    from .harness_ports import lookup
+
+    try:
+        offered = lookup(agent.harness).generator.available
+    except ValueError:
+        offered = False
+    if not offered:
+        names = []
+        from .agents import HARNESSES as ALL
+
+        for h in ALL:
+            try:
+                if lookup(h).generator.available:
+                    names.append(h)
+            except ValueError:
+                pass
         return {
             "error": f"{key}: agent {name!r} runs on {agent.harness}, which has no "
-            f"one-shot calls; use one on {', '.join(HARNESSES)}"
+            f"one-shot calls; use one on {', '.join(names or HARNESSES)}"
         }
     return {"agent": name, "harness": agent.harness, "model": agent.model}
 
@@ -63,65 +107,37 @@ def argv(
     schema: type[BaseModel],
     system: str,
     *,
-    harness: str = "claude-code",
+    harness: str | None = None,
 ) -> list[str]:
     """One call's argv. The prompt is not here: ``run`` writes ``message(...)``
     on stdin, since an argv is readable by every user on the host and a prompt
     holds a person's transcript."""
-    if harness == "claude-code":
-        return [
-            binary,
-            "-p",
-            "--model",
-            model,
-            "--output-format",
-            "json",
-            "--json-schema",
-            json.dumps(schema.model_json_schema()),
-            "--system-prompt",
-            system,
-            "--tools",
-            "",
-            "--setting-sources",
-            "",
-            "--mcp-config",
-            json.dumps({"mcpServers": {}}),
-            "--strict-mcp-config",
-        ]
-    if harness == "opencode":
-        # With no message argument, run reads it from stdin.
-        return [
-            binary,
-            "run",
-            "--standalone",
-            "--model",
-            model,
-            "--agent",
-            "plan",
-            "--format",
-            "json",
-        ]
-    if harness == "codex":
-        _, model_id = split_model(model)
-        return [
-            binary,
-            "exec",
-            "--ephemeral",
-            "--model",
-            model_id,
-            "--json",
-            "--sandbox",
-            "read-only",
-            "--skip-git-repo-check",
-            "-",  # the prompt is read from stdin
-        ]
-    raise ValueError(f"unsupported one-shot harness: {harness}")
+    from .harness_ports import lookup
+    from .harnesses.catalog import default_name
+
+    if harness is None:
+        harness = default_name()
+    try:
+        generator = lookup(harness).generator
+    except ValueError as e:
+        raise ValueError(f"unsupported one-shot harness: {harness}") from e
+    if not generator.available:
+        raise ValueError(f"unsupported one-shot harness: {harness}")
+    return generator.argv(binary, model, schema, system)
 
 
-def message(system: str, prompt: str, harness: str = "claude-code") -> str:
+def message(system: str, prompt: str, harness: str | None = None) -> str:
     """What ``run`` writes on stdin: Claude Code takes the system prompt as a
     flag, the others read it at the head of the message."""
-    return prompt if harness == "claude-code" else f"{system}\n\n{prompt}"
+    from .harness_ports import lookup
+    from .harnesses.catalog import default_name
+
+    if harness is None:
+        harness = default_name()
+    try:
+        return lookup(harness).generator.message(system, prompt)
+    except ValueError:
+        return f"{system}\n\n{prompt}"
 
 
 def _json_values(stdout: str) -> list[dict]:

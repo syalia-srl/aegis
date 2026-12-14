@@ -9,6 +9,7 @@ The recap is aegis talking to the person; nothing here reaches the agent.
 """
 
 from __future__ import annotations
+from .harnesses.catalog import default_name
 
 from pathlib import Path
 
@@ -117,7 +118,7 @@ def window(entries: list[dict], unread: set[str], standing: dict) -> str:
     return "\n\n".join(parts)
 
 
-def argv(binary: str, model: str, *, harness: str = "claude-code") -> list[str]:
+def argv(binary: str, model: str, *, harness: str = default_name()) -> list[str]:
     return oneshot.argv(binary, model, RecapOut, SYSTEM, harness=harness)
 
 

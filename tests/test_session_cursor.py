@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from aegis.claude.process import ControlError
+from aegis.harnesses.claude.process import ControlError
 from aegis.harness import harness_for
 from aegis.meta import MetaStore
 from aegis.session import Host, Session, SpawnSpec
@@ -380,7 +380,7 @@ async def test_a_child_that_ignores_stdin_is_ended_by_its_group(
 ):
     monkeypatch.setenv("FAKE_CURSOR_HANG", "1")
     monkeypatch.setattr(
-        "aegis.cursor.process.TERM_GRACE_S", 0.5
+        "aegis.harnesses.cursor.process.TERM_GRACE_S", 0.5
     )  # the gate caps a test at 3 s
     h = CX(tmp_path, fake_cursor)
     await h.session.start()

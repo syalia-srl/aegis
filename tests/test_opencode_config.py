@@ -3,9 +3,9 @@ from pathlib import Path
 import pytest
 
 from aegis.agents import PERMISSION_ORDER
-from aegis.claude.process import PERMISSION_MODE
+from aegis.harnesses.claude.process import PERMISSION_MODE
 from aegis.mcp import HEADER
-from aegis.opencode.config import (
+from aegis.harnesses.opencode.config import (
     catalog_from,
     child_config,
     rules,
@@ -171,7 +171,7 @@ def test_without_harness_tools_only_mcp_tools_are_allowed():
 
 
 def test_an_isolated_session_reads_no_config_of_the_persons(tmp_path):
-    from aegis.opencode.config import isolated_env
+    from aegis.harnesses.opencode.config import isolated_env
 
     env = isolated_env(tmp_path)
     assert env["XDG_CONFIG_HOME"] == str(tmp_path)

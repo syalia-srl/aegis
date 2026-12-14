@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from aegis.claude.process import ClaudeProcess, ControlError, build_argv
+from aegis.harnesses.claude.process import ClaudeProcess, ControlError, build_argv
 
 
 async def start(fake: str, tmp_path: Path, lines: list[str]) -> ClaudeProcess:
@@ -61,7 +61,7 @@ async def test_effort_applies_only_where_the_model_lists_it(tmp_path, fake_claud
 
 
 def test_the_catalog_reads_sources_cuts_docs_and_drops_disabled_models():
-    from aegis.claude import control
+    from aegis.harnesses.claude import control
 
     cat = control.from_initialize(
         {
@@ -123,7 +123,7 @@ def test_the_catalog_reads_sources_cuts_docs_and_drops_disabled_models():
 async def test_the_setters_switch_a_live_fake_and_effort_is_read_back(
     tmp_path, fake_claude
 ):
-    from aegis.claude import control
+    from aegis.harnesses.claude import control
 
     p = await start(fake_claude, tmp_path, [])
     try:
@@ -140,7 +140,7 @@ async def test_the_setters_switch_a_live_fake_and_effort_is_read_back(
 
 
 async def test_a_probe_answers_and_leaves_no_process(tmp_path, fake_claude):
-    from aegis.claude import control
+    from aegis.harnesses.claude import control
 
     cat = await control.probe(
         fake_claude, "opus", "high", "full", tmp_path, tmp_path / "probe.log"

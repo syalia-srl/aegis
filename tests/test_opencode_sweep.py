@@ -8,7 +8,7 @@ import asyncio
 from pathlib import Path
 
 from aegis import launch
-from aegis.opencode.sweep import OWNER, SERVE_ARGS, orphans, sweep
+from aegis.harnesses.opencode.sweep import OWNER, SERVE_ARGS, orphans, sweep
 from aegis.roots import make_roots
 
 SERVE = ["/usr/bin/opencode", *SERVE_ARGS]
@@ -84,7 +84,10 @@ async def test_a_server_that_boots_sweeps(tmp_path, fake_claude, monkeypatch):
     import aegis.app
 
     seen = []
-    monkeypatch.setattr(aegis.app.opencode_sweep, "sweep", lambda: seen.append(1))
+    monkeypatch.setattr(
+        "aegis.harnesses.opencode.harness.OpenCode.sweep",
+        lambda self: seen.append(1),
+    )
     a = aegis.app.App(make_roots(tmp_path, None), claude_bin=fake_claude)
     await a.boot()
     try:

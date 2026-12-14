@@ -159,6 +159,8 @@ class QuotaProvider:
     # its gauges once (links.py) without either learning the other's id.
     account: Callable[[], str | None] = lambda: None
     shared_cache: bool = True
+    # A harness that reports windows on its own stream supplies the reading here.
+    parse_report: Callable[..., "QuotaSnapshot | None"] | None = None
 
 
 def _severity(percent: float, given) -> str:

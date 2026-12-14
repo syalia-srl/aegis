@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
+from .harnesses.catalog import default_name
+
 from . import secret_store as ss
 from .monitors import iso_now
 from .ops import Caller, OpError
@@ -90,7 +92,7 @@ class SignInStart(_Strict):
 
 
 class SignInOpen(_Strict):
-    harness: str = Field(default="claude-code", min_length=1, max_length=40)
+    harness: str = Field(default_factory=default_name, min_length=1, max_length=40)
 
 
 def _err(e: ss.SecretError) -> OpError:

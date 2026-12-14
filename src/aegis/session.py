@@ -31,6 +31,7 @@ so a crash and a clean stop read the same.
 """
 
 from __future__ import annotations
+from .harnesses.catalog import default_name
 
 import asyncio
 import contextlib
@@ -48,9 +49,9 @@ from . import attachments, cache, harness_versions, launch as launching, restart
 from . import layout as canvas
 from .artifacts import ArtifactError, Board
 from .cascade import Step, classify
-from .claude.control import Catalog
-from .claude.process import ControlError
-from .claude.stream import (
+from .harnesses.events import Catalog
+from .harnesses.events import ControlError
+from .harnesses.events import (
     TURN_BEARING,
     Compact,
     Delta,
@@ -293,7 +294,7 @@ class SpawnSpec:
     effort: str
     permission: str
     cwd: Path
-    harness: str = "claude-code"
+    harness: str = default_name()
     priming: str | None = None
     # The fields this spawn changed from its agent, such as ("model",).
     overridden: tuple[str, ...] = ()
@@ -397,7 +398,7 @@ class SpawnSpec:
             effort=str(d.get("effort") or "high"),
             permission=str(d.get("permission") or "auto"),
             cwd=Path(d.get("cwd") or cwd_default),
-            harness=str(d.get("harness") or "claude-code"),
+            harness=str(d.get("harness") or default_name()),
             priming=d.get("priming") or None,
             overridden=tuple(d.get("overridden") or ()),
             spawned_by=d.get("spawned_by"),
@@ -450,6 +451,8 @@ class Session:
         opencode_bin: str = "opencode",
         codex_bin: str = "codex",
         cursor_bin: str = "cursor-agent",
+        pi_bin: str = "pi",
+        harness: Any = None,
         title_set: bool = False,
         handle_set: bool = True,
         standing: dict | None = None,
@@ -503,10 +506,18 @@ class Session:
         self.model_id = model_id
         self.status, self.asleep_why = asleep_from(last_status, asleep_why)
         self._stderr_path = stderr_path
-        self.harness = harness_for(
-            spec.harness, claude_bin, opencode_bin, codex_bin, cursor_bin
+        self.harness: Any = (
+            harness
+            if harness is not None
+            else harness_for(
+                spec.harness, claude_bin, opencode_bin, codex_bin, cursor_bin, pi_bin
+            )
         )
-        if self.harness.src == "web":
+        from .harness_ports import equip
+
+        equip(self.harness)
+        self.cost_estimated = False
+        if getattr(self.harness, "web", False) or self.harness.src == "web":
             self.spec = dataclasses.replace(spec, notices=False)
         self._publish = publish
         self._metas = metas
@@ -758,6 +769,8 @@ class Session:
         # differently depending on whether a turn had run (#243).
         m["model"] = self.spec.model or "default"
         m["harness_label"] = self.harness.label
+        m["capabilities"] = self.harness.get_capabilities(self.spec.model).wire()
+        m["cost_estimated"] = self.cost_estimated
         m["exit"] = self.exit_via
         m["untested_version"] = self.untested_version
         m["cache_hit"] = cache.hit_rate(self.cache_recent)
@@ -981,7 +994,7 @@ class Session:
         self.exit_via = launching.resolve_via(self.spec.agent)
         native = None
         if (
-            self.harness.name in {"claude-code", "codex", "opencode"}
+            getattr(self.harness, "native_locks", False)
             and self.spec.permission == "full"
             and self.spec.harness_tools
             and (tracer := await asyncio.to_thread(file_lock_trace.executable))
@@ -996,6 +1009,7 @@ class Session:
                     "%s: could not start the file lock invocation listener", self.handle
                 )
         self._native_shells = native
+        extras = self.harness.launch_extras(native)
         proc = self.harness.process(
             Launch(
                 via=self.exit_via,
@@ -1015,23 +1029,12 @@ class Session:
                 log_id=self.log_id,
                 keep_harness_tools=self.spec.keep_harness_tools,
                 knowledge_native=self.spec.knowledge_native,
-                env={
-                    **self.host_env,
-                    **(
-                        {file_lock_native.SOCKET_ENV: str(native.path)}
-                        if native and self.harness.name == "codex"
-                        else {}
-                    ),
-                },
+                env={**self.host_env, **extras["env"]},
                 extra_mcp=extra_mcp,
                 harness_tools=self.spec.harness_tools,
                 home=home,
-                pin_hook=native.claude_hook
-                if native and self.harness.name == "claude-code"
-                else None,
-                pin_plugin=native.opencode_plugin()
-                if native and self.harness.name == "opencode"
-                else None,
+                pin_hook=extras["pin_hook"],
+                pin_plugin=extras["pin_plugin"],
                 web=self._host.web_bridge(self),
             )
         )
@@ -1837,6 +1840,18 @@ class Session:
                     changes["cost_usd"] = ev.cost_usd
                 if ev.context_window:
                     changes["context_window"] = ev.context_window
+            if (
+                type(ev).__name__ == "Step"
+                and getattr(self.harness, "pricer", None) is not None
+                and self.harness.pricer.estimated
+                and getattr(ev, "usage", None) is not None
+            ):
+                priced = self.harness.pricer.estimate(
+                    self.model_id or self.spec.model, getattr(ev, "usage", None)
+                )
+                if priced is not None:
+                    changes["cost_usd"] = float(self.cost_usd or 0) + float(priced)
+                    self.cost_estimated = True
         if changes:
             self._set(**changes)
         if len(self.open_tasks) != tasks:
@@ -1985,7 +2000,11 @@ class Session:
         if not ev.is_error or not c or model not in c or interrupting:
             return False
         error = ev.error_text or ev.subtype
-        fall = classify(self.spec.harness, error)
+        fall = (
+            getattr(self.harness, "classify")(error)
+            if hasattr(self.harness, "classify")
+            else classify(self.spec.harness, error)
+        )
         self.quota_blocked = bool(fall is not None and fall.quota)
         answer = self._host.cascade_next(self, error)
         if answer is None:

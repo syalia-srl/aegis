@@ -27,6 +27,7 @@ Rules:
 """
 
 from __future__ import annotations
+from ..harnesses.catalog import default_name
 
 import asyncio
 import concurrent.futures
@@ -362,7 +363,7 @@ class Journal:
         info = SessionInfo(
             person=str(meta.get("owner") or ""),
             kind=_kind(meta),
-            harness=str(meta.get("harness") or "claude-code"),
+            harness=str(meta.get("harness") or default_name()),
             continues=meta.get("continues") or None,
             agent=meta.get("agent") or None,
             queue=(meta.get("worker") or {}).get("queue") or None,

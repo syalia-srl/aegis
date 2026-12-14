@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from aegis.agents import load_agents, resolve
-from aegis.claude.harness import ClaudeSession
-from aegis.claude.process import REPLACED_TOOLS, build_argv
+from aegis.harnesses.claude.harness import ClaudeSession
+from aegis.harnesses.claude.process import REPLACED_TOOLS, build_argv
 from aegis.harness import Launch
 from aegis.session import SpawnSpec
 

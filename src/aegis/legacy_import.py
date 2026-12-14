@@ -27,7 +27,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from .claude.stream import Echo, Garbled, Ignored, parse
+from .harnesses.events import Echo, Garbled, Ignored
+from .harnesses.claude.stream import parse
 from .meta import MetaStore
 from .names import default_title, free_handle
 

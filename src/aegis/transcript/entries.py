@@ -28,7 +28,7 @@ from .. import layout as canvas
 from ..usage.kinds import activity
 from ..artifacts import EVENTS_KEPT
 from ..dictation import without_note
-from ..claude.stream import (
+from ..harnesses.events import (
     CommandEcho,
     CommandOutput,
     Compact,
@@ -46,27 +46,52 @@ from ..claude.stream import (
     ToolCall,
     ToolOutput,
 )
-from ..claude.stream import Parser as ClaudeParser
-from ..codex.stream import Parser as CodexParser
-from ..cursor.stream import Parser as CursorParser
-from ..pi.stream import Parser as PiParser
-from ..opencode.stream import Parser as OpenCodeParser
-from ..web_agent.stream import Parser as WebParser
 from . import describe as d
 from .plan_clock import replan, switch
 from .wire import wire
 
 
-# The store's src tag -> a parser factory. A fold keeps one parser per tag, so
-# a harness whose events need earlier lines sees them in order.
-PARSERS: dict[str, Any] = {
-    "claude": ClaudeParser,
-    "opencode": OpenCodeParser,
-    "codex": CodexParser,
-    "cursor": CursorParser,
-    "pi": PiParser,
-    "web": WebParser,
-}
+class _Parsers(dict):
+    """The store's src tag -> a parser factory, gathered from the harness packages."""
+
+    def _load(self) -> None:
+        if dict.__len__(self) == 0:
+            from ..harnesses.catalog import parsers
+
+            self.update(parsers())
+
+    def __getitem__(self, key):
+        self._load()
+        return dict.__getitem__(self, key)
+
+    def get(self, key, default=None):
+        self._load()
+        return dict.get(self, key, default)
+
+    def __contains__(self, key):
+        self._load()
+        return dict.__contains__(self, key)
+
+    def __iter__(self):
+        self._load()
+        return dict.__iter__(self)
+
+    def items(self):
+        self._load()
+        return dict.items(self)
+
+    def keys(self):
+        self._load()
+        return dict.keys(self)
+
+    def values(self):
+        self._load()
+        return dict.values(self)
+
+
+# A fold keeps one parser per tag, so a harness whose events need earlier
+# lines sees them in order.
+PARSERS: dict[str, Any] = _Parsers()
 
 
 # From which fold level of the browser's view a kind folds: 1, the work between

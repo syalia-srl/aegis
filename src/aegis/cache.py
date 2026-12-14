@@ -16,9 +16,18 @@ stay silent rather than guess.
 
 from __future__ import annotations
 
-from .claude.stream import Usage
+from .harnesses.events import Usage
 
-CACHE_TTL_S: dict[str, int] = {"claude-code": 3600}
+
+def _ttl(harness: str) -> int | None:
+    from .harness_ports import lookup
+
+    try:
+        return getattr(lookup(harness), "cache_ttl_s", None)
+    except ValueError:
+        return None
+
+
 # How many of a session's latest calls the hit rate covers.
 RECENT = 10
 # A warm session's hit rate below this, in percent, means something broke the
@@ -48,7 +57,7 @@ def alarm(recent: list[list], harness: str) -> bool:
     """Below ``ALARM_BELOW`` over the warm calls alone. A call that came a TTL
     or more after the one before it missed by design, and the cold-cache
     notice already said so; the first call of a window has no gap to judge."""
-    ttl = CACHE_TTL_S.get(harness)
+    ttl = _ttl(harness)
     if ttl is None:
         return False
     warm = [b for a, b in zip(recent, recent[1:]) if b[2] - a[2] < ttl]
@@ -58,6 +67,6 @@ def alarm(recent: list[list], harness: str) -> bool:
 
 def cold_policy(harness: str, context: dict) -> dict | None:
     """The thresholds the client checks for the cold-cache notice, or None."""
-    if harness not in CACHE_TTL_S:
+    if _ttl(harness) is None:
         return None
     return {"after": context["cold_after"], "min": context["cold_min"]}

@@ -29,7 +29,6 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .claude import PROVIDER as CLAUDE, parse_stream
 from .core import (
     PACE_USUAL_DEFAULT,
     FAILURE_TEXT,
@@ -43,14 +42,19 @@ from .core import (
     severity_from,
     window_pace,
 )
-from .codex import PROVIDER as CODEX
-from .cursor import PROVIDER as CURSOR
-from .opencode import PROVIDER as OPENCODE_GO
 from .projection import Projector, half_life
 
 log = logging.getLogger("aegis.quota")
 
-PROVIDERS: tuple[QuotaProvider, ...] = (CLAUDE, OPENCODE_GO, CURSOR, CODEX)
+
+def _declared_providers() -> tuple[QuotaProvider, ...]:
+    """Quota providers each harness declares, in catalog order."""
+    from ..harnesses.catalog import quota_providers
+
+    return quota_providers()
+
+
+PROVIDERS: tuple[QuotaProvider, ...] = _declared_providers()
 TICK_S = 60.0
 UNKNOWN_NOTE = "the installed harness has not reported this reading"
 Publish = Callable[[str, list[dict]], None]
@@ -310,27 +314,31 @@ class Quota:
             await cancel_and_wait(t)
         await cancel_and_wait(task)
 
-    def observe(self, windows: dict) -> None:
-        """A Claude session's stream reported the account's windows."""
-        snap = parse_stream(windows, now=self._clock())
-        if snap is None:
+    def observe(self, windows: dict, harness: str | None = None) -> None:
+        """A session's stream reported the account's windows."""
+        for provider in self._providers:
+            if provider.parse_report is None:
+                continue
+            if harness is not None and provider.harness != harness:
+                continue
+            snap = provider.parse_report(windows, now=self._clock())
+            if snap is None:
+                continue
+            self.services[provider.name].observe(snap)
+            self.check()
             return
-        self.services[CLAUDE.name].observe(snap)
-        self.check()
 
     def turn_ended(self, harness: str | None = None) -> None:
         """A turn just spent quota: refresh a provider that polls, before its
         cadence would, but no sooner than its turn floor after the last fetch.
 
-        Each polling provider refreshes when its harness ends a turn. With no harness, Claude's name is kept for the
-        synthetic providers tests build.
+        Each polling provider refreshes when its harness ends a turn. With no
+        harness named, every polling provider on this Quota refreshes.
         """
         if self._task is None:
             return
         for p in self._providers:
             if p.fetch is None:
-                continue
-            if harness is None and p.name != CLAUDE.name:
                 continue
             if harness is not None and p.harness != harness:
                 continue

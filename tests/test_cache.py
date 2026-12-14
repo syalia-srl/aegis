@@ -1,5 +1,5 @@
 from aegis.cache import alarm, cold_policy, hit_rate, push
-from aegis.claude.stream import Usage
+from aegis.harnesses.common import Usage
 
 CTX = {"handoff_at": 300000, "cold_after": 3600, "cold_min": 100000}
 

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from aegis.usage.locality import SPLIT_DIRS
-from aegis.usage.prices import prices_for
+from aegis.harnesses.claude.prices import prices_for
 from aegis.usage.scan import Scanner
 
 from .stores import assistant as _assistant
@@ -290,7 +290,7 @@ def test_codex_requests_are_priced_by_their_turns_model(tmp_path, repo_path):
     """Each usage line is one request, priced with the model of the aegis/turn
     line before it: an OpenAI model at its rates, a :free model at zero, and a
     model with no price counted as unpriced work."""
-    from aegis.usage.prices import codex_prices_for
+    from aegis.harnesses.codex.prices import codex_prices_for
 
     state = tmp_path / ".aegis" / "state"
     codex_store(

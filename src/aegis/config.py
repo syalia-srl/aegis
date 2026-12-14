@@ -46,7 +46,7 @@ from ruamel.yaml.util import load_yaml_guess_indent
 
 from .agents import EFFORTS, HARNESSES, PERMISSION_ORDER, Agent, agents_from
 from .session import SWITCHES
-from .claude.process import REPLACED_TOOLS
+from .harness_ports import lookup
 
 # Imported for their notice sources' declarations (notice_sources.py), so
 # the first parse of notices: knows them.
@@ -92,6 +92,31 @@ Stamp = tuple[int, int, int]
 # When turn_end names the context size, and when the client warns that the
 # prompt cache has gone cold (cache.py, #354).
 CONTEXT_DEFAULTS = {"handoff_at": 300_000, "cold_after": 3600, "cold_min": 100_000}
+
+
+def _replaceable_tools() -> list[str]:
+    """Every tool any harness lets an agent keep, in harness order."""
+    found: list[str] = []
+    for name in HARNESSES:
+        try:
+            tools = getattr(lookup(name), "replaceable_tools", ())
+        except ValueError:
+            continue
+        for tool in tools:
+            if tool not in found:
+                found.append(tool)
+    return found
+
+
+def _harness_capabilities() -> dict:
+    """Capabilities of each named harness, for pages that have no session."""
+    found = {}
+    for name in HARNESSES:
+        try:
+            found[name] = lookup(name).get_capabilities().wire()
+        except ValueError:
+            continue
+    return found
 
 
 def context_from(raw: object) -> dict:
@@ -1343,9 +1368,13 @@ class Snapshot:
             "doc": self.doc.model_dump(),
             "vocab": {
                 "harnesses": list(HARNESSES),
+                "harness_labels": __import__(
+                    "aegis.harnesses", fromlist=["labels"]
+                ).labels(),
                 "efforts": list(EFFORTS),
                 "permissions": list(PERMISSION_ORDER),
-                "tools": list(REPLACED_TOOLS),
+                "tools": _replaceable_tools(),
+                "harness_capabilities": _harness_capabilities(),
                 "restarts": list(RESTARTS),
             },
             "schema": fields(),

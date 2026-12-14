@@ -16,7 +16,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
-from ..claude.stream import (
+from ..harnesses.events import (
     CommandEcho,
     Echo,
     Init,
@@ -243,7 +243,10 @@ class Deriver:
             self._pushes.append(shell.workdir(cmd, cwd))
         # Claude's Bash keeps its directory between the agent's own calls; a
         # subagent's calls start afresh each time.
-        if self._src == "claude" and call.parent is None:
+        from ..harnesses.catalog import usage_reader
+
+        keeps = getattr(usage_reader(self._src), "keeps_shell_cwd", None)
+        if keeps is not None and keeps() and call.parent is None:
             self.cwd = shell.leading_cd(cmd, cwd) or self.cwd
         return rows
 

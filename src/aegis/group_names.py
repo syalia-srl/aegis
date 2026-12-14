@@ -140,24 +140,21 @@ class GroupNames:
         if cfg is None or "error" in cfg:
             return
         try:
-            out = await oneshot.run(
-                oneshot.argv(
-                    self.app._bin(cfg["harness"]),
-                    cfg["model"],
-                    GroupNameOut,
-                    SYSTEM,
-                    harness=cfg["harness"],
-                ),
-                self.app.roots.state_root / "oneshot",
+            from .harness_ports import generator_for
+
+            value, _, _ = await generator_for(
+                cfg["harness"], self.app._bin(cfg["harness"])
+            ).complete(
+                cfg["model"],
+                GroupNameOut,
+                SYSTEM,
+                prompt([_member(s) for s in members]),
                 TIMEOUT_S,
-                oneshot.message(
-                    SYSTEM, prompt([_member(s) for s in members]), cfg["harness"]
-                ),
+                self.app.roots.state_root / "oneshot",
             )
-        except (oneshot.OneshotError, PermissionError) as e:
+        except (oneshot.OneshotError, PermissionError, ValueError) as e:
             log.warning("aegis: naming group %s: %s", key, e)
             return
-        value, _, _ = oneshot.parse(out, GroupNameOut)
         if value is None:
             return
         name, title = clean(value)

@@ -1,6 +1,6 @@
 import pytest
 
-from aegis.claude.harness import ClaudeCode
+from aegis.harnesses.claude.harness import ClaudeCode
 from aegis.harness import harness_for
 from aegis.transcript.entries import Fold
 
@@ -78,7 +78,7 @@ def test_the_primer_prefers_aegis_tools_over_the_harness():
 
 
 def test_opencode_is_a_harness():
-    from aegis.opencode.harness import OpenCode
+    from aegis.harnesses.opencode.harness import OpenCode
 
     h = harness_for("opencode", "claude", "/bin/opencode")
     assert isinstance(h, OpenCode)

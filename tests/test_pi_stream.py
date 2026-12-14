@@ -12,9 +12,9 @@ folds the store back.
 import json
 from pathlib import Path
 
-from aegis.claude.stream import Delta, Result, Step
-from aegis.pi.process import DROPPED
-from aegis.pi.stream import Parser
+from aegis.harnesses.common import Delta, Result, Step
+from aegis.harnesses.pi.process import DROPPED
+from aegis.harnesses.pi.stream import Parser
 from aegis.transcript.entries import fold_records
 
 FIXTURE = Path(__file__).parent / "fixtures" / "pi" / "rpc-turn.jsonl"

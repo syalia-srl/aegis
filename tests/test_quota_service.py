@@ -366,7 +366,7 @@ async def test_a_fetch_that_names_another_account_drops_the_old_reading(tmp_path
 @pytest.mark.asyncio
 async def test_a_harness_only_provider_neither_fetches_nor_loses_its_reading():
     """Claude is fed by the stream; a refresh must not read a token or clear it."""
-    from aegis.quota.claude import parse_stream
+    from aegis.harnesses.claude.quota import parse_stream
 
     svc = QuotaService(clock=lambda: 100.0)
     reading = parse_stream({"five_hour": {"utilization": 0.3}}, now=100.0)

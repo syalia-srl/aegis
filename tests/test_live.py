@@ -2713,7 +2713,7 @@ async def test_a_real_codex_shell_call(tmp_path: Path):
 async def test_real_codex_subscription_quota(monkeypatch):
     """Read the real plan allowance without a thread or model inference."""
     import asyncio
-    from aegis.quota.codex import read_token, fetch_usage
+    from aegis.harnesses.codex.quota import read_token, fetch_usage
 
     monkeypatch.delenv("CODEX_AUTH", raising=False)
     binary = read_token()
@@ -2922,7 +2922,7 @@ async def test_real_agent_knowledge_synthesis_journey(tmp_path: Path):
     import subprocess
     from hashlib import sha256
 
-    from aegis.claude.stream import ToolCall
+    from aegis.harnesses.common import ToolCall
     from aegis.knowledge import history
     from aegis.knowledge.items import source_id
     from aegis.transcript.entries import PARSERS, tool_output

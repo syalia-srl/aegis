@@ -5,7 +5,7 @@ import pytest
 import aegis.config_ops as config_ops
 from aegis.app import App
 from aegis.cascade import Fall
-from aegis.claude.control import Model
+from aegis.harnesses.common import Model
 from aegis.doctor import Found
 from aegis.ops import Caller
 from aegis.ranking import Ranking, annotate
