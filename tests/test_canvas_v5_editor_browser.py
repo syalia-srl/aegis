@@ -16,6 +16,7 @@ pytestmark = [pytest.mark.browser, pytest.mark.slow]
 MARKUP = (
     "---\r\nstyles: extend\r\n---\r\n"
     "# Café 🐈\r\n\r\n"
+    "<button id='guest'>First gesture</button><output id='result'></output>\r\n\r\n"
     "Repeat 🐈  \r\n\r\n"
     "<!-- Repeat &amp; with  spaces -->\r\n\r\n"
     "Repeat <i>inline</i> &amp;\r\n\r\n"
@@ -23,7 +24,6 @@ MARKUP = (
     "<img src='/unused-image' alt='Figure'>\r\n"
     "<figcaption class='caption'>Repeat 🐈</figcaption>\r\n"
     "</figure>\r\n\r\n"
-    "<button id='guest'>First gesture</button><output id='result'></output>\r\n"
     "<script>document.body.dataset.nativeRan = 'yes';</script>\r\n"
 )
 CSS = ".caption { color: rgb(20, 90, 50); }\r\n/* untouched */\r\n"
@@ -121,15 +121,25 @@ def test_person_edits_exact_sources_and_reopens(server, browser, mobile, request
 
     expect(control("Interact")).to_have_attribute("aria-pressed", "true")
     guest = stage.frame_locator("[data-canvas-frame]")
-    click(guest.locator("#guest"))
-    expect(guest.locator("#result")).to_have_text("Generated 🐈")
+
+    def first_gesture():
+        stage.locator("[data-canvas-frame]").evaluate(
+            "frame => frame.scrollIntoView({block: 'center'})"
+        )
+        if mobile:
+            guest.locator("#guest").tap()
+        else:
+            guest.locator("#guest").click()
+        expect(guest.locator("#result")).to_have_text("Generated 🐈")
+
+    first_gesture()
     shot("interact")
     assert_bytes(read()["files"], expected)
 
     click(control("Edit"))
     expect(stage.locator("[data-canvas-frame]")).to_be_hidden()
     edit = stage.frame_locator("[data-canvas-editor]")
-    paragraph = edit.locator("p").first
+    paragraph = edit.locator("p:not(:has(button))").first
     caption = edit.locator("figcaption")
     expect(caption).to_have_css("color", "rgb(20, 90, 50)")
     expect(edit.locator("#result")).to_be_empty()
@@ -196,8 +206,7 @@ def test_person_edits_exact_sources_and_reopens(server, browser, mobile, request
 
     click(control("Interact"))
     expect(control("Interact")).to_have_attribute("aria-pressed", "true")
-    click(guest.locator("#guest"))
-    expect(guest.locator("#result")).to_have_text("Generated 🐈")
+    first_gesture()
     page.reload()
     expect(control("Interact")).to_have_attribute("aria-pressed", "true")
     click(control("Edit"))
