@@ -236,7 +236,9 @@ in both as an agent of its own alias while the run lives; `session_spawn`
 refuses it with an error naming the run when it does not fit, and the node
 goes on without it. Last comes the quota the server keeps for its owner. An
 agent without a number of its own is bound only by the totals, and a `cap`
-above `limits.total` is refused.
+above `limits.total` is refused. A session kept for a later step (`session:`)
+holds its slot until that step has run, so a fresh step before it can wait for
+good: that wakes you as a stuck run, below.
 
 ## Arm it
 
@@ -291,6 +293,18 @@ story and what the run waits on at any time; `workflow_stop` stops the run
 and unlocks its sessions, or, with a node, stops only that step, which then
 waits for your answer.
 
+A run stuck on room wakes you too, once, headed `stuck`, with nothing to
+answer: a step has no room, no agent is working, and nothing moves in this run
+or in a run holding the slots. The message names the full counter and the
+sessions holding its slots, such as one kept for a step that runs after the
+waiting one. With `limits` full, raise them with `workflow_edit`. With the
+server's `workflows: {max_agents}` full, `limits` can't help: ask the person
+to raise it. When this run holds one of the sessions, you can also have the
+waiting step continue in it (`session:`) with `workflow_edit`; a step can't
+continue in another run's session, but that run frees its slot when it ends.
+Or end the run with `workflow_stop`. A group that has begun keeps the order of
+its steps, so an edit can't run the later step first.
+
 ## What the person sees
 
 The run's args sit at the top of the card, each folded to its name and a
@@ -311,6 +325,25 @@ person opens it; an item that failed, waits for a change or holds an open
 gate for the person stays shown. A loop past six rounds shows only its
 current one. The story's lines for those items fold into one line with the
 same toggle; a failure, a question and a note stay shown.
+
+When the card is expanded, a short recap of the run sits above its steps: what
+finished and what it produced, what is running, what remains and, when the run
+is blocked, what it waits on and who can act. It is written by the agent
+`recap:` names, the one session recaps use. For every worker that is running,
+paused or failed it also reads that session's latest visible activity — what
+the worker said, the last tools it ran and the messages it heard, never raw
+tool output — so the paragraph can say where it actually got to, not only the
+state recorded for it. A worker with no readable activity falls back to its
+recorded state, outcome and error. It refreshes while the card is on
+screen and costs a call only when the run's state really changed: folding a
+map or a loop, a clock tick or a second tab on the same state costs nothing. A
+card that is collapsed, scrolled out of view or in a background tab is not
+open and gets no refresh. On return the saved text shows at once, marked
+`updating…` while a new one is written and `stale` when it answers an older
+state. An icon-only reload button in the recap's lower-right corner
+regenerates it on demand from the current state and worker activity; the old
+paragraph stays readable marked `updating…` until the new one arrives. With no
+`recap:` agent, the card shows its ordinary status and no recap.
 
 The card opens full screen, docks and moves to another browser window as a
 page does. A step's session has no tab while the run lives: its handle on

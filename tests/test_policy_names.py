@@ -90,6 +90,9 @@ NOT_AN_ID: dict[tuple[str, str], str] = {
             "artifact.state",
             "artifact.submit",
             "artifact.upload",
+            "canvas.read",
+            "canvas.edit",
+            "canvas.send",
         )
     },
 }
@@ -152,6 +155,11 @@ def _filler(annotation, value: str):
 SENDER = {"handle": "h", "server": "far", "user": "u"}
 HAND: dict[str, dict] = {
     "session.send": {"text": "x"},
+    "canvas.edit": {
+        "nonce": "00000000-0000-0000-0000-000000000001",
+        "edit": {"kind": "text", "block": "intro", "text": "Example"},
+    },
+    "canvas.send": {"nonce": "00000000-0000-0000-0000-000000000002"},
     "transcript.detail": {"ids": ["e1"]},
     "peer.deliver": {"sender": SENDER},
     "peer.close": {"sender": {"handle": "h", "server": "far"}},

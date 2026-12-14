@@ -153,7 +153,6 @@ class GroupNames:
                 oneshot.message(
                     SYSTEM, prompt([_member(s) for s in members]), cfg["harness"]
                 ),
-                harness=cfg["harness"],
             )
         except (oneshot.OneshotError, PermissionError) as e:
             log.warning("aegis: naming group %s: %s", key, e)

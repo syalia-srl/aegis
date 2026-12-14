@@ -30,6 +30,7 @@ from ruamel.yaml import YAML, YAMLError
 
 from .claude.process import PERMISSION_MODE, REPLACED_TOOLS
 from .guards import AGENT_ACTIONS, Guard
+from .harness import terms_refusal
 from . import budgets, guards
 from .ops import OpError
 from . import scopes
@@ -331,6 +332,8 @@ def resolve(
         raise OpError(
             "harness_unsupported", f"{fields['harness']} is not supported yet"
         )
+    if refusal := terms_refusal(fields["harness"]):
+        raise OpError("terms_blocked", refusal)
     if not agent.model_selector and (
         err := _model_error(fields["harness"], fields["model"])
     ):

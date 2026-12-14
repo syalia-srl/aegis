@@ -1,36 +1,48 @@
 name: release
+
+# Build the wheel and sdist once, in a job with no publishing credential, judge
+# the tagged tree, and only then obtain the PyPI credential and publish the
+# exact bytes the build produced.
+#
+# A version tag is the only publication event. Before publishing, the tagged
+# tree must carry .constitution/release.json: a signed attestation that names
+# the repository, the tag's commit, the verdict pass and the reviewer issuer.
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to publish, such as v2.22.0
+        required: true
 
-# Trusted publishing requires `id-token: write`; we don't store a token
-# in the repo. See https://docs.pypi.org/trusted-publishers/
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  build-and-publish:
-    name: Build and publish to PyPI
+  build:
+    name: Build wheel and sdist
     runs-on: ubuntu-latest
-    environment:
-      name: pypi
-      url: https://pypi.org/project/aegis-harness/
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      - run: pip install uv
+      - run: uv sync --locked
 
-      - name: Install uv
-        run: pip install uv
-
-      - name: Sanity check — tag matches pyproject version
+      - name: Tag matches the packaged version
         run: |
-          TAG="${GITHUB_REF_NAME#v}"
+          TAG="${{ inputs.tag || github.ref_name }}"
+          TAG="${TAG#v}"
           PYVER="$(grep -E '^version = ' pyproject.toml | sed -E 's/version = "(.*)"/\1/')"
           if [ "$TAG" != "$PYVER" ]; then
             echo "::error::tag $TAG does not match pyproject version $PYVER"
@@ -38,14 +50,93 @@ jobs:
           fi
 
       - name: Run hermetic tests
-        run: |
-          uv sync --locked
-          # Browser tests need Chromium, which this job does not install;
-          # the PR's CI ran them on the same commit.
-          uv run pytest -q -m "not live and not browser and not quarantine"
+        run: uv run pytest -q -m "not live and not browser and not quarantine"
 
-      - name: Build sdist + wheel
+      - name: Build sdist and wheel once
         run: uv build
 
-      - name: Publish to PyPI (trusted publishing via uv)
-        run: uv publish --trusted-publishing always
+      - name: Bind the exact bytes
+        run: |
+          (cd dist && sha256sum * > "$GITHUB_WORKSPACE/SHA256SUMS")
+          (cd dist && sha256sum -c "$GITHUB_WORKSPACE/SHA256SUMS")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: |
+            dist/*
+            SHA256SUMS
+          retention-days: 30
+
+  gate:
+    name: Verify the reviewer's release artifact
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install uv
+        run: pip install --quiet uv==0.11.7
+      - name: Install the tagged code
+        env:
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+        run: uv sync --locked
+      - name: Run the release gate
+        run: |
+          set -euo pipefail
+          python -m scripts.constitution.gate release \
+            --candidate "$GITHUB_WORKSPACE" \
+            --repository "$GITHUB_REPOSITORY" \
+            --tag "${{ inputs.tag || github.ref_name }}" \
+            --aegis "uv run aegis" \
+            | tee "$GITHUB_WORKSPACE/gate.json"
+      - name: Write the report on the run
+        if: always()
+        run: |
+          set -euo pipefail
+          {
+            echo '### Constitutional release gate'
+            echo '```json'
+            cat "$GITHUB_WORKSPACE/gate.json" 2>/dev/null || echo '{}'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish the verified bytes to PyPI
+    needs: [build, gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/aegis-harness/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install uv
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: release
+      - name: Recheck the downloaded bytes
+        run: |
+          cd release/dist
+          sha256sum -c ../SHA256SUMS
+      - name: Publish exactly the downloaded files
+        run: uv publish --trusted-publishing always "$GITHUB_WORKSPACE"/release/dist/*

@@ -307,6 +307,7 @@ pre .c{color:var(--faint)} pre .k{color:var(--accent)} pre .s{color:var(--ok)}
 <main>
 <h1>Sign a harness in from aegis by driving its own login command</h1>
 <div class="meta"><span>docs/superpowers/specs/2026-11-06-harness-sign-in-design.html</span><span>·</span><span>proposed</span></div>
+<p class="lede"><b>Claude Code note (PR 1223).</b> The recipe runs <code>claude auth login</code>; the person types any code into that terminal, and aegis never collects, stores or reads the token. The token-file and paste-a-token parts of this design were removed under HARNESS-3.</p>
 <p class="lede">Today a harness whose sign-in expired is fixed over SSH: someone runs its login command on the server, copies a URL out of a terminal and pastes a code back. This spec has aegis run that same login command in a terminal it controls, read the screen, and put what the command shows and asks for on one card in the browser. The person opens the link, approves, pastes the code, and the sessions that were waiting continue.</p>
 
 <h2 id="delivers"><span class="n">01</span>What this delivers</h2>

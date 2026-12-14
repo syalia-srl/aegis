@@ -14,6 +14,22 @@ from .test_chrome_driving import Driven
 from .test_agents import world  # noqa: F401
 
 
+@pytest.fixture(autouse=True)
+def permitted_web(monkeypatch):
+    """These tests exercise the bridge; the terms gate has its own test."""
+    from dataclasses import replace
+
+    from aegis.web_agent import providers
+    from aegis.web_agent.terms import PERMITTED
+
+    for name in tuple(providers.PROVIDERS):
+        monkeypatch.setitem(
+            providers.PROVIDERS,
+            name,
+            replace(providers.PROVIDERS[name], assessment=PERMITTED),
+        )
+
+
 def setup_bridge(tmp_path, answer=None):
     manager_type = importlib.import_module("aegis.web_agent.transport").WebBridges
     chrome = Chrome(tmp_path, lambda *_: None)

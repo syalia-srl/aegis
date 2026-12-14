@@ -198,7 +198,8 @@ schedule holds while either weekly window is off pace; `{}` sets no line.
 ```
 
 The lines apply to a fire into an open session too. They only hold what has
-not started: a live run goes on. A pool aegis has never read sets no line.
+not started: a live run goes on. A pool whose harness has not reported a
+reading sets no line.
 Agents and queues take the same lines (config, [Guard an agent or a
 queue](config#guard-an-agent-or-a-queue)): a run whose agent's guard is
 closed with `on_closed: refuse` is skipped, with why in its run log.

@@ -14,6 +14,21 @@ from .test_web_process import Browser
 NAMES = ("web-gemini", "web-deepseek", "web-qwen", "web-chatgpt")
 
 
+@pytest.fixture
+def permitted(monkeypatch):
+    """Exercise the shared driver while the terms gate has its own test."""
+    from dataclasses import replace
+
+    from aegis.web_agent import providers
+    from aegis.web_agent.terms import PERMITTED
+
+    monkeypatch.setitem(
+        providers.PROVIDERS,
+        "web-qwen",
+        replace(providers.PROVIDERS["web-qwen"], assessment=PERMITTED),
+    )
+
+
 @pytest.mark.parametrize("name", NAMES)
 async def test_web_harnesses_have_a_catalog_without_spawning_provider_binaries(
     tmp_path, name
@@ -47,10 +62,11 @@ async def test_web_harness_versions_do_not_probe_a_provider_cli():
     assert verdict.path is None
 
 
-def test_a_configured_web_agent_is_enabled_and_not_required_to_name_an_api_model(
+def test_a_configured_web_agent_is_refused_at_spawn_by_its_provider_terms(
     tmp_path,
 ):
-    from aegis.agents import agents_from
+    from aegis.agents import agents_from, resolve
+    from aegis.ops import OpError
 
     agents = agents_from(
         {
@@ -64,8 +80,11 @@ def test_a_configured_web_agent_is_enabled_and_not_required_to_name_an_api_model
             }
         }
     )
-    assert agents[0].enabled is True
     assert agents[0].error is None
+    with pytest.raises(OpError) as caught:
+        resolve(agents, None, "research", {}, tmp_path)
+    assert caught.value.code == "terms_blocked"
+    assert "Qwen Service Agreement" in caught.value.message
 
 
 class WebHost(Host):
@@ -89,7 +108,7 @@ class WebHost(Host):
 
 
 async def test_a_real_session_uses_the_web_driver_and_refolds_to_native_entries(
-    tmp_path,
+    tmp_path, permitted
 ):
     host = WebHost()
     path = tmp_path / "state" / "transcripts" / "web-test.jsonl"

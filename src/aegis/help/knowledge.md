@@ -5,7 +5,7 @@ when: remembering a fact for later sessions, keeping a procedure as a skill, fin
 hints:
   - Type /remember and a fact; every later session can find it. #remember-something
   - The knowledge block under your message names what may help the agent. #the-hint
-  - The Knowledge view lists your memories and skills to search, edit and restore. #the-knowledge-view
+  - The Knowledge view searches sources, follows wiki links and edits personal items. #the-knowledge-view
 ---
 
 aegis keeps your memories and skills on the server: one Markdown file per
@@ -64,15 +64,25 @@ person's store, and the agent is told the outcome.
 
 ## The Knowledge view
 
-The Knowledge button in the top bar, or Alt+I, opens the Knowledge view:
-your own memories and skills, never anyone else's, an admin's
-included. A search box and the chips all, skills, memories and flagged
-narrow the list; flagged lists proposals and expired or stale memories.
-Proposals come first. Each row shows the name, the description, when an
-agent last read it and how often, and its flag: proposed, expired, stale
-(hover it for the missing path) or ok.
+Open Knowledge from the top bar or press Alt+I. **Session context** adds
+that session's worktree and the configured sources it can read, and boosts
+results that match its checkout or path. **Knowledge source** limits the
+results to one source. The search box matches titles, descriptions and full
+document text. The All, Skills, Memories and Flagged filters narrow the results.
+Flagged lists personal proposals and expired or stale entries.
 
-Open a row to read and edit the item's whole file, its frontmatter
+Each result shows its path and source, plus any expiry or search match.
+Personal rows also show usage and status. Open a result with Enter or click
+it. Follow **Outgoing links**, **Incoming references**, or a node in the
+**Local graph** to navigate between entries. Ambiguous links show the candidate
+paths. **Copy reference** copies the qualified link for pasting into the
+source. An unresolved link has no visible destination. **Back to all items**
+retains the search and filters. Browsing a skill reads its text without loading
+the skill or starting its MCP server.
+
+Workspace entries open read-only. Edit their files at the source.
+
+Open a personal row to read and edit the item's whole file, its frontmatter
 included, in the editor. Save, or Ctrl+S, commits the edit
 and approves the item, so editing a proposal approves the text you
 saved; Approve on its card then does nothing and says it changed. If
@@ -87,6 +97,141 @@ Delete removes the item after asking; its history is still shown, and
 Restore on an earlier version brings it back. On a phone the rows drop
 the usage column, and an open item takes the whole width, with a back
 button to the list.
+
+## Entry IDs and revisions
+
+`knowledge.list` returns an `id` for each personal entry. It combines the
+source ID and the path relative to that source. Pass that entry ID to
+`knowledge.get` to read the entry, or pass its historical `name`. An ID
+only resolves within the caller's own store. The read returns the body and
+the full file text with the revision of those bytes. Edits keep the entry
+ID and change the revision when the file changes. History, restore and
+other personal operations still use the name. Existing files acquire IDs
+when read, without a migration.
+
+`knowledge.worktree.read` reads a Markdown file directly under `know-how/`
+in a session's current Git worktree. Supply the session's log ID and either
+the returned entry ID or a worktree-relative path such as
+`know-how/releasing.md`. The caller needs read access to the session, and
+the entry ID must belong to that worktree. The read returns the document
+and its content revision. This operation leaves the file in its worktree.
+
+## Read-only source catalog
+
+Call `knowledge_catalog` with no arguments in an agent session to list its
+personal entries and the sources visible in its worktree. From the terminal,
+run `aegis call knowledge_catalog log_id=SESSION`. Pass `entry_id=ID` to
+read the body, original text, and content revision. The session selects its
+Git checkout's `know-how/` directory, including documents beyond the
+automatic notice's first 50. Without a session, a terminal call lists the
+caller's personal store.
+
+Pass `query` to search the visible catalog. For example, run
+`aegis call knowledge_catalog log_id=SESSION query="restore a backup" limit=10`.
+The Knowledge view uses the same `knowledge.catalog` operation. Pass
+a source ID or kind to filter the visible corpus before ranking and limits.
+
+Catalog search uses BM25 over each entry's title, description and full body
+and works with embeddings off. A page in the selected checkout or a matching
+entry path rule gets a score boost. Each hit includes its source ID, relative
+path, revision, approval state and expiry. A workspace hit includes its root.
+The matched_terms field contains the normalized terms that matched, and
+the context_match field tells you if the score includes the boost. `total` counts all
+visible matches before `limit` (20 by default, up to 100). Use the hit's ID
+with the same session to read it. Opening a skill this way reads its text.
+
+The catalog starts with `.claude/skills` and `.codex/skills` under the
+server's configuration directory. A missing default directory is skipped.
+Set `knowledge.sources` in YAML or in Settings under Search embeddings →
+sources to replace the default list. The Settings field accepts JSON. Use
+an empty list to disable these roots.
+
+```yaml
+knowledge:
+  sources:
+    - root: .claude/skills
+      format: skill
+      writable: true
+    - root: .codex/skills
+      format: skill
+    - root: docs/runbooks
+      format: markdown
+      include: ['**/*.md']
+      exclude: ['drafts', 'private/**']
+```
+
+Roots may be absolute or relative to the configuration directory. Patterns
+match paths relative to the source root. The default include pattern is
+`**/*.md`. A skill contributes its `SKILL.md` and the names of its
+resources. Opening the entry reads Markdown and has no effect on skill
+invocation. The catalog skips symbolic links and reports unreadable paths
+in its errors. The host policy can deny a root for a caller and session.
+Personal entries retain their own store boundary.
+
+At startup the server scans configured sources, then refreshes them and
+the worktrees in use every five seconds. A catalog call for a newly
+encountered checkout can scan it immediately. Removing a configured root
+withdraws it on the next catalog call and leaves its files in place.
+
+## Write in the selected source
+
+Use the person's destination when they name one. Otherwise use the
+conversation, intended readers, existing entries and repository conventions.
+The current directory helps locate the checkout. Ask which audience should
+see the entry when both a personal and a shared destination still fit.
+
+- For an existing team procedure, read the page through the catalog in the
+  active checkout. Call `knowledge_write` with its entry ID, the
+  expected_revision from that read and the complete Markdown text. Inspect
+  the worktree diff and follow its review process.
+- For a dated personal reminder the person directly requests, call
+  `memory_remind` with the name, text and expiry. Use the catalog revision
+  for an update. The result includes its saved path. The person's turn can
+  save immediately with Undo. A wake or a queue worker can only propose a
+  new reminder. Use the catalog ID in a wikilink to the related procedure.
+- For a workspace skill, select its catalog ID and update its `SKILL.md`
+  through `knowledge_write`. Its attachments stay in the skill's directory.
+  The workspace tool accepts only existing catalog pages.
+
+Report the saved path returned by these revision-checked calls. If a write
+returns stale, read the current revision
+and reconcile the changes before saving again. Worktree writes leave a
+normal file diff. Workspace writes exchange files atomically and verify
+the displaced version before deleting it. If another editor raced the
+write, Aegis restores the displaced page and reports the recovery path
+for the other contents. An open in-place editor, a shared inode or a
+filesystem without the required safeguards can make a write fail safely.
+
+The selected checkout's `know-how/` supports writes subject to host policy
+and file permissions. Configured roots are read-only unless the source
+sets `writable: true` and host policy permits the write. Catalog workspace
+results report whether the source allows editing. Try opt-in roots in a
+test workspace first. Search, follow a link, write a change and search again
+from a second session. Revoke writes with `writable: false`, remove a root
+to withdraw it from the catalog, and revert content using its own history.
+The personal tools, import, skill commands and existing session notices
+remain available during rollout. The knowledge.know_how setting controls
+the startup and repository-touch menus.
+
+## Wiki links and backlinks
+
+Put `[[Title]]` or `[[name]]` in Markdown prose to link to a page. A title or
+name matches without regard to case. The catalog looks in the source of the
+page containing the link first, then in the rest of the visible catalog. A
+link uses the page's own source even when you read it from another checkout.
+For an exact destination, paste its complete catalog ID into
+`[[<source_id>:<relative_path>]]`. Links in code blocks and inline code are
+examples and are skipped.
+
+Read a page with `knowledge_catalog entry_id=ID` to get its `links` and
+`backlinks`. A resolved link has a target_id you can pass to the same
+operation. An ambiguous link lists the visible candidates with their IDs and
+paths, so you can copy the intended ID into the Markdown. A pending link has
+no visible match. Backlinks list the visible pages with a resolved link to
+this page. The neighbor_count field is the number of distinct other pages
+linked in either direction. These fields come from the same catalog in the browser RPC.
+Changes to titles, files, and source visibility are reflected when the catalog
+next sees those changes. Opening a linked skill reads its text.
 
 ## Expired and stale memories
 
@@ -329,3 +474,39 @@ restart of its process included, so its menu and its tools always agree;
 the switch reaches the sessions you start after it. Turn the switch off in Settings to go back: until it
 is on, what aegis holds and what the harness still holds both run, and the
 hint names only aegis's.
+
+## Synthesize a task
+
+Enable synthesis in a test workspace by adding a queue whose agent uses Claude
+Code and a model you have authorized for the selected Knowledge sources.
+
+```yaml
+queues:
+  knowledge-synthesis:
+    agent: reviewer
+    max_pending: 4
+```
+
+Choose a session in Knowledge and click **Synthesize a task**, or call
+`knowledge_synthesize` with `task` and optional `context` in an agent session.
+The queue runs a tool-free worker with text from the catalog. The server starts
+with BM25 matches and follows resolved links, visiting each ID once. It reads
+up to 12 pages and sends up to 28,000 characters of page body. Retrieval and
+generation have a 90-second budget after the worker starts. Ambiguous and
+unresolved links appear as gaps. The result also names any limits reached.
+
+Agent requests return a task ID and deliver the result to the session inbox.
+Inspect it with `task_status` or stop it with `task_cancel`. The library entry
+point is `srv.queues.synthesize(session, task, context=...)`. Its task result
+contains JSON with steps, contradictions, gaps, limits and numbered citations.
+Use a source button in the guide, or call
+`knowledge_catalog entry_id=ID expected_revision=REVISION` with the citation's
+ID and revision. If a page
+changed, the catalog reports its current revision. Run synthesis again to
+use updated evidence. To keep a guide, explicitly save it to the intended
+source with the corresponding Knowledge writing operation.
+
+Before enabling the queue in another workspace, find a procedure, follow its
+link, edit the source and check the new search result from another session.
+Synthesize the task and open each cited revision. Remove the queue to disable
+new synthesis requests.

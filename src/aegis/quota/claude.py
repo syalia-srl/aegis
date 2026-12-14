@@ -1,41 +1,30 @@
-"""Live Claude subscription quota — the 5-hour and weekly windows.
+"""Claude subscription quota from its native get_usage request and turn events.
 
-Claude Code stores an OAuth token locally; Anthropic exposes current window
-utilisation at an undocumented endpoint behind it. This module reads the token,
-asks the endpoint, and hands back the ``QuotaSnapshot`` that ``quota.py``'s
-service and renderer consume.
-
-The endpoint is undocumented and may change or vanish. Every failure path here
-degrades to a note on the gauges; nothing raises into the caller.
+The account's local id, from Claude Code's own config, is read only to tell two
+accounts apart on one screen; its hash is all that reaches the wire.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import urllib.error
-import urllib.request
+import shutil
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .. import launch
 from .core import (
-    boot_clock,
     QuotaError,
     QuotaProvider,
     QuotaSnapshot,
     QuotaWindow,
     _severity,
     _timestamp,
+    account_hash,
+    boot_clock,
+    installed,
 )
-
-URL = "https://api.anthropic.com/api/oauth/usage"
-BETA = "oauth-2025-04-20"
-
-
-def credentials_path() -> Path:
-    """Where Claude Code keeps its OAuth token. ``CLAUDE_CREDS`` overrides."""
-    default = Path.home() / ".claude" / ".credentials.json"
-    return Path(os.environ.get("CLAUDE_CREDS", str(default)))
 
 
 def config_path() -> Path:
@@ -45,7 +34,8 @@ def config_path() -> Path:
 
 
 def account_id(path: Path | None = None) -> str | None:
-    """The signed-in account's uuid, or None. Never raises."""
+    """The signed-in account's uuid from the harness's own config, or None.
+    Never raises."""
     try:
         with (path or config_path()).open() as f:
             data = json.load(f)
@@ -55,55 +45,6 @@ def account_id(path: Path | None = None) -> str | None:
         return None
     uuid = (data.get("oauthAccount") or {}).get("accountUuid")
     return uuid if isinstance(uuid, str) and uuid else None
-
-
-def read_token(path: Path | None = None) -> str | None:
-    """The OAuth access token, or None if there isn't a usable one.
-
-    Never raises: a missing file, unreadable JSON and an absent field are all
-    the same answer — we cannot ask about quota.
-    """
-    p = path or credentials_path()
-    try:
-        with Path(p).open() as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    token = (data.get("claudeAiOauth") or {}).get("accessToken")
-    return token or None
-
-
-def parse_quota(payload: dict, *, now: float) -> QuotaSnapshot:
-    """Build a snapshot from the response's ``limits`` array.
-
-    The array is preferred over the ``five_hour`` / ``seven_day`` headline
-    objects: it is the complete set of windows, and each entry carries the
-    API's own ``severity``. Entries that cannot be read are dropped rather than
-    failing the whole snapshot — the payload is null-heavy and its shape is not
-    contractual.
-    """
-    windows: list[QuotaWindow] = []
-    for raw in payload.get("limits") or ():
-        if not isinstance(raw, dict):
-            continue
-        kind = raw.get("kind")
-        percent = raw.get("percent")
-        if not isinstance(kind, str) or not kind:
-            continue
-        if not isinstance(percent, (int, float)) or isinstance(percent, bool):
-            continue
-        windows.append(
-            QuotaWindow(
-                kind=kind,
-                percent=float(percent),
-                severity=_severity(float(percent), raw.get("severity")),
-                resets_at=_timestamp(raw.get("resets_at")),
-                is_active=bool(raw.get("is_active")),
-            )
-        )
-    return QuotaSnapshot(windows=tuple(windows), fetched_at=now)
 
 
 # Claude Code's stream names its windows apart from the endpoint's kinds.
@@ -139,66 +80,106 @@ def parse_stream(windows: dict, *, now: float) -> QuotaSnapshot | None:
                 is_active=False,
             )
         )
-    return QuotaSnapshot(windows=tuple(out), fetched_at=now) if out else None
-
-
-def fetch_quota(
-    token: str, *, timeout: float = 10.0, opener=None, now: float | None = None
-) -> QuotaSnapshot:
-    """Ask the endpoint. Blocking — callers run it off the event loop.
-
-    ``opener`` is the injection seam for tests; it defaults to
-    ``urllib.request.urlopen``.
-    """
-    request = urllib.request.Request(
-        URL,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "anthropic-beta": BETA,
-        },
+    # The event carries no account ID. The login may have changed since the
+    # emitting process started, so the current config cannot identify it.
+    return (
+        QuotaSnapshot(tuple(out), now, "Claude Code · rate_limit_event")
+        if out
+        else None
     )
-    open_url = opener or urllib.request.urlopen
+
+
+def fetch_limits(binary: str) -> QuotaSnapshot:
+    """Ask Claude Code for its /usage data without submitting a model prompt."""
+    identity = account_hash(account_id())
+    request = {
+        "type": "control_request",
+        "request_id": "quota",
+        "request": {"subtype": "get_usage", "skip_behaviors": True},
+    }
     try:
-        with open_url(request, timeout=timeout) as response:
-            payload = json.loads(response.read())
-    except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
-            kind = "unauthorized"
-        elif exc.code == 429:
-            # The endpoint throttles. Distinct from unreachable because the
-            # right response is to back off, not to retry on the usual cadence.
-            kind = "rate_limited"
-        else:
-            kind = "unreachable"
-        raise QuotaError(kind) from exc
-    except Exception as exc:  # noqa: BLE001 — every other failure is the same
-        raise QuotaError("unreachable") from exc
-    if not isinstance(payload, dict):
-        raise QuotaError("unreachable")
-    return parse_quota(payload, now=boot_clock() if now is None else now)
+        run = launch.run(
+            [
+                binary,
+                "-p",
+                "--safe-mode",
+                "--no-session-persistence",
+                "--tools",
+                "",
+                "--strict-mcp-config",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+            ],
+            input=json.dumps(request) + "\n",
+            text=True,
+            timeout=15,
+        )
+        run.check_returncode()
+        for line in run.stdout.splitlines():
+            event = json.loads(line)
+            if event.get("type") != "control_response":
+                continue
+            reply = event.get("response", {})
+            if reply.get("request_id") != "quota" or reply.get("subtype") != "success":
+                continue
+            raw = reply.get("response", {}).get("rate_limits")
+            if not isinstance(raw, dict):
+                break
+            windows = []
+            for name, kind in STREAM_KINDS.items():
+                entry = raw.get(name)
+                if not isinstance(entry, dict):
+                    continue
+                pct = entry.get("utilization")
+                if (
+                    isinstance(pct, bool)
+                    or not isinstance(pct, (int, float))
+                    or not 0 <= pct <= 100
+                ):
+                    continue
+                reset = _timestamp(entry.get("resets_at"))
+                windows.append(
+                    QuotaWindow(
+                        kind,
+                        pct,
+                        _severity(pct, None),
+                        reset if reset and reset.tzinfo else None,
+                        False,
+                    )
+                )
+            if windows and identity == account_hash(account_id()):
+                return QuotaSnapshot(
+                    tuple(windows), boot_clock(), "Claude Code · get_usage", identity
+                )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    raise QuotaError("no_reading")
 
 
 PROVIDER = QuotaProvider(
     name="claude",
     label="Claude",
     harness="claude-code",
-    # The two windows the gauges draw; the payload has more.
+    # The two windows the gauges draw; the stream reports more.
     bar_windows=(("session", "5 hours"), ("weekly_all", "week")),
-    fetch=fetch_quota,
-    read_token=read_token,
+    available=installed("claude"),
     account=account_id,
-    # The usage endpoint 429s at a minute per process (#41). Three minutes,
-    # shared through the cache, and a turn end may not ask sooner than one.
-    poll_s=180.0,
-    turn_floor_s=60.0,
+    fetch=fetch_limits,
+    read_token=lambda: shutil.which("claude"),
+    shared_cache=False,
+    poll_s=300,
+    turn_floor_s=300,
     # The five-hour window starts at the first message of a session and the
     # weekly ones roll on a fixed boundary, so in both cases the start is
-    # `resets_at` minus the span. The payload says neither.
+    # `resets_at` minus the span. The stream says neither.
     window_spans={
         "session": 5 * 3600,
         "weekly_all": 7 * 86400,
         "weekly_opus": 7 * 86400,
-        # Live in the payload as of 2026-09-27, resetting on the same boundary
+        # Live in the stream as of 2026-09-27, resetting on the same boundary
         # as weekly_all. A kind we get wrong here loses its projection, it does
         # not gain a wrong one: an over-long reset trips the skew guard.
         "weekly_scoped": 7 * 86400,

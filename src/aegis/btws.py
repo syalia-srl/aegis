@@ -66,7 +66,6 @@ class SideNotes:
                 self.app.roots.state_root / "oneshot",
                 btw.TIMEOUT_S,
                 oneshot.message(btw.SYSTEM, text, cfg["harness"]),
-                harness=cfg["harness"],
             )
         except (oneshot.OneshotError, PermissionError) as e:
             self._answer(s, {**base, "status": "failed", "why": str(e)})

@@ -114,6 +114,43 @@ const setHash = (hash, push = false) => {
 // A host's document is not ours to rename: the page's title is off limits.
 const setTitle = page ? setPageTitle : () => {};
 
+const TAB_ORIENTATION = "aegis.session-tabs.orientation";
+const TAB_COLLAPSED = "aegis.session-tabs.collapsed";
+let orientation = "horizontal";
+let sessionsCollapsed = false;
+if (page) {
+  try {
+    const savedOrientation = localStorage.getItem(TAB_ORIENTATION);
+    const savedCollapse = localStorage.getItem(TAB_COLLAPSED);
+    if (savedOrientation === "vertical") orientation = "vertical";
+    sessionsCollapsed = savedCollapse === "true";
+  } catch {
+    // Both preferences use their defaults when either read fails.
+  }
+}
+const saveTabPreference = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // The current page keeps the choice even when storage is unavailable.
+  }
+};
+const sessionTabs = page ? {
+  get hasHeader() { return route().view !== "window"; },
+  get orientation() { return orientation; },
+  set orientation(value) {
+    orientation = value;
+    saveTabPreference(TAB_ORIENTATION, value);
+    header.placeTabs();
+  },
+  get collapsed() { return sessionsCollapsed; },
+  toggle() {
+    sessionsCollapsed = !sessionsCollapsed;
+    saveTabPreference(TAB_COLLAPSED, String(sessionsCollapsed));
+    header.placeTabs();
+  },
+} : null;
+
 const phoneHeader = matchMedia("(max-width:760px)"); // the one-row header (client.css)
 
 // Every node below is found under the root the mount built; the page keeps no
@@ -124,6 +161,7 @@ const $ = (id) => byId(root, id);
 // owns the strip's folds, the quiet marks and the switcher. The page hands it
 // the actions only the router and the Fleet know.
 const header = new HeaderPart(app, root, {
+  sessionTabs,
   open: (id) => openSession(id),
   openCard: (key) => openCard(key),
   close: (id) => closeById(id),
@@ -241,6 +279,7 @@ const THEMES = [
   { value: "solari", label: "Solari" },
   { value: "aizome", label: "Aizome" },
   { value: "poster", label: "Poster" },
+  { value: "cobalt", label: "Cobalt" },
 ];
 function setTheme(name) {
   // A host's page keeps its own theme attribute and favicon (m5); the mount
@@ -335,6 +374,7 @@ artifacts.setup({
   toast: (message) => toast(message, { kind: "error" }),
   waitOnline: () => waitOnline(),
   local: (key) => !app.forKey(key).server,
+  confirmVersion: (details) => untestedAsk(details),
 });
 const pointing = { items: (ctx) => pointItems(ctx), send: (key, text) => toComposer(key, text) };
 const viewer = new Viewer($("viewer"), { entry: (id) => transcript.entries.get(id), point: pointing });
@@ -444,6 +484,7 @@ const copyDeps = {
   detail: (id) => app.callFor(app.state.shown, "transcript.detail", { ids: [id] }).then((got) => got[0]),
 };
 installCopy($("entries"), copyDeps);
+installCopy(transcript.pin, copyDeps);
 installCopy($("viewer"), copyDeps);
 const find = new Find($("find"), transcript, (q) => app.callFor(app.state.shown, "transcript.search", { q }).then((r) => r.ids));
 $("find-prev").append(icon("up"));
@@ -561,13 +602,13 @@ const isTool = (m) => m.kind === "term" || m.kind === "browser";
 
 // -- routing: #fleet, #new[?<fill>], #settings, #journal, #usage, #knowledge[=<name>], #files[=<path>[:line]], #schedules, #help[=<page>], #s=<key>, #t=<key>, #read=<key>, #w=<n>:<key>, #g=<group key> --
 // A help ref is URI-encoded; a hand-typed malformed one is a page name nobody has.
-const unhash = (s) => {
+function unhash(s) {
   try {
     return decodeURIComponent(s);
   } catch {
     return s;
   }
-};
+}
 function route(hash = hashNow()) {
   const h = hash.slice(1);
   // A row's link (its menu's Copy link) names the entry to reveal after "&at=".
@@ -591,7 +632,10 @@ function route(hash = hashNow()) {
   if (h === "settings") return { view: "settings" };
   if (h === "journal") return { view: "journal" };
   if (h === "usage") return { view: "usage" };
-  if (h === "knowledge" || h.startsWith("knowledge=")) return { view: "knowledge", id: unhash(h.slice(10)) };
+  if (h === "knowledge" || h.startsWith("knowledge=")) {
+    const [id, context] = h.slice(10).split("&context=");
+    return { view: "knowledge", id: unhash(id), context: context === undefined ? undefined : unhash(context) };
+  }
   if (h === "files" || h.startsWith("files=")) return { view: "files", id: unhash(h.slice(6)) };
   if (h === "schedules") return { view: "schedules" };
   if (h === "help" || h.startsWith("help=")) return { view: "help", id: unhash(h.slice(5)) };
@@ -641,7 +685,9 @@ if (!page) {
 }
 
 function show(view, text) {
+  const windowChanged = (root.dataset.view === "window") !== (view === "window");
   root.dataset.view = view;
+  if (windowChanged) header.placeTabs();
   if (text) $("boot-text").textContent = text;
 }
 
@@ -812,6 +858,7 @@ teardown.push(() => modelsView.destroy());
 const settings = new Settings(app.conn, views.settings, {
   themes: THEMES,
   setTheme,
+  sessionTabs,
   speaker,
   lastSession: () => lastShown,
   openSession: (id) => openSession(id),
@@ -826,7 +873,10 @@ const journal = new Journal(app.conn, views.journal, {
 // The Knowledge view routes its rows and Back through the URL, so the
 // browser's Back closes an open item.
 const knowledgeView = new Knowledge(app.conn, views.knowledge, {
-  onOpen: (name) => go(`#knowledge=${encodeURIComponent(name)}`),
+  onOpen: (id, context) => {
+    const suffix = context ? `&context=${encodeURIComponent(context)}` : "";
+    go(`#knowledge=${encodeURIComponent(id)}${suffix}`);
+  },
   onBack: () => go("#knowledge"),
 });
 // Alt+O's picker opens a file in the Files view; Shift+Enter in a new browser tab.
@@ -1459,7 +1509,7 @@ function render() {
   root.dataset.mode = r.view === "read" ? "read" : "live";
   // Quota rows redraw on a quota patch, the timer, or a change of view; never
   // on a sessions patch, which would take the hover tooltip with them.
-  const viewKey = `${r.view}:${r.id || ""}`;
+  const viewKey = `${r.view}:${r.context || ""}:${r.id || ""}`;
   const newView = viewKey !== quotaDrawnFor;
   quotaDrawnFor = viewKey;
   if (r.view === "fleet") {
@@ -1511,8 +1561,9 @@ function render() {
     watchHost(null);
     follow(null);
     show("knowledge");
-    if (newView) knowledgeView.show(r.id);
-    setTitle(`${r.id || "Knowledge"} · aegis`);
+    knowledgeView.contexts(local().filter((s) => !s.stale && !isTool(s)));
+    if (newView) knowledgeView.show(r.id, r.context);
+    setTitle("Knowledge · aegis");
   } else if (r.view === "files") {
     watchHost(null);
     follow(null);
@@ -2288,17 +2339,17 @@ const offKeys = installKeys(
     fileNext: onTranscript(() => pageShownFile(1)),
     copy: onTranscript(() => transcript.selected && copyRow(transcript.selected, transcript.nodes.get(transcript.selected), copyDeps)),
     foldLevel: () => foldLevel((transcript.foldLevel + 1) % 3),
-    walk() {},
+    walk: onTranscript((ev) => transcript.walk(ev)),
     fleetNext: () => fleet.move(1),
     fleetPrev: () => fleet.move(-1),
     fleetOpen: () => fleet.openSel(),
     filter: () => fleet.filter(),
-    // The focused row's menu, else the selected transcript row's or Fleet card's.
+    // The focused chip/row's menu, else the selected transcript row's or Fleet card's.
     menuKey() {
-      const at = document.activeElement?.closest?.("[data-id], .trow");
+      const at = document.activeElement?.closest?.("[data-id], .trow, .rp");
       if (cmenu.openFor(at)) return;
       const v = route().view;
-      if (v === "session" || v === "read") cmenu.openFor(transcript.selected && transcript.nodes.get(transcript.selected));
+      if (v === "session" || v === "read") cmenu.openFor(transcript.selected && transcript.rowOf(transcript.selected));
       else if (v === "fleet") cmenu.openFor(fleet.selected());
     },
     spawn: () => spawn.open(),
@@ -2468,19 +2519,71 @@ const onTake = (file, ms, ctx) => {
   if (app.state.shown === ctx.key && onSession()) send();
   else toast("The recording waits in its session's box: send it from there");
 };
+async function sendRealtime({ key }, params) {
+  // Reconnect retries keep the original nonce and never advance the stream
+  // until this block is acknowledged.
+  for (;;) {
+    try {
+      return await answered(app.callFor(key, "session.send", params));
+    } catch (error) {
+      if (error === LATE) app.conn.drop();
+      else if (error.code !== "offline") throw error;
+      if (app.conn.stopped) throw error;
+      await waitOnline();
+    }
+  }
+}
+
 const dictation = new DictationPart(app, $("composer"), {
   input: () => input,
   // A session's box holds that session's draft, so text that lands after the
   // box moved to another session goes to the draft it started in.
   draft: () => (app.state.shown ? `aegis.draft.${app.state.shown}` : null),
   heard: (key) => key && spoken.add(key),
-  ctx: () => ({ key: app.state.shown }),
+  ctx: () => {
+    const key = app.state.shown;
+    const session = app.state.sessions.get(key);
+    const server = key && app.forKey(key).server;
+    const label = session?.handle ?? key;
+    return { key, label: server ? `${label}@${server}` : label };
+  },
+  realtime: sendRealtime,
+  onRealtime: (rec) => {
+    $("realtime-status").hidden = !rec;
+    if (!rec) return;
+    const status = rec.closing
+      ? (rec.retry ? "dictation.realtimeStoppedPending" : "dictation.realtimeFinishing")
+      : (rec.retry ? "dictation.realtimeListeningPending" : "dictation.realtimeSource");
+    $("realtime-source").textContent = app.t(status, { session: rec.origin.label });
+    $("realtime-retry").hidden = !rec.retry;
+    $("realtime-retry").textContent = app.t(
+      rec.retry?.kind === "delivery" ? "dictation.realtimeRetryDelivery" : "dictation.realtimeRetry",
+    );
+    $("realtime-view").hidden = !rec.deliveryBlocked || !rec.unsent.size;
+    $("realtime-stop").disabled = rec.closing;
+  },
   canStart: () => !offline(),
   prepare: () => app.conn.call("dictation.prepare"),
   onState: (state) => artifacts.dictationState(state),
   onLevel: () => artifacts.dictationCheck(),
   onTake,
 });
+$("realtime-retry").addEventListener("click", () => dictation.realtime.retry());
+$("realtime-view").addEventListener("click", async () => {
+  const text = document.createElement("textarea");
+  const label = app.t("dictation.realtimeUnsent");
+  text.className = "realtime-unsent";
+  text.setAttribute("aria-label", label);
+  text.readOnly = true;
+  text.rows = 6;
+  text.value = dictation.realtime.pendingText();
+  const closed = choose(label, text, [{ value: "close", label: app.t("dictation.realtimeClose"), primary: true }], { root });
+  text.focus();
+  text.select();
+  await closed;
+  if (!$("realtime-view").hidden) $("realtime-view").focus();
+});
+$("realtime-stop").addEventListener("click", () => dictation.realtime.stop());
 // On a touch screen Enter adds a line and the button sends: the key sits where
 // a mistap lands, and half a message costs a turn.
 const touch = matchMedia("(pointer: coarse)");
@@ -2609,6 +2712,7 @@ function drawReplies(s) {
     b.className = "rp";
     b.textContent = text;
     b.addEventListener("mousedown", keepFocus);
+    // Click sends; insert/spawn live on the chip menu (#1052), including Menu/Shift+F10.
     b.addEventListener("click", () => sendLine(text, false));
     return b;
   });
@@ -2802,6 +2906,11 @@ async function sendLine(text, fromComposer, attachments = [], target = focused()
   const call = app.callFor(s.key, "session.send", params);
   const sent = (r) => {
     unconfirmed.delete(s.key);
+    if (/^\/(lock|unlock)\s/.test(text) && r?.selector) {
+      const verb = text.startsWith("/unlock") ? "Unlocked" : "Locked";
+      const conflict = r.conflicts.length ? `. Conflicting worktrees: ${r.conflicts.join(", ")}` : "";
+      toast(`${verb} ${r.selector}${conflict}`);
+    }
     if (/^\/model\s/.test(text)) menu.forget(s.key); // its efforts may differ
     if (fromComposer) {
       localStorage.removeItem(`aegis.draft.${s.key}`);
@@ -3359,6 +3468,45 @@ function selectionItems(range) {
   ].filter(Boolean);
 }
 cmenu.bar($("entries"), selectionItems);
+
+// A reply chip's menu (#1052): insert into the composer, or open New session
+// with the chip as the starting prompt. The handoff chip keeps only its click.
+cmenu.attach(
+  $("replies-pills"),
+  (t) => {
+    if (!t?.matches?.(".rp") || t.classList.contains("hand")) return null;
+    const text = t.textContent;
+    const s = app.state.shown && app.state.sessions.get(app.state.shown);
+    if (!text || !s) return null;
+    return {
+      groups: [
+        [
+          {
+            id: "insert",
+            label: "Insert into composer",
+            icon: "prompt",
+            run: () => insertIntoComposer(text, { caret: true }),
+          },
+          {
+            id: "spawn",
+            label: "Spawn with this prompt",
+            icon: "start",
+            run: () =>
+              spawn.openWith({
+                server: s.server,
+                agent: s.agent,
+                model: s.model,
+                cwd: s.cwd,
+                from: s.server ? null : s.key,
+                prompt: text.endsWith("\n") ? text : `${text}\n`,
+              }),
+          },
+        ],
+      ],
+    };
+  },
+  { selector: ".rp" },
+);
 
 // What a selection or an element in a file or a page offers (spec 07): the
 // bar's items with the locator in front of the quote, and Comment. `to` is the

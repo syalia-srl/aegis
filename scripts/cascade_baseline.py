@@ -422,7 +422,6 @@ def isolated_env(tmp: Path) -> dict[str, str]:
         "CLAUDE_CONFIG": str(tmp / "claude.json"),
         "OPENCODE_AUTH": str(tmp / "opencode-auth.json"),
         "AEGIS_QUOTA_CACHE": str(tmp / "cache"),
-        "AEGIS_CLAUDE_TOKEN_FILE": str(tmp / "claude-oauth-token"),
         "AEGIS_DICTATION_DIR": str(tmp / "dictation"),
         "AEGIS_NET_PROBES": "offline",
     }

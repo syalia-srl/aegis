@@ -4,7 +4,7 @@ Runs the command on a PTY of the given size, writes every chunk it reads as one
 JSON line {"t": seconds, "data": text}, and forwards stdin to the command, so
 a person (or a FIFO) can drive it. Usage:
 
-    python record.py --cols 120 --out raw.jsonl -- claude setup-token
+    python record.py --cols 120 --out raw.jsonl -- claude auth login
 """
 
 import argparse

@@ -100,7 +100,7 @@ def test_read_key_reads_opencode_2s_database(tmp_path, monkeypatch):
     assert read_key() == "sk-go"
 
 
-def test_read_key_falls_back_to_auth_json_without_a_go_credential(
+def test_read_key_ignores_a_stale_legacy_file_with_a_modern_store(
     tmp_path, monkeypatch
 ):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
@@ -109,7 +109,7 @@ def test_read_key_falls_back_to_auth_json_without_a_go_credential(
     (tmp_path / "opencode" / "auth.json").write_text(
         json.dumps({"opencode-go": {"type": "api", "key": "sk-go"}})
     )
-    assert read_key() == "sk-go"
+    assert read_key() is None
 
 
 def test_read_key_returns_none_on_a_database_it_cannot_read(tmp_path, monkeypatch):
@@ -187,6 +187,8 @@ class _Resp:
 
 def test_fetch_parses_a_good_response():
     def opener(req, timeout=None):
+        assert req.full_url == "https://opencode.ai/inference/go/v1/usage"
+        assert req.get_method() == "GET"
         assert req.get_header("Authorization") == "Bearer sk-go"
         return _Resp(json.dumps(LIVE).encode())
 
@@ -253,3 +255,63 @@ def test_a_fetch_stamps_its_reading_on_the_clock_that_counts_sleep(monkeypatch):
         "sk-go", opener=lambda req, timeout=None: _Resp(json.dumps(LIVE).encode())
     )
     assert snap.fetched_at == 42.0
+
+
+def test_workspace_reading_takes_precedence_without_reading_key(monkeypatch):
+    from aegis.quota import opencode
+    import subprocess
+
+    data = {"data": {"go": {"rolling": {"percent": 23, "resetsAt": 1800000000000}}}}
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess([], 0, json.dumps(data)),
+    )
+    monkeypatch.setattr(
+        opencode, "read_key", lambda: pytest.fail("unexpected fallback")
+    )
+    snap = opencode.fetch_limits("opencode")
+    assert snap.window("rolling").resets_at.timestamp() == 1800000000
+    assert snap.account is None
+    assert "Console workspace" in snap.source
+
+
+def test_unlinked_workspace_uses_only_go_key(monkeypatch):
+    from aegis.quota import opencode
+    import subprocess
+
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess([], 0, '{"data":null}'),
+    )
+    monkeypatch.setattr(opencode, "read_key", lambda: "go-test")
+    real_fetch = opencode.fetch_usage
+    monkeypatch.setattr(
+        opencode,
+        "fetch_usage",
+        lambda key: real_fetch(key, opener=lambda *a, **k: _Resp(json.dumps(LIVE))),
+    )
+    snap = opencode.fetch_limits("opencode")
+    assert snap.account == opencode.account_hash("go-test")
+    assert snap.source == opencode.URL
+    assert len(snap.windows) == 3
+
+
+def test_oauth_credentials_are_not_api_keys(tmp_path):
+    path = tmp_path / "auth.json"
+    path.write_text(json.dumps({"opencode-go": {"type": "oauth", "key": "unused"}}))
+    assert read_key(path) is None
+
+
+def test_redirect_does_not_create_an_authorized_second_request():
+    from aegis.quota.opencode import _NoRedirect, URL
+    import urllib.request
+
+    req = urllib.request.Request(URL, headers={"Authorization": "Bearer example"})
+    assert (
+        _NoRedirect().redirect_request(
+            req, None, 302, "Found", {}, "https://example.test/"
+        )
+        is None
+    )

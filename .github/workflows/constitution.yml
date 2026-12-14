@@ -1,0 +1,111 @@
+name: constitution
+
+# The merge gate. It runs on pull_request_target: GitHub takes that workflow
+# from the base branch, so a pull request cannot replace the gate that judges
+# it. A pull_request workflow comes from the pull request's merge ref, where
+# the candidate can change it. Nothing from the candidate is executed here:
+# the gate, the checker and the aegis verifier are the base's code, and the
+# candidate checkout is read as data.
+#
+# Two things are required. If the pull request changes the constitution text,
+# its signatures or its history, the maintainer's signed chain must run from the
+# base text to the candidate text, verified by the checker from the base
+# revision. Every pull request needs .constitution/review.json: a signed
+# attestation that names the repository, this pull request, the verdict pass,
+# the reviewer issuer and the exact commit being merged. The artifact names the
+# head, or the head's parent when the last commit adds only the artifact and its
+# signature.
+#
+# Bootstrap: on the pull request that first brings the gate to main, the base
+# revision has no .constitution/trust/aegis.pub. That run reads the trust root,
+# the checker and the aegis code from the candidate, and requires the maintainer's
+# signed enrollment of the candidate's key under the fingerprint pinned here and
+# in docs/constitution.md, plus the signed transition chain under that same
+# fingerprint, the subject and the reviewer. From the next pull request the base
+# carries the key and its enrollment, and the gate trusts those.
+on:
+  pull_request_target:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: constitution-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+# The maintainer's pinned key. The workflow comes from the base branch on every
+# pull request after the founding one; on the founding pull request it comes
+# from the candidate, so the same fingerprint is written in docs/constitution.md
+# for the independent reviewer to compare.
+env:
+  MAINTAINER_FINGERPRINT: "SHA256:5Z52zZT/q6oQi/vesjHIGUNfrqkbakpVNjQh39EINpM"
+
+jobs:
+  gate:
+    name: Maintainer signature and reviewer artifact
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install uv
+        run: pip install --quiet uv==0.11.7
+      - name: Choose the trust root
+        id: root
+        run: |
+          set -euo pipefail
+          if [ -f base/.constitution/trust/aegis.pub ]; then
+            echo "dir=base" >> "$GITHUB_OUTPUT"
+            echo "bootstrap=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "dir=candidate" >> "$GITHUB_OUTPUT"
+            echo "bootstrap=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install the code that verifies
+        env:
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+        run: uv sync --locked --project "$GITHUB_WORKSPACE/${{ steps.root.outputs.dir }}"
+      - name: Run the gate
+        env:
+          ROOT: ${{ steps.root.outputs.dir }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE/$ROOT" python -m scripts.constitution.gate merge \
+            --base "$GITHUB_WORKSPACE/base" \
+            --candidate "$GITHUB_WORKSPACE/candidate" \
+            --repository "$GITHUB_REPOSITORY" \
+            --pull-request "${{ github.event.pull_request.number }}" \
+            --head "${{ github.event.pull_request.head.sha }}" \
+            --checker "$GITHUB_WORKSPACE/$ROOT" \
+            --maintainer-fingerprint "$MAINTAINER_FINGERPRINT" \
+            --aegis "uv run --project $GITHUB_WORKSPACE/$ROOT aegis" \
+            | tee "$GITHUB_WORKSPACE/gate.json"
+      - name: Write the report on the run
+        if: always()
+        run: |
+          set -euo pipefail
+          {
+            echo '### Constitutional gate'
+            echo '```json'
+            cat "$GITHUB_WORKSPACE/gate.json" 2>/dev/null || echo '{}'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

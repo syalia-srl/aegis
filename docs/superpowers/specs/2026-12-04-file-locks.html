@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aegis file locks</title>
+<style>
+:root { color-scheme: light dark; font: 16px/1.6 system-ui, sans-serif; }
+body { margin: 0 auto; max-width: 46rem; padding: 2rem 1.25rem 4rem; }
+h1, h2 { line-height: 1.18; }
+code { overflow-wrap: anywhere; }
+li { margin-block: .4rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>Aegis file locks</h1>
+<p>Implementation for issue 1216. The patch restores admitted pins and
+enforces three strikes on positive writes traced in owned shell invocations.</p>
+<h2>Pin identity and storage</h2>
+<p>One Git common directory names a repository. A manifest records normalized
+selectors, current file bytes, and explicit directories with their recursive
+membership. A glob expands once. File changes that have yet to be committed
+are captured from disk. Linked worktrees share the file under Git metadata,
+including those created after the pin.</p>
+<p>Pin capture walks descriptor-relative components without following links.
+A changed entry fails the snapshot. A mismatch at lock or admission is
+preserved for that worktree and pin generation. Unlock removes the
+manifest entry and invalidates outstanding admissions for it.</p>
+<h2>Authorization and enforcement</h2>
+<p>The Files editor and composer use the local browser principal. Shell
+commands speak the loopback browser protocol with an explicit admin credential
+file. The agent MCP token does not carry this authority. Processes sharing the
+server's OS identity retain that identity's filesystem access.</p>
+<p>Files refuses writes to pinned paths. Workflow commands, check and branch
+probes, and progress readers reconcile at exit. Sessions also reconcile at
+tool and turn boundaries. A complete staged replacement restores a pin.
+Concurrent readers can still observe transient contents.</p>
+<h2>Writer evidence and strike limit</h2>
+<p>A workflow shell launch traces its own process tree. Full-permission
+native shell invocations enter through Claude Code PreToolUse, the OpenCode
+tool plugin, or a Codex Bash hook trusted by the user. The session supervisor
+checks the wrapper's process ancestry. Invocation identity groups traced
+writes and deduplicates strikes. Reconciliation on tool output can report
+other changes without attributing them to the tool.</p>
+<p>Workflow logs and session metadata preserve strikes. The two early
+notices reach the workflow owner or the native tool caller. A third strike
+fails the workflow run or stops the native harness and reports its failure
+to the queue or workflow caller.</p>
+<h2>Remaining coverage</h2>
+<ul>
+<li>Trace coverage is limited to positive writes with unambiguous file
+descriptor paths. Native in-process tools, other mutation syscalls and
+execution backends without the wrapper can still produce unattributed drift.</li>
+<li>Measure the transient read window and cover arbitrary concurrent writes
+through open descriptors.</li>
+</ul>
+</main>
+</body>
+</html>

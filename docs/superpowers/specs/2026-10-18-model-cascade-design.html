@@ -203,7 +203,7 @@ figure{min-width:0}figure svg{display:block;width:100%;max-width:100%;height:aut
 <main>
 <h1>Model cascades: an agent with an ordered list of models that falls to the next when one fails</h1>
 <div class="meta"><span>docs/superpowers/specs/2026-10-18-model-cascade-design.html</span><span>·</span><span>built; see the plan for where the code departs from this page</span></div>
-<p class="lede">An agent in <code>.aegis.yaml</code> can name an ordered list of models instead of one. A session starts on the best model that is available. When a turn fails because a model ran out of quota or its provider failed, aegis moves the session to the next model and continues the turn. The order comes from a quality ranking that aegis ships and refreshes against Artificial Analysis at each release. A fresh install with OpenCode proposes a cascade of its free models, best first.</p>
+<p class="lede">An agent in <code>.aegis.yaml</code> can name an ordered list of models instead of one. A session starts on the best model that is available. When a turn fails because the model or its provider is unavailable — a timeout, an overload, a 5xx, or a model the provider no longer serves — aegis moves the session to the next model and continues the turn. A quota or rate-limit failure does not: aegis may display a harness's quota, but not pool it or switch to another quota to continue a task (CONSTITUTION.md, SCOPE-2), so that turn stays on the model that failed unless the next model provably draws on the same quota. The order comes from a quality ranking that aegis ships and refreshes against Artificial Analysis at each release. A fresh install with OpenCode proposes a cascade of its free models, best first.</p>
 
 <h2 id="delivers"><span class="n">01</span>What this delivers</h2>
 <p>Two kinds of user motivate this. A student runs their own aegis with OpenCode and no paid subscription; the free models on OpenCode Zen work, but each one hits <code>429 FreeUsageLimitError</code> often, and today the session stops there. A maintainer wants cheap agents for light work (reviews, research) that do not draw on the expensive subscription and that keep going when one cheap model is exhausted.</p>
@@ -214,7 +214,7 @@ figure{min-width:0}figure svg{display:block;width:100%;max-width:100%;height:aut
   </div>
   <div class="card">
     <h4>Fallback mid-session</h4>
-    <p>A turn that fails on quota or on the provider moves the session to the next model, says so in the transcript, and continues the turn. The failed model cools for a while so new sessions skip it.</p>
+    <p>A turn that fails because the provider is unavailable moves the session to the next model, says so in the transcript, and continues the turn. A quota or rate-limit failure does not cross to another quota: the turn stays, or continues on a model in the same provable pool. The failed model cools for a while so new starts skip it.</p>
   </div>
   <div class="card">
     <h4>Best first</h4>
@@ -325,8 +325,8 @@ figure{min-width:0}figure svg{display:block;width:100%;max-width:100%;height:aut
 <table class="tbl">
 <thead><tr><th>Error</th><th>Answer</th><th>Why</th></tr></thead>
 <tbody>
-<tr><td>OpenCode 429, <code>FreeUsageLimitError</code>, rate limit</td><td>fallback, scope model</td><td class="why">The model is exhausted; another one may not be. Whether Zen's free limit is per model is checked first (below).</td></tr>
-<tr><td>Claude Code usage limit, weekly limit</td><td>fallback, scope pool</td><td class="why">The subscription is exhausted, not the model: opus and sonnet draw on the same account. Every model in the <code>claude</code> pool cools, so a cascade of Claude models is exhausted at once, and only a model on another harness could help, which a cascade cannot hold.</td></tr>
+<tr><td>OpenCode 429, <code>FreeUsageLimitError</code>, rate limit</td><td>quota, scope model</td><td class="why">The model is exhausted; another one may not be, but continuing on another provider would switch quota (SCOPE-2). Only a model in the same provable pool may take the turn; an <code>opencode/…</code> free model names no pool, so the turn stays.</td></tr>
+<tr><td>Claude Code usage limit, weekly limit</td><td>quota, scope pool</td><td class="why">The subscription is exhausted, not the model: opus and sonnet draw on the same account. Every model in the <code>claude</code> pool cools, so a cascade of Claude models is exhausted at once, and only a model on another harness could help, which a cascade cannot hold.</td></tr>
 <tr><td>5xx, overloaded, provider unavailable, timeout</td><td>fallback</td><td class="why">The provider failed; another provider may be up.</td></tr>
 <tr><td>404 or "model not found" for the model</td><td>fallback</td><td class="why">A free model that left the free tier. OmniRoute locks a model on a local 404 for the same reason.</td></tr>
 <tr><td>Interrupted, aborted</td><td>stay</td><td class="why">The person or aegis stopped it.</td></tr>

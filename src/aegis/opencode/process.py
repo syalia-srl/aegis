@@ -190,18 +190,19 @@ class OpenCodeProcess:
     async def _spawn(self) -> None:
         self._quiet = False
         password = secrets.token_hex(16)
+        config = child_config(
+            self._launch.mcp,
+            self.permission,
+            self._launch.read_dirs,
+            self._launch.knowledge_native,
+            self._launch.extra_mcp,
+            self._launch.harness_tools,
+        )
+        if self._launch.pin_plugin:
+            config["plugins"] = [self._launch.pin_plugin]
         env = {
             **os.environ,
-            "OPENCODE_CONFIG_CONTENT": json.dumps(
-                child_config(
-                    self._launch.mcp,
-                    self.permission,
-                    self._launch.read_dirs,
-                    self._launch.knowledge_native,
-                    self._launch.extra_mcp,
-                    self._launch.harness_tools,
-                )
-            ),
+            "OPENCODE_CONFIG_CONTENT": json.dumps(config),
             "OPENCODE_SERVER_PASSWORD": password,
             OWNER: owner_tag(),
             **(isolated_env(self._launch.home) if self._launch.home else {}),

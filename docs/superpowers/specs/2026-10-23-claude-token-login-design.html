@@ -139,6 +139,7 @@ svg text{font-family:var(--font-mono)}
 <main>
 <h1>Claude sign-in that lasts a year, and a card that fixes it when it fails</h1>
 <div class="meta"><span>spec</span><span>·</span><span>status: approved; built on branch 361-claude-token</span><span>·</span><span>issue <a href="https://github.com/apiad/aegis/issues/361">#361</a></span></div>
+<p class="lede"><b>Superseded.</b> The HARNESS-3 correction on PR 1223 removed the aegis-owned credential: aegis no longer collects, stores, reads or injects a Claude token. The sign-in card now runs <code>claude auth login</code> and the person answers it in that terminal. This page stays as history.</p>
 <p class="lede">aegis's Claude Code sessions stop signing out when several of them run at once. They use the one-year token that <code>claude setup-token</code> prints, which aegis keeps in a private file. When a session still fails to sign in, its transcript shows a card with the steps and a field for a new token, and the sessions that failed start again on their own.</p>
 
 <h2 id="delivers"><span class="n">01</span>What this delivers</h2>

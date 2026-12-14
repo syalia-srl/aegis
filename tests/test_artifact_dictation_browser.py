@@ -17,10 +17,10 @@ from .test_browser import (  # noqa: F401
     _artifact,
     beta_session,
     browser,
-    dict_server,
+    historical_dict_server as dict_server,
     mic_page,
     page,
-    server,
+    historical_server as server,
     spawn,
     turns_done,
 )
@@ -187,7 +187,7 @@ def far(tmp_path: Path, fake_claude: str, fake_opencode: str):
     stub = (Path(__file__).parent / "fixtures" / "dictation" / "needle.js").read_bytes()
     for p in PINS:
         (d / p.name).write_bytes(stub if p.name == "needle.js" else b"stub")
-    pair = Linked(tmp_path, fake_claude, fake_opencode)
+    pair = Linked(tmp_path, fake_claude, fake_opencode, historical=True)
     pair.alpha.env["AEGIS_DICTATION_DIR"] = str(d.parent)
     yield pair.start()
     pair.stop()

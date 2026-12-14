@@ -117,6 +117,17 @@ def test_a_prompt_sent_mid_turn_is_read_and_one_result_ends_both():
     assert sum(e["summary"].startswith("done in") for e in f.entries()) == 1
 
 
+def test_a_notice_enqueued_mid_turn_is_an_inbox_row_not_the_person_s():
+    """OpenCode hands a mid-turn prompt on as a user message. A notice must not
+    take the row of a prompt: it starts with the header the fold routes."""
+    f = fold("midturn-notice", "Run `sleep 6` in the shell, then say A.")
+    assert [k for k in kinds(f) if k[0] == "user"] == [("user", "ok")]
+    (row,) = [e for e in f.entries() if e["kind"] == "inbox"]
+    assert row["title"].startswith("aegis:notice · silence:silent:1 · warn")
+    assert "has not read anything" in row["md"]
+    assert sum(e["summary"].startswith("done in") for e in f.entries()) == 1
+
+
 def test_an_interrupt_marks_the_call_interrupted_once():
     f = fold("abort", interrupt_before='"session.tool.failed"')
     tools = [e for e in f.entries() if e["kind"] == "tool"]

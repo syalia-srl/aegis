@@ -109,6 +109,7 @@ SERVER = {
     "artifacts.py": {"Artifacts._write_state"},
     # The client's own assets ship with aegis.
     "web.py": {
+        "_canvas_shortcut",
         "_file_response",
         "sent_file",
         "fs_file",

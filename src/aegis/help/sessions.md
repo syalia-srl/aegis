@@ -118,13 +118,16 @@ queued while offline, goes without the line.
 
 ## Record an audio message
 
-Press and hold the mic button, in a session's box or the new-tab box, to
-record audio instead of dictating; a short tap still dictates. A bar with a
-timer covers the box while it records, and releasing sends the take with
-whatever you typed. For a long take, slide up while holding: the recording
-locks, you can lift your finger, and the bar's stop button (or a tap on the
-mic) ends it and sends it. The bar's bin, or Esc, throws the take away. With
-a mouse it works the same: hold the button down, drag up to lock.
+In a session, press and hold the mic until the two choices appear. Slide to
+**Send audio** and release to send the take with your draft. The target under
+your pointer lights up as you move. Release over the mic for dictation, or
+press Esc to discard the take. You can use the same gesture with a mouse.
+With a keyboard, open Microphone modes, focus Send audio, and press Enter
+when you finish speaking. Capture starts when you open the choices.
+
+The new-tab box offers audio before you have a session. Hold its mic and
+release to send the take with the first message. Sliding up locks that
+recording until you press stop.
 
 The recording is an attachment, nothing is transcribed. aegis saves it in
 the session's inbox as Ogg Opus, mono, 16 kHz, about 200 KB a minute, and the
@@ -135,6 +138,37 @@ under a second is not sent.
 
 An agent that needs your voice itself, a narration to cut a video to for
 example, asks you to hold the mic rather than record in another app.
+
+## Speak in realtime
+
+In a session, hold the mic and slide past Send audio to **Realtime**. Release
+to select it. With a keyboard, open Microphone modes and select Realtime.
+Your speech from the start of the gesture goes to the session where you
+pressed the mic. You can visit other sessions and keep typing while the
+status bar shows where the mic is listening.
+
+The browser sends a block of text after 10 seconds of continuous silence or
+60 seconds from the block's first speech, whichever comes first. Speech
+recognition runs in the browser. Each block arrives as a message from you,
+and Codex and Claude Code can read it during a running turn. Consecutive
+blocks fold together with the latest phrase showing. Expand the row to read
+the earlier phrases.
+
+If recognition fails twice, the browser keeps the audio and pauses delivery.
+Choose **Retry speech** in the status bar to send the recovered block and the
+ones behind it in order. You can retry from another session or after you
+stop the mic.
+
+If the session refuses a finalized block, **Retry delivery** resends it in
+place with the same receipt. **View unsent speech** opens selectable text
+for the finalized blocks still waiting. You can copy the text if the
+destination can no longer accept it. Keep the page open until you recover
+or copy the speech.
+
+Choose **Stop mic** in the status bar from any view. It closes the microphone
+immediately. The browser sends any remaining words in order and then tells
+the session that capture ended, even if you said nothing. Microphone
+permission and HTTPS or localhost are required.
 
 ## Rename it
 
@@ -185,7 +219,7 @@ Two calls keep the person informed without reading the transcript:
   message asks something, review when it gives something to read or reports
   a step while work remains, done only when the whole task is over, with a
   one-line summary and up to three replies
-  the person can click to answer. Its answer says what the person has
+  the person can click to answer (see [Reply chips](#reply-chips)). Its answer says what the person has
   seen from the agent this turn: nothing yet, and the agent writes its whole
   message after the call; or how many messages and how the last begins, so
   the agent closes in a line when its answer is already there. Past 300k tokens of context its answer
@@ -208,6 +242,23 @@ has gone stale after a stretch of work, or two seconds after a turn ended
 without `turn_end` when nothing explains the silence (a live monitor or queue
 task does). The `nudges:` block in `.aegis.yaml` sets both (see the config
 page).
+
+## Reply chips
+
+When `turn_end` offers replies, they appear in a row at the end of the transcript:
+
+- Click or tap a chip to send that text in the current session, as before.
+- Right-click the chip (or long-press on a phone) opens a menu with **Insert
+  into composer** and **Spawn with this prompt**. Insert puts the chip text at
+  the caret (or replaces a selection) without sending; the draft that was
+  already there stays. Spawn opens New session with the chip text as the
+  starting prompt, so you can amplify it, pick model/agent, and start. An
+  embedded chat offers Insert and uses its own composer.
+- From the keyboard: with the transcript focused, **j** down to the chip row
+  (or **Shift+G** for the last row — plain **g** is the first row). **Tab** /
+  **Shift+Tab** then walk only that row's chips, not the rest of the UI. Menu
+  or Shift+F10 on a focused chip opens the same menu (arrows and Enter pick an
+  item). The chips stay until the next send.
 
 ## When a background task ends
 
@@ -322,9 +373,9 @@ your name as the author; the agent that wrote it is not told its own.
 
 ## Order the tabs
 
-The tab bar's order is this browser's own, and a reload keeps it. Sessions can
+The session tabs' order is this browser's own, and a reload keeps it. Sessions can
 also sit in a group: one block in the bar, drawn under the group's name, with
-no session at its head. Click the count chip to fold the block to one tab and
+a group name at its head. Click the count chip to fold the block to one tab and
 `+N`, and again to unfold it. Click the group's name to open its page: the
 Fleet over just its members, in the same order, quiet sessions and workers
 included, where a card opens that session.
@@ -363,11 +414,20 @@ alert while one needs you. Unfold the block to see which. The member you are
 looking at is the one exception: it stays drawn beside the block, in the
 group's colour, and the block stays folded.
 
-Alt+Shift+[ and Alt+Shift+] move the tab in front one place left or right, by
+Alt+Shift+[ and Alt+Shift+] move the tab in front one place earlier or later, by
 the same rules, from the message box too: a member within its group, a lone
 tab around its neighbours. Dragging the group's name carries its whole block.
+Drop to the left or right in the top strip, or above or below in the left list.
 
 ## Switch between sessions
+
+To put session tabs down the left, open **Settings → This browser** and
+choose **Vertical** under **Session tabs**. Choose **Horizontal** to put
+them back across the top. The choice takes effect immediately. Use **Sessions**
+in the header to collapse or reopen the left list. Its fold is independent
+of the session details panel. The browser remembers both choices for new and
+reloaded windows. At 760 px or less, the horizontal strip takes over until
+the window is wide enough for the saved layout.
 
 Alt+P lists every open session: this server's at the top, then each linked
 server's in the Fleet's order, then the quiet ones from all of them, each
@@ -384,9 +444,9 @@ plan item, or what it is doing.
 - Opening a quiet session brings its tab back, as a click on its Fleet card
   does.
 - The "N ▾" button at the end of the tab bar opens the same list. It shows
-  while the tabs overflow, and always on a phone, where it is the way in. On
-  a phone the list fills the screen, and the close button beside its field
-  takes you back.
+  while the horizontal tabs overflow, on a phone, and whenever the desktop
+  list is vertical, even with the left list collapsed. On a phone the
+  switcher fills the screen, and the close button beside its field takes you back.
 
 Alt+J opens the next session that needs you, in that same order, and lands
 with the start of its last message at the top of the transcript, where its

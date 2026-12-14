@@ -55,7 +55,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const readout = (l) => `start ${l.launch === "pace" ? "on pace" : `below ${l.launch}%`} · stop at ${l.stop}%`;
 
 export class Settings {
-  constructor(conn, box, { themes, setTheme, speaker = null, lastSession = () => null, openSession = () => {}, t = labelsFor("en") }) {
+  constructor(conn, box, { themes, setTheme, sessionTabs = null, speaker = null, lastSession = () => null, openSession = () => {}, t = labelsFor("en") }) {
     this.conn = conn;
     this.t = t;
     // The session the person last looked at, and how to go to it: Sign in
@@ -65,6 +65,7 @@ export class Settings {
     this.speaker = speaker; // app.js's Speaker: the Read aloud row chooses its voice (speak.js)
     this.box = box;
     this.themes = themes;
+    this.sessionTabs = sessionTabs;
     this.setTheme = setTheme; // app.js's: the one path that changes the theme
     this.wire = null; // the config the server last sent
     this.doc = null; // what the form shows
@@ -302,6 +303,17 @@ export class Settings {
       this.themeChip.setAttribute("aria-label", this.t("settings.theme"));
       this.themeChip.options = this.themes;
       this.themeChip.addEventListener("change", () => this.setTheme(this.themeChip.value));
+      const tabsLabel = this.t("settings.sessionTabs");
+      let tabsRow;
+      if (this.sessionTabs) {
+        const chip = select("session-tabs", ["horizontal", "vertical"], this.sessionTabs.orientation, (v) =>
+          this.t(`settings.sessionTabs.${v}`),
+        );
+        chip.id = "set-session-tabs";
+        chip.setAttribute("aria-label", tabsLabel);
+        chip.addEventListener("change", () => { this.sessionTabs.orientation = chip.value; });
+        tabsRow = h("div", { className: "set-browser-row" }, h("span", { className: "set-browser-k", textContent: tabsLabel }), chip);
+      }
       this.speakNode = h("div", { id: "set-speak" });
       this.drawSpeak();
       this.appNode = h("div", { id: "set-app" });
@@ -317,6 +329,7 @@ export class Settings {
         { className: "set-browser", id: "set-browser" },
         h("h3", { textContent: this.t("settings.thisBrowser") }),
         h("div", { className: "set-browser-row" }, h("span", { className: "set-browser-k", textContent: this.t("settings.theme") }), this.themeChip),
+        tabsRow,
         this.speakNode,
         this.appNode,
         this.pushNode,
@@ -807,8 +820,9 @@ export class Settings {
     return h("section", { id: "set-untested" }, head, note, h("div", { className: "set-queues" }, box), list);
   }
 
-  // Each harness aegis can sign in (signin/status.py): installed, version,
-  // and the sign-in aegis keeps. Sign in opens the card in the last session.
+  // Each harness aegis can sign in (signin/status.py): installed, version.
+  // The credential is the harness's own, so aegis cannot say until when.
+  // Sign in opens the card in the last session.
   harnesses() {
     const box = h("section", { id: "set-harnesses" }, h("div", { className: "set-section-head" }, h("h3", { textContent: this.t("settings.harnesses") })));
     const list = h("div", { className: "set-queues" }, h("p", { className: "set-none", textContent: this.t("settings.reading") }));
@@ -1010,11 +1024,8 @@ export class Settings {
       warn.textContent = w;
       warn.hidden = !w;
       const m = this.models;
-      attr.hidden = !m || !!m.error;
-      if (m && !m.error) {
-        const link = h("a", { href: m.source_url, textContent: "Artificial Analysis", target: "_blank", rel: "noopener" });
-        attr.replaceChildren("Scores by ", link, m.refreshed ? `, refreshed ${m.refreshed}` : ", not refreshed yet");
-      }
+      attr.hidden = !m?.score_source || !!m.error;
+      if (!attr.hidden) attr.replaceChildren(...this.scoreAttribution(m));
     };
     box.append(rows, h("div", { className: "set-casc-tools" }, add, sort), warn, attr);
     box.draw();
@@ -1052,10 +1063,16 @@ export class Settings {
       chip("models-sort", "Models sort", [["use", "in use, then rank"], ["name", "name"], ["harness", "harness"], ["rank", "rank"], ["coding", "Coding Index"], ["intelligence", "Intelligence Index"], ["price", "price"]], "sort"),
     );
     let rows = this.modelRows(m.models, label);
-    const link = h("a", { href: m.source_url, textContent: "Artificial Analysis", target: "_blank", rel: "noopener" });
-    const attr = h("p", { className: "set-attr" }, "Scores by ", link, m.refreshed ? `, refreshed ${m.refreshed}` : ", not refreshed yet");
-    box.append(tools, rows, attr);
+    box.append(tools, rows);
+    if (m.score_source) box.append(h("p", { className: "set-attr" }, ...this.scoreAttribution(m)));
     return box;
+  }
+
+  scoreAttribution(m) {
+    const source = m.source_url
+      ? h("a", { href: m.source_url, textContent: m.score_source, target: "_blank", rel: "noopener" })
+      : m.score_source;
+    return ["Scores by ", source, m.refreshed ? `, refreshed ${m.refreshed}` : ""];
   }
 
   modelRows(models, label) {
@@ -1090,6 +1107,9 @@ export class Settings {
         cell("pr", modelPrice(x) || "—"),
         cell("by", [used, cool].filter(Boolean).join(" · ")),
       );
+      for (const [column, key] of [["ci", "coding"], ["ii", "intelligence"]]) {
+        if (x.sources?.[key]) r.querySelector(`.${column}`).title = x.sources[key];
+      }
       r.dataset.model = x.value;
       return r;
     };
@@ -1587,6 +1607,21 @@ export class Settings {
     } else if (f.kind === "bool") {
       el = select(k, ["", "true", "false"], k in s ? String(s[k]) : "", (x) => x || `default, ${f.default}`);
       el.addEventListener("input", () => set(el.value ? el.value === "true" : undefined));
+    } else if (f.kind === "json") {
+      const value = s[k];
+      el = h("textarea", { rows: 5, value: typeof value === "string" ? value : JSON.stringify(value ?? f.default, null, 2), spellcheck: false, className: "pick set-cmd" });
+      el.addEventListener("input", () => {
+        const raw = el.value.trim();
+        if (!raw) return set(undefined);
+        let parsed;
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          // Keep invalid input so config.write can mark the block without saving.
+          return set(raw);
+        }
+        set(parsed);
+      });
     } else {
       const number = (f.kind === "int" || f.kind === "number") && !f.off;
       el = h("input", { type: number ? "number" : "text", step: "any", value: shown(s[k]), placeholder: shown(f.default), spellcheck: false, className: f.kind === "list" || f.kind === "text" ? "pick set-cmd" : "pick set-num" });

@@ -794,7 +794,7 @@
         chips.append(clear);
       }
       foot.append(chips);
-      if (state.edit) {
+      if (state.edit && !document.documentElement.hasAttribute("data-canvas")) {
         const go = el("button", "tbl-done", state.submit_label);
         go.type = "button";
         go.onclick = () =>

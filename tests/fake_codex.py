@@ -36,6 +36,8 @@ Codex's plugin clone held the thread. A resume while that pid lives fails with
 ``FAKE_CODEX_LOG=<file>`` gets ``START <pid>``, ``LEASE <pid>`` and one line
 per request method. ``FAKE_CODEX_HANG=1`` ignores a closed stdin, so only a
 signal ends it. ``FAKE_CODEX_FAIL_RESUME=1`` refuses every ``thread/resume``.
+``FAKE_CODEX_ACCOUNT`` is the JSON ``account/read`` answers with; it defaults
+to a ChatGPT login with an email.
 """
 
 from __future__ import annotations
@@ -396,6 +398,14 @@ def handle(msg: dict) -> dict | None:
     if method == "initialize":
         return {"userAgent": f"{p['clientInfo']['name']}/{VERSION} (fake)", "codexHome": HOME,
                 "platformFamily": "unix", "platformOs": "linux"}  # fmt: skip
+    if method == "account/read":
+        return json.loads(
+            os.environ.get(
+                "FAKE_CODEX_ACCOUNT",
+                '{"account":{"type":"chatgpt","email":"fake@example.com","planType":"pro"},'
+                '"requiresOpenaiAuth":true}',
+            )
+        )
     if method == "thread/start":
         return open_thread(p, None)
     if method == "thread/resume" and os.environ.get("FAKE_CODEX_FAIL_RESUME"):

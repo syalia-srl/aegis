@@ -1,4 +1,8 @@
-"""A private, session-bound Chrome bridge; no model-supplied JavaScript."""
+"""A private, session-bound Chrome bridge; no model-supplied JavaScript.
+
+A provider whose terms block automated extraction is refused here, before a tab
+is claimed or a page read, as well as before its session starts.
+"""
 
 from __future__ import annotations
 
@@ -20,6 +24,8 @@ class WebBridges:
         provider = PROVIDERS.get(session.spec.harness)
         if provider is None:
             return None
+        if refusal := provider.assessment.refusal(provider.label):
+            raise CallError("terms_blocked", refusal)
         bridge = BrowserBridge(self, session, provider)
         self.bridges[session.log_id] = bridge
         return bridge.call

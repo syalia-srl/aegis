@@ -108,6 +108,7 @@ class PiProcess:
         self._tasks: set[asyncio.Task] = set()
         self._wait_task: asyncio.Task | None = None
         self._tail: deque[str] = deque(maxlen=STDERR_TAIL)
+        self._key_policy_ready = False
         self._catalog: Catalog | None = None
         self._busy = False
         self._started = 0.0
@@ -129,11 +130,9 @@ class PiProcess:
 
     # -- lifecycle ----------------------------------------------------
     async def start(self) -> None:
-        await self._spawn()
         try:
-            state = await self._call({"type": "get_state"}, START_S)
+            state = await self._spawn()
         except (RpcError, OSError, TimeoutError) as e:
-            await self._end_child()
             tail = "; ".join(self._tail) or "no output"
             raise ConnectionError(f"pi did not start: {e}: {tail}") from e
         self._session = str(state.get("sessionFile") or "") or self._session
@@ -151,7 +150,8 @@ class PiProcess:
             },
         )
 
-    async def _spawn(self) -> None:
+    async def _spawn(self) -> dict:
+        self._key_policy_ready = False
         self._quiet = False
         self._launch.stderr_path.parent.mkdir(parents=True, exist_ok=True)
         if self._session_dir is not None:
@@ -188,6 +188,14 @@ class PiProcess:
         self._keep(self._drain(self._proc.stderr))
         self._keep(self._read())
         self._wait_task = asyncio.create_task(self._wait())
+        try:
+            state = await self._call({"type": "get_state"}, START_S)
+            if not self._key_policy_ready:
+                raise RpcError("Pi did not activate its Anthropic API-key policy")
+            return state
+        except BaseException:
+            await self._end_child()
+            raise
 
     def _keep(self, coro) -> asyncio.Task:
         t = asyncio.create_task(coro)
@@ -298,6 +306,12 @@ class PiProcess:
         dialog (select, confirm, input, editor) is cancelled, since a dialog
         nobody answers waits forever and aegis has no one to ask."""
         method = str(msg.get("method") or "")
+        if method == "notify" and msg.get("message") in (
+            "Aegis Pi Anthropic API-key policy active",
+            "Aegis Pi Anthropic API-key policy inactive",
+        ):
+            self._key_policy_ready = msg["message"].endswith(" active")
+            return
         self._note(
             f"pi {method}: {msg.get('message') or msg.get('title') or ''}".rstrip()
         )
@@ -326,6 +340,8 @@ class PiProcess:
         before the write and dropped if the write fails."""
         if not self.running:
             raise ConnectionResetError("pi is not running")
+        if cmd["type"] in ("prompt", "steer") and not self._key_policy_ready:
+            raise RpcError("Pi did not activate its Anthropic API-key policy")
         self._next += 1
         rid = f"a{self._next}"
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
@@ -446,7 +462,6 @@ class PiProcess:
         try:
             await self._end_child()
             await self._spawn()
-            await self._call({"type": "get_state"}, START_S)
         except BaseException:
             self.permission = before
             raise

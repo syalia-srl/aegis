@@ -93,6 +93,18 @@ def test_no_reading_at_all_is_closed():
     assert decide(LINES, "claude", failed, NOW).state == "closed"
 
 
+def test_a_pool_the_harness_never_reports_sets_no_line_instead_of_closing():
+    policy = {
+        "cursor": {
+            "mode": "lines",
+            "lines": {"auto": {"launch": 50, "stop": 90}},
+        }
+    }
+    unknown = snap(read_at=None, state="unknown", name="cursor")
+    gate = decide(policy, "cursor", unknown, NOW)
+    assert gate.state == "open" and gate.measured is False
+
+
 def test_the_why_names_the_window_and_the_line():
     g = decide(
         LINES,

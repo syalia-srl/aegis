@@ -16,6 +16,7 @@
 // or a Files page's as well as an artifact's: it only proposes a menu or a
 // bar, which app.js draws in this document (setup's `point`).
 
+import { canvasOf, setupCanvas } from "./canvas-doc.js";
 import { stageFile } from "./attach.js";
 import { icon } from "./glyphs.js";
 
@@ -57,6 +58,7 @@ export function setup(opts) {
   call = opts.call; // (op, params, key) -> Promise; key names the session
   entryOf = opts.entry;
   keyNow = opts.key;
+  setupCanvas(call, keyNow, waitOnline, opts.confirmVersion);
   point = opts.point ?? point;
 }
 
@@ -212,7 +214,10 @@ window.addEventListener("message", async (ev) => {
   if (!m || m.jsonrpc !== "2.0") return;
   if (m.method === "aegis/point") {
     const f = anyFrameOf(ev.source);
-    if (f) point(f, m.params || {});
+    if (f) {
+      canvasOf(f)?.target(m.params || {});
+      point(f, m.params || {});
+    }
     return;
   }
   const frame = frameOf(ev.source);
@@ -229,11 +234,18 @@ window.addEventListener("message", async (ev) => {
   }
   const id = frame.dataset.artifact;
   const e = entryOf(id);
+  const editor = canvasOf(frame);
+  if (editor && ev.isTrusted && ev.origin === "null") {
+    if (m.method === "canvas/keyboard-ready") return editor.keyboardReady(m.capability);
+    if (m.method === "canvas/keyboard") return editor.keyboardSend(m.capability);
+  }
+  if (editor && m.method === "canvas/target") return editor.inspected(m.params || {});
+  if (editor && m.method === "canvas/positions") return editor.anchorPositions(m.params);
   const key = keyNow(); // captured now: a tab switch while the call waits must not reroute it
   const status = frame.dataset.status || e?.status || "live";
   if (m.method === "ui/initialize") {
     stopFor(frame); // the page reloaded, so the field it was dictating into is gone
-    send(frame, { jsonrpc: "2.0", id: m.id, result: { artifact: id, state: e?.detail?.state ?? {}, theme: themeVars(), status } });
+    send(frame, { jsonrpc: "2.0", id: m.id, result: { artifact: id, state: editor?.state() ?? e?.detail?.state ?? {}, theme: themeVars(), status, canvas: Boolean(editor) } });
     return;
   }
   if (m.method === "aegis/dictate") {
@@ -244,6 +256,15 @@ window.addEventListener("message", async (ev) => {
   if (m.method === "aegis/dictate-edit") {
     const el = shims.get(frame)?.get(m.params?.n);
     if (el) el.value = String(m.params.value ?? "");
+    return;
+  }
+  if (editor && ["aegis/state", "aegis/emit", "aegis/submit", "aegis/upload"].includes(m.method)) {
+    if (m.method === "aegis/state") editor.componentState(m.params?.state);
+
+    if (m.id !== undefined) send(frame, {
+      jsonrpc: "2.0", id: m.id,
+      error: { code: "canvas_host_only", message: "Use Send to Agent in the Canvas toolbar." },
+    });
     return;
   }
   if (m.method === "aegis/upload") return upload(frame, id, key, m);

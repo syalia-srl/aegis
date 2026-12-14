@@ -176,7 +176,7 @@ export class ComposerPart {
       this.attachBtn.setAttribute("aria-label", this.t("composer.attach"));
       this.attachBtn.append(icon("clip"));
     }
-    this.interruptBtn.title = this.t("composer.interruptTitle");
+    this.interruptBtn.title = this.t("composer.interrupt");
     this.interruptBtn.setAttribute("aria-label", this.t("composer.interrupt"));
     this.sendBtn.title = this.t("composer.sendTitle");
     this.sendBtn.setAttribute("aria-label", this.t("composer.send"));
@@ -335,7 +335,7 @@ export class ComposerPart {
               ? this.t("composer.placeholder.asleep")
               : touch.matches
                 ? ""
-                : this.t("composer.placeholder.default");
+                : this.t("composer.placeholder.embedded");
     if (this.input.placeholder !== placeholder) {
       this.input.placeholder = placeholder;
       this.autosize();
@@ -713,6 +713,24 @@ export class ComposerPart {
   // A queued draft put back in the box (the transcript's Edit).
   edit(text) {
     this.input.value = this.input.value ? `${text}\n\n${this.input.value}` : text;
+    if (this.key) localStorage.setItem(`aegis.draft.${this.key}`, this.input.value);
+    this.autosize();
+    this.input.focus();
+  }
+
+  // Chip / menu insert at the caret (or over a selection), as quote.js does
+  // for the full layout's composer (#1052).
+  insert(text, { caret = false } = {}) {
+    if (caret) {
+      const at = this.input.selectionStart;
+      const gap = at && !/\s/.test(this.input.value[at - 1]) ? " " : "";
+      this.input.setRangeText(gap + text, at, this.input.selectionEnd, "end");
+    } else {
+      this.input.value = `${text}\n\n${this.input.value}`;
+      const end = this.input.value.length;
+      this.input.setSelectionRange(end, end);
+    }
+    this.input.dispatchEvent(new Event("input"));
     if (this.key) localStorage.setItem(`aegis.draft.${this.key}`, this.input.value);
     this.autosize();
     this.input.focus();

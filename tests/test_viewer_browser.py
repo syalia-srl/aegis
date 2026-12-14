@@ -13,7 +13,7 @@ from .test_browser import (  # noqa: F401
     _artifact,
     browser,
     page,
-    server,
+    historical_server as server,
     spawn,
     turns_done,
 )

@@ -208,23 +208,35 @@ the run, but a shot of the wrong element does not.
 
 `src/aegis/data/tested-harnesses.toml` names, per harness, the min and max
 versions this release was tested with; a person on a version outside them is
-asked before a session starts. A range moves only on canary evidence:
+asked before a session starts. The maximum is the latest official stable
+version of each supported versioned harness at publication time.
 
-1. The latest run's `versions.txt` (the `canary-report-latest` artifact, or
-   `scripts/canary.sh` locally) marks each harness `in_range` or `newer`. A
-   `newer` one whose scenarios all passed may become the new `max`; one with
-   a failure stays out, and its issue goes in the release notes.
-2. Edit `max` (and `min`, when aegis drops an old version) in the toml.
-3. Run the canary at both ends, on the branch with the edit, and read each
-   run green: `gh workflow run canary.yml --ref <branch> -f versions=max`,
-   then `-f versions=min`; locally, `AEGIS_CANARY_VERSIONS=max scripts/canary.sh`.
-   Those runs open no issues: a failure at an end means the range is wrong.
+1. Resolve the current stable from each harness's official release channel.
+   Update its maximum and establish the oldest compatible version as the
+   minimum. A stable version that fails blocks publication. Raise the
+   minimum when supporting the stable breaks older versions.
+2. On the exact release candidate, test both declared bounds for every
+   harness. Claude Code, Codex, OpenCode and Pi run a turn against the
+   local model. Cursor runs its published binary through the Aegis driver
+   in a signed-out home, negotiates ACP and reports that opening a session
+   requires authentication. The same run checks a recorded Cursor turn
+   through the transcript parser and a full session with the ACP test double.
+   An authenticated Cursor inference and personal subscription percentages
+   require an account and are optional manual checks.
+   Use `gh workflow run canary.yml --ref <branch> -f versions=max`, then
+   `-f versions=min`. Locally, use `AEGIS_CANARY_VERSIONS=max scripts/canary.sh`.
+   A failure at either end blocks publication.
    Dispatch them one at a time: the workflow's `concurrency: canary` group
    keeps one pending run and cancels the older, which at 2.13.0 cancelled
    the `min` run queued behind `latest`.
 
-The canary's own server turns the gate off and tests whatever it installed,
-so a green nightly run on a newer version is evidence for a move, not a move.
+3. Before signing the release, check the official stable versions again and
+   run `python -m scripts.constitution verify-article HARNESS-4` with the
+   candidate's compatibility evidence. If a new stable appeared, update the
+   candidate and test its range before publication.
+
+The canary's own server turns the version warning off so it can exercise
+versions outside the candidate's declared range.
 
 ## Recovering a failed publish
 

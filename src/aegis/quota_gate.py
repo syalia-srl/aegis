@@ -220,6 +220,10 @@ def decide(policy: dict | None, pool: str | None, snapshot: dict, now: float) ->
         return Gate("open")
     reading = _reading(snapshot, pool)
     if reading is None or reading.get("read_at") is None:
+        if reading is not None and reading.get("state") == "unknown":
+            # The harness reports no such value: a line has nothing to measure,
+            # and holding the work would stop it for good (HARNESS-1).
+            return Gate("open", measured=False)
         return Gate("closed", f"there is no reading of {pool} yet")
     name = reading.get("label") or pool
     stale = now - float(reading["read_at"]) > STALE_S

@@ -13,6 +13,36 @@ your messages, the agent's replies and thinking, a row for each tool call with
 its result, the messages other sessions and monitors sent it, and the files
 and pages it sent you. Select a row with j and k, or with ↑ and ↓.
 
+## The request above the transcript
+
+The message whose whole row is nearest above the top of the transcript stays
+over the top while you read below it: the message you are reading under, not
+the newest one. With three messages A, B and C in that order, the header shows
+A while B is in view and changes to B only once B has wholly passed the top.
+Scrolling back up takes it through the earlier messages one at a time; at the
+top it is gone. Tool rows, the agent's replies and notifications never take its
+place.
+
+A message you send while reading history waits below the reading area and does
+not disturb the header, or your place. Once its row passes above the top it
+takes over, closed.
+
+A pin in the transcript margin marks the header. It renders Markdown like the
+original request. A short message shows in one
+line. A longer one shows two lines with Show more at the end of the preview.
+Press it, or Tab to it and press Enter or Space, to open the whole
+message in place, up to half the transcript's height; a longer paste scrolls
+inside it. Show less closes it again and leaves your reading position where it
+was. An attachment sent with no text is named by its file.
+
+The header leaves a message as soon as any part of its row is back in view,
+handing over to the one before it; above every message there is no header.
+Open the original row to use its attachments, copy the whole request, or quote
+it. Links and code or table copy controls are available when the full Markdown
+is shown. Reopening a transcript at its tail shows the
+header even when the request's row is still above the mounted part of the
+transcript.
+
 ## While the agent works
 
 While a turn runs, the last row of the transcript shows that the agent is
@@ -22,9 +52,13 @@ started and two token counts for this turn: ↑ counts the new input fed to the
 model (your message, tool results, files read), and ↓ counts what the model
 wrote. ↑ leaves out the cached context that the model rereads on every call.
 Both counts start at zero with each turn and flash when a call adds to them.
-Esc Esc interrupts the turn: one Esc arms it and the row says
-"Esc again to interrupt" for a second. With reduced motion set in your system, the row keeps
-one verb and stops moving.
+Cursor's ACP does not report tokens, so those counts and the context gauge for
+a Cursor session are an estimate from the text and tools the turn streamed
+(`chars // 4`), filled when the turn ends; a model id that carries
+`context=300k` (or similar) sets the gauge's window. Esc Esc interrupts the
+turn: one Esc arms it and the row says "Esc again to interrupt" for a second.
+With reduced motion set in your system, the row keeps one verb and stops
+moving.
 
 While a tool call runs, the working row shows that call instead of its
 asterisk: the call's icon pulses and the verb says what kind of work it is,

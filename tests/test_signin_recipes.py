@@ -12,25 +12,29 @@ def screen_of(name: str, upto: str | None = None) -> str:
     return s.text()
 
 
-def test_the_paste_prompt_matches_link_with_the_url():
+@pytest.mark.parametrize("url_prefix", ["https://claude.com/cai", "https://claude.ai"])
+def test_the_login_url_is_a_handoff_not_a_card_field(url_prefix):
     rule, found = load_recipes()["claude-code"].match(
-        screen_of("claude/setup-token.jsonl", "Paste")
+        screen_of("claude/auth-login.jsonl", "Paste").replace(
+            "https://claude.com/cai", url_prefix
+        )
     )
-    assert (rule.name, rule.step) == ("link", "paste")
+    assert (rule.name, rule.step) == ("link", "open_url")
+    assert found["url"].startswith(url_prefix + "/oauth/authorize?")
     assert found["url"].endswith("state=" + RECORDED_STATE)
 
 
-def test_the_end_matches_token():
-    rule, found = load_recipes()["claude-code"].match(
-        screen_of("claude/setup-token.jsonl")
-    )
-    assert (rule.name, rule.step) == ("token", "checking")
-    assert found["token"].startswith("sk-ant-oat01-FAKE") and len(found["token"]) == 108
+def test_a_successful_login_is_done_and_no_rule_captures_a_token():
+    r = load_recipes()["claude-code"]
+    rule, found = r.match(screen_of("claude/auth-login.jsonl"))
+    assert (rule.name, rule.step) == ("done", "done")
+    assert found == {}
+    assert not [rule for rule in r.rules if "token" in rule.capture]
 
 
 def test_a_wrong_code_matches_error():
     rule, _ = load_recipes()["claude-code"].match(
-        screen_of("claude/setup-token-bad-code.jsonl")
+        screen_of("claude/auth-login-bad-code.jsonl")
     )
     assert (rule.name, rule.step) == ("error", "failed")
 
@@ -54,6 +58,17 @@ def test_the_opencode_menu_offers_go_and_console():
     assert (rule.name, rule.step) == ("integration", "choose")
     assert found["options"] == ["OpenCode Go", "OpenCode Console"]
     assert found["rows"][found["current"]] == "OpenCode Go"
+
+
+def test_the_opencode_picker_offers_a_service_account_key():
+    recipe = load_recipes()["opencode"]
+    rule, found = recipe.match("◆  Select integration\n│  ● OpenCode\n│  ○ OpenAI")
+    assert (rule.step, found["options"]) == ("choose", ["OpenCode"])
+    rule, _ = recipe.match("◆  API key (service account)")
+    assert (rule.step, rule.prompt) == (
+        "paste",
+        "Paste your OpenCode service account API key.",
+    )
 
 
 def test_opencode_go_asks_for_its_key_then_connects():

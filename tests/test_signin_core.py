@@ -65,14 +65,7 @@ def world(tmp_path, monkeypatch):
     terms = Terminals(tmp_path / "state", tmp_path, lambda: {}, bus)
     recipes = load_recipes()
     recipes["claude-code"].cmd = [sys.executable, str(FAKE)]
-    token_file = tmp_path / "token"
     toasts: list[str] = []
-
-    async def check(found: dict) -> str | None:
-        if not found["token"].startswith("sk-ant-oat01-FAKE"):
-            return "Claude Code refused it: 401"
-        token_file.write_text(found["token"])
-        return None
 
     a, b = FakeSession("alpha"), FakeSession("beta")
     sessions = {a.log_id: a, b.log_id: b}
@@ -90,12 +83,12 @@ def world(tmp_path, monkeypatch):
         terms,
         lambda: recipes,
         lambda text, s: toasts.append(text),
-        {"claude-code": check},
+        {},
     )
     w = SimpleNamespace(
         sign_ins=sign_ins, a=a, b=b, sessions=sessions, terms=terms, bus=bus,
-        token_file=token_file, toasts=toasts, spawns=spawns, recipes=recipes,
-        state=tmp_path / "state", check=check,
+        toasts=toasts, spawns=spawns, recipes=recipes,
+        state=tmp_path / "state",
     )  # fmt: skip
     yield w
 
@@ -113,14 +106,16 @@ def published(w) -> str:
     )
 
 
-async def test_a_code_typed_on_the_card_ends_in_a_token_and_restarts(world):
+async def test_a_code_typed_into_the_login_terminal_ends_in_a_done_card(world):
     w = world
     w.sign_ins.failed(w.a, "claude-code")
     w.sign_ins.failed(w.b, "claude-code")
-    card = await until_step(w.a, "paste")
+    card = await until_step(w.a, "open_url")
     assert card["url"].startswith("https://claude.com/cai/oauth/authorize?")
     assert card["handles"] == ["alpha", "beta"] and w.b.card() is None
-    await w.sign_ins.answer(card["card_id"], "FAKECODE")
+    # The official login owns its input: the person types the code there, not
+    # into a card field aegis reads.
+    w.sign_ins.cards[card["card_id"]].term.input("FAKECODE\r")
     await until(
         lambda: any(r["kind"] == "sign_in_done" for r in w.a.records), timeout=8
     )
@@ -128,10 +123,8 @@ async def test_a_code_typed_on_the_card_ends_in_a_token_and_restarts(world):
     assert set(done["restarted"]) == {"alpha", "beta"}
     assert w.a.restarts == w.b.restarts == 1
     assert "aegis:login · renewed" in w.a.delivered[0][0]
-    assert w.token_file.read_text().startswith("sk-ant-oat01-FAKE")
     assert w.a.card()["step"] == "done"
-    assert "sk-ant-oat01-FAKE" not in published(w)
-    assert "••••" in published(w)  # the token was on screen, masked
+    assert "sk-ant-oat01" not in published(w)
     assert not list(w.state.glob("**/*")), "a sign-in terminal leaves nothing on disk"
     assert w.terms.archived == {}
     assert len(w.toasts) == 1
@@ -142,28 +135,28 @@ async def test_two_failures_start_one_terminal(world):
     w.sign_ins.failed(w.a, "claude-code")
     w.sign_ins.failed(w.b, "claude-code")
     w.sign_ins.failed(w.a, "claude-code")
-    await until_step(w.a, "paste")
+    await until_step(w.a, "open_url")
     assert len(w.spawns) == 1 and len(w.toasts) == 1
 
 
 async def test_a_wrong_code_fails_the_card_and_the_sessions_keep_waiting(world):
     w = world
     w.sign_ins.failed(w.a, "claude-code")
-    card = await until_step(w.a, "paste")
-    await w.sign_ins.answer(card["card_id"], "WRONG")
+    card = await until_step(w.a, "open_url")
+    w.sign_ins.cards[card["card_id"]].term.input("WRONG\r")
     failed = await until_step(w.a, "failed")
     assert failed["error"] and "OAuth error" in failed["tail"]
     assert w.a.restarts == 0
     assert w.sign_ins.waiting["claude-code"] == [w.a.log_id]
     again = await w.sign_ins.start("claude-code", w.a, "alpha")
     assert again != card["card_id"]
-    assert (await until_step(w.a, "paste"))["handles"] == ["alpha"]
+    assert (await until_step(w.a, "open_url"))["handles"] == ["alpha"]
 
 
 async def test_cancel_stops_the_terminal(world):
     w = world
     w.sign_ins.failed(w.a, "claude-code")
-    card = await until_step(w.a, "paste")
+    card = await until_step(w.a, "open_url")
     await w.sign_ins.cancel(card["card_id"])
     assert w.a.card()["step"] == "failed" and w.a.card()["error"] == "cancelled"
     await until(
@@ -174,14 +167,14 @@ async def test_cancel_stops_the_terminal(world):
 async def test_a_restart_ends_an_open_card_as_interrupted(world):
     w = world
     w.sign_ins.failed(w.a, "claude-code")
-    await until_step(w.a, "paste")
+    await until_step(w.a, "open_url")
     await w.sign_ins.shutdown()
     after = SignIns(
         w.sessions,
         w.terms,
         lambda: w.recipes,
         lambda t, s: None,
-        {"claude-code": w.check},
+        {},
     )
     after.boot()
     assert w.a.card()["step"] == "failed"

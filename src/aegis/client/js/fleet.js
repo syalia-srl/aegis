@@ -492,7 +492,7 @@ export function renderBandQuota(band, { quota, now, same = [], home = "", t = en
   const out = [];
   for (const p of providers) {
     out.push(el("div", "prov", providerLine(p, now)));
-    if (p.state === "failed") out.push(noteRow(p.note));
+    if (p.state === "failed" || p.state === "unknown") out.push(noteRow(p.note));
     else for (const w of p.windows) out.push(quotaRow(p, w, now));
   }
   for (const p of same) out.push(el("div", "prov same", t("fleet.sameAccount", { label: p.label, home })));

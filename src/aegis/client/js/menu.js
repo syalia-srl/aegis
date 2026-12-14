@@ -82,6 +82,12 @@ export function attach(root, provider, opts = {}) {
   };
   // The release's mousedown would focus what is under the finger, which
   // closes the menu through its focusout.
+  // Opening the menu can move the chip when the phone's composer blurs.
+  // Stop the release's compatibility mouse events even if they would land
+  // outside this root after that move.
+  const onTouchEnd = (ev) => {
+    if (swallow) ev.preventDefault();
+  };
   const onMouseDown = (ev) => {
     if (swallow) ev.preventDefault();
   };
@@ -96,6 +102,7 @@ export function attach(root, provider, opts = {}) {
   root.addEventListener("pointermove", onMove);
   root.addEventListener("pointerup", stop);
   root.addEventListener("pointercancel", stop);
+  root.addEventListener("touchend", onTouchEnd, { passive: false });
   root.addEventListener("mousedown", onMouseDown, true);
   root.addEventListener("click", onClick, true);
   return () => {
@@ -106,6 +113,7 @@ export function attach(root, provider, opts = {}) {
     root.removeEventListener("pointermove", onMove);
     root.removeEventListener("pointerup", stop);
     root.removeEventListener("pointercancel", stop);
+    root.removeEventListener("touchend", onTouchEnd);
     root.removeEventListener("mousedown", onMouseDown, true);
     root.removeEventListener("click", onClick, true);
   };
@@ -457,7 +465,13 @@ export function follow(scroller, ownScroll) {
   // An anchor the scroll took out of the scroller's view closes what it
   // anchors: a bar pinned over the tabs would point at nothing.
   scroller.addEventListener("scroll", () => {
-    if (!ownScroll()) return away();
+    if (!ownScroll()) {
+      unbar();
+      // A scroll queued before the menu opened can arrive after it. Only a
+      // scroll that moved the menu's anchor takes the menu away.
+      if (cur && scroller.contains(cur.target) && cur.target.getBoundingClientRect().top !== cur.top) close();
+      return;
+    }
     const box = scroller.getBoundingClientRect();
     const out = (r) => !r || r.bottom <= box.top || r.top >= box.bottom;
     if (bar_ && scroller.contains(bar_.row)) {

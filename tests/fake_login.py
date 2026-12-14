@@ -1,9 +1,13 @@
-"""A stand-in for `claude setup-token` (#946): replays the recorded screens.
+"""A stand-in for `claude auth login` (#946): replays synthetic screens.
 
-Prints the recording up to the paste prompt, reads a line; FAKECODE replays the
-rest (ending in the FAKE token) and exits 0, anything else replays the
-bad-code recording's error and exits 1. FAKE_LOGIN_SILENT=1 prints a screen no
+Prints the login url and the paste prompt, then reads one line from the
+terminal. FAKECODE replays "Login successful" and exits 0; anything else
+replays the bad-code screen and exits 1. FAKE_LOGIN_SILENT=1 prints a screen no
 recipe knows and waits.
+
+The Claude screens are synthetic, not a recording: the real command needs a
+browser and an account. They carry the words Anthropic's CLI prints, which is
+what the recipe matches.
 """
 
 import json
@@ -51,13 +55,13 @@ if sys.argv[1:2] == ["opencode"]:
     play(go[key:])
     sys.exit(0)
 
-good = chunks("setup-token.jsonl")
+good = chunks("auth-login.jsonl")
 cut = next(i for i, c in enumerate(good) if "Paste" in c) + 1
 play(good[:cut])
 line = sys.stdin.readline().strip()
 if line == "FAKECODE":
     play(good[cut:])
     sys.exit(0)
-bad = chunks("setup-token-bad-code.jsonl")
+bad = chunks("auth-login-bad-code.jsonl")
 play(bad[next(i for i, c in enumerate(bad) if "Paste" in c) + 1 :])
 sys.exit(1)
