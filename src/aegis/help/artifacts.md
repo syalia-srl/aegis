@@ -386,7 +386,23 @@ and basic Canvas 2D paths, fills, strokes and text. Geometry and styling run
 in the browser, while script runs in QuickJS. This API has limited DOM
 coverage. Browser modules, storage, observers, nested documents, file inputs,
 SVG animation and Canvas 2D image, pixel and gradient APIs are unavailable.
-Inline HTML event handlers are inert. Use listeners in `artifact.js`. URL
-resources and outbound requests are disabled. `aegis.ready` receives the
-initial data, theme and version. Shared state and script messaging are
-unavailable in this delivery.
+Inline HTML event handlers are inert. Use listeners in `artifact.js`.
+`aegis.ready` receives the initial data, theme and version. Shared state and
+script messaging are unavailable in this delivery.
+
+Open **HTTPS access** in Interact to view, grant or revoke an exact HTTPS
+origin for this artifact. Enter the scheme and hostname, with a port if
+needed, such as `https://example.com`. This lets the artifact read from and
+send data to the origin. Redirects require permission for their destination.
+Opening Interact leaves grants untouched. Messaging has its own permission.
+
+`fetch(url, {method, headers, body})` uses absolute HTTPS URLs, string request
+bodies up to 256 KiB and the optional Content-Type header. Responses expose
+status, ok, final URL, Content-Type and text(), json() or arrayBuffer(),
+with up to 256 KiB of response bytes in the guest. The owner server sends
+requests without browser cookies or credentials. The renderer also loads
+approved raster images, stylesheets and fonts through the owner. Relative
+resource URLs in approved stylesheets resolve against their final HTTPS URL.
+The projection supports common CSS url() and @import references, image
+src/srcset, video posters and SVG raster image references. Browser-native
+media, nested documents and external SVG documents are unavailable.

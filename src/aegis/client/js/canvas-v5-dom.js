@@ -2,7 +2,7 @@ import markdownit from "../vendor/markdown-it.mjs";
 
 const markdown = markdownit({ html: true });
 const html = new Set("a abbr address article aside audio b bdi bdo blockquote br button canvas caption cite code col colgroup data datalist dd del details dfn dialog div dl dt em fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr i img input ins kbd label legend li main mark meter nav ol optgroup option output p picture pre progress q rp rt ruby s samp section select small span strong sub summary sup table tbody td textarea tfoot th thead time tr u ul var video wbr".split(" "));
-const svg = new Set("svg g defs symbol use path rect circle ellipse line polyline polygon text tspan textPath title desc clipPath mask pattern marker linearGradient radialGradient stop filter feBlend feColorMatrix feComponentTransfer feComposite feFlood feGaussianBlur feMerge feMergeNode feOffset".split(" "));
+const svg = new Set("svg g defs symbol use image path rect circle ellipse line polyline polygon text tspan textPath title desc clipPath mask pattern marker linearGradient radialGradient stop filter feBlend feColorMatrix feComponentTransfer feComposite feFlood feImage feGaussianBlur feMerge feMergeNode feOffset".split(" "));
 const svgNS = "http://www.w3.org/2000/svg";
 const denied = /^(on|xmlns)|^(is|href|xlink:href|src|srcset|srcdoc|poster|ping|action|formaction|target|download|background|autofocus|accesskey|autoplay|attributionsrc|cite|manifest|data|codebase|archive|integrity|nonce|crossorigin|referrerpolicy)$/i;
 const properties = new Set("textContent id className value valueAsNumber checked disabled selected selectedIndex name type min max step placeholder hidden open tabIndex title width height clientWidth clientHeight offsetWidth offsetHeight scrollWidth scrollHeight scrollTop scrollLeft".split(" "));
@@ -13,7 +13,7 @@ const paint = new Set("fillStyle strokeStyle font lineWidth lineCap lineJoin mit
 // The trusted host can inspect this document. The document cannot execute
 // native scripts or submit forms. CSP independently denies resource loads.
 export const shell = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"
-content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><body></body>`;
+content="default-src 'none'; style-src 'unsafe-inline'; img-src blob:; font-src blob:; base-uri 'none'; form-action 'none'"><body></body>`;
 
 const defaults = `
 html { color: var(--ink, #222); background: var(--bg, white); }
@@ -30,10 +30,21 @@ function allowed(ns, tag) {
   return ns === svgNS ? svg.has(tag) : ns === "http://www.w3.org/1999/xhtml" && html.has(tag);
 }
 
-function attribute(node, name, value) {
-  // Resource references are withheld at this boundary until the trusted
-  // loader is wired. Local SVG fragments cannot select another document.
-  if (node.namespaceURI === svgNS && /^(href|xlink:href)$/.test(name) && /^#[\w.-]+$/.test(value)) {
+function resourceAttribute(node, name) {
+  if (name === "style") return true;
+  if (node.namespaceURI === svgNS) {
+    if (["image", "feImage"].includes(node.localName) && /^(href|xlink:href)$/.test(name)) return true;
+    return /^(fill|stroke|clip-path|mask|filter|marker(?:-start|-mid|-end)?|cursor)$/.test(name);
+  }
+  return node.localName === "img" && name === "src" ||
+    ["img", "source"].includes(node.localName) && name === "srcset" ||
+    node.localName === "video" && name === "poster";
+}
+
+function attribute(node, name, value, resources) {
+  if (resourceAttribute(node, name)) {
+    resources.set(node, name, value);
+  } else if (node.namespaceURI === svgNS && /^(href|xlink:href)$/.test(name) && /^#[\w.-]+$/.test(value)) {
     if (name === "href") node.setAttribute(name, value);
     else node.setAttributeNS("http://www.w3.org/1999/xlink", name, value);
   } else if (!denied.test(name)) {
@@ -45,7 +56,7 @@ function attribute(node, name, value) {
 
 const canvasDimension = (value) => String(Math.max(0, Math.min(2048, Number(value) || 0)));
 
-function fragment(doc, source) {
+function fragment(doc, source, resources) {
   const template = doc.createElement("template");
   template.innerHTML = source;
   const clean = doc.createDocumentFragment();
@@ -57,13 +68,16 @@ function fragment(doc, source) {
       if (child.nodeType === 3) target.append(doc.createTextNode(child.data));
       if (child.nodeType !== 1) continue;
       const { namespaceURI: ns, localName: tag } = child;
-      if (tag === "style" && depth < 64) {
+      if (tag === "style" || ns === "http://www.w3.org/1999/xhtml" &&
+        tag === "link" && child.rel.toLowerCase().split(/\s+/).includes("stylesheet")) {
         const style = doc.createElement("style");
-        style.textContent = child.textContent;
+        if (child.hasAttribute("media")) style.media = child.media;
+        resources.set(style, tag === "link" ? "stylesheet" : "css",
+          tag === "link" ? child.getAttribute("href") : child.textContent);
         target.append(style);
       } else if (allowed(ns, tag)) {
         const node = doc.createElementNS(ns, tag);
-        for (const attr of child.attributes) attribute(node, attr.name, attr.value);
+        for (const attr of child.attributes) attribute(node, attr.name, attr.value, resources);
         append(child.childNodes, node, depth + 1);
         target.append(node);
       }
@@ -73,14 +87,14 @@ function fragment(doc, source) {
   return clean;
 }
 
-export function project(doc, source, css, replace) {
+export function project(doc, source, css, replace, resources) {
   const style = (text) => {
     const node = doc.createElement("style");
-    node.textContent = text;
+    resources.set(node, "css", text);
     doc.head.append(node);
   };
   if (!replace) style(defaults);
-  doc.body.append(fragment(doc, markdown.render(source)));
+  doc.body.append(fragment(doc, markdown.render(source), resources));
   style(css);
 }
 
@@ -90,10 +104,11 @@ export function themeDocument(doc, vars) {
   }
 }
 
-export function domBridge(doc, dispatch, signal) {
+export function domBridge(doc, dispatch, signal, resources) {
   const nodes = [null, doc.body];
   const ids = new WeakMap([[doc.body, 1]]);
   const contexts = new WeakMap();
+  const authored = doc.createElement("div").style;
   let contextCount = 0;
   const listeners = new Map();
   function identify(node) {
@@ -139,20 +154,41 @@ export function domBridge(doc, dispatch, signal) {
         return a;
       }
       case "remove": if (node !== doc.body) node.remove(); return;
-      case "html": if (b) node.replaceChildren(fragment(doc, a)); else return node.innerHTML;
+      case "html": if (b) node.replaceChildren(fragment(doc, a, resources)); else return node.innerHTML;
         return;
-      case "attr": if (b === undefined) return node.getAttribute(a);
-        attribute(node, a, b); return;
-      case "dropAttr": node.removeAttribute(a); return;
+      case "attr": {
+        const name = node.namespaceURI === svgNS ? a : a.toLowerCase();
+        if (b === undefined) {
+          const value = resources.get(node, name);
+          return value === undefined ? node.getAttribute(a) : value;
+        }
+        attribute(node, name, b, resources);
+        return;
+      }
+      case "dropAttr": {
+        const name = node.namespaceURI === svgNS ? a : a.toLowerCase();
+        if (resourceAttribute(node, name)) resources.set(node, name, null);
+        else node.removeAttribute(a);
+        return;
+      }
       case "get": if (properties.has(a)) return node[a]; return;
       case "set":
         if (!properties.has(a) || !["string", "number", "boolean"].includes(typeof b)) return;
         if (node.localName === "input" && a === "type" && String(b).toLowerCase() === "file") return;
+        if (node.localName === "style" && a === "textContent") {
+          resources.set(node, "stylesheet", null);
+          resources.set(node, "css", String(b));
+          return;
+        }
         node[a] = node.localName === "canvas" && ["width", "height"].includes(a) ? canvasDimension(b) : b;
         return;
       case "tag": return node.tagName ?? null;
-      case "style": if (b === undefined) return node.style.getPropertyValue(a);
-        node.style.setProperty(a, b, c === "important" ? c : ""); return;
+      case "style":
+        authored.cssText = resources.get(node, "style") ?? "";
+        if (b === undefined) return authored.getPropertyValue(a);
+        authored.setProperty(a, b, c === "important" ? c : "");
+        resources.set(node, "style", authored.cssText);
+        return;
       case "computed": return doc.defaultView.getComputedStyle(node).getPropertyValue(a);
       case "rect": return node.getBoundingClientRect().toJSON();
       case "focus": node.focus(); return;

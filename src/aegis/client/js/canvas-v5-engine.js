@@ -1,9 +1,10 @@
+import { fetchRequest } from "./canvas-v5-network.js";
 import { loadQuickJS } from "../vendor/quickjs/quickjs.mjs";
 import { domBridge } from "./canvas-v5-dom.js";
 import { guest } from "./canvas-v5-guest.js";
 
 let module;
-export async function execute(doc, source, initial, signal, failed) {
+export async function execute(doc, source, initial, signal, failed, request, resources) {
   module ??= loadQuickJS().catch((error) => { module = null; throw error; });
   const wasm = await module;
   if (signal.aborted) return null;
@@ -18,6 +19,7 @@ export async function execute(doc, source, initial, signal, failed) {
   const listeners = new AbortController();
   const timers = new Map();
   let callback;
+  const requests = new Set();
   let closed = false;
   function close() {
     if (closed) return;
@@ -66,19 +68,19 @@ export async function execute(doc, source, initial, signal, failed) {
         using value = vm.unwrapResult(vm.callFunction(callback, vm.undefined, data));
         const result = vm.dump(value);
         return typeof result === "string" ? JSON.parse(result) : undefined;
-      });
+      }, message[0] === "fetch" ? 350 : 60);
     } catch (error) {
       close();
       failed(error);
     }
   }
 
-  const dom = domBridge(doc, dispatch, listeners.signal);
+  const dom = domBridge(doc, dispatch, listeners.signal, resources);
   const exchange = vm.newFunction("exchange", (input) => {
     try {
       if (++calls > 1500 || performance.now() > deadline) throw Error("Canvas operation limit exceeded");
       const data = vm.getString(input);
-      if (data.length > 65536) throw Error("Canvas operation is too large");
+      if (data.length > 65536 && (!data.startsWith('["fetch",') || data.length > 1600000)) throw Error("Canvas operation is too large");
       const args = JSON.parse(data);
       const [op, id, flag, delay] = args;
       let value;
@@ -96,7 +98,25 @@ export async function execute(doc, source, initial, signal, failed) {
         timers.delete(id);
       } else if (op === "send") value = { status: "rejected", reason: "unavailable" };
       else if (op === "state") throw Error("Canvas shared state is unavailable");
-      else if (op === "fetch") throw Error("Canvas network access is denied");
+      else if (op === "fetch") {
+        if (!Number.isSafeInteger(id) || requests.has(id) || requests.size >= 3) {
+          throw Error("Too many concurrent Canvas fetches");
+        }
+        const payload = fetchRequest(flag, delay);
+        requests.add(id);
+        const settle = (result, error) => {
+          requests.delete(id);
+          dispatch("fetch", id, result, error);
+        };
+        request(payload).then(
+          (result) => {
+            if (result.body_base64.length > 4 * Math.ceil(256 * 1024 / 3)) {
+              settle(null, "Canvas fetch response exceeds the guest byte limit");
+            } else settle(result, null);
+          },
+          (error) => settle(null, String(error.message).slice(0, 256)),
+        );
+      }
       else value = dom(...args);
       const result = JSON.stringify({ value });
       if (result.length > 65536) throw Error("Canvas result is too large");

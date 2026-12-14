@@ -9,6 +9,16 @@
 // quien traduce puede mover la variable dentro de la frase. El plural de un
 // conteo se elige en el código y aquí solo vive el sustantivo.
 export default {
+  "canvas.network.title": "Acceso HTTPS ({count})",
+  "canvas.network.origin": "Origen HTTPS",
+  "canvas.network.grant": "Autorizar acceso",
+  "canvas.network.explain": "Este Canvas puede leer y enviar datos a los orígenes HTTPS de la lista, y cargar imágenes, estilos y fuentes. Los mensajes al agente tienen su propio permiso.",
+  "canvas.network.none": "No hay orígenes autorizados.",
+  "canvas.network.loading": "Consultando los permisos HTTPS…",
+  "canvas.network.revoke": "Revocar",
+  "canvas.network.revokeOrigin": "Revocar el acceso a {origin}",
+  "canvas.network.granted": "Acceso autorizado a {origin}.",
+  "canvas.network.revoked": "Acceso revocado para {origin}.",
   "entries.gc.title": "Limpieza de repositorios",
   "entries.gc.pending": "Revisa la selección antes de aprobar el borrado.",
   "entries.gc.running": "Comprobando la selección y borrando las carpetas que siguen siendo elegibles…",

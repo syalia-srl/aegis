@@ -473,9 +473,11 @@ origin. The HTTPS operation requires a live mount and rechecks the
 current grant at each redirect and after DNS resolution. It dials the
 checked public address and verifies TLS for the origin hostname, without
 inheriting proxy settings, cookies or credentials. The result carries a
-bounded body and selected metadata. The trusted renderer must mediate
-declarative resource loads and the runtime bridge must mediate fetch,
-keeping the authenticated socket and grant operations outside guest code.
+bounded body and selected metadata. The host settings expose the current grant list and deliberate grant and
+revoke actions. The renderer projects typed image and font bytes into
+mount-scoped object URLs and rewrites supported stylesheet references from
+the final response URL. The QuickJS bridge delivers bounded fetch replies.
+Both use the owner socket and current mount identity held by the host.
 
 **Agents call the same operations, as MCP tools named after them.** An operation
 marked for agents is served at `/mcp` under its name with the dot as an underscore,
@@ -1892,8 +1894,7 @@ Only a live Interact mount can start a per-view QuickJS context. A bounded JSON
 bridge projects guest DOM operations onto the document and relays native
 events. The iframe has no legacy message channel. The trusted controller
 owns mount identity, disconnection, teardown, theme and the reserved keyboard
-shortcut. Guest network, shared state and message delivery are disabled
-during this delivery.
+shortcut. Shared state and script messaging are disabled in this delivery.
 
 **A secret crosses between an agent and a person without a transcript holding
 it.** `secret.send` reads the agent's file on the server, keeps a random pad of

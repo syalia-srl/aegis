@@ -367,6 +367,7 @@ const transcript = new Transcript($("tr"), $("entries"), $("jump"), {
   },
 });
 setupCanvasV5({
+  label: (key, vars) => app.t(key, vars),
   call: (op, params, server) => app.conn.call(op, params, server),
   theme: artifacts.themeVars,
 });

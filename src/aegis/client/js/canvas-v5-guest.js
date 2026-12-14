@@ -5,6 +5,7 @@ export function guest(exchange) {
   const nodes = new Map();
   const handlers = new Map();
   const timers = new Map();
+  const requests = new Map();
   const ready = [];
   const state = [];
   let sequence = 0;
@@ -68,6 +69,12 @@ export function guest(exchange) {
         deleteProperty: (_, key) => { this.removeAttribute("data-" + cssName(key)); return true; },
       });
     }
+    get src() { return this.getAttribute("src") ?? ""; }
+    set src(value) { this.setAttribute("src", value); }
+    get srcset() { return this.getAttribute("srcset") ?? ""; }
+    set srcset(value) { this.setAttribute("srcset", value); }
+    get poster() { return this.getAttribute("poster") ?? ""; }
+    set poster(value) { this.setAttribute("poster", value); }
     get innerHTML() { return op("html", this.#id); }
     set innerHTML(text) { op("html", this.#id, String(text), true); }
     getBoundingClientRect() { return op("rect", this.#id); }
@@ -174,6 +181,58 @@ export function guest(exchange) {
     return id;
   }
   function cancel(id) { timers.delete(id); op("cancelTimer", id); }
+  function response(data) {
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const bytes = () => {
+      const encoded = data.body_base64;
+      const size = encoded.length / 4 * 3 - (encoded.endsWith("==") ? 2 : Number(encoded.endsWith("=")));
+      const output = new Uint8Array(size);
+      for (let i = 0, j = 0; i < encoded.length; i += 4) {
+        const word = alphabet.indexOf(encoded[i]) << 18 | alphabet.indexOf(encoded[i + 1]) << 12 |
+          (alphabet.indexOf(encoded[i + 2]) & 63) << 6 | (alphabet.indexOf(encoded[i + 3]) & 63);
+        output[j++] = word >> 16;
+        output[j++] = word >> 8;
+        output[j++] = word;
+      }
+      return output;
+    };
+    async function text() {
+      const input = bytes();
+      const parts = [];
+      let part = "";
+      for (let i = 0; i < input.length; i++) {
+        const a = input[i];
+        if (a < 0x80) {
+          part += String.fromCharCode(a);
+          if (part.length >= 4096) { parts.push(part); part = ""; }
+          continue;
+        }
+        const count = a >= 0xc2 && a < 0xe0 ? 1 : a >= 0xe0 && a < 0xf0 ? 2 : a >= 0xf0 && a < 0xf5 ? 3 : 0;
+        let code = a & (127 >> (count + 1));
+        let next = 1;
+        while (next <= count && (input[i + next] & 0xc0) === 0x80 &&
+          !(next === 1 && ((a === 0xe0 && input[i + next] < 0xa0) || (a === 0xed && input[i + next] >= 0xa0) ||
+            (a === 0xf0 && input[i + next] < 0x90) || (a === 0xf4 && input[i + next] >= 0x90)))) {
+          code = (code << 6) | (input[i + next] & 63);
+          next++;
+        }
+        i += next - 1;
+        part += count && next > count ? String.fromCodePoint(code) : "\ufffd";
+        if (part.length >= 4096) { parts.push(part); part = ""; }
+      }
+      return (parts.join("") + part).replace(/^\ufeff/, "");
+    }
+    return {
+      status: data.status,
+      ok: data.status >= 200 && data.status < 300,
+      url: data.url,
+      headers: { get: (name) => String(name).toLowerCase() === "content-type" ? data.content_type || null : null },
+      text,
+      json: async () => parse(await text()),
+      arrayBuffer: async () => bytes().buffer,
+    };
+  }
+
   Object.assign(globalThis, {
     window: globalThis, document,
     Event: class { constructor(type, options = {}) { Object.assign(this, options, { type }); } },
@@ -188,7 +247,13 @@ export function guest(exchange) {
       else root.addEventListener(type, fn, options);
     },
     removeEventListener: root.removeEventListener.bind(root),
-    fetch: async (url, options) => op("fetch", String(url), options),
+    fetch: async (url, options) => {
+      const id = ++sequence;
+      return new Promise((resolve, reject) => {
+        op("fetch", id, String(url), options);
+        requests.set(id, { resolve, reject });
+      });
+    },
     aegis: Object.freeze({
       ready(fn) { if (initial) return fn(...initial); ready.push(fn); },
       onState(fn) { state.push(fn); },
@@ -198,6 +263,14 @@ export function guest(exchange) {
   });
   return (message) => {
     const [kind, ...args] = parse(message);
+    if (kind === "fetch") {
+      const [id, data, error] = args;
+      const pending = requests.get(id);
+      if (!pending) return;
+      requests.delete(id);
+      if (error) pending.reject(new TypeError(error));
+      else pending.resolve(response(data));
+    }
     if (kind === "event") {
       const [id, target, info] = args;
       const handler = handlers.get(id);

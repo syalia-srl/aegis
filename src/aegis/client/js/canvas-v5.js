@@ -1,3 +1,5 @@
+import { networkControls, resourceProjection } from "./canvas-v5-network.js";
+
 // One controller per owner/artifact in this tab. The existing hold protocol
 // gives it one connected stage at a time, including chat, viewer and dock.
 const controllers = new Map();
@@ -107,6 +109,11 @@ class View {
     this.status = document.createElement("div");
     this.status.setAttribute("role", "status");
     this.status.hidden = true;
+    this.network = networkControls(host.label, async (origin, enabled) => {
+      const result = await this.call("grant", { origin, enabled });
+      this.setGrants(result.origins);
+      this.channel?.postMessage(null);
+    }, () => this.refreshGrants(this.run));
   }
 
   call(op, params) {
@@ -118,6 +125,7 @@ class View {
     this.stage = stage;
     stage.dataset.mode = this.mode;
     if (this.executed) stage.dataset.revision = String(this.executed);
+    stage.prepend(this.network.root);
     stage.append(this.status);
     if (this.frame && this.frame.parentNode !== stage) {
       if (this.frame.isConnected && stage.moveBefore) stage.moveBefore(this.frame, this.status);
@@ -169,11 +177,32 @@ class View {
     }
   }
 
+  setGrants(origins) {
+    if (JSON.stringify(this.origins) === JSON.stringify(origins)) return;
+    this.origins = origins;
+    this.grantVersion = (this.grantVersion ?? 0) + 1;
+    this.network.show(origins);
+    this.run?.resources?.grants(origins ?? []);
+  }
+
+  async refreshGrants(run) {
+    if (!run?.ref || this.run !== run || run.readingGrants) return;
+    run.readingGrants = true;
+    const version = this.grantVersion;
+    try {
+      const { origins } = await this.call("grants", {});
+      if (this.run === run && version === this.grantVersion) this.setGrants(origins);
+    } catch {
+      if (this.run === run && version === this.grantVersion) this.setGrants(null);
+    } finally { run.readingGrants = false; }
+  }
+
   stop() {
     const run = this.run;
     if (!run) return;
     this.run = null;
     run.abort.abort();
+    this.setGrants(null);
     if (run.ref) this.call("unmount", run.ref).catch(() => {});
   }
 
@@ -186,6 +215,7 @@ class View {
     if (!["interact", "edit", "source"].includes(mode) || this.mode === mode) return;
     this.mode = mode;
     this.stage.dataset.mode = mode;
+    this.network.root.hidden = mode !== "interact";
     if (mode === "interact") this.start();
     else {
       this.stop();
@@ -218,6 +248,24 @@ class View {
         return;
       }
       run.ref = ref;
+      this.setGrants(revision.network_origins);
+      const channel = new BroadcastChannel("canvas-https:" + JSON.stringify([this.server, this.address]));
+      this.channel = channel;
+      const refresh = () => this.refreshGrants(run);
+      channel.addEventListener("message", refresh);
+      const interval = setInterval(refresh, 2000);
+      window.addEventListener("focus", refresh, { signal });
+      signal.addEventListener("abort", () => {
+        channel.close();
+        this.channel = null;
+        clearInterval(interval);
+      }, { once: true });
+      const request = async (request) => {
+        if (signal.aborted) throw Error("Canvas mount ended");
+        const response = await this.call("https", { ...ref, request });
+        if (signal.aborted) throw Error("Canvas mount ended");
+        return response;
+      };
       if (!reload && this.executed && revision.executing_revision !== this.executed) {
         this.published = revision.published_revision;
         this.stop();
@@ -242,7 +290,7 @@ class View {
       });
       this.frame?.remove();
       this.frame = frame;
-      this.stage.prepend(frame);
+      this.stage.insertBefore(frame, this.status);
       await loaded;
       if (signal.aborted) return;
       const doc = frame.contentDocument;
@@ -255,14 +303,16 @@ class View {
       const vars = host.theme();
       this.applyTheme = themeDocument;
       themeDocument(doc, vars);
+      const resources = run.resources = resourceProjection(doc, request, signal);
+      resources.grants(this.origins ?? []);
       project(doc, revision.presentation.markdown, revision.files["artifact.css"],
-        frame.dataset.canvasStyles === "replace");
+        frame.dataset.canvasStyles === "replace", resources);
       const source = revision.files["artifact.js"];
       if (source.trim()) {
         const { execute } = await import("./canvas-v5-engine.js");
         if (signal.aborted) return;
         run.engine = await execute(doc, source, [revision.initial_state, vars, revision.state_version],
-          signal, (error) => this.fail(run, error));
+          signal, (error) => this.fail(run, error), request, resources);
         if (signal.aborted) return;
       }
       frame.style.removeProperty("visibility");

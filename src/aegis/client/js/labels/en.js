@@ -8,6 +8,16 @@
 // can move the variable within the sentence. A count's plural is chosen in
 // code and only its noun comes from here.
 export default {
+  "canvas.network.title": "HTTPS access ({count})",
+  "canvas.network.origin": "HTTPS origin",
+  "canvas.network.grant": "Grant access",
+  "canvas.network.explain": "This Canvas can read from and send data to listed HTTPS origins, including loading images, styles and fonts. Agent messages use a separate permission.",
+  "canvas.network.none": "No origins granted.",
+  "canvas.network.loading": "Reading HTTPS grants…",
+  "canvas.network.revoke": "Revoke",
+  "canvas.network.revokeOrigin": "Revoke access to {origin}",
+  "canvas.network.granted": "Access granted to {origin}.",
+  "canvas.network.revoked": "Access revoked for {origin}.",
   "entries.gc.title": "Repository cleanup",
   "entries.gc.pending": "Review the selection before approving deletion.",
   "entries.gc.running": "Revalidating the selection and deleting eligible directories…",
