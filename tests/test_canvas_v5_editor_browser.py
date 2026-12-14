@@ -210,26 +210,25 @@ def test_person_edits_exact_sources_and_reopens(
     expect(paragraph).to_have_text("Repeat café 🐈")
     expect(caption).to_have_text("Repeated 🐈")
     expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Pending")
-    print(
-        "Edit frame after caption editing:",
-        heading.evaluate(
-            "el => ({ headingTop: el.getBoundingClientRect().top, "
-            "scrollY: el.ownerDocument.defaultView.scrollY })"
-        ),
+    position = heading.evaluate(
+        "el => ({ headingTop: el.getBoundingClientRect().top, "
+        "scrollY: el.ownerDocument.defaultView.scrollY })"
     )
+    print("Edit frame after caption editing:", position)
     shot("edit")
-    # Editing the caption can legitimately scroll the heading past the
-    # iframe's edge. Scroll back inside Edit and verify it is reachable.
-    frame = stage.locator("[data-canvas-editor]")
-    frame.evaluate("el => el.scrollIntoView({block: 'center'})")
-    frame.hover()
-    page.mouse.wheel(0, -600)
-    expect(heading).to_be_in_viewport()
-    page.wait_for_function(
-        """frame => frame.contentDocument.querySelector('h1').getBoundingClientRect().top >= 0""",
-        arg=frame.element_handle(),
-    )
-    capture(page, f"editor-{name}-heading")
+    # Editing a low caption can scroll the heading past the iframe edge.
+    # Scroll back inside Edit to distinguish clipping from an unreachable heading.
+    if position["headingTop"] < 0:
+        frame = stage.locator("[data-canvas-editor]")
+        frame.evaluate("el => el.scrollIntoView({block: 'center'})")
+        frame.hover()
+        page.mouse.wheel(0, -600)
+        page.wait_for_function(
+            """frame => frame.contentDocument.querySelector('h1').getBoundingClientRect().top >= 0""",
+            arg=frame.element_handle(),
+        )
+        expect(heading).to_be_in_viewport()
+        capture(page, f"editor-{name}-heading")
     save()
     expected["artifact.md"] = markup.replace("Repeat 🐈  ", "Repeat café 🐈  ").replace(
         ">Repeat 🐈</figcaption>", ">Repeated 🐈</figcaption>"
