@@ -3758,7 +3758,7 @@ class App:
                     else []
                 ),
                 "models": cat.wire_models() if cat else [],
-                "permissions": list(PERMISSIONS),
+                "permissions": ["read", "write", "full", "auto"],
                 # What /workflow completes: the saved workflows that lint.
                 "workflows": [
                     {"id": w["id"], "title": w["title"], "source": w["source"]}
