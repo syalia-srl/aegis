@@ -10,7 +10,6 @@ from typing import Awaitable, Callable
 
 from pydantic import BaseModel, Field
 
-from .. import oneshot
 from ..ops import OpError
 
 QUEUE = "knowledge-synthesis"

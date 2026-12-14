@@ -22,7 +22,7 @@ def default_name() -> str:
     return DEFAULT_NAME
 
 
-def _cli() -> tuple[type, ...]:
+def _cli() -> tuple[Any, ...]:
     from .claude.harness import ClaudeCode
     from .codex.harness import Codex
     from .cursor.harness import Cursor

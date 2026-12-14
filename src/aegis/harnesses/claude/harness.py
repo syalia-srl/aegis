@@ -150,7 +150,7 @@ class ClaudeGenerator(CliGenerator):
             "--output-format",
             "json",
             "--json-schema",
-            json.dumps(schema.model_json_schema()),
+            json.dumps(getattr(schema, "model_json_schema")()),
             "--system-prompt",
             system,
             "--tools",

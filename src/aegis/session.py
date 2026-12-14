@@ -506,7 +506,7 @@ class Session:
         self.model_id = model_id
         self.status, self.asleep_why = asleep_from(last_status, asleep_why)
         self._stderr_path = stderr_path
-        self.harness = (
+        self.harness: Any = (
             harness
             if harness is not None
             else harness_for(
@@ -1847,7 +1847,7 @@ class Session:
                 and getattr(ev, "usage", None) is not None
             ):
                 priced = self.harness.pricer.estimate(
-                    self.model_id or self.spec.model, ev.usage
+                    self.model_id or self.spec.model, getattr(ev, "usage", None)
                 )
                 if priced is not None:
                     changes["cost_usd"] = float(self.cost_usd or 0) + float(priced)
@@ -2001,7 +2001,7 @@ class Session:
             return False
         error = ev.error_text or ev.subtype
         fall = (
-            self.harness.classify(error)
+            getattr(self.harness, "classify")(error)
             if hasattr(self.harness, "classify")
             else classify(self.spec.harness, error)
         )

@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import launch
-from .agents import EFFORTS, HARNESSES, Agent
+from .agents import HARNESSES, Agent
 from .cgroups import parse_size, total_ram
 from .harnesses.events import Catalog, Model
 from .config import (
@@ -42,7 +42,6 @@ from .config import (
     load,
     overlay,
 )
-from .harness import harness_for
 from .links import LinkStore
 from . import mcp_servers, scopes
 from .ops import OpError

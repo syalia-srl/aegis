@@ -29,7 +29,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ..harnesses.claude.quota import PROVIDER as CLAUDE, parse_stream
+from ..harnesses.claude.quota import PROVIDER as CLAUDE
 from .core import (
     PACE_USUAL_DEFAULT,
     FAILURE_TEXT,

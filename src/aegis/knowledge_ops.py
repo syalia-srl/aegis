@@ -52,6 +52,27 @@ from . import launch, oneshot
 from .skill_mcp import SkillToolError, stop_group
 from .knowledge import checks, history, importer, synthesis
 
+from .knowledge.items import (
+    Item,
+    check_name,
+    dump,
+    parse_memory,
+    parse_skill,
+    source_id,
+)
+from .knowledge.sources import Entry, Source, current_revision, stale, write_page
+from .journal.paths import place
+from .monitors import iso_now
+from .ops import Caller, OpError, Principal
+from .scopes import check_name as check_scope_name
+
+if TYPE_CHECKING:
+    from .app import App
+    from .queues import Task
+    from .session import SpawnSpec
+
+log = logging.getLogger("aegis.knowledge")
+
 
 def _synthesis_offered(app) -> bool:
     """True when the synthesis queue names an agent whose harness can generate."""
@@ -73,27 +94,6 @@ def _synthesis_offered(app) -> bool:
     except ValueError:
         return False
 
-
-from .knowledge.items import (
-    Item,
-    check_name,
-    dump,
-    parse_memory,
-    parse_skill,
-    source_id,
-)
-from .knowledge.sources import Entry, Source, current_revision, stale, write_page
-from .journal.paths import place
-from .monitors import iso_now
-from .ops import Caller, OpError, Principal
-from .scopes import check_name as check_scope_name
-
-if TYPE_CHECKING:
-    from .app import App
-    from .queues import Task
-    from .session import SpawnSpec
-
-log = logging.getLogger("aegis.knowledge")
 
 # Items one knowledge.import call takes: a library of 70 is two calls.
 MAX_IMPORT_ITEMS = 50

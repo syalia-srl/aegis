@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from .agents import EFFORTS
 
@@ -81,7 +81,7 @@ class UnavailableGenerator:
         raise ValueError(self.why)
 
 
-def schema_request(schema: type) -> str:
+def schema_request(schema: Any) -> str:
     return (
         "Reply with one JSON object and nothing else: no markdown fence, no prose. "
         "The object must match this schema:\n"
@@ -132,7 +132,7 @@ class CliGenerator:
             timeout,
             self.message(system, prompt, schema),
         )
-        return oneshot.parse(out, schema)
+        return oneshot.parse(out, cast(Any, schema))
 
 
 class NoPrice:
@@ -236,6 +236,14 @@ class Meter:
 class Ports:
     """Defaults a harness inherits until it declares a port of its own."""
 
+    src: str
+    label: str
+    generator: Any
+    pricer: Any
+    quota: Any
+    steers_mid_turn: bool
+    contains: frozenset[str]
+    mcp_transports: frozenset[str]
     efforts: tuple[str, ...] = EFFORTS
     permissions: tuple[str, ...] = PERMISSIONS
     models_available = True
