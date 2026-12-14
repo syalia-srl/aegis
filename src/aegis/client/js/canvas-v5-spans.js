@@ -5,35 +5,62 @@ const htmlToken = /<!--[\s\S]*?-->|<\/?[a-z][\w:-]*(?:[^<>"']|"[^"]*"|'[^']*')*>
 const htmlLexeme = new RegExp(htmlToken.source + "|[^<]+", "giy");
 const spelling = /&(?:#[xX][0-9a-fA-F]+|#\d+|[a-zA-Z][\w]*);|\\[!-/:-@[-`{-~]|[\s\S]/uy;
 
-// Restrict automatic interpretation to inline elements with explicit balanced
-// tags. Larger edits, active elements and ambiguous parser repairs use Source.
-const phrasing = new Set("abbr b bdi bdo cite del dfn em i ins kbd mark q s samp small span strong sub sup time u var".split(" "));
+const phrasing = new Set("abbr b bdi bdo cite code del dfn em i ins kbd mark q rp rt ruby s samp small span strong sub sup time u var".split(" "));
+const blocks = new Set("address article aside blockquote caption colgroup dd div dl dt figcaption figure footer h1 h2 h3 h4 h5 h6 header hgroup li main nav ol p pre section table tbody td tfoot th thead tr ul".split(" "));
+const voidTags = new Set(["br", "col", "hr", "wbr"]);
 
-export function completedInline(typed) {
-  if (typed.endsWith(">")) {
-    const stack = [];
-    let outer;
-    for (const match of typed.matchAll(new RegExp(htmlToken.source, "gi"))) {
-      const tag = /^<(\/?)([a-z][\w:-]*)/i.exec(match[0]);
-      if (!tag) continue;
-      const name = tag[2].toLowerCase();
-      if (tag[1]) {
-        if (stack.pop() !== name) return;
-        if (!stack.length && match.index + match[0].length === typed.length) {
-          const raw = typed.slice(outer);
-          const tokens = md.parseInline(raw, {})[0].children;
-          if (!tokens.every((token) => token.type === "text" || token.type === "html_inline" ||
-              /^(em|strong|s)_(open|close)$/.test(token.type))) return;
-          return { raw, html: md.renderer.renderInline(tokens, md.options, {}), kind: "html" };
-        }
-      } else {
-        if (!phrasing.has(name) || /\/\s*>$/.test(match[0])) return;
-        if (!stack.length) outer = match.index;
+function completedHTML(doc, typed) {
+  const stack = [];
+  let outer, shape, supported;
+  for (const match of typed.matchAll(new RegExp(htmlToken.source, "gi"))) {
+    const tag = /^<(\/?)([a-z][\w:-]*)/i.exec(match[0]);
+    if (!tag) continue;
+    const name = tag[2].toLowerCase();
+    if (tag[1]) {
+      if (!/^<\/[a-z][\w:-]*\s*>$/i.test(match[0]) || stack.pop() !== name) return;
+    } else {
+      if (!stack.length) {
+        outer = match.index;
+        shape = [];
+        supported = true;
+      }
+      shape.push(stack.length + ":" + name);
+      supported &&= phrasing.has(name) || blocks.has(name) || voidTags.has(name);
+      if (!voidTags.has(name)) {
+        if (/\/\s*>$/.test(match[0])) return;
         stack.push(name);
       }
     }
-    return;
+    if (stack.length || match.index + match[0].length !== typed.length) continue;
+    if (!supported) return;
+    const raw = typed.slice(outer);
+    // Compare the explicit nesting to the browser's inert parse. In particular,
+    // implicit paragraph closes and table reparenting cannot change the edit.
+    const template = doc.createElement("template");
+    template.innerHTML = raw;
+    const parsed = [];
+    function visit(parent, depth) {
+      for (const child of parent.children) {
+        parsed.push(depth + ":" + child.localName);
+        visit(child, depth + 1);
+      }
+    }
+    visit(template.content, 0);
+    if (parsed.join() !== shape.join() || template.content.childNodes.length !== 1) return;
+    const tokens = md.parse(raw, {});
+    if (tokens.length === 1 && tokens[0].type === "html_block") {
+      return { raw, html: raw, kind: "html", block: true };
+    }
+    if (shape.some((item) => blocks.has(item.split(":")[1]))) return;
+    const inline = md.parseInline(raw, {})[0].children;
+    if (!inline.every((token) => token.type === "text" || token.type === "html_inline" ||
+        /^(em|strong|s)_(open|close)$/.test(token.type))) return;
+    return { raw, html: md.renderer.renderInline(inline, md.options, {}), kind: "html" };
   }
+}
+
+export function completedMarkup(doc, typed) {
+  if (typed.endsWith(">")) return completedHTML(doc, typed);
   if (!/[*_~]$/.test(typed) || /[<`]/.test(typed)) return;
   for (const match of typed.matchAll(/([*_~])\1*/g)) {
     const raw = typed.slice(match.index);
@@ -67,7 +94,7 @@ function textOffsets(raw, cursor, text, html) {
   return offsets;
 }
 
-export function projectSource(source, prefix, marker) {
+export function projectSource(source, prefix, marker, blockCaret) {
   const normalized = source.slice(prefix).replace(/\r\n?/g, "\n");
   const positions = [prefix];
   for (const match of source.slice(prefix).matchAll(/\r\n|[\s\S]/g)) {
@@ -113,7 +140,10 @@ export function projectSource(source, prefix, marker) {
     const raw = line.replace(/\n$/, "");
     if (token.type === "html_block") {
       token.content = markup(line, first, null);
-      boundaries.push({ index, end: index, first, last, figure: /^<figure\b/i.test(raw) });
+      boundaries.push({
+        index, end: index, first, last, figure: /^<figure\b/i.test(raw),
+        caret: positions[first + raw.length] === blockCaret ? first + raw.length : undefined,
+      });
       continue;
     }
     const inline = tokens[index + 1];
@@ -217,8 +247,8 @@ export function projectSource(source, prefix, marker) {
 
   // Empty paragraphs are caret positions in the same editing body. Each
   // position owns only the separators needed to materialize ordinary prose.
-  const blank = (at, before = "", after = "") => {
-    const index = spans.push({ text: "", offsets: [positions[at]], blank: { before, after } }) - 1;
+  const blank = (at, before = "", after = "", block = false) => {
+    const index = spans.push({ text: "", offsets: [positions[at]], blank: { before, after, block } }) - 1;
     return `<p ${marker}="${index}"><br></p>`;
   };
   let output = "";
@@ -237,12 +267,17 @@ export function projectSource(source, prefix, marker) {
       output += blank(block.first, previous && !gap ? "\n" : "", "\n\n");
     }
     output += md.renderer.render(tokens.slice(index, block.end + 1), md.options, {});
+    if (block.caret !== undefined) {
+      const after = normalized.slice(block.caret);
+      output += blank(block.caret, "\n\n", after && !after.startsWith("\n\n") ? "\n" : "", true);
+    }
     index = block.end + 1;
     previous = block;
   }
   output += md.renderer.render(tokens.slice(index), md.options, {});
   const last = previous?.last ?? 0;
-  if (!previous || previous.figure || !previous.paragraph || normalized.length > last) {
+  if ((!previous || previous.figure || !previous.paragraph || normalized.length > last) &&
+      (previous?.caret === undefined || last < normalized.length)) {
     const start = previous ? last + (previous.paragraph ? 1 : 0) : 0;
     for (let at = Math.min(start, normalized.length); at <= normalized.length; at += 2) {
       const missing = previous && at === last

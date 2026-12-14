@@ -1,4 +1,4 @@
-import { completedInline, projectSource } from "./canvas-v5-spans.js";
+import { completedMarkup, projectSource } from "./canvas-v5-spans.js";
 import { inertDocument, shell, themeDocument } from "./canvas-v5-dom.js";
 
 const markdown = "artifact.md";
@@ -152,7 +152,10 @@ export class CanvasV5Editor {
     try {
       const result = await this.call("source_read", revision ? { revision } : {});
       const merged = files.some((file) => result.files[file] !== this.draft?.[file]);
-      if (!revision || merged) this.conversion = null;
+      if (!revision || merged) {
+        this.conversion = null;
+        this.blockCaret = undefined;
+      }
       this.typing = null;
       this.base = result.revision;
       this.latest = Math.max(this.latest ?? 0, result.published_revision);
@@ -175,6 +178,7 @@ export class CanvasV5Editor {
   change(file, { start, end, text }) {
     this.conversion = null;
     this.typing = null;
+    this.blockCaret = undefined;
     const source = this.draft[file];
     if (file === markdown) {
       this.pieces = [...slices(this.pieces, 0, start), text, ...slices(this.pieces, end, source.length)];
@@ -342,8 +346,8 @@ export class CanvasV5Editor {
     this.surface.append(frame);
   }
 
-  project(doc, source, prefix, initial = false) {
-    const rich = projectSource(source, prefix, this.marker);
+  project(doc, source, prefix, initial = false, blockCaret = this.blockCaret) {
+    const rich = projectSource(source, prefix, this.marker, blockCaret);
     rich.nodes = new WeakMap();
     rich.body = inertDocument(doc, rich.html, this.draft["artifact.css"], this.replace, (marker, node) => {
       if (!marker.startsWith(this.marker + ":")) return;
@@ -421,7 +425,7 @@ export class CanvasV5Editor {
     if (deletion && live.collapsed && caret && start?.span.paragraph !== end?.span.paragraph) {
       start = end = caret;
     }
-    if (event.inputType === "insertText" && live.collapsed && caret?.span.edge) start = end = caret;
+    if (event.inputType === "insertText" && live.collapsed && (caret?.span.edge || caret?.span.blank)) start = end = caret;
     this.edit(doc, prefix, event.inputType, event.data ?? "", start, end, live.collapsed,
       event.inputType === "insertText" && live.collapsed && !event.isComposing);
   }
@@ -441,7 +445,7 @@ export class CanvasV5Editor {
     let from = start.at, to = end.at, text = value, caret;
     let structural = false;
     if (span.blank && start.span === end.span) {
-      if (deletion) return;
+      if (deletion || enter && span.blank.block) return;
       const { before, after } = span.blank;
       text = before + (enter ? "\n\n" : value) + after;
       caret = from + before.length + (enter ? 2 : value.length);
@@ -465,7 +469,12 @@ export class CanvasV5Editor {
       if (span.html) text = value.replace(/[&<>]/g, (char) => `&#${char.charCodeAt(0)};`);
       if (paragraph?.ordinary && from === paragraph.start && to === paragraph.end && !text) structural = true;
     }
-    const project = () => this.project(doc, source.slice(0, from) + text + source.slice(to), prefix);
+    const blockCaret = () => {
+      if (span.blank?.block || this.blockCaret === undefined) return null;
+      return this.blockCaret < to ? this.blockCaret : this.blockCaret + text.length - (to - from);
+    };
+    const project = () => this.project(doc, source.slice(0, from) + text + source.slice(to),
+      prefix, false, blockCaret());
     let rich = project();
     caret ??= from + text.length;
     const index = this.rich.spans.indexOf(span);
@@ -476,11 +485,17 @@ export class CanvasV5Editor {
     const validText = () => rich.spans[index]?.text === expected && rich.spans[index].node &&
       rich.html === unchangedMarkup;
     const typing = typed && from === to && !span.html && !span.node.parentElement?.closest("code, pre")
-      ? ((run?.node === span.node && run.end === from ? run.text : "") + value).slice(-1024) : "";
+      ? ((run?.node === span.node && run.end === from ? run.text : "") + value) : "";
     if (!structural && typing && this.complete(doc, prefix, span, start.offset, typing, from, value, previous)) return;
     const literal = (input) => input.replace(/[ -/:-@[-`{-~]/g, entity);
     const atCaret = () => this.locate(rich, caret);
-    if (!deletion && !enter && !span.html && (!atCaret() || !structural && !validText())) {
+    const validBlank = () => {
+      const position = atCaret();
+      const next = position && rich.nodes.get(position[0]);
+      return next?.paragraph?.ordinary && next.text.slice(0, position[1]).endsWith(value);
+    };
+    const validInsertion = () => span.blank ? validBlank() : atCaret() && (structural || validText());
+    if (!deletion && !enter && !span.html && (!validInsertion() || typing && value.includes("<"))) {
       const replacement = literal(value);
       if (replacement !== value) {
         const { before = "", after = "" } = span.blank ?? {};
@@ -490,7 +505,8 @@ export class CanvasV5Editor {
       }
     }
     const position = atCaret();
-    if (!position || structural && rich.nodes.get(position[0])?.paragraph?.ordinary === false) return refuse();
+    if (!position || structural && rich.nodes.get(position[0])?.paragraph?.ordinary === false ||
+        span.blank && !enter && !validBlank()) return refuse();
     if (!structural) {
       if (!validText()) return refuse();
       const nodes = new WeakMap();
@@ -504,7 +520,9 @@ export class CanvasV5Editor {
       span.node.data = expected;
       doc.getSelection().collapse(...this.locate(rich, caret));
     } else this.install(doc, rich, caret);
+    const nextBlockCaret = blockCaret();
     this.change(markdown, { start: from, end: to, text });
+    this.blockCaret = nextBlockCaret ?? undefined;
     if (typing) this.typing = { node: this.locate(rich, caret)[0], end: caret, text: typing };
   }
 
@@ -514,8 +532,18 @@ export class CanvasV5Editor {
     return html.replace(new RegExp(`<!--${this.marker}:\\d+-->| ${this.marker}-prose=""|<span ${this.marker}="\\d+"></span>`, "g"), "");
   }
 
+  blockMarkup(doc, html) {
+    const template = doc.createElement("template");
+    const blank = new RegExp(`<p ${this.marker}="\\d+"><br></p>`, "g");
+    template.innerHTML = this.projectionMarkup(html.replace(blank, ""));
+    return Array.from(template.content.childNodes)
+      .filter((node) => node.nodeType !== 3 || node.data.trim())
+      .map((node) => node.nodeType === 1 ? node.outerHTML : node.nodeType + ":" + node.data)
+      .join("\0");
+  }
+
   complete(doc, prefix, span, offset, typing, end, value, previous) {
-    const fragment = completedInline(typing);
+    const fragment = completedMarkup(doc, typing);
     if (!fragment) return false;
     const left = offset - (fragment.raw.length - value.length);
     if (left < 0 || !fragment.raw.endsWith(value) ||
@@ -523,15 +551,24 @@ export class CanvasV5Editor {
     const start = span.offsets[left];
     if (start === undefined) return false;
     const source = this.draft[markdown];
-    const expected = this.rich.html.replace(previous, () =>
-      escape(span.text.slice(0, left)) + fragment.html + escape(span.text.slice(offset)));
+    const replacement = escape(span.text.slice(0, left)) + fragment.html + escape(span.text.slice(offset));
     const caret = start + fragment.raw.length;
-    const rich = this.project(doc, source.slice(0, start) + fragment.raw + source.slice(end), prefix);
-    if (!this.locate(rich, caret) || this.projectionMarkup(rich.html) !== this.projectionMarkup(expected)) return false;
+    const rich = this.project(doc, source.slice(0, start) + fragment.raw + source.slice(end),
+      prefix, false, fragment.block ? caret : null);
+    let expected = this.rich.html.replace(previous, () => replacement);
+    if (fragment.block) {
+      if (!span.paragraph?.ordinary || start !== span.paragraph.start || end !== span.paragraph.end) return false;
+      const paragraph = `<p ${this.marker}-prose="">${previous}</p>`;
+      if (!this.rich.html.includes(paragraph)) return false;
+      expected = this.rich.html.replace(paragraph, () => fragment.html);
+      if (this.blockMarkup(doc, rich.html) !== this.blockMarkup(doc, expected)) return false;
+    } else if (this.projectionMarkup(rich.html) !== this.projectionMarkup(expected)) return false;
+    if (!this.locate(rich, caret)) return false;
     const literalMarkup = this.projectionMarkup(this.rich.html.replace(previous, () =>
       escape(span.text.slice(0, offset) + value + span.text.slice(offset))));
     this.install(doc, rich, caret);
     this.change(markdown, { start, end, text: fragment.raw });
+    if (fragment.block) this.blockCaret = caret;
     this.conversion = { start, end: caret, raw: fragment.raw, kind: fragment.kind, prefix, literalMarkup };
     this.describe();
     return true;
@@ -547,7 +584,7 @@ export class CanvasV5Editor {
     const { start, end, raw, kind, literalMarkup } = this.conversion;
     const source = this.draft[markdown];
     if (source.slice(start, end) !== raw) return false;
-    const project = (text) => this.project(doc, source.slice(0, start) + text + source.slice(end), prefix);
+    const project = (text) => this.project(doc, source.slice(0, start) + text + source.slice(end), prefix, false, null);
     let text = kind === "html" ? raw.replace(/[&<>]/g, escape) : raw.replace(/[*_~]/g, entity);
     let rich = project(text);
     if (this.projectionMarkup(rich.html) !== literalMarkup) {

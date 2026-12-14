@@ -776,3 +776,183 @@ def test_typed_completion_and_literal_undo(server, browser, mobile):  # noqa: F8
     page.keyboard.press("Control+z")
     expect(paragraph.locator("strong")).to_have_text("stale")
     assert not outside
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
+@pytest.mark.parametrize("case", ["emphasis", "inline", "block", "between", "continue"])
+def test_standalone_typed_completion(server, browser, mobile, case):  # noqa: F811
+    outside = []
+
+    def profile():
+        page = browser.new_page(
+            viewport={"width": 390 if mobile else 1280, "height": 844},
+            has_touch=mobile,
+            is_mobile=mobile,
+        )
+
+        def route(request_route):
+            url = request_route.request.url
+            if (
+                url.startswith(f"http://127.0.0.1:{server.port}/")
+                and "/unused-image" not in url
+            ):
+                request_route.continue_()
+            else:
+                outside.append(url)
+                request_route.abort()
+
+        page.route("http**/*", route)
+        return page
+
+    def gesture(locator):
+        locator.scroll_into_view_if_needed()
+        if mobile:
+            locator.tap()
+        else:
+            locator.click()
+
+    page = profile()
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(page)
+    session_url = page.url
+
+    def mcp(turn, op, args):
+        page.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+        page.locator("#send").click()
+        turns_done(page, turn)
+        return page.locator(".row.prose .md").last.text_content().strip()
+
+    draft = json.loads(
+        mcp(1, "artifact_create", {"title": "Standalone typing"}).removeprefix(
+            "mcp ok: "
+        )
+    )
+    aid = draft["id"]
+    owner = {"log_id": lid, "artifact_id": aid}
+    before = "Before\r\n\n" if case == "between" else ""
+    after = "\r\n\r<!-- untouched -->\n\nAfter" if before else ""
+    Path(draft["paths"]["artifact.md"]).write_bytes((before + after).encode())
+    mcp(2, "artifact_send", {"id": aid})
+    original = host_call(server, "canvas.source_read", owner)["files"]
+
+    def stage(p):
+        return p.locator(f'.row[data-id="{aid}"] .canvas-v5')
+
+    def control(p, name):
+        return stage(p).get_by_role("button", name=name, exact=True)
+
+    def body(p):
+        return stage(p).frame_locator("iframe[data-canvas-editor]").locator("body")
+
+    def read(text):
+        result = host_call(server, "canvas.source_read", owner)
+        assert result["files"] == {**original, "artifact.md": before + text + after}
+        return result["revision"]
+
+    def save(text):
+        gesture(control(page, "Save edits"))
+        expect(stage(page).locator(".canvas-v5-editor [aria-live]")).to_contain_text(
+            "Saved"
+        )
+        return read(text)
+
+    def open_edit(p):
+        gesture(control(p, "Edit"))
+        return body(p)
+
+    def reopen(text, formatted):
+        other = profile()
+        try:
+            other.goto(server.url)
+            other.goto(session_url)
+            editor = open_edit(other)
+            if formatted:
+                expect(editor.locator(selector)).to_have_text("hola")
+            else:
+                expect(editor.locator(selector)).to_have_count(0)
+                expect(editor).to_contain_text(raw)
+            if before:
+                expect(editor.locator("p").first).to_have_text("Before")
+                expect(editor.locator("p").last).to_have_text("After")
+            gesture(control(other, "Source"))
+            expect(
+                stage(other).get_by_role("textbox", name="artifact.md")
+            ).to_have_value(
+                (before + text + after).replace("\r\n", "\n").replace("\r", "\n")
+            )
+        finally:
+            other.context.close()
+
+    raw, literal, selector = {
+        "emphasis": ("**hola**", "&#42;&#42;hola&#42;&#42;", "strong"),
+        "inline": (
+            "<strong>hola</strong>",
+            "&lt;strong&gt;hola&lt;/strong&gt;",
+            "strong",
+        ),
+        "block": ("<H2  title='a < b > c'>hola</H2>", None, "h2"),
+        "continue": ("<p title='paragraph'>hola</p>", None, "p[title]"),
+        "between": (
+            "<Figure title='a > b' onclick='throw 1' style='background-image:url(/unused-image)'>"
+            "<!-- inner --><figcaption><strong>hola</strong></figcaption><p>Text</p></Figure>",
+            None,
+            "figure figcaption strong",
+        ),
+    }[case]
+    if literal is None:
+        literal = raw.replace("<", "&lt;").replace(">", "&gt;")
+    editor = open_edit(page)
+    gesture(editor.locator("p").nth(1 if before else 0))
+    shot = f"standalone-{case}-{'phone' if mobile else 'desktop'}"
+    page.keyboard.type(raw[:-1])
+    expect(editor).to_contain_text(raw[:-1])
+    expect(editor.locator(selector)).to_have_count(0)
+    capture(page, shot + "-incomplete")
+    page.keyboard.type(raw[-1])
+    expect(editor.locator(selector)).to_have_text("hola", timeout=2500)
+    if case == "between":
+        figure = editor.locator("figure")
+        expect(figure).to_have_attribute("title", "a > b")
+        assert figure.get_attribute("onclick") is None
+        expect(figure.locator("p")).to_have_text("Text")
+    if case == "block":
+        expect(editor.locator("h2")).to_have_attribute("title", "a < b > c")
+    capture(page, shot + "-formatted")
+    if case == "continue":
+        page.keyboard.press("Enter")
+        page.keyboard.type("Next paragraph")
+        expect(editor.locator("p").nth(1)).to_have_text("Next paragraph")
+        capture(page, shot + "-continued")
+        save(raw + "\n\nNext paragraph")
+        assert page.locator(".row.prose .md").count() == 2
+        assert not outside
+        return
+    formatted = save(raw)
+    reopen(raw, True)
+    if mobile:
+        gesture(control(page, "Undo interpretation"))
+    else:
+        gesture(editor.locator(selector))
+        page.keyboard.press("Control+z")
+    expect(editor).to_contain_text(raw)
+    expect(editor.locator(selector)).to_have_count(0)
+    capture(page, shot + "-literal")
+    escaped = save(literal)
+    reopen(literal, False)
+    paragraph = editor.locator("p").nth(1 if before else 0)
+    gesture(paragraph)
+    for _ in range(len(raw) + 1):
+        if paragraph.evaluate("""el => {
+            const selection = el.ownerDocument.getSelection();
+            return selection.anchorNode === el.lastChild &&
+                selection.anchorOffset === el.lastChild.length;
+        }"""):
+            break
+        page.keyboard.press("ArrowRight")
+    page.keyboard.type(" next")
+    expect(editor).to_contain_text(raw + " next")
+    save(literal + " next")
+    print(f"{shot}: independently reopened revisions {formatted} and {escaped}")
+    assert page.locator(".row.prose .md").count() == 2
+    assert not outside

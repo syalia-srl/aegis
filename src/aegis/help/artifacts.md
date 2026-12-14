@@ -429,8 +429,8 @@ captions. The application pauses while you edit. If a selection crosses a
 structure the editor cannot change faithfully, it stays selected and
 **Open Source** is available.
 
-Typing completed Markdown emphasis or a balanced inline HTML fragment in
-Edit shows its formatting. Incomplete markup stays visible as text. Use
+Typing completed Markdown emphasis or balanced HTML in Edit shows its
+formatting. An HTML block can start in its own paragraph. Incomplete markup stays visible as text. Use
 **Undo interpretation** or Ctrl+Z (Command+Z on macOS) to restore its literal
 spelling while it is the latest edit, including after saving. Save the Undo
 to publish the literal spelling. Edit keeps the document's code inactive.
