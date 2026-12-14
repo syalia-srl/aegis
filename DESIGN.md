@@ -468,6 +468,15 @@ carries the originating browser scope outside operation parameters and
 retires its scopes when the link closes. A dock or viewer transfer that
 keeps the same view can keep its mount on the same connection.
 
+Interact adopts stylesheet updates and supported source-backed prose
+corrections in place. The owner reserves an exact base and published target
+for that mount. The browser checks that the original text nodes still match
+and applies the whole compatible change before confirming the target. A
+later publication stays distinct from the mount's confirmed revision, and
+confirmation never moves shared state back from a newer active revision.
+The trusted source comparison for messaging permission is separate from the
+browser's ability to update a particular live view.
+
 HTTPS grants persist on the owner server by artifact and exact HTTPS
 origin. The HTTPS operation requires a live mount and rechecks the
 current grant at each redirect and after DNS resolution. It dials the

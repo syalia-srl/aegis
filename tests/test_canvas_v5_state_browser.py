@@ -292,3 +292,144 @@ def test_historical_bridge_reopens_after_serve_restart(historical_server, page):
     expect(inner.locator("#st")).to_have_text("{}")
     inner.locator("#b").click()
     expect(page.locator(".row.inbox .from")).to_contain_text(f"artifact:{aid} · submit")
+
+
+@pytest.mark.parametrize("interactive", [False, True])
+def test_canvas_adopts_prose_without_reload(linked, browser, interactive):  # noqa: F811
+    desktop = browser.new_page(viewport={"width": 1280, "height": 900})
+    desktop.goto(linked.beta.url)
+    desktop.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(desktop)
+
+    def mcp(turn, op, args):
+        desktop.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+        desktop.locator("#input").press("Enter")
+        turns_done(desktop, turn)
+        return desktop.locator(".row.prose .md").last.text_content().strip()
+
+    draft = json.loads(
+        mcp(
+            1, "artifact_create", {"title": "Proofreading", "state": False}
+        ).removeprefix("mcp ok: ")
+    )
+    aid = draft["id"]
+    prose = "# First heading\n\nOriginal paragraph.\n\n"
+    Path(draft["paths"]["artifact.md"]).write_text(
+        prose + (MARKUP if interactive else "")
+    )
+    if interactive:
+        Path(draft["paths"]["artifact.js"]).write_text(
+            SCRIPT
+            + """
+            const generated = document.createElement("p");
+            generated.id = "generated";
+            generated.textContent = "Original paragraph.";
+            document.body.appendChild(generated);
+            document.getElementById("reconcile").onclick = () => {
+              document.querySelector("h1").textContent = "Live heading";
+            };
+            """
+        )
+    mcp(2, "artifact_send", {"id": aid})
+
+    def stage(window):
+        return window.locator(f'.row[data-id="{aid}"] .canvas-v5')
+
+    windows = [desktop]
+    if interactive:
+        phone = browser.new_page(
+            viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True
+        )
+        phone.goto(linked.alpha.url)
+        phone.locator(f"#tablist .tab[data-id='beta/{lid}']").click(timeout=15000)
+        windows.append(phone)
+    for index, window in enumerate(windows):
+        view = stage(window)
+        expect(view).to_have_attribute("data-revision", "1")
+        frame = view.frame_locator("iframe[data-canvas-frame]")
+        if interactive:
+            field = frame.locator("#draft")
+            field.fill(f"draft {index}")
+            field.evaluate("(node) => node.setSelectionRange(1, 4)")
+            expect(frame.locator("#current")).to_have_text('[0,false,"APP"]')
+
+    def edit(base, before, after, *, css=None):
+        patches = [
+            {
+                "file": "artifact.md",
+                "start_byte": 0,
+                "end_byte": len(before),
+                "text": after,
+            }
+        ]
+        if css is not None:
+            patches.append(
+                {"file": "artifact.css", "start_byte": 0, "end_byte": 0, "text": css}
+            )
+        result = host_call(
+            linked.beta,
+            "canvas.source_edit",
+            {
+                "log_id": lid,
+                "artifact_id": aid,
+                "base": base,
+                "request_id": str(uuid4()),
+                "patches": patches,
+            },
+        )
+        assert result["revision"] == base + 1
+
+    phone_field = None
+    if interactive:
+        phone_field = (
+            stage(phone).frame_locator("iframe[data-canvas-frame]").locator("#draft")
+        )
+        phone_field.dispatch_event("compositionstart")
+    corrected = "# Corrected heading\n\nCorrected paragraph.\n\n"
+    edit(1, prose, corrected)
+    if phone_field is not None:
+        expect(stage(phone).get_by_role("button", name="Reload Canvas")).to_be_visible()
+        expect(stage(phone)).to_have_attribute("data-revision", "1")
+        expect(phone_field).to_have_value("draft 1")
+        phone_field.dispatch_event("compositionend")
+    for index, window in enumerate(windows):
+        view = stage(window)
+        expect(view).to_have_attribute("data-published-revision", "2")
+        frame = view.frame_locator("iframe[data-canvas-frame]")
+        capture(window, f"prose-observed-{interactive}-{index}")
+        expect(frame.get_by_role("heading")).to_have_text(
+            "Corrected heading", timeout=2500
+        )
+        expect(frame.get_by_text("Corrected paragraph.")).to_be_visible()
+        expect(view).to_have_attribute("data-revision", "2")
+        expect(view).to_have_attribute("data-mode", "interact")
+        if interactive:
+            field = frame.locator("#draft")
+            expect(field).to_have_value(f"draft {index}")
+            expect(field).to_be_focused()
+            assert field.evaluate(
+                "(node) => [node.selectionStart, node.selectionEnd]"
+            ) == [1, 4]
+            expect(frame.locator("#current")).to_have_text('[0,false,"APP"]')
+            expect(frame.locator("#generated")).to_have_text("Original paragraph.")
+        capture(window, f"prose-adopted-{interactive}-{index}")
+    if interactive:
+        frame = stage(desktop).frame_locator("iframe[data-canvas-frame]")
+        frame.locator("#reconcile").click()
+        expect(frame.get_by_role("heading")).to_have_text("Live heading")
+        edit(
+            2,
+            corrected,
+            "# Another heading\n\nAnother paragraph.\n\n",
+            css="h1 {color: rgb(255, 0, 0)}",
+        )
+        expect(
+            stage(desktop).get_by_role("button", name="Reload Canvas")
+        ).to_be_visible()
+        expect(stage(desktop)).to_have_attribute("data-revision", "2")
+        expect(frame.get_by_role("heading")).to_have_text("Live heading")
+        expect(frame.get_by_role("heading")).not_to_have_css("color", "rgb(255, 0, 0)")
+        expect(frame.get_by_text("Corrected paragraph.")).to_be_visible()
+        expect(stage(phone)).to_have_attribute("data-revision", "3")
+        capture(desktop, "prose-ambiguous-reload-desktop")
+    assert desktop.locator(".row.sys .body").filter(has_text="done in").count() == 2

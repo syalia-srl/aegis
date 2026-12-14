@@ -78,6 +78,12 @@ class StateStatus(MountRef):
     after: int = Field(strict=True, ge=0)
 
 
+class AdoptionRequest(MountRef):
+    base: int = Field(strict=True, ge=1)
+    target: int = Field(strict=True, ge=1)
+    phase: Literal["prepare", "confirm", "cancel"]
+
+
 class LaunchRequest(MountRef):
     outcome: Literal["ready", "incompatible", "failed"]
 
@@ -101,13 +107,15 @@ def runtime_state(doc: dict) -> dict:
 
 
 def compatible(doc: dict, before: int, after: int) -> bool:
-    old = canvas_v5.revision(doc, before)
-    new = canvas_v5.revision(doc, after)
-    return not any(
-        item["restored_from"] is not None for item in doc["revisions"][before:after]
-    ) and all(
-        old["files"][name] == new["files"][name]
-        for name in ("artifact.md", "artifact.js")
+    before, after = sorted((before, after))
+    old = canvas_v5.revision(doc, before)["files"]
+    new = canvas_v5.revision(doc, after)["files"]
+    return (
+        old["artifact.js"] == new["artifact.js"]
+        and not any(
+            item["restored_from"] is not None for item in doc["revisions"][before:after]
+        )
+        and canvas_v5.prose_correction(old["artifact.md"], new["artifact.md"])
     )
 
 
@@ -120,6 +128,7 @@ class Mount:
     starting_version: int
     generation: int
     started: bool = False
+    adoption: tuple[int, int] | None = None
     events: list[dict] = field(default_factory=list)
     overflow: int | None = None
     pending: set[asyncio.Task] = field(default_factory=set)
@@ -385,33 +394,68 @@ class CanvasRuntime:
             canvas_v5.save(path, doc)
             return {"status": "recovery_required"}
 
-        @r.op(RUNTIME_PREFIX + "adopt_styles", MountRef, names=OWNER)
-        async def adopt_styles(p: MountRef, caller):
-            """Advance a running mount without restarting unchanged markup and script."""
+        @r.op(RUNTIME_PREFIX + "adopt", AdoptionRequest, names=OWNER)
+        async def adopt(p: AdoptionRequest, caller):
+            """Authorize exact source, then record what the host actually applied."""
             item = self.resolve(p, caller)
             self.check_live(item.owner, item.artifact, caller, write=True)
             _, path, doc, state = self.ledger(item)
-            target = canvas_v5.revision(doc)
+            published = canvas_v5.revision(doc)["id"]
             active = state["active"]
-            if (
-                not item.started
-                or item.generation != state["generation"]
-                or state["failure"]
-                or active is None
-                or not item.executing_revision <= active <= target["id"]
-                or not compatible(doc, item.executing_revision, target["id"])
-            ):
+            pair = (p.base, p.target)
+            if p.phase == "prepare":
+                if item.adoption != pair and (
+                    not item.started
+                    or item.adoption is not None
+                    or item.generation != state["generation"]
+                    or state["failure"]
+                    or active is None
+                    or item.executing_revision != p.base
+                    or not p.base <= active <= p.target == published
+                    or p.base == p.target
+                    or not compatible(doc, p.base, p.target)
+                    or not compatible(doc, active, p.target)
+                ):
+                    return {"status": "reload_required"}
+                item.adoption = pair
+                old = canvas_v5.revision(doc, p.base)["files"]
+                target = canvas_v5.revision(doc, p.target)["files"]
+                return {
+                    "status": "ok",
+                    "markdown": (
+                        presentation(target["artifact.md"])["markdown"]
+                        if old["artifact.md"] != target["artifact.md"]
+                        else None
+                    ),
+                    "css": target["artifact.css"]
+                    if old["artifact.css"] != target["artifact.css"]
+                    else None,
+                }
+            if item.adoption != pair:
+                if p.phase == "cancel" and item.adoption is None:
+                    return {"status": "ok"}
+                if p.phase == "confirm" and item.executing_revision == p.target:
+                    return {"status": "ok", **self.identities(item)}
                 return {"status": "reload_required"}
-            if active != target["id"]:
+            if p.phase == "cancel":
+                item.adoption = None
+                return {"status": "ok"}
+
+            # A later publication or another window may already be ahead.
+            # Record what this view applied, without moving shared state back.
+            if (
+                item.generation == state["generation"]
+                and not state["failure"]
+                and active is not None
+                and p.base <= active < p.target
+                and compatible(doc, active, p.target)
+            ):
                 self.snapshot(state)
-                state["active"] = target["id"]
+                state["active"] = p.target
                 canvas_v5.save(path, doc)
-            item.executing_revision = target["id"]
-            return {
-                "status": "ok",
-                "revision": target["id"],
-                "css": target["files"]["artifact.css"],
-            }
+            item.executing_revision = p.target
+            item.adoption = None
+            return {"status": "ok", **self.identities(item)}
 
         @r.op(RUNTIME_PREFIX + "state", StateRequest, names=OWNER)
         async def state_write(p: StateRequest, caller):

@@ -373,8 +373,11 @@ The person tunes a report's margin and watches the PDF change:
 ## Interact
 
 Canvas v5 opens in Interact in chat, in the dock and in the viewer. An artifact
-with JavaScript starts automatically. When a new revision arrives, Reload
-restarts the app with all three files from that revision.
+with JavaScript starts automatically. Interact applies stylesheet updates and
+supported plain Markdown heading and paragraph corrections in place, keeping
+live controls and their values. If an update would disturb text you are
+selecting or composing, Interact waits. If a revision cannot be applied in
+place, choose **Reload Canvas** to start it with all three files.
 
 Markdown can embed HTML and SVG. The YAML field `styles: replace` omits the
 default document stylesheet. The default `styles: extend` loads it before the

@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import pytest
 
-from aegis import canvas_https
+from aegis import canvas_https, canvas_v5
 
 from .conftest import until
 from .policies import Named
@@ -529,3 +529,81 @@ async def test_reset_fences_an_old_mount_of_the_same_revision(world):
             "status": "ok",
             "version": 2,
         }
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "file", "renew"),
+    [
+        ("# Old\n\nText.\n", "# New\n\nFixed.\n", "artifact.md", False),
+        (
+            "<div><input id=x></div>\n\nOld.\n",
+            "<div><input id=x></div>\n\nNew.\n",
+            "artifact.md",
+            False,
+        ),
+        ("<button>Old</button>", "<button>New</button>", "artifact.md", True),
+        ("<textarea>\n\nOld", "<textarea>\n\nNew", "artifact.md", True),
+        ("```\n\nOld", "```\n\nNew", "artifact.md", True),
+        ("Plain", "Plain [link](https://example.invalid)", "artifact.md", True),
+        ("", "aegis.ready(() => {});", "artifact.js", True),
+        ("", "input { display: none }", "artifact.css", True),
+    ],
+)
+def test_trusted_behavior_comparison(before, after, file, renew):
+    old = dict.fromkeys(canvas_v5.NAMES, "")
+    old[file] = before
+    assert canvas_v5.behavior_changed(old, {**old, file: after}) is renew
+
+
+async def test_exact_adoption_preserves_owner_identity_across_publications(world):
+    agent = await world.spawn()
+    draft = await tool(agent, "create", title="Exact adoption")
+    write(draft, "artifact.md", "Original text.")
+    sent = await tool(agent, "send", id=draft["id"], request_id=request())
+    copy = sent["copy"]
+    address = {"log_id": agent.log_id, "artifact_id": draft["id"]}
+
+    async def publish_text(base, markdown):
+        nonlocal copy
+        write(copy, "artifact.md", markdown)
+        updated = await tool(
+            agent, "update", id=address["artifact_id"], base=base, request_id=request()
+        )
+        assert updated["revision"] == base + 1
+        copy = updated["copy"]
+
+    async def adopt(browser, mount, base, target, phase):
+        return value(
+            await call(browser, "adopt", mount, base=base, target=target, phase=phase)
+        )
+
+    async with (
+        Browser(browser_node(world)) as left,
+        Browser(browser_node(world)) as right,
+    ):
+        a, _ = await start(left, address)
+        b, _ = await start(right, address)
+        for browser, mount in ((left, a), (right, b)):
+            assert value(await call(browser, "activate", mount, outcome="ready")) == {
+                "status": "ok"
+            }
+        await publish_text(1, "Second text.")
+        assert (await adopt(left, a, 1, 2, "prepare"))["markdown"] == "Second text."
+        assert value(await call(left, "status", a))["executing_revision"] == 1
+        await publish_text(2, "Third text.")
+        assert await adopt(right, b, 1, 2, "prepare") == {"status": "reload_required"}
+        assert (await adopt(right, b, 1, 3, "prepare"))["markdown"] == "Third text."
+        assert (await adopt(right, b, 1, 3, "confirm"))["executing_revision"] == 3
+        confirmed = await adopt(left, a, 1, 2, "confirm")
+        assert (confirmed["executing_revision"], confirmed["published_revision"]) == (
+            2,
+            3,
+        )
+        assert await adopt(left, a, 1, 2, "confirm") == confirmed
+        status = value(await call(left, "state_status", a, after=0))
+        assert status["active_revision"] == 3 and status["compatible"]
+        assert (await adopt(left, a, 2, 3, "prepare"))["markdown"] == "Third text."
+        assert await adopt(left, a, 2, 3, "cancel") == {"status": "ok"}
+        assert value(await call(left, "status", a))["executing_revision"] == 2
+        assert (await adopt(left, a, 2, 3, "prepare"))["status"] == "ok"
+        assert (await adopt(left, a, 2, 3, "confirm"))["executing_revision"] == 3

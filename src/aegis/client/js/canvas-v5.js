@@ -216,6 +216,8 @@ class View {
     if (this.run !== run || run.checking || !run.checkedLaunch) return;
     run.checking = true;
     try {
+      if (run.adoption) await this.settleAdoption(run);
+      if (this.run !== run) return;
       const result = await this.call("state_status", { ...run.ref, after: run.version });
       if (this.run !== run) return;
       this.published = Math.max(this.published ?? 0, result.published_revision);
@@ -244,22 +246,45 @@ class View {
       }
       if (this.run !== run || run.recovering) return;
       if (result.compatible) {
-        const updated = await this.call("adopt_styles", run.ref);
+        run.adoption = { base: run.revision, target: result.published_revision, phase: "prepare" };
+        await this.settleAdoption(run);
         if (this.run !== run) return;
-        if (updated.status === "ok") {
-          run.resources.set(run.sheet, "css", updated.css);
-          run.revision = updated.revision;
-          this.identities(updated.revision, result.published_revision);
-          this.notice("");
-          return;
-        }
       }
       if (this.published > run.revision || !run.started || result.recovery) {
         this.notice("canvas.runtime.available", true);
+      } else {
+        this.notice("");
       }
     } catch {
       if (this.run === run && !run.recovery) this.notice("canvas.runtime.refreshError", true);
     } finally { run.checking = false; }
+  }
+
+  async settleAdoption(run) {
+    const adoption = run.adoption;
+    if (adoption.phase === "prepare") {
+      const offer = await this.call("adopt", { ...run.ref, ...adoption });
+      if (this.run !== run) return;
+      if (offer.status !== "ok") {
+        run.adoption = null;
+        return;
+      }
+      adoption.phase = "cancel";
+      if (this.published <= adoption.target && this.mode === "interact" &&
+          run.applyRevision(offer.markdown, offer.css)) adoption.phase = "confirm";
+    }
+    const result = await this.call("adopt", { ...run.ref, ...adoption });
+    if (this.run !== run) return;
+    if (result.status !== "ok") {
+      this.stop();
+      this.notice("canvas.runtime.refreshError", true);
+      return;
+    }
+    run.adoption = null;
+    if (adoption.phase === "confirm") {
+      run.revision = result.executing_revision;
+      this.identities(result.executing_revision, result.published_revision);
+    }
   }
 
   setGrants(origins) {
@@ -397,8 +422,8 @@ class View {
       themeDocument(doc, vars);
       const resources = run.resources = resourceProjection(doc, request, signal);
       resources.grants(this.origins ?? []);
-      run.sheet = project(doc, revision.presentation.markdown, revision.files["artifact.css"],
-        frame.dataset.canvasStyles === "replace", resources);
+      run.applyRevision = project(doc, revision.presentation.markdown, revision.files["artifact.css"],
+        frame.dataset.canvasStyles === "replace", resources, signal);
       if (revision.recovery) {
         frame.style.removeProperty("visibility");
         run.checkedLaunch = true;

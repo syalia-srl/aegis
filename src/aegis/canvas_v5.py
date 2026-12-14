@@ -5,10 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import stat
 import time
 from contextlib import contextmanager
 from difflib import SequenceMatcher
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -188,6 +190,84 @@ def revision(doc: dict, number: int | None = None) -> dict:
     if number < 1 or number > len(doc["revisions"]):
         raise OpError("bad_revision", "This source revision does not exist")
     return doc["revisions"][number - 1]
+
+
+# A deliberately small proof: same blank-delimited blocks, with corrections
+# confined to standalone plain Markdown headings and paragraphs.
+_PROSE = re.compile(r"(#{1,6} )?([^\W\d_][\w .,!?;:'’“”()–—-]*)")
+_BLOCK_BREAK = re.compile(r"(\r?\n[ \t]*\r?\n)")
+
+
+class _ClosedMarkup(HTMLParser):
+    """Recognize standalone, balanced HTML blocks before a prose correction."""
+
+    containers = frozenset(
+        "div section article figure figcaption form label button p output span".split()
+    )
+    void = frozenset("input img br hr".split())
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stack: list[str] = []
+        self.valid = True
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.containers:
+            self.stack.append(tag)
+        elif tag not in self.void:
+            self.valid = False
+
+    def handle_endtag(self, tag):
+        if not self.stack or self.stack.pop() != tag:
+            self.valid = False
+
+    def handle_startendtag(self, tag, attrs):
+        self.valid &= tag in self.void
+
+    def handle_data(self, data):
+        if "<" in data or (not self.stack and data.strip()):
+            self.valid = False
+
+
+def prose_correction(before: str, after: str) -> bool:
+    """Prove a text-only Markdown edit from persisted source, or defer."""
+    old, new = (_BLOCK_BREAK.split(source) for source in (before, after))
+    if len(old) != len(new):
+        return False
+    pairs = list(zip(old, new))
+    last_change = max((i for i, (a, b) in enumerate(pairs) if a != b), default=-1)
+    for index, (a, b) in enumerate(pairs[: last_change + 1]):
+        if index % 2:
+            if a != b:
+                return False
+            continue
+        left, right = (_PROSE.fullmatch(block.rstrip("\r\n")) for block in (a, b))
+        if left and right and left[1] == right[1]:
+            continue
+        if a != b:
+            return False
+        if a.strip():
+            if not a.startswith("<") or "<!" in a or "<?" in a:
+                return False
+            markup = _ClosedMarkup()
+            markup.feed(a)
+            markup.close()
+            if not markup.valid or markup.stack:
+                return False
+    return True
+
+
+def behavior_changed(before: dict[str, str], after: dict[str, str]) -> bool:
+    """Whether a publication needs Automatic permission renewed under D3.
+
+    Call with the persisted before/after source files. CSS can affect controls
+    or load resources, so its effect on permission is conservatively uncertain.
+    """
+    return (
+        before["artifact.js"] != after["artifact.js"]
+        or before["artifact.css"] != after["artifact.css"]
+        or not prose_correction(before["artifact.md"], after["artifact.md"])
+    )
 
 
 def manifest(doc: dict, item: dict) -> dict:

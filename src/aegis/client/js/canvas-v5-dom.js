@@ -56,9 +56,14 @@ function attribute(node, name, value, resources) {
 
 const canvasDimension = (value) => String(Math.max(0, Math.min(2048, Number(value) || 0)));
 
-function fragment(doc, source, resources) {
+function templateNodes(doc, source) {
   const template = doc.createElement("template");
   template.innerHTML = source;
+  return Array.from(template.content.childNodes);
+}
+
+function fragment(doc, source, resources, authored) {
+  const children = typeof source === "string" ? templateNodes(doc, source) : source;
   const clean = doc.createDocumentFragment();
   let remaining = 12000;
   function append(children, target, depth) {
@@ -80,14 +85,24 @@ function fragment(doc, source, resources) {
         for (const attr of child.attributes) attribute(node, attr.name, attr.value, resources);
         append(child.childNodes, node, depth + 1);
         target.append(node);
+        if (depth === 0) authored?.set(child, node);
       }
     }
   }
-  append(template.content.childNodes, clean, 0);
+  append(children, clean, 0);
   return clean;
 }
 
-export function project(doc, source, css, replace, resources) {
+function plainProse(node) {
+  return node.nodeType === 1 && /^(p|h[1-6])$/.test(node.localName) &&
+    !node.attributes.length && node.childNodes.length === 1 && node.firstChild.nodeType === 3;
+}
+
+function sourceSignature(node) {
+  return node.nodeType === 1 ? node.outerHTML : [node.nodeType, node.data].join(":");
+}
+
+export function project(doc, source, css, replace, resources, signal) {
   const style = (text) => {
     const node = doc.createElement("style");
     resources.set(node, "css", text);
@@ -95,8 +110,54 @@ export function project(doc, source, css, replace, resources) {
     return node;
   };
   if (!replace) style(defaults);
-  doc.body.append(fragment(doc, markdown.render(source), resources));
-  return style(css);
+  const authored = new WeakMap();
+  let projected = templateNodes(doc, markdown.render(source));
+  doc.body.append(fragment(doc, projected, resources, authored));
+  // Capture exact Text identities before QuickJS can touch the document.
+  const text = projected.map((node) => plainProse(node) ? authored.get(node)?.firstChild : null);
+  const sheet = style(css);
+  const moved = new WeakSet();
+  function recordMoves(records) {
+    for (const record of records) {
+      for (const node of record.removedNodes) moved.add(node);
+    }
+  }
+  const observer = new MutationObserver(recordMoves);
+  observer.observe(doc.body, { childList: true });
+  signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+  let composing = false;
+  doc.addEventListener("compositionstart", () => { composing = true; }, { capture: true, signal });
+  doc.addEventListener("compositionend", () => { composing = false; }, { capture: true, signal });
+
+  function adopt(markup, css) {
+    if (composing) return false;
+    if (markup !== null) {
+      const next = templateNodes(doc, markdown.render(markup));
+      if (next.length !== projected.length) return false;
+      const changes = [];
+      recordMoves(observer.takeRecords());
+      const selection = doc.getSelection();
+      for (let index = 0; index < next.length; index++) {
+        const old = projected[index], updated = next[index];
+        if (sourceSignature(old) === sourceSignature(updated)) continue;
+        const live = text[index];
+        const parent = live?.parentNode;
+        if (!plainProse(old) || !plainProse(updated) || old.localName !== updated.localName ||
+            parent?.parentNode !== doc.body || moved.has(parent) || parent.localName !== old.localName ||
+            !plainProse(parent) || live.data !== old.firstChild.data ||
+            (selection?.rangeCount && selection.getRangeAt(0).intersectsNode(live))) return false;
+        changes.push([live, updated.firstChild.data]);
+      }
+      const win = doc.defaultView;
+      const scroll = [win.scrollX, win.scrollY];
+      for (const [node, value] of changes) node.data = value;
+      projected = next;
+      if (win.scrollX !== scroll[0] || win.scrollY !== scroll[1]) win.scrollTo(...scroll);
+    }
+    if (css !== null) resources.set(sheet, "css", css);
+    return true;
+  }
+  return adopt;
 }
 
 export function themeDocument(doc, vars) {
