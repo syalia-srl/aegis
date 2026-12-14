@@ -1,7 +1,6 @@
-import markdownit from "../vendor/markdown-it.mjs";
+import { projectSource } from "./canvas-v5-spans.js";
 import { inertDocument, shell, themeDocument } from "./canvas-v5-dom.js";
 
-const md = markdownit({ html: true });
 const markdown = "artifact.md";
 const encoder = new TextEncoder();
 const lf = (text) => text.replace(/\r\n?/g, "\n");
@@ -33,40 +32,37 @@ function difference(old, next, limit = Infinity, exact = false) {
   return { start, end: old.length - tail, text: after.slice(first, after.length - last).join("") };
 }
 
-function projection(source, prefix, marker) {
-  const body = source.slice(prefix);
-  const tokens = md.parse(body, {});
-  const lines = [prefix, ...Array.from(body.matchAll(/\r\n|\r|\n/g),
-    (match) => prefix + match.index + match[0].length)];
-  const spans = new Map();
-  for (const [index, token] of tokens.entries()) {
-    if (!token.map || token.level) continue;
-    const start = lines[token.map[0]];
-    const end = lines[token.map[1]] ?? source.length;
-    const raw = source.slice(start, end);
-    if (token.type === "html_block" && /^<figure(?:\s[^<>]*)?>/i.test(raw)) {
-      // Only a unique, plain caption inside a simple authored figure. Do not
-      // infer offsets from recovered HTML or search globally for displayed text.
-      const captions = [...raw.matchAll(/(<figcaption(?:\s[^<>]*)?>)([^<>&\r\n]+)<\/figcaption>/gi)];
-      if (captions.length !== 1 || (raw.match(/<figcaption\b/gi) ?? []).length !== 1 ||
-          /<(?:script|style|template|textarea|title|xmp|iframe|noscript)\b/i.test(raw)) continue;
-      const match = captions[0];
-      const at = start + match.index + match[1].length;
-      spans.set(index, { start: at, end: at + match[2].length, text: match[2] });
-      const open = match.index + match[1].length - 1;
-      token.content = raw.slice(0, open) + ` ${marker}="${index}"` + raw.slice(open);
-    } else if (["heading_open", "paragraph_open"].includes(token.type)) {
-      const line = raw.replace(/(?:\r\n|\r|\n)$/, "");
-      const inline = tokens[index + 1];
-      if (/[\r\n]/.test(line) || inline?.children?.length !== 1 ||
-          inline.children[0].type !== "text" || inline.children[0].content !== inline.content) continue;
-      const at = line.indexOf(inline.content);
-      if (at < 0 || at !== line.lastIndexOf(inline.content) || !inline.content) continue;
-      spans.set(index, { start: start + at, end: start + at + inline.content.length, text: inline.content });
-      token.attrSet(marker, String(index));
-    }
+// Keep unchanged slices anchored to the acknowledged revision across edits.
+function slices(pieces, from, to) {
+  const result = [];
+  let at = 0;
+  for (const piece of pieces) {
+    const length = typeof piece === "string" ? piece.length : piece.end - piece.start;
+    const start = Math.max(0, from - at), end = Math.min(length, to - at);
+    if (start < end) result.push(typeof piece === "string" ? piece.slice(start, end)
+      : { start: piece.start + start, end: piece.start + end });
+    at += length;
   }
-  return { html: md.renderer.render(tokens, md.options, {}), spans };
+  return result;
+}
+
+function sourcePatches(original, pieces) {
+  const patches = [];
+  let at = 0, text = "";
+  for (const piece of [...pieces, { start: original.length, end: original.length }]) {
+    if (typeof piece === "string") {
+      text += piece;
+      continue;
+    }
+    const previous = original.slice(at, piece.start);
+    if (previous !== text) {
+      const delta = difference(previous, text, Infinity, true);
+      patches.push(patch(markdown, original, at + delta.start, at + delta.end, delta.text));
+    }
+    at = piece.end;
+    text = "";
+  }
+  return patches;
 }
 
 const modes = ["interact", "edit", "source"];
@@ -149,6 +145,7 @@ export class CanvasV5Editor {
       this.base = result.revision;
       this.latest = Math.max(this.latest ?? 0, result.published_revision);
       this.original = result.files;
+      this.pieces = [{ start: 0, end: result.files[markdown].length }];
       this.draft = { ...result.files };
       const header = encoder.encode(result.files[markdown]).subarray(0, result.presentation.start_byte);
       this.prefix = new TextDecoder("utf-8", { ignoreBOM: true }).decode(header).length;
@@ -163,9 +160,12 @@ export class CanvasV5Editor {
     finally { this.reading = false; this.describe(); }
   }
 
-  changed(file, text, span) {
-    this.draft[file] = text;
-    if (file === markdown && !span) this.richChanges = null;
+  change(file, { start, end, text }) {
+    const source = this.draft[file];
+    if (file === markdown) {
+      this.pieces = [...slices(this.pieces, 0, start), text, ...slices(this.pieces, end, source.length)];
+    }
+    this.draft[file] = source.slice(0, start) + text + source.slice(end);
     this.dirty = files.some((name) => this.draft[name] !== this.original[name]);
     this.proposal = null;
     this.describe(this.dirty ? "pending" : "");
@@ -177,14 +177,8 @@ export class CanvasV5Editor {
     for (const file of files) {
       const old = this.original[file], next = this.draft[file];
       if (old === next) continue;
-      if (file === markdown && this.richChanges?.size) {
-        for (const { start: at, end, text: value } of this.richChanges.values()) {
-          const previous = old.slice(at, end);
-          if (previous === value) continue;
-          const delta = difference(previous, value, Infinity, true);
-          patches.push(patch(file, old, at + delta.start, at + delta.end, delta.text));
-        }
-        patches.sort((left, right) => left.start_byte - right.start_byte);
+      if (file === markdown) {
+        patches.push(...sourcePatches(old, this.pieces));
       } else {
         const { start, end, text } = difference(old, next, Infinity, true);
         patches.push(patch(file, old, start, end, text));
@@ -202,7 +196,6 @@ export class CanvasV5Editor {
         return;
       }
       this.dirty = false;
-      this.richChanges = null;
       this.proposal = null;
       await this.read(result.revision);
       // Source-read can fail after commit; the acknowledged revision remains
@@ -268,8 +261,7 @@ export class CanvasV5Editor {
     textarea.addEventListener("input", () => {
       const old = this.draft[this.file];
       if (lf(old) === textarea.value) return;
-      const { start, end, text } = difference(old, textarea.value, edge);
-      this.changed(this.file, old.slice(0, start) + text + old.slice(end));
+      this.change(this.file, difference(old, textarea.value, edge));
       edge = Infinity;
     });
     this.surface.append(select, textarea);
@@ -287,39 +279,39 @@ export class CanvasV5Editor {
       themeDocument(doc, this.theme());
       const prefix = this.draft[markdown].slice(0, this.prefix) === this.original[markdown].slice(0, this.prefix)
         ? this.prefix : this.draft[markdown].length;
-      this.rich = projection(this.draft[markdown], prefix, this.marker);
-      inertDocument(doc, this.rich.html, this.draft["artifact.css"], this.replace);
+      const caretStyle = doc.createElement("style");
+      caretStyle.textContent = ":where([" + this.marker + "-prose]) { white-space: break-spaces; }";
+      doc.head.append(caretStyle);
+      const rich = this.project(doc, this.draft[markdown], prefix, true);
+      this.install(doc, rich);
       doc.body.contentEditable = "true";
       doc.body.setAttribute("aria-label", this.label("canvas.editor.edit"));
       doc.addEventListener("keydown", this.shortcut, true);
       let composition;
       doc.addEventListener("compositionstart", () => {
+        if (this.saving || this.reading) return;
         const selection = doc.getSelection();
         if (!selection.rangeCount) return;
         const range = selection.getRangeAt(0);
-        const nodes = [...doc.body.querySelectorAll(`[${this.marker}]`)];
         composition = {
-          index: nodes.indexOf(range.startContainer.parentElement),
-          start: range.startOffset, end: range.endOffset,
-          valid: range.startContainer === range.endContainer,
-          children: [...doc.body.childNodes].map((node) => node.cloneNode(true)),
+          start: this.point(range.startContainer, range.startOffset),
+          end: this.point(range.endContainer, range.endOffset),
         };
         this.composing = true;
         this.describe();
       });
       doc.addEventListener("compositionend", (event) => {
         if (!composition) return;
-        const { index, start, end, valid, children } = composition;
+        const { start, end } = composition;
         composition = null;
         this.composing = false;
-        doc.body.replaceChildren(...children);
-        const node = doc.body.querySelectorAll(`[${this.marker}]`)[index]?.firstChild;
-        if (valid && node?.nodeType === 3 && event.data) {
-          doc.getSelection().setBaseAndExtent(node, start, node, end);
-          this.richInput(doc, {
-            cancelable: true, preventDefault() {}, getTargetRanges: () => [],
-            inputType: "insertText", data: event.data,
-          }, prefix);
+        this.install(doc, this.project(doc, this.draft[markdown], prefix), start?.at, end?.at);
+        const selection = doc.getSelection();
+        if (event.data && start && end && selection.rangeCount) {
+          const range = selection.getRangeAt(0);
+          this.edit(doc, prefix, "insertText", event.data,
+            this.point(range.startContainer, range.startOffset),
+            this.point(range.endContainer, range.endOffset));
         } else this.describe(event.data ? "refused" : undefined);
       });
       doc.addEventListener("beforeinput", (event) => {
@@ -330,53 +322,154 @@ export class CanvasV5Editor {
     this.surface.append(frame);
   }
 
+  project(doc, source, prefix, initial = false) {
+    const rich = projectSource(source, prefix, this.marker);
+    rich.nodes = new WeakMap();
+    rich.body = inertDocument(doc, rich.html, this.draft["artifact.css"], this.replace, (marker, node) => {
+      if (!marker.startsWith(this.marker + ":")) return;
+      const span = rich.spans[Number(marker.slice(this.marker.length + 1))];
+      if (!span || span.text !== node.data || node.parentElement?.closest("[inert]")) return;
+      span.node = node;
+      rich.nodes.set(node, span);
+    }, initial);
+    for (const node of rich.body.querySelectorAll(`[${this.marker}]`)) {
+      const span = rich.spans[Number(node.getAttribute(this.marker))];
+      if (!span?.blank) continue;
+      span.node = node;
+      rich.nodes.set(node, span);
+      node.removeAttribute(this.marker);
+    }
+    return rich;
+  }
+
+  install(doc, rich, at, end = at) {
+    const win = doc.defaultView;
+    const scroll = [win.scrollX, win.scrollY];
+    doc.body.replaceChildren(rich.body);
+    this.rich = rich;
+    const start = this.locate(rich, at), finish = this.locate(rich, end);
+    if (start && finish) doc.getSelection().setBaseAndExtent(...start, ...finish);
+    win.scrollTo(...scroll);
+  }
+
+  locate(rich, at) {
+    for (const span of rich.spans) {
+      const offset = span.offsets.indexOf(at);
+      if (offset >= 0 && span.node && !span.node.parentElement?.closest("[inert]")) return [span.node, offset];
+    }
+  }
+
+  point(node, offset) {
+    let span = this.rich.nodes.get(node);
+    if (!span && node === this.frame?.contentDocument.body && node.children.length === 1) {
+      span = this.rich.nodes.get(node.firstElementChild);
+      if (span?.blank) offset = 0;
+    }
+    if (!span && node.nodeType === 1) {
+      // Chromium may place a caret before or after a child at inline edges.
+      const following = node.childNodes[offset];
+      const previous = node.childNodes[offset - 1];
+      span = this.rich.nodes.get(following) ?? this.rich.nodes.get(previous);
+      offset = this.rich.nodes.has(following) ? 0 : span?.text.length;
+    }
+    const at = span?.offsets[offset];
+    if (at !== undefined && !span.node.parentElement?.closest("[inert]")) return { at, span, offset };
+  }
+
   richInput(doc, event, prefix) {
     if (!event.cancelable) return;
     event.preventDefault();
     if (this.saving || this.reading) return;
-    const refuse = () => this.describe("refused");
     const selection = doc.getSelection();
-    const range = event.getTargetRanges()[0] ?? (selection.rangeCount && selection.getRangeAt(0));
-    if (!range) return refuse();
-    const node = range.startContainer;
-    const element = node.parentElement;
-    const index = Number(element?.getAttribute(this.marker) ?? -1);
-    const span = this.rich.spans.get(index);
-    if (!span || node !== range.endContainer || node.nodeType !== 3 ||
-        element.childNodes.length !== 1 || node.data !== span.text) return refuse();
-    const { startOffset: start, endOffset: end } = range;
-    const type = event.inputType;
-    if (!["insertText", "deleteContentBackward", "deleteContentForward", "deleteContent"].includes(type)) return refuse();
-    if (start === end && type !== "insertText") return refuse();
-    const text = event.data ?? "";
-    const boundary = (offset) => !/^[\uDC00-\uDFFF]/.test(node.data.slice(offset));
-    if (!boundary(start) || !boundary(end) || /[\r\n]/.test(text)) return refuse();
-    const value = node.data.slice(0, start) + text + node.data.slice(end);
-    const source = this.draft[markdown];
-    const next = source.slice(0, span.start + start) + text + source.slice(span.start + end);
-    const updated = projection(next, prefix, this.marker);
-    if (updated.spans.get(index)?.text !== value ||
-        updated.html !== this.rich.html.replace(
-          new RegExp(`(${this.marker}="${index}"[^>]*>)${escapePattern(md.utils.escapeHtml(node.data))}`),
-          (_, opening) => opening + md.utils.escapeHtml(value))) {
-      // Some HTML text is emitted verbatim rather than escaped by Markdown.
-      if (updated.spans.get(index)?.text !== value ||
-          updated.html !== this.rich.html.replace(
-            new RegExp(`(${this.marker}="${index}"[^>]*>)${escapePattern(node.data)}`),
-            (_, opening) => opening + value)) return refuse();
+    if (!selection.rangeCount) return;
+    const live = selection.getRangeAt(0);
+    const target = event.getTargetRanges()[0] ?? live;
+    const point = (range, edge) => this.point(range[edge + "Container"], range[edge + "Offset"]);
+    const deletion = /^deleteContent(?:Backward|Forward)$/.test(event.inputType);
+    // Browser deletion ranges can cross block boundaries. Use the live caret
+    // to distinguish that gesture from an explicit mixed selection.
+    const caret = point(live, "start");
+    let start = point(target, "start"), end = point(target, "end");
+    if (deletion && live.collapsed && caret && start?.span.paragraph !== end?.span.paragraph) {
+      start = end = caret;
     }
-    if (source === this.original[markdown]) this.richChanges = new Map();
-    if (this.richChanges) {
-      const original = projection(this.original[markdown], prefix, this.marker).spans.get(index);
-      if (original) this.richChanges.set(index, { ...original, text: value });
-    }
-    this.rich = updated;
-    node.data = value;
-    selection.collapse(node, start + text.length);
-    this.changed(markdown, next, span);
+    this.edit(doc, prefix, event.inputType, event.data ?? "", start, end, live.collapsed);
   }
-}
 
-function escapePattern(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  edit(doc, prefix, type, value, start, end, collapsed = false) {
+    const refuse = () => this.describe("refused");
+    if (!start || !end || this.saving || this.reading) return refuse();
+    const source = this.draft[markdown];
+    const span = start.span;
+    const paragraph = span.paragraph;
+    const backward = type === "deleteContentBackward";
+    const deletion = backward || type === "deleteContentForward" || type === "deleteContent";
+    const enter = type === "insertParagraph";
+    if (!deletion && !enter && type !== "insertText" || /[\r\n\0]/.test(value)) return refuse();
+    let from = start.at, to = end.at, text = value, caret;
+    let structural = false;
+    if (span.blank && start.span === end.span) {
+      if (deletion) return;
+      const { before, after } = span.blank;
+      text = before + (enter ? "\n\n" : value) + after;
+      caret = from + before.length + (enter ? 2 : value.length);
+      structural = true;
+    } else if (deletion && collapsed && start.at === end.at && paragraph?.ordinary) {
+      const index = this.rich.paragraphs.indexOf(paragraph);
+      const neighbor = this.rich.paragraphs[index + (backward ? -1 : 1)];
+      if (!neighbor?.ordinary || (backward ? from !== paragraph.start : from !== paragraph.end)) return;
+      from = backward ? neighbor.end : paragraph.end;
+      to = backward ? paragraph.start : neighbor.start;
+      if (!/^(?:\r\n|\r|\n)[ \t\r\n]*$/.test(source.slice(from, to))) return refuse();
+      structural = true;
+    } else if (enter && paragraph?.ordinary && paragraph === end.span.paragraph &&
+               span.node.parentElement?.localName === "p" && end.span.node.parentElement?.localName === "p" &&
+               (span === end.span || from === to)) {
+      text = "\n\n";
+      structural = true;
+    } else {
+      if (span !== end.span || enter) return refuse();
+      if (deletion && from === to) return;
+      if (span.html) text = value.replace(/[&<>]/g, (char) => `&#${char.charCodeAt(0)};`);
+      if (paragraph?.ordinary && from === paragraph.start && to === paragraph.end && !text) structural = true;
+    }
+    const project = () => this.project(doc, source.slice(0, from) + text + source.slice(to), prefix);
+    let rich = project();
+    caret ??= from + text.length;
+    const index = this.rich.spans.indexOf(span);
+    const expected = span.text.slice(0, start.offset) + value + span.text.slice(end.offset);
+    const escape = (string) => string.replace(/[&<>"]/g, (char) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]);
+    const marker = `<!--${this.marker}:${index}-->`;
+    const unchangedMarkup = this.rich.html.replace(marker + escape(span.text), () => marker + escape(expected));
+    const validText = () => rich.spans[index]?.text === expected && rich.spans[index].node &&
+      rich.html === unchangedMarkup;
+    const literal = (input) => input.replace(/[ -/:-@[-`{-~]/g, (char) => `&#${char.charCodeAt(0)};`);
+    const atCaret = () => this.locate(rich, caret);
+    if (!deletion && !enter && !span.html && (!atCaret() || !structural && !validText())) {
+      const replacement = literal(value);
+      if (replacement !== value) {
+        const { before = "", after = "" } = span.blank ?? {};
+        text = before + replacement + after;
+        caret = from + before.length + replacement.length;
+        rich = project();
+      }
+    }
+    const position = atCaret();
+    if (!position || structural && rich.nodes.get(position[0])?.paragraph?.ordinary === false) return refuse();
+    if (!structural) {
+      if (!validText()) return refuse();
+      const nodes = new WeakMap();
+      for (const [at, nextSpan] of rich.spans.entries()) {
+        nextSpan.node = this.rich.spans[at].node;
+        if (nextSpan.node) nodes.set(nextSpan.node, nextSpan);
+      }
+      rich.nodes = nodes;
+      this.rich = rich;
+      if (span.html && / $/.test(expected)) span.node.parentElement?.setAttribute(this.marker + "-prose", "");
+      span.node.data = expected;
+      doc.getSelection().collapse(...this.locate(rich, caret));
+    } else this.install(doc, rich, caret);
+    this.change(markdown, { start: from, end: to, text });
+  }
 }

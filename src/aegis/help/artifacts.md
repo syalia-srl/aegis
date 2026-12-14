@@ -423,11 +423,11 @@ media, nested documents and external SVG documents are unavailable.
 
 ## Edit and Source
 
-Choose **Edit** in the Canvas toolbar to correct text in a plain Markdown
-paragraph or heading, or in a plain caption inside an HTML figure. The
-application pauses while you edit. If a selection crosses a structure the
-editor cannot change faithfully, it stays selected and **Open Source** is
-available.
+Choose **Edit** in the Canvas toolbar to type in the document. Press Enter
+to start a paragraph. You can edit text inside existing emphasis and HTML
+captions. The application pauses while you edit. If a selection crosses a
+structure the editor cannot change faithfully, it stays selected and
+**Open Source** is available.
 
 Choose **Source** to edit `artifact.md`, `artifact.css`, or `artifact.js`.
 **Save edits** submits your changes against the base revision displayed in

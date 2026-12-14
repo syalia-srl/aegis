@@ -62,15 +62,21 @@ function templateNodes(doc, source) {
   return Array.from(template.content.childNodes);
 }
 
-function fragment(doc, source, resources, authored) {
+function fragment(doc, source, resources, authored, identifyText) {
   const children = typeof source === "string" ? templateNodes(doc, source) : source;
   const clean = doc.createDocumentFragment();
   let remaining = 12000;
   function append(children, target, depth) {
     if (depth > 64) return;
+    let marker;
     for (const child of children) {
       if (--remaining < 0) throw Error("Canvas document node limit exceeded");
-      if (child.nodeType === 3) target.append(doc.createTextNode(child.data));
+      if (child.nodeType === 3) {
+        const node = doc.createTextNode(child.data);
+        target.append(node);
+        if (marker !== undefined) identifyText(marker, node);
+      }
+      marker = child.nodeType === 8 && identifyText ? child.data : undefined;
       if (child.nodeType !== 1) continue;
       const { namespaceURI: ns, localName: tag } = child;
       if (tag === "style" || ns === "http://www.w3.org/1999/xhtml" &&
@@ -104,22 +110,23 @@ function sourceSignature(node) {
 
 // Edit receives only authored markup. The shell blocks all network access,
 // while this projection omits URL attributes and every active element.
-export function inertDocument(doc, markup, css, replace) {
+export function inertDocument(doc, markup, css, replace, identifyText, installStyles) {
   const localStyles = {
     set(node, name, value) {
       if (name === "css") node.textContent = value;
       if (name === "style") node.setAttribute("style", value);
     },
   };
-  for (const text of replace ? [css] : [defaults, css]) {
+  for (const text of installStyles ? (replace ? [css] : [defaults, css]) : []) {
     const sheet = doc.createElement("style");
     sheet.textContent = text;
     doc.head.append(sheet);
   }
-  doc.body.append(fragment(doc, markup, localStyles));
-  for (const control of doc.querySelectorAll("input, button, select, textarea, audio, video, summary")) {
+  const body = fragment(doc, markup, localStyles, undefined, identifyText);
+  for (const control of body.querySelectorAll("input, button, select, textarea, audio, video, summary")) {
     control.inert = true;
   }
+  return body;
 }
 
 export function project(doc, source, css, replace, resources, signal) {

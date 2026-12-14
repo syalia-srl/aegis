@@ -1,2 +1,2 @@
-- Canvas v5 adds Edit for direct text corrections and Source for the three authored files.
+- Canvas v5 adds continuous writing in Edit and access to all three authored files in Source.
 help: artifacts#edit-and-source

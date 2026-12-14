@@ -357,3 +357,199 @@ def test_person_edits_exact_sources_and_reopens(
         capture(page, "editor-desktop-rejected")
     assert page.locator(".row.prose .md").count() == replies
     assert not outside
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
+def test_continuous_authored_writing(server, browser, mobile):  # noqa: F811
+    page = browser.new_page(
+        viewport={"width": 390 if mobile else 1280, "height": 844},
+        has_touch=mobile,
+        is_mobile=mobile,
+    )
+    page.set_default_timeout(60_000)
+    outside = []
+
+    def route(request_route):
+        if request_route.request.url.startswith(f"http://127.0.0.1:{server.port}/"):
+            request_route.continue_()
+        else:
+            outside.append(request_route.request.url)
+            request_route.abort()
+
+    page.route("http**/*", route)
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(page)
+
+    def mcp(turn, op, args):
+        page.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+        page.locator("#send").click()
+        turns_done(page, turn)
+        return page.locator(".row.prose .md").last.text_content().strip()
+
+    def gesture(locator):
+        locator.evaluate("el => el.scrollIntoView({block: 'center'})")
+        if mobile:
+            locator.tap()
+        else:
+            locator.click()
+
+    header = "---\r\nstyles: extend\r\n---\r\n"
+    figure = (
+        "<figure data-note=' x > y '>\r\n"
+        "<div><figcaption><strong>Repeat</strong> &amp; 🐈</figcaption></div>\r\n"
+        "</figure>"
+    )
+    rich = "Repeat **Repeat** and *Repeat*.\r\nSecond line &amp; 🐈."
+    sources = [
+        "",
+        header,
+        header + rich + "\n\n" + figure + "\r\n\r\n<!-- keep -->\r\n",
+    ]
+    for index, markup in enumerate(sources):
+        draft = json.loads(
+            mcp(
+                index * 2 + 1, "artifact_create", {"title": "Writing proof"}
+            ).removeprefix("mcp ok: ")
+        )
+        aid = draft["id"]
+        expected = {
+            "artifact.md": markup,
+            "artifact.css": "/* keep */\r\n",
+            "artifact.js": "",
+        }
+        for file, value in expected.items():
+            Path(draft["paths"][file]).write_bytes(value.encode())
+        mcp(index * 2 + 2, "artifact_send", {"id": aid})
+        stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+        edit = stage.frame_locator("[data-canvas-editor]")
+
+        def control(name):
+            return stage.get_by_role("button", name=name, exact=True)
+
+        def read():
+            return host_call(
+                server, "canvas.source_read", {"log_id": lid, "artifact_id": aid}
+            )
+
+        turns = page.locator(".row.prose .md").count()
+        gesture(control("Edit"))
+        if index < 2:
+            gesture(edit.locator("body"))
+            page.keyboard.type("One two!")
+            expect(edit.locator("body")).to_contain_text("One two!")
+            if index == 0 and not mobile:
+                cdp = page.context.new_cdp_session(page)
+                cdp.send(
+                    "Input.imeSetComposition",
+                    {"text": "é", "selectionStart": 1, "selectionEnd": 1},
+                )
+                cdp.send("Input.insertText", {"text": "é"})
+                expect(edit.locator("p").first).to_have_text("One two!é")
+                page.keyboard.press("Backspace")
+                expect(edit.locator("p").first).to_have_text("One two!")
+                cdp.detach()
+            page.keyboard.press("Home")
+            for _ in "One ":
+                page.keyboard.press("ArrowRight")
+            page.keyboard.press("Enter")
+            expect(edit.locator("p").first).to_have_text("One")
+            page.keyboard.press("Backspace")
+            expect(edit.locator("p").first).to_have_text("One two!")
+            page.keyboard.press("Enter")
+            page.keyboard.press("ArrowLeft")
+            page.keyboard.press("Delete")
+            expect(edit.locator("p").first).to_have_text("One two!")
+            page.keyboard.press("Home")
+            page.keyboard.press("Enter")
+            page.keyboard.press("End")
+            page.keyboard.press("Enter")
+            page.keyboard.type("Next")
+            page.keyboard.press("Enter")
+            page.keyboard.press("Enter")
+            page.keyboard.type("Last")
+            expect(edit.locator("p").last).to_have_text("Last")
+            page.keyboard.press("Home")
+            page.keyboard.press("Shift+End")
+            page.keyboard.type("L")
+            page.keyboard.press("Backspace")
+            page.keyboard.type("Final")
+            expect(edit.locator("p").last).to_have_text("Final")
+            expected["artifact.md"] += "\n\nOne two!\n\nNext\n\n\n\nFinal"
+        else:
+            bold = edit.locator("p strong")
+            gesture(bold)
+            page.keyboard.press("ArrowRight")
+            page.keyboard.type("x")
+            expect(bold).to_contain_text("x")
+            emphasis = edit.locator("p em")
+            gesture(emphasis)
+            page.keyboard.type("y")
+            expect(emphasis).to_contain_text("y")
+            caption = edit.locator("figcaption strong")
+            gesture(caption)
+            page.keyboard.type("z")
+            expect(caption).to_contain_text("z")
+            first = edit.locator("p").first
+            gesture(first)
+            page.keyboard.press("Control+Home")
+            for _ in range(90):
+                if first.evaluate(
+                    """el => {
+                      const selection = el.ownerDocument.getSelection();
+                      return selection.anchorNode === el.lastChild &&
+                        selection.anchorOffset === el.lastChild.length;
+                    }"""
+                ):
+                    break
+                page.keyboard.press("ArrowRight")
+            else:
+                pytest.fail("The caret did not reach the end of the paragraph")
+            page.keyboard.press("Enter")
+            page.keyboard.type("Before")
+            expect(edit.locator("p:has(+ figure)")).to_have_text("Before")
+            gesture(edit.locator("figure + p").first)
+            page.keyboard.type("After")
+            expect(edit.locator("figure + p").first).to_have_text("After")
+            expected["artifact.md"] = (
+                header
+                + rich.replace("**Repeat**", f"**{bold.text_content()}**").replace(
+                    "*Repeat*.", f"*{emphasis.text_content()}*."
+                )
+                + "\n\nBefore\n\n"
+                + figure.replace(
+                    ">Repeat</strong>", f">{caption.text_content()}</strong>"
+                )
+                + "\r\n\r\nAfter\n\n<!-- keep -->\r\n"
+            )
+        capture(page, f"writing-{'phone' if mobile else 'desktop'}-{index}")
+        gesture(control("Save edits"))
+        expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
+        assert read()["files"] == expected
+        if index == 2:
+            before = edit.locator("p:has(+ figure)")
+            gesture(before)
+            page.keyboard.press("End")
+            page.keyboard.type(" again")
+            expect(before).to_have_text("Before again")
+            gesture(control("Save edits"))
+            expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
+                "Saved"
+            )
+            expected["artifact.md"] = expected["artifact.md"].replace(
+                "\n\nBefore\n\n", "\n\nBefore again\n\n"
+            )
+            assert read()["files"] == expected
+            page.reload()
+        else:
+            gesture(control("Interact"))
+        expect(control("Interact")).to_have_attribute("aria-pressed", "true")
+        gesture(control("Edit"))
+        if index == 2:
+            expect(edit.locator("p:has(+ figure)")).to_have_text("Before again")
+            expect(edit.locator("figure + p").first).to_have_text("After")
+        else:
+            expect(edit.locator("p").last).to_have_text("Final")
+        assert read()["files"] == expected
+        assert page.locator(".row.prose .md").count() == turns
+        assert not outside
