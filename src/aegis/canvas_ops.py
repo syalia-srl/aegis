@@ -45,6 +45,8 @@ def live_canvas(app, session, artifact_id: str):
         raise OpError(e.code, e.message) from e
     if not artifact.canvas_version:
         raise OpError("legacy_artifact", "This artifact predates Canvas")
+    if artifact.canvas_version == 5:
+        raise OpError("canvas_v5", "Use the Canvas v5 source operations")
     return document_path(app, session, artifact.id)
 
 

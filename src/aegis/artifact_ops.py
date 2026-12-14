@@ -12,11 +12,12 @@ from __future__ import annotations
 
 import asyncio
 import shutil
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
-from . import artifacts, dictation, files, tables
+from . import artifacts, canvas_v5_ops, dictation, files, tables
 from . import canvas as document
 from .canvas_ops import apply_edit, document_path, register_canvas_ops
 from . import attachments as att
@@ -39,6 +40,7 @@ ERROR_MESSAGE_MAX = 4000
 
 
 class ArtifactCreate(_Strict):
+    format: Literal["canvas_v5", "legacy_html"] = "canvas_v5"
     title: str = Field(
         min_length=1,
         max_length=artifacts.TITLE_MAX,
@@ -56,19 +58,23 @@ class ArtifactId(_Strict):
 
 
 class ArtifactRead(ArtifactId):
+    owner: str | None = None
     since: int = Field(0, ge=0)
     through: int | None = Field(None, ge=0)
 
 
 class ArtifactSend(ArtifactId):
+    request_id: UUID | None = None
     markdown: str = Field(
         "", max_length=65536, description="Initial Markdown above the component."
     )
     dock: str | None = Field(None, description=canvas.DOCK_DOC)
 
 
-class ArtifactUpdate(_Strict):
-    id: str
+class ArtifactUpdate(ArtifactId):
+    owner: str | None = None
+    base: int | None = Field(None, ge=1, strict=True)
+    request_id: UUID | None = None
     revision: int | None = Field(None, ge=0)
     edit: document.Edit | None = None
     state: Any = Field(None, description="New state, pushed into the live page.")
@@ -206,6 +212,7 @@ def register_artifact_ops(app: App) -> None:
         return reg.sessions[caller.log_id]
 
     register_canvas_ops(app)
+    canvas_v5_ops.register(app)
 
     async def land(s, a, caption: str | None, markdown: str = ""):
         """Checks, snapshot, probe, record; the snapshot goes when the probe fails."""
@@ -264,19 +271,16 @@ def register_artifact_ops(app: App) -> None:
     # -- agents ------------------------------------------------------------------
     @r.op("artifact.create", ArtifactCreate, agent=True)
     async def create(p: ArtifactCreate, caller):
-        """Create a draft HTML component for a collaborative Canvas. Writes a
-        working skeleton and returns its path and text. Edit the file, then
-        call artifact_send. The host provides Markdown, annotations and
-        Send to Agent. Use window.aegis.ready(fn) to receive component state
-        and theme, aegis.state(value) to persist controls silently, and
-        aegis.onState(fn) to receive updates. The host sends human messages
-        after a deliberate gesture. Use file_send for final presentations.
-        With the skeleton stylesheet, use the host theme tokens as given
-        and use button.secondary for secondary actions.
+        """Create a Canvas document with artifact.md, artifact.css and
+        artifact.js. Edit the returned paths before calling artifact_send.
+        Use format="legacy_html" for the historical HTML skeleton, path and
+        bridge. Use file_send for final presentations.
         """
         s = own(caller)
         if p.state is not None:
             _sized(p.state, "state")
+        if p.format == "canvas_v5":
+            return canvas_v5_ops.create(s, p.title, p.caption, p.state)
         a = s.artifacts.create(p.title, p.caption, p.state, write=False)
         run = asyncio.to_thread
         path = await run(artifacts.write_draft, s.drafts, a.id, p.title)
@@ -330,9 +334,10 @@ def register_artifact_ops(app: App) -> None:
 
     @r.op("artifact.send", ArtifactSend, agent=True)
     async def send(p: ArtifactSend, caller):
-        """Open a collaborative Canvas in the transcript. Pass markdown to
-        seed the document, and dock to place it beside the transcript.
-        A watching browser probes the sandboxed component before it lands.
+        """Publish the three Canvas v5 files as the first immutable revision.
+        Pass request_id for retries and dock to place it beside the transcript.
+        For legacy HTML, markdown seeds the separate block document, and
+        a watching browser probes the sandboxed component before it lands.
         A page that throws is refused with page_error. A result with started
         null landed without a completed probe.
         """
@@ -341,6 +346,8 @@ def register_artifact_ops(app: App) -> None:
             a = s.artifacts.get(p.id)
         except ArtifactError as e:
             raise _err(e) from e
+        if a.canvas_version == 5:
+            return canvas_v5_ops.send(s, p)
         if a.status != "draft":
             raise OpError(
                 "not_draft",
@@ -353,6 +360,8 @@ def register_artifact_ops(app: App) -> None:
                 canvas.place(s.layout, a.id, p.dock, s.dockable)
             except canvas.LayoutError as e:
                 raise OpError("bad_params", str(e)) from e
+        if p.request_id is not None:
+            raise OpError("bad_params", "request_id requires a Canvas v5 document")
         out = await land(s, a, a.caption, p.markdown)
         if p.dock is not None:
             # Against the layout as it is now: the probe can take 3 s, and the
@@ -364,14 +373,25 @@ def register_artifact_ops(app: App) -> None:
                 out |= {"docked": False, "reason": str(e)}
         return out
 
-    @r.op("artifact.read", ArtifactRead, agent=True, access="read")
+    @r.op(
+        "artifact.read",
+        ArtifactRead,
+        agent=True,
+        access="read",
+        names=canvas_v5_ops.OWNER,
+    )
     async def read(p: ArtifactRead, caller):
-        """Read an artifact and its Canvas document, revision, component
-        state and attributed edits. Pass since for operations after a known
-        revision and through for the snapshot at a captured revision.
-        Historical artifacts return their original state and events.
+        """Read Canvas v5 source, attributed history and your work-copy paths.
+        Use owner for the publishing session's log ID. Pass since to filter
+        history and through for a particular snapshot. Historical artifacts
+        retain their original state, edits and events.
         """
-        s = own(caller)
+        actor = own(caller)
+        s = reg.open(p.owner) if p.owner is not None else actor
+        if canvas_v5_ops.lookup(s, p.id).canvas_version == 5:
+            return canvas_v5_ops.read(s, p.id, actor.log_id, p.through, p.since)
+        if s is not actor:
+            raise OpError("legacy_artifact", "Cross-session reads require Canvas v5")
         try:
             out = s.artifacts.read(p.id)
             if s.artifacts.get(p.id).canvas_version:
@@ -382,14 +402,29 @@ def register_artifact_ops(app: App) -> None:
         except ArtifactError as e:
             raise _err(e) from e
 
-    @r.op("artifact.update", ArtifactUpdate, agent=True)
+    @r.op("artifact.update", ArtifactUpdate, agent=True, names=canvas_v5_ops.OWNER)
     async def update(p: ArtifactUpdate, caller):
-        """Apply a scoped edit to a Canvas at a known revision. Text offsets
+        """Publish your three Canvas v5 work files with base and request_id.
+        Pass owner for another authorized session's document. A conflict
+        returns the revision IDs and competing text in the same response.
+        For block Canvas, apply a scoped edit at a known revision. Text offsets
         are Unicode code points. A stale overlapping change reports a
         conflict. Component state accepts an optional path into the value.
         A caption change or renderer resend keeps the Canvas document.
         """
-        s = own(caller)
+        actor = own(caller)
+        s = reg.open(p.owner) if p.owner is not None else actor
+        if canvas_v5_ops.lookup(s, p.id).canvas_version == 5:
+            legacy = {"revision", "edit", "state", "caption", "resend"}
+            if p.base is None or p.request_id is None or legacy & p.model_fields_set:
+                raise OpError(
+                    "bad_params", "Canvas v5 updates require base and request_id"
+                )
+            return canvas_v5_ops.transact(
+                s, p, canvas_v5_ops.agent(actor), "update", working=True
+            )
+        if s is not actor or p.base is not None or p.request_id is not None:
+            raise OpError("legacy_artifact", "Work-copy updates require Canvas v5")
         if p.edit is not None:
             if (
                 p.revision is None
@@ -460,7 +495,13 @@ def register_artifact_ops(app: App) -> None:
         is simply discarded."""
         s = own(caller)
         try:
-            draft = s.artifacts.get(p.id).status == "draft"
+            a = s.artifacts.get(p.id)
+            draft = a.status == "draft"
+            if draft and a.canvas_version == 5:
+                path, _ = canvas_v5_ops.document(s, p.id, live=False)
+                path.unlink()
+                s.artifacts.close(p.id, p.label, drop=False)
+                return "closed"
             s.artifacts.close(p.id, p.label, drop=False)
         except ArtifactError as e:
             raise _err(e) from e
@@ -576,6 +617,8 @@ def register_artifact_ops(app: App) -> None:
     async def error(p: PageError, caller):
         s = page(p)
         s.check_lock()  # a person does not steer a workflow's node
+        if s.artifacts.get(p.artifact_id).canvas_version == 5:
+            raise OpError("canvas_host_only", "Use the Canvas v5 host")
         if not s.artifacts.error_wakes(p.artifact_id):
             return "dropped"
         await s.deliver(

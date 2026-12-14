@@ -41,7 +41,7 @@ broken link.
 
 ## Propose
 
-Send one artifact (`artifact_create`, then `artifact_send`) with a row per
+Send one artifact (`artifact_create` with `format="legacy_html"`, then `artifact_send`) with a row per
 proposal, grouped by key. Each row names the items, says what you found and
 what you would do, shows the evidence (the score, the flag, the hint and
 read counts, the last use) and has a checkbox, unticked. The page ends with

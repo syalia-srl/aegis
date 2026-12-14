@@ -19,7 +19,9 @@ async def world(tmp_path, fake_claude):
 
 
 async def live_page(world, a, tmp_path):
-    made = ok(await turn(a, mcp("artifact_create", title="Knobs")))
+    made = ok(
+        await turn(a, mcp("artifact_create", format="legacy_html", title="Knobs"))
+    )
     (
         tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
     ).write_text(PAGE)
@@ -192,7 +194,9 @@ async def test_a_closed_page_left_in_a_standing_layout_never_blocks_a_dock(
 
 async def test_the_agent_docks_as_it_sends(world, tmp_path):
     a = await world.spawn()
-    made = ok(await turn(a, mcp("artifact_create", title="Knobs")))
+    made = ok(
+        await turn(a, mcp("artifact_create", format="legacy_html", title="Knobs"))
+    )
     (
         tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
     ).write_text(PAGE)
@@ -228,7 +232,9 @@ async def test_a_bad_dock_sends_nothing(world, tmp_path):
     assert "no pane nope" in said and "its panes are transcript" in said
     assert not [e for e in a.entries() if e["kind"] == "file"]
     assert (set(store.glob("*")) if store.exists() else set()) == before
-    made = ok(await turn(a, mcp("artifact_create", title="Knobs")))
+    made = ok(
+        await turn(a, mcp("artifact_create", format="legacy_html", title="Knobs"))
+    )
     (
         tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
     ).write_text(PAGE)

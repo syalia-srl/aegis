@@ -2318,7 +2318,8 @@ const RENDERERS = {
       open.href = fileUrl(det.url, opts.base);
       open.target = "_blank";
       open.rel = "noopener noreferrer";
-      acts.append(view, open);
+      acts.append(view);
+      if (det.url) acts.append(open);
     }
     acts.prepend(phoneButton(e.id, t));
     if (e.status !== "live") acts.prepend(el("button", "btn show", t("entries.artifact.show")));
@@ -2491,6 +2492,10 @@ export function phoneButton(id, t = en) {
 export function artifactStage(e, { base = fileBase } = {}) {
   const stage = el("div", "stage html");
   stage.classList.toggle("phone", phoneIds.has(e.id));
+  if (e.detail.canvas_version === 5) {
+    stage.dataset.mode = e.detail.manifest?.initial_mode || "interact";
+    return stage;
+  }
   const f = el("iframe");
   f.setAttribute("sandbox", "allow-scripts");
   f.loading = "lazy";

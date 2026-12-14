@@ -42,7 +42,14 @@ async def test_create_send_read_update_close(world, tmp_path):
     a = await world.spawn()
     made = ok(
         await turn(
-            a, mcp("artifact_create", title="Pick", caption="Pick one", state={"n": 0})
+            a,
+            mcp(
+                "artifact_create",
+                format="legacy_html",
+                title="Pick",
+                caption="Pick one",
+                state={"n": 0},
+            ),
         )
     )
     assert made["id"].startswith("art-") and made["html"] == artifacts.skeleton("Pick")
@@ -100,7 +107,9 @@ async def test_create_send_read_update_close(world, tmp_path):
 @pytest.mark.parametrize("resend", [False, True])
 async def test_canvas_send_checks_theme_tokens(world, resend):
     session = await world.spawn()
-    made = ok(await turn(session, mcp("artifact_create", title="Theme")))
+    made = ok(
+        await turn(session, mcp("artifact_create", format="legacy_html", title="Theme"))
+    )
     path = Path(made["path"])
     aid = made["id"]
     compliant = f'<link rel="stylesheet" href="{artifacts.STYLE_HREF}"><p>Body</p>'
@@ -124,7 +133,7 @@ async def test_canvas_send_checks_theme_tokens(world, resend):
 
 async def test_plain_html_is_imported_even_without_widget_integration(world, tmp_path):
     a = await world.spawn()
-    made = ok(await turn(a, mcp("artifact_create", title="T")))
+    made = ok(await turn(a, mcp("artifact_create", format="legacy_html", title="T")))
     Path(made["path"]).write_text('<h1 id="title">Title</h1><p>Body</p>')
     ok(await turn(a, mcp("artifact_send", id=made["id"])))
     got = ok(await turn(a, mcp("artifact_read", id=made["id"])))
@@ -138,7 +147,7 @@ async def test_a_failed_probe_deletes_the_snapshot_and_lands_nothing(
 ):
     monkeypatch.setattr(artifacts, "PROBE_TIMEOUT_S", 2.0)
     a = await world.spawn()
-    made = ok(await turn(a, mcp("artifact_create", title="T")))
+    made = ok(await turn(a, mcp("artifact_create", format="legacy_html", title="T")))
     (
         tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
     ).write_text(PAGE)
@@ -194,7 +203,7 @@ async def test_a_probe_nobody_answers_says_a_browser_was_watching(
 ):
     monkeypatch.setattr(artifacts, "PROBE_TIMEOUT_S", 0.2)
     a = await world.spawn()
-    made = ok(await turn(a, mcp("artifact_create", title="T")))
+    made = ok(await turn(a, mcp("artifact_create", format="legacy_html", title="T")))
     (
         tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
     ).write_text(PAGE)
@@ -207,7 +216,7 @@ async def test_a_probe_nobody_answers_says_a_browser_was_watching(
 
 async def landed(world, tmp_path, page=PAGE):
     a = await world.spawn()
-    made = ok(await turn(a, mcp("artifact_create", title="T")))
+    made = ok(await turn(a, mcp("artifact_create", format="legacy_html", title="T")))
     # Recreate a historical artifact record with the unversioned Board API.
     draft = Path(made["path"])
     draft.write_text(page)
@@ -426,7 +435,7 @@ async def test_a_probes_error_is_truncated_in_the_failed_send(
 ):
     monkeypatch.setattr(artifacts, "PROBE_TIMEOUT_S", 2.0)
     a = await world.spawn()
-    made = ok(await turn(a, mcp("artifact_create", title="T")))
+    made = ok(await turn(a, mcp("artifact_create", format="legacy_html", title="T")))
     (
         tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
     ).write_text(PAGE)
@@ -523,7 +532,7 @@ async def test_a_restart_forgets_drafts_but_a_live_page_can_still_be_resent(
     world, tmp_path
 ):
     a, aid = await landed(world, tmp_path)
-    draft = ok(await turn(a, mcp("artifact_create", title="D")))
+    draft = ok(await turn(a, mcp("artifact_create", format="legacy_html", title="D")))
     await world.restart()
     a = world.session(a.log_id)
     said = await turn(a, mcp("artifact_send", id=draft["id"]))

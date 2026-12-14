@@ -8,11 +8,37 @@ hints:
 ---
 
 
-Use `artifact_create` to make an HTML draft. Write the component into the returned
-path, then use `artifact_send` to open it in Canvas. Set `markdown` on the send
-for starting prose and `dock` to open the same artifact beside the transcript.
-Use `file_send` for files and final presentations. Its sandboxed HTML preview
-can still run interactive controls.
+## Canvas v5 source
+
+By default, `artifact_create` returns the paths of `artifact.md`, `artifact.css`
+and `artifact.js`. Write Markdown, YAML front matter and embedded HTML to the
+first file. The other two hold document CSS and optional behavior. Send the
+draft with `artifact_send` to publish revision 1. Its source manifest identifies
+the owner session, artifact, revision and file digests. The initial mode is
+Interact, with Manual messaging and no network grants. These source operations
+are available before the v5 runtime and editing controls are connected.
+
+Use `artifact_read` for the published snapshot and its attributed history.
+Pass `through` to read a specific revision. For another session's document,
+pass its log ID as `owner` and the artifact ID as `id`. The session's normal
+access policy applies. `artifact_checkout` creates a work copy for your
+session. Pass a UUID as the request ID. Use the base and paths it returns.
+
+After editing, call `artifact_update` with that base and a fresh request ID.
+A compatible update publishes all three files. On conflict the result includes
+the base and current revisions, byte ranges, and the original, published and
+proposed text. The response includes the full rejected proposal. Your copy
+remains available. Use `artifact_refresh` to rebase
+the copy without publishing. Use the paths returned by a successful update
+or refresh. The recovery path holds the previous copy, including writes that
+landed there after capture. Reuse a request ID only to retry the same request.
+`artifact_restore` publishes a prior revision as a new one against the current
+base. Source writes do not start an agent turn.
+
+Clients that consume `path` and `html` must create with
+`format="legacy_html"`. Existing artifact IDs and `table_send` keep their
+original operations. The instructions below cover those artifacts. Use
+`file_send` for files and final presentations.
 
 ## Edit and send
 
@@ -79,7 +105,7 @@ runs in their browser, and their answer comes back to your inbox.
 
 ## Write and send one
 
-1. `artifact_create` with `title` (one line, at most 140 characters), and
+1. `artifact_create` with `format="legacy_html"`, `title` (one line, at most 140 characters), and
    optionally `caption` (one line of Markdown shown above the card) and
    `state` (JSON the page starts from, at most 64 KB). It writes a working
    skeleton and returns its `id`, its `path` and its text.
@@ -326,7 +352,7 @@ in between with `aegis.state` if you need it.
 
 The person tunes a report's margin and watches the PDF change:
 
-1. `artifact_create` a page whose control emits on change:
+1. Use `artifact_create` with `format="legacy_html"` for this page whose control emits on change:
 
    ```html
    <label>Margin <input id="m" type="range" min="10" max="40"></label>

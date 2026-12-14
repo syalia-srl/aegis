@@ -182,12 +182,21 @@ class _archive:
         """A page of closed sessions, newest first, across this server and the servers it links (archive.py). ``total`` and ``counts`` are of the servers this page read; the first page reads every one. Queue workers are left out unless ``workers`` is set; ``workers`` in the reply is how many match either way."""
 
 class _artifact:
+    async def checkout(
+        self, *, id: str, owner: str | None = ..., request_id: str
+    ) -> Any:
+        """Get your own three-file work copy of a published Canvas v5 document. Use owner for the publishing session's log ID and request_id for retries. A repeat checkout keeps your existing edits."""
     async def close(self, *, id: str, label: str | None = ...) -> Any:
         """Withdraw a page; the card collapses to `label`. A draft never sent is simply discarded."""
     async def create(
-        self, *, title: str, caption: str | None = ..., state: Any = ...
+        self,
+        *,
+        format: Literal["canvas_v5", "legacy_html"] = ...,
+        title: str,
+        caption: str | None = ...,
+        state: Any = ...,
     ) -> Any:
-        """Create a draft HTML component for a collaborative Canvas. Writes a working skeleton and returns its path and text. Edit the file, then call artifact_send. The host provides Markdown, annotations and Send to Agent. Use window.aegis.ready(fn) to receive component state and theme, aegis.state(value) to persist controls silently, and aegis.onState(fn) to receive updates. The host sends human messages after a deliberate gesture. Use file_send for final presentations. With the skeleton stylesheet, use the host theme tokens as given and use button.secondary for secondary actions."""
+        """Create a Canvas document with artifact.md, artifact.css and artifact.js. Edit the returned paths before calling artifact_send. Use format="legacy_html" for the historical HTML skeleton, path and bridge. Use file_send for final presentations."""
     async def emit(
         self,
         *,
@@ -213,13 +222,37 @@ class _artifact:
     ) -> Any:
         """artifact.probed"""
     async def read(
-        self, *, id: str, since: int = ..., through: int | None = ...
+        self,
+        *,
+        id: str,
+        owner: str | None = ...,
+        since: int = ...,
+        through: int | None = ...,
     ) -> Any:
-        """Read an artifact and its Canvas document, revision, component state and attributed edits. Pass since for operations after a known revision and through for the snapshot at a captured revision. Historical artifacts return their original state and events."""
+        """Read Canvas v5 source, attributed history and your work-copy paths. Use owner for the publishing session's log ID. Pass since to filter history and through for a particular snapshot. Historical artifacts retain their original state, edits and events."""
+    async def refresh(
+        self, *, id: str, owner: str | None = ..., request_id: str
+    ) -> Any:
+        """Rebase your Canvas v5 work copy without publishing. On conflict the existing files and base are retained."""
+    async def restore(
+        self,
+        *,
+        id: str,
+        owner: str | None = ...,
+        request_id: str,
+        base: int,
+        revision: int,
+    ) -> Any:
+        """Publish a past Canvas v5 snapshot as a new revision. Pass the current published base, the revision to restore and a request ID."""
     async def send(
-        self, *, id: str, markdown: str = ..., dock: str | None = ...
+        self,
+        *,
+        id: str,
+        request_id: str | None = ...,
+        markdown: str = ...,
+        dock: str | None = ...,
     ) -> Any:
-        """Open a collaborative Canvas in the transcript. Pass markdown to seed the document, and dock to place it beside the transcript. A watching browser probes the sandboxed component before it lands. A page that throws is refused with page_error. A result with started null landed without a completed probe."""
+        """Publish the three Canvas v5 files as the first immutable revision. Pass request_id for retries and dock to place it beside the transcript. For legacy HTML, markdown seeds the separate block document, and a watching browser probes the sandboxed component before it lands. A page that throws is refused with page_error. A result with started null landed without a completed probe."""
     async def state(self, *, log_id: str, artifact_id: str, state: Any = ...) -> Any:
         """artifact.state"""
     async def submit(
@@ -236,13 +269,16 @@ class _artifact:
         self,
         *,
         id: str,
+        owner: str | None = ...,
+        base: int | None = ...,
+        request_id: str | None = ...,
         revision: int | None = ...,
         edit: dict[str, Any] | None = ...,
         state: Any = ...,
         caption: str | None = ...,
         resend: bool = ...,
     ) -> Any:
-        """Apply a scoped edit to a Canvas at a known revision. Text offsets are Unicode code points. A stale overlapping change reports a conflict. Component state accepts an optional path into the value. A caption change or renderer resend keeps the Canvas document."""
+        """Publish your three Canvas v5 work files with base and request_id. Pass owner for another authorized session's document. A conflict returns the revision IDs and competing text in the same response. For block Canvas, apply a scoped edit at a known revision. Text offsets are Unicode code points. A stale overlapping change reports a conflict. Component state accepts an optional path into the value. A caption change or renderer resend keeps the Canvas document."""
     async def upload(self, *, log_id: str, artifact_id: str, upload_id: str) -> Any:
         """Move a file the page uploaded (attachment.begin and .put) into the session's inbox and wake the agent with its path. It counts as an event, and the count comes first, so a refused file stays staged and reaches nobody. The page gets the record, for the person to see."""
 
@@ -373,6 +409,31 @@ class _canvas:
         untested: Literal["once", "always"] | None = ...,
     ) -> Any:
         """canvas.send"""
+    async def source_edit(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        revision: int | None = ...,
+        base: int,
+        request_id: str,
+        patches: builtins.list[dict[str, Any]],
+    ) -> Any:
+        """Publish UTF-8 byte ranges against the visible Canvas v5 revision. Resolve a conflict with new patches against the displayed current revision."""
+    async def source_read(
+        self, *, log_id: str, artifact_id: str, revision: int | None = ...
+    ) -> Any:
+        """Read a Canvas v5 source snapshot and its attributed history."""
+    async def source_restore(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        revision: int,
+        base: int,
+        request_id: str,
+    ) -> Any:
+        """Restore a Canvas v5 source revision as a new snapshot."""
 
 class _chrome:
     async def answer(self, *, request: str, give: bool) -> Any:

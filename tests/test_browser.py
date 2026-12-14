@@ -2479,7 +2479,9 @@ def _artifact(page, server, body, n, title="Pick", caption=None):
     artifact_create really writes is the one these tests run. ``n`` is how many
     turns the page has seen done; two more happen here. Returns the artifact id
     and the send's last prose line."""
-    args = {"title": title} | ({"caption": caption} if caption else {})
+    args = {"title": title, "format": "legacy_html"} | (
+        {"caption": caption} if caption else {}
+    )
     page.fill("#input", f"/mcp artifact_create {json.dumps(args)}")
     page.press("#input", "Enter")
     turns_done(page, n + 1)

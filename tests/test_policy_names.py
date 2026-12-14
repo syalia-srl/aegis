@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import types
 import typing
+from uuid import UUID
 from pathlib import Path
 
 import pytest
@@ -62,9 +63,12 @@ NOT_AN_ID: dict[tuple[str, str], str] = {
         )
     },
     **{
-        (op, "id"): "an artifact of the calling agent's own session"
+        (op, "id"): "looked up inside the named owner or the calling agent's session"
         for op in (
+            "artifact.checkout",
             "artifact.close",
+            "artifact.refresh",
+            "artifact.restore",
             "artifact.read",
             "artifact.send",
             "artifact.update",
@@ -93,6 +97,9 @@ NOT_AN_ID: dict[tuple[str, str], str] = {
             "canvas.read",
             "canvas.edit",
             "canvas.send",
+            "canvas.source_read",
+            "canvas.source_edit",
+            "canvas.source_restore",
         )
     },
 }
@@ -138,6 +145,8 @@ def _filler(annotation, value: str):
         return _filler(args[0], value)
     if origin is typing.Literal:
         return typing.get_args(annotation)[0]
+    if annotation is UUID:
+        return "00000000-0000-0000-0000-000000000001"
     if annotation is bool:
         return False
     if annotation is int:
@@ -158,6 +167,11 @@ HAND: dict[str, dict] = {
     "canvas.edit": {
         "nonce": "00000000-0000-0000-0000-000000000001",
         "edit": {"kind": "text", "block": "intro", "text": "Example"},
+    },
+    "canvas.source_edit": {
+        "patches": [
+            {"file": "artifact.md", "start_byte": 0, "end_byte": 0, "text": "x"}
+        ]
     },
     "canvas.send": {"nonce": "00000000-0000-0000-0000-000000000002"},
     "transcript.detail": {"ids": ["e1"]},

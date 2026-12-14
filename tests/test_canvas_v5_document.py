@@ -1,0 +1,365 @@
+# ruff: noqa: F811  (pytest fixtures imported from other test modules)
+"""Canvas source publication through the real loopback server and transports."""
+
+import hashlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from aegis import canvas_v5
+
+from .test_agents import mcp, turn
+from .test_artifacts_e2e import ok, world  # noqa: F401
+from .test_call import AEGIS, sh
+from .test_links import Browser, pair  # noqa: F401
+
+
+def request():
+    return str(uuid4())
+
+
+async def tool(session, name, **args):
+    return ok(await turn(session, mcp(f"artifact_{name}", **args)))
+
+
+def write(copy, name, value):
+    Path(copy["paths"][name]).write_bytes(value.encode())
+
+
+def browser_node(world):
+    return SimpleNamespace(port=world.port, base=world.base, token="tok")
+
+
+def value(reply):
+    assert "error" not in reply, reply
+    return reply["result"]
+
+
+@pytest.mark.slow
+async def test_two_agents_human_edits_atomic_conflicts_and_restart(world):
+    a, b = await world.spawn(), await world.spawn()
+    assert a.log_id != b.log_id
+    draft = await tool(a, "create", title="Document")
+    address = {"owner": a.log_id, "id": draft["id"]}
+    host = {"log_id": a.log_id, "artifact_id": draft["id"]}
+    assert draft["format"] == "canvas_v5" and "path" not in draft
+    assert {
+        p.name for p in Path(draft["paths"]["artifact.md"]).parent.iterdir()
+    } == set(canvas_v5.NAMES)
+    original = "---\r\nstyles: replace\r\n---\r\n\r\n<figure data-extra='a'>é Title</figure>\r\n"
+    write(draft, "artifact.md", original)
+    called = {"id": draft["id"], "request_id": request(), "dock": "right"}
+    first = await tool(a, "send", **called)
+    assert first["revision"] == 1 and first["files"]["artifact.md"] == original
+    assert first["initial_mode"] == "interact"
+    assert first["message_permission"] == "manual" and first["network_origins"] == []
+    copy_a = first["copy"]
+    copy_b = (await tool(b, "checkout", **address, request_id=request()))["copy"]
+    assert copy_a["paths"] != copy_b["paths"] and copy_b["base"] == 1
+    assert copy_b["owner"] == b.log_id
+
+    async with Browser(browser_node(world)) as browser:
+
+        async def edit(base, before, after, *, request_id=None):
+            start = original.encode().index(b"Title")
+            return value(
+                await browser.call(
+                    "canvas.source_edit",
+                    **host,
+                    base=base,
+                    request_id=request_id or request(),
+                    patches=[
+                        {
+                            "file": "artifact.md",
+                            "start_byte": start,
+                            "end_byte": start + len(before),
+                            "text": after,
+                        }
+                    ],
+                )
+            )
+
+        assert (await edit(1, "Title", "Human"))["revision"] == 2
+        write(copy_a, "artifact.css", "figure { color: red }")
+        args_a = {"id": draft["id"], "base": 1, "request_id": request()}
+        merged = await tool(a, "update", **args_a)
+        assert merged["revision"] == 3 and merged["copy_sync"] == "synced"
+        assert (
+            Path(merged["copy"]["paths"]["artifact.md"]).read_bytes()
+            == original.replace("Title", "Human").encode()
+        )
+
+        write(copy_b, "artifact.md", original.replace("Title", "Agent"))
+        write(copy_b, "artifact.js", "globalThis.rejected = true;")
+        write(copy_b, "artifact.css", "p { color: blue }")
+        args_b = {**address, "base": 1, "request_id": request()}
+        conflict = await tool(b, "update", **args_b)
+        assert conflict["status"] == "conflict" and (
+            conflict["base"],
+            conflict["current"],
+        ) == (1, 3)
+        assert any(c["file"] == "artifact.md" for c in conflict["conflicts"])
+        assert "Agent" in Path(copy_b["paths"]["artifact.md"]).read_text()
+        assert (await tool(b, "refresh", **address, request_id=request()))[
+            "status"
+        ] == "conflict"
+        current = await tool(b, "read", **address)
+        assert current["files"]["artifact.css"] == "figure { color: red }"
+        assert current["files"]["artifact.js"] == ""
+
+        # Reverse arrival order. Rechecking a proposed human resolution must
+        # detect a third edit against the same visible range.
+        write(merged["copy"], "artifact.md", original.replace("Title", "First"))
+        assert (await tool(a, "update", id=draft["id"], base=3, request_id=request()))[
+            "revision"
+        ] == 4
+        human_id = request()
+        rejected = await edit(3, "Human", "Later", request_id=human_id)
+        assert rejected["status"] == "conflict" and rejected["current"] == 4
+        at_four = await tool(a, "read", id=draft["id"])
+        write(at_four["copy"], "artifact.md", original.replace("Title", "Third"))
+        assert (await tool(a, "update", id=draft["id"], base=4, request_id=request()))[
+            "revision"
+        ] == 5
+        assert (await edit(4, "First", "Later"))["status"] == "conflict"
+        assert (await edit(5, "Third", "Later"))["revision"] == 6
+        restore_id = request()
+        restored = value(
+            await browser.call(
+                "canvas.source_restore",
+                **host,
+                base=6,
+                revision=1,
+                request_id=restore_id,
+            )
+        )
+        assert restored["revision"] == 7
+
+    ids = a.log_id, b.log_id
+    await world.restart()
+    a, b = (world.session(log_id) for log_id in ids)
+    async with Browser(browser_node(world)) as browser:
+        latest = value(await browser.call("canvas.source_read", **host))
+        assert latest["files"] == first["files"]
+        assert (
+            latest["digests"]["artifact.md"]
+            == hashlib.sha256(original.encode()).hexdigest()
+        )
+        assert latest["revision"] == 7
+        assert [r["id"] for r in latest["history"]] == list(range(1, 8))
+        assert latest["history"][1]["author"]["kind"] == "person"
+        assert latest["history"][2]["author"]["session"] == ids[0]
+        assert latest["history"][-1]["restored_from"] == 1
+        assert (
+            value(
+                await browser.call(
+                    "canvas.source_restore",
+                    **host,
+                    base=6,
+                    revision=1,
+                    request_id=restore_id,
+                )
+            )
+            == restored
+        )
+        r4 = value(await browser.call("canvas.source_read", **host, revision=4))
+        assert "First" in r4["files"]["artifact.md"] and r4["published_revision"] == 7
+    assert await tool(a, "send", **called) == first
+    assert await tool(a, "update", **args_a) == merged
+    assert await tool(b, "update", **args_b) == conflict
+    assert (await tool(b, "read", **address))["copy"] == copy_b
+    row = next(e for e in a.entries() if e["id"] == draft["id"])
+    assert row["detail"]["manifest"]["revision"] == 7
+    print(
+        json.dumps(
+            {
+                "history": latest["history"],
+                "agent_conflict": conflict["conflicts"],
+                "human_conflict": rejected["conflicts"],
+                "restored": latest["digests"],
+            }
+        )
+    )
+
+
+@pytest.mark.slow
+async def test_cli_migration_and_rejected_sources(world, tmp_path):
+    a = await world.spawn()
+    rc, out, err = await sh(a, tmp_path, f"{AEGIS} tools artifact_create")
+    assert rc == 0 and not err and '"default": "canvas_v5"' in out
+    rc, out, err = await sh(a, tmp_path, f"{AEGIS} call artifact_create title=CLI")
+    assert rc == 0 and not err
+    draft = json.loads(out)
+    assert set(draft["paths"]) == set(canvas_v5.NAMES)
+    rc, out, err = await sh(
+        a, tmp_path, f"{AEGIS} call artifact_create title=Old format=legacy_html"
+    )
+    legacy = json.loads(out)
+    assert rc == 0 and not err and Path(legacy["path"]).read_text() == legacy["html"]
+    md = Path(draft["paths"]["artifact.md"])
+    md.write_bytes(b"\xff")
+    command = f"{AEGIS} call artifact_send id={draft['id']}"
+    rc, out, err = await sh(a, tmp_path, command)
+    assert rc == 1 and not out and "invalid_encoding" in err
+    md.write_bytes(b"abcd")
+    rc, out, err = await sh(a, tmp_path, command)
+    assert rc == 0 and not err and json.loads(out)["revision"] == 1
+    print(
+        json.dumps(
+            {
+                "cli_exit": rc,
+                "revision": json.loads(out)["revision"],
+                "legacy": Path(legacy["path"]).name,
+            }
+        )
+    )
+
+
+@pytest.mark.slow
+async def test_linked_source_authority_and_attribution(pair):
+    alpha, beta = pair
+    s = await beta.spawn()
+    draft = await tool(s, "create", title="Linked")
+    write(draft, "artifact.md", "é")
+    await tool(s, "send", id=draft["id"])
+    args = {"log_id": s.log_id, "artifact_id": draft["id"]}
+    async with Browser(alpha) as browser:
+        got = value(await browser.call("canvas.source_read", server="beta", **args))
+        assert got["owner"] == s.log_id and got["files"]["artifact.md"] == "é"
+        patch = {"file": "artifact.md", "start_byte": 0, "end_byte": 1, "text": "a"}
+        bad = await browser.call(
+            "canvas.source_edit",
+            server="beta",
+            **args,
+            base=1,
+            request_id=request(),
+            patches=[patch],
+        )
+        assert bad["error"]["code"] == "invalid_range"
+        patch["end_byte"] = 2
+        result = value(
+            await browser.call(
+                "canvas.source_edit",
+                server="beta",
+                **args,
+                base=1,
+                request_id=request(),
+                patches=[patch],
+            )
+        )
+        assert result["revision"] == 2
+    latest = await tool(s, "read", id=draft["id"])
+    assert latest["files"]["artifact.md"] == "a"
+    assert latest["history"][-1]["author"]["link"] == "alpha"
+    print(
+        json.dumps(
+            {
+                "linked_revision": result["revision"],
+                "author": latest["history"][-1]["author"],
+            }
+        )
+    )
+
+
+@pytest.mark.slow
+async def test_atomic_commit_recovers_projection_and_later_copy_writes(
+    world, monkeypatch
+):
+    a, b = await world.spawn(), await world.spawn()
+    draft = await tool(a, "create", title="Recovery")
+    first = await tool(a, "send", id=draft["id"])
+    address = {"owner": a.log_id, "id": draft["id"]}
+    b_copy = (await tool(b, "checkout", **address, request_id=request()))["copy"]
+    write(first["copy"], "artifact.css", "body { color: red }")
+    await tool(a, "update", id=draft["id"], base=1, request_id=request())
+
+    write(b_copy, "artifact.md", "# Bob")
+    refreshed = await tool(b, "refresh", **address, request_id=request())
+    assert refreshed["revision"] == 2 and refreshed["copy"]["base"] == 2
+    working = refreshed["copy"]
+    assert Path(working["paths"]["artifact.md"]).read_text() == "# Bob"
+    assert Path(working["paths"]["artifact.css"]).read_text() == "body { color: red }"
+    write(working, "artifact.js", "let ready = true;")
+    args = {**address, "base": 2, "request_id": request()}
+
+    # Fail before the manifest rename, with the candidate copy already staged.
+    ledger = canvas_v5.path_for(a.state_root, a.log_id, draft["id"])
+    replace = canvas_v5.os.replace
+
+    def interrupt_replace(old, new):
+        if new == ledger:
+            raise OSError("synthetic commit interruption")
+        return replace(old, new)
+
+    with monkeypatch.context() as m:
+        m.setattr(canvas_v5.os, "replace", interrupt_replace)
+        failed = await turn(b, mcp("artifact_update", **args))
+        assert failed.startswith("mcp error:"), failed
+    prior = await tool(b, "read", **address)
+    assert prior["revision"] == 2 and prior["files"]["artifact.js"] == ""
+    assert prior["copy"] == working and len(prior["history"]) == 2
+
+    # A writer using the issued paths can save after capture. Its local
+    # bytes remain intact while that request commits a complete snapshot.
+    capture = canvas_v5.capture
+    work_dir = Path(working["paths"]["artifact.md"]).parent
+    captured = False
+
+    def late_write(*params):
+        nonlocal captured
+        files = capture(*params)
+        if params[-1] == work_dir and not captured:
+            captured = True
+            write(working, "artifact.js", "let newer = true;")
+        return files
+
+    record = a.record_artifact
+
+    def interrupt_projection(event):
+        if event.get("kind") == "artifact_canvas":
+            raise OSError("synthetic projection interruption")
+        record(event)
+
+    # Lose the reply after the commit and before the transcript projection.
+    with monkeypatch.context() as m:
+        m.setattr(canvas_v5, "capture", late_write)
+        m.setattr(a, "record_artifact", interrupt_projection)
+        failed = await turn(b, mcp("artifact_update", **args))
+        assert failed.startswith("mcp error:"), failed
+    assert captured
+    ids = a.log_id, b.log_id
+    await world.restart()
+    a, b = (world.session(log_id) for log_id in ids)
+    row = next(e for e in a.entries() if e["id"] == draft["id"])
+    assert row["detail"]["manifest"]["revision"] == 3
+    replayed = await tool(b, "update", **args)
+    assert replayed["revision"] == 3 and replayed["copy_sync"] == "retained"
+    assert replayed["copy"] == working
+    latest = await tool(b, "read", **address)
+    assert latest["files"] == {
+        "artifact.md": "# Bob",
+        "artifact.css": "body { color: red }",
+        "artifact.js": "let ready = true;",
+    }
+    assert [r["author"]["session"] for r in latest["history"]] == [
+        ids[0],
+        ids[0],
+        ids[1],
+    ]
+    assert Path(working["paths"]["artifact.js"]).read_text() == "let newer = true;"
+    reused = await turn(b, mcp("artifact_update", **(args | {"base": 3})))
+    assert reused.startswith("mcp error: request_reused")
+    assert (await tool(b, "read", **address))["revision"] == 3
+    print(
+        json.dumps(
+            {
+                "interrupted_revision": prior["revision"],
+                "replayed_revision": replayed["revision"],
+                "copy_sync": replayed["copy_sync"],
+                "published": latest["files"],
+            }
+        )
+    )

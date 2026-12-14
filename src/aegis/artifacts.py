@@ -255,10 +255,11 @@ class Board:
     def land(
         self,
         a: Artifact,
-        file_id: str,
+        file_id: str | None,
         name: str,
         caption: str | None,
         started: bool | None,
+        manifest: dict | None = None,
     ) -> None:
         self.flush(a.id)
         a.errored, a.error_count = False, 0  # a new page earns its own error wake
@@ -280,6 +281,11 @@ class Board:
                 "state": a.state,
                 "started": started,
                 "canvas_version": a.canvas_version,
+                **(
+                    {"manifest": manifest, "revision": manifest["revision"]}
+                    if manifest
+                    else {}
+                ),
             }
         )
 

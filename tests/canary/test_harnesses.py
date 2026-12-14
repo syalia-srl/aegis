@@ -655,7 +655,12 @@ async def test_an_artifact_is_created(canary):
     canary.model.script(
         Rule(
             "CANARY-ART",
-            [Call("artifact_create", {"title": "Canary page"}), Say("CANARY-ART-DONE")],
+            [
+                Call(
+                    "artifact_create", {"format": "legacy_html", "title": "Canary page"}
+                ),
+                Say("CANARY-ART-DONE"),
+            ],
         )
     )
     s = await canary.spawn()

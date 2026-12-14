@@ -1,0 +1,400 @@
+"""Canonical Canvas v5 source and per-session work copies."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import stat
+import time
+from contextlib import contextmanager
+from difflib import SequenceMatcher
+from pathlib import Path
+from typing import Literal
+from uuid import uuid4
+
+from pydantic import BaseModel, Field
+
+from . import canvas
+from .ops import OpError
+
+FileName = Literal["artifact.md", "artifact.css", "artifact.js"]
+NAMES = ("artifact.md", "artifact.css", "artifact.js")
+MAX_FILE_BYTES = 256 * 1024
+
+
+class Patch(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    file: FileName
+    start_byte: int = Field(ge=0, strict=True)
+    end_byte: int = Field(ge=0, strict=True)
+    text: str
+
+
+def path_for(root: Path, owner: str, artifact_id: str) -> Path:
+    return root / "canvas-v5" / owner / f"{artifact_id}.json"
+
+
+def work_path(root: Path, actor: str, owner: str, artifact_id: str, generation: str):
+    return root / "canvas-v5-copies" / actor / owner / artifact_id / generation
+
+
+def encoded(text: str) -> bytes:
+    try:
+        return text.encode("utf-8")
+    except UnicodeError as e:
+        raise OpError("invalid_encoding", "Source must be valid UTF-8") from e
+
+
+def digests(source: dict[str, str]) -> dict[str, str]:
+    return {
+        name: hashlib.sha256(encoded(text)).hexdigest() for name, text in source.items()
+    }
+
+
+def validate(source: dict[str, str]) -> None:
+    if set(source) != set(NAMES):
+        raise OpError(
+            "invalid_files", "A document requires exactly the three source files"
+        )
+    if any(len(encoded(text)) > MAX_FILE_BYTES for text in source.values()):
+        raise OpError("too_large", "A source file may contain up to 256 KiB")
+
+
+@contextmanager
+def work_directory(root: Path, path: Path, *, create=False):
+    """Walk below the server's state root without following draft symlinks."""
+    directory = os.open(root, os.O_DIRECTORY)
+    try:
+        for part in path.relative_to(root).parts:
+            if create:
+                try:
+                    os.mkdir(part, mode=0o700, dir_fd=directory)
+                except FileExistsError:
+                    pass
+                os.fsync(directory)
+            child = os.open(part, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        yield directory
+    finally:
+        os.close(directory)
+
+
+def capture(root: Path, path: Path) -> dict[str, str]:
+    source = {}
+    stats = {}
+    try:
+        with work_directory(root, path) as directory:
+            if set(os.listdir(directory)) != set(NAMES):
+                raise OpError(
+                    "invalid_files",
+                    "The copy must contain exactly the three source files",
+                )
+            for name in NAMES:
+                fd = os.open(name, os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+                with os.fdopen(fd, "rb") as f:
+                    before = os.fstat(f.fileno())
+                    if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                        raise OpError(
+                            "invalid_files",
+                            f"{name} must be a regular file without hard links",
+                        )
+                    data = f.read(MAX_FILE_BYTES + 1)
+                if len(data) > MAX_FILE_BYTES:
+                    raise OpError("too_large", f"{name} may contain up to 256 KiB")
+                stats[name] = before
+                source[name] = data.decode("utf-8")
+            for name, before in stats.items():
+                after = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                if _content_stat(before) != _content_stat(after):
+                    raise OpError(
+                        "copy_changed", "The work copy changed during capture"
+                    )
+    except UnicodeError as e:
+        raise OpError("invalid_encoding", "Source must be valid UTF-8") from e
+    except OSError as e:
+        raise OpError(
+            "invalid_files", f"Cannot read the working copy: {e.strerror}"
+        ) from e
+    return source
+
+
+def _content_stat(info: os.stat_result) -> tuple:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def sync_directory(path: Path) -> None:
+    fd = os.open(path, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def save(path: Path, doc: dict) -> None:
+    canvas.save(path, doc)
+    sync_directory(path.parent)
+    sync_directory(path.parent.parent)
+    sync_directory(path.parents[2])
+
+
+def copy_path(root: Path, doc: dict, actor: str) -> Path:
+    copy = doc["copies"][actor]
+    return work_path(root, actor, doc["owner"], doc["id"], copy["generation"])
+
+
+def write_copy(
+    root: Path, doc: dict, actor: str, base: int, source: dict[str, str]
+) -> dict:
+    old = copy_path(root, doc, actor) if actor in doc["copies"] else None
+    doc["copies"][actor] = {
+        "base": base,
+        "generation": uuid4().hex,
+        "digests": digests(source),
+        "recovery_path": str(old) if old else None,
+    }
+    path = copy_path(root, doc, actor)
+    with work_directory(root, path, create=True) as directory:
+        for name in NAMES:
+            fd = os.open(
+                name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory
+            )
+            with os.fdopen(fd, "wb") as f:
+                f.write(encoded(source[name]))
+                f.flush()
+                os.fsync(f.fileno())
+        os.fsync(directory)
+    # Paths already handed to writers remain valid even if they write during
+    # or after publication. The newly issued copy has its own directory.
+    return copy_info(root, doc, actor)
+
+
+def copy_info(root: Path, doc: dict, actor: str) -> dict:
+    path = copy_path(root, doc, actor)
+    copy = doc["copies"][actor]
+    return {
+        "owner": actor,
+        "base": copy["base"],
+        "paths": {name: str(path / name) for name in NAMES},
+        "digests": copy["digests"],
+        "recovery_path": copy["recovery_path"],
+    }
+
+
+def revision(doc: dict, number: int | None = None) -> dict:
+    number = len(doc["revisions"]) if number is None else number
+    if number < 1 or number > len(doc["revisions"]):
+        raise OpError("bad_revision", "This source revision does not exist")
+    return doc["revisions"][number - 1]
+
+
+def manifest(doc: dict, item: dict) -> dict:
+    return {
+        "format": "canvas_v5",
+        "owner": doc["owner"],
+        "id": doc["id"],
+        "revision": item["id"],
+        "published_revision": len(doc["revisions"]),
+        "files": item["files"],
+        "digests": item["digests"],
+        "initial_mode": "interact",
+        "recipient": doc["owner"],
+        "message_permission": "manual",
+        "network_origins": [],
+    }
+
+
+def history(doc: dict) -> list[dict]:
+    return [
+        {k: v for k, v in item.items() if k != "files"} for item in doc["revisions"]
+    ]
+
+
+def append(
+    doc: dict, source: dict[str, str], actor: dict, request_id, restored_from=None
+) -> dict:
+    validate(source)
+    parent = len(doc["revisions"])
+    item = {
+        "id": parent + 1,
+        "parent": parent or None,
+        "files": source,
+        "digests": digests(source),
+        "author": actor,
+        "committed_at": time.time(),
+        "request_id": str(request_id) if request_id else None,
+        "restored_from": restored_from,
+    }
+    doc["revisions"].append(item)
+    return item
+
+
+def replay(doc: dict, key: str, identity: dict) -> dict | None:
+    prior = doc["requests"].get(key)
+    if prior is None:
+        return None
+    if prior["identity"] != identity:
+        raise OpError(
+            "request_reused", "This request ID already names a different operation"
+        )
+    return prior["result"]
+
+
+def remember(doc: dict, key: str, identity: dict, result: dict) -> None:
+    doc["requests"][key] = {
+        "identity": identity,
+        "result": result,
+    }
+
+
+def request_identity(value: dict) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+Hunk = tuple[int, int, str]
+
+
+def patch_source(
+    source: dict[str, str], patches: list[Patch]
+) -> tuple[dict[str, str], dict[str, list[Hunk]]]:
+    result = {}
+    changes: dict[str, list[Hunk]] = {}
+    for name in NAMES:
+        original = encoded(source[name])
+        end = offset = 0
+        hunks = changes[name] = []
+        spans = set()
+        for patch in sorted(
+            (p for p in patches if p.file == name),
+            key=lambda p: (p.start_byte, p.end_byte),
+        ):
+            start, stop = patch.start_byte, patch.end_byte
+            if not end <= start <= stop <= len(original) or (start, stop) in spans:
+                raise OpError(
+                    "invalid_range", f"Invalid or overlapping byte range in {name}"
+                )
+            spans.add((start, stop))
+            try:
+                offset += len(original[end:start].decode("utf-8"))
+                prior = original[start:stop].decode("utf-8")
+            except UnicodeError as e:
+                raise OpError(
+                    "invalid_range", f"A range splits a UTF-8 character in {name}"
+                ) from e
+            stop_offset = offset + len(prior)
+            if patch.text != prior:
+                hunks.append((offset, stop_offset, patch.text))
+            end, offset = stop, stop_offset
+        result[name] = apply(source[name], hunks, 0, len(source[name]))
+    validate(result)
+    return result, changes
+
+
+def diff(base: str, value: str) -> list[Hunk]:
+    """Diff lines first, refining changed regions to character boundaries."""
+    old, new = base.splitlines(keepends=True), value.splitlines(keepends=True)
+    offsets = [0]
+    for line in old:
+        offsets.append(offsets[-1] + len(line))
+    hunks = []
+    for tag, i, j, x, y in SequenceMatcher(None, old, new).get_opcodes():
+        if tag == "equal":
+            continue
+        start, stop = offsets[i], offsets[j]
+        left, right = base[start:stop], "".join(new[x:y])
+        if len(left) * len(right) > 4_000_000:
+            # Keep large repeated text bounded while preserving shared edges.
+            prefix = len(os.path.commonprefix((left, right)))
+            suffix = len(
+                os.path.commonprefix((left[prefix:][::-1], right[prefix:][::-1]))
+            )
+            hunks.append(
+                (start + prefix, stop - suffix, right[prefix : len(right) - suffix])
+            )
+            continue
+        hunks.extend(
+            (start + a, start + b, right[c:d])
+            for kind, a, b, c, d in SequenceMatcher(
+                None, left, right, autojunk=False
+            ).get_opcodes()
+            if kind != "equal"
+        )
+    return hunks
+
+
+def overlaps(a: Hunk, b: Hunk) -> bool:
+    i, j, _ = a
+    x, y, _ = b
+    if i == j == x == y:
+        return True
+    return i < y and x < j
+
+
+def apply(base: str, hunks: list[Hunk], start: int, end: int) -> str:
+    pieces = []
+    for i, j, text in sorted(hunks):
+        pieces.extend((base[start:i], text))
+        start = j
+    pieces.append(base[start:end])
+    return "".join(pieces)
+
+
+def merge(
+    base: dict, current: dict, proposed: dict, proposal_hunks: dict | None = None
+) -> tuple[dict, list[dict]]:
+    merged, conflicts = {}, []
+    for name in NAMES:
+        original, published, proposal = base[name], current[name], proposed[name]
+        if original == published or published == proposal:
+            merged[name] = proposal
+            continue
+        if original == proposal:
+            merged[name] = published
+            continue
+        left = diff(original, published)
+        right = (
+            diff(original, proposal) if proposal_hunks is None else proposal_hunks[name]
+        )
+        accepted: list[Hunk] = []
+        # A sweep groups competing edits, including one change that spans
+        # several hunks on the other side.
+        group: list[tuple[Hunk, int]] = []
+        for hunk, side in sorted(
+            [(h, 0) for h in left] + [(h, 1) for h in right],
+            key=lambda item: (item[0][0], item[0][1]),
+        ):
+            if group and not any(s != side and overlaps(hunk, h) for h, s in group):
+                accepted.extend(_reconcile(conflicts, name, original, group))
+                group = []
+            group.append((hunk, side))
+        accepted.extend(_reconcile(conflicts, name, original, group))
+        if not conflicts:
+            merged[name] = apply(original, accepted, 0, len(original))
+    return merged, conflicts
+
+
+def _reconcile(
+    out: list[dict], name: str, original: str, group: list[tuple[Hunk, int]]
+) -> list[Hunk]:
+    left = [hunk for hunk, side in group if side == 0]
+    right = [hunk for hunk, side in group if side == 1]
+    if not left or not right:
+        return left or right
+    start = min(h[0] for h in left + right)
+    end = max(h[1] for h in left + right)
+    published = apply(original, left, start, end)
+    proposed = apply(original, right, start, end)
+    if proposed != published:
+        offset = len(encoded(original[:start]))
+        out.append(
+            {
+                "file": name,
+                "base_range": [offset, offset + len(encoded(original[start:end]))],
+                "original": original[start:end],
+                "published": published,
+                "proposed": proposed,
+            }
+        )
+    return left

@@ -4,9 +4,13 @@ import json
 import os
 import re
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from playwright.sync_api import expect
+from websockets.sync.client import connect
+
+from aegis.links import PROTO
 
 from .test_browser import (  # noqa: F401
     _artifact,
@@ -50,6 +54,84 @@ def test_table_canvas_saves_markdown_on_phone_and_sends_from_the_host(server, pa
     page.reload()
     expect(intro).to_have_value("# Scores\n\n- Review")
     expect(outro).to_have_value(code)
+
+
+def test_v5_card_and_manifest_survive_a_serve_process_restart(server, page):  # noqa: F811
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(page)
+
+    def mcp_call(turn, name, args):
+        page.locator("#input").fill(f"/mcp {name} {json.dumps(args)}")
+        page.locator("#input").press("Enter")
+        turns_done(page, turn)
+
+    mcp_call(1, "artifact_create", {"title": "Restart"})
+    line = page.locator(".row.prose .md").last.text_content().strip()
+    draft = json.loads(line.removeprefix("mcp ok: "))
+    aid = draft["id"]
+    Path(draft["paths"]["artifact.md"]).write_text("# Before\n", encoding="utf-8")
+    Path(draft["paths"]["artifact.js"]).write_text(
+        "parent.postMessage({type: 'legacy-artifact'}, '*');", encoding="utf-8"
+    )
+    mcp_call(2, "artifact_send", {"id": aid, "dock": "right"})
+    expect(page.locator(f'.pane[data-pane="{aid}"] .stage')).to_have_attribute(
+        "data-mode", "interact"
+    )
+    expect(page.locator(f'.pane[data-pane="{aid}"] iframe')).to_have_count(0)
+    preview = page.locator(f'.row[data-id="{aid}"] .acard .view')
+    preview.click()
+    expect(page.locator(f'.pane[data-pane="{aid}"].flash')).to_be_visible()
+    page.locator(f'.pane[data-pane="{aid}"] .undock').click()
+    expect(page.locator(f'.pane[data-pane="{aid}"]')).to_have_count(0)
+    preview.click()
+    expect(page.locator("#viewer .stage")).to_have_attribute("data-mode", "interact")
+    expect(page.locator("#viewer iframe")).to_have_count(0)
+
+    address = {"log_id": lid, "artifact_id": aid}
+    patch = {
+        **address,
+        "base": 1,
+        "request_id": str(uuid4()),
+        "patches": [
+            {"file": "artifact.md", "start_byte": 2, "end_byte": 8, "text": "After"}
+        ],
+    }
+
+    def call(op, params):
+        token = (server.root / ".aegis" / "state" / "token").read_text().strip()
+        origin = f"http://127.0.0.1:{server.port}"
+        with connect(f"ws://127.0.0.1:{server.port}/ws", origin=origin) as ws:
+            ws.send(json.dumps({"t": "hello", "token": token, "proto": PROTO}))
+            ws.recv(timeout=10)
+            ws.send(json.dumps({"t": "call", "id": 1, "op": op, "params": params}))
+            while True:
+                answer = json.loads(ws.recv(timeout=10))
+                if answer.get("t") == "reply" and answer.get("id") == 1:
+                    assert "error" not in answer, answer
+                    return answer["result"]
+
+    assert call("canvas.source_edit", patch)["revision"] == 2
+    old_pid = server.proc.pid
+    server.stop()
+    server.start()
+    assert server.proc.pid != old_pid
+    latest = call("canvas.source_read", address)
+    assert latest["files"]["artifact.md"] == "# After\n"
+    assert (
+        latest["revision"] == 2 and latest["history"][-1]["author"]["kind"] == "person"
+    )
+    assert call("canvas.source_edit", patch)["revision"] == 2
+    print(
+        json.dumps(
+            {
+                "before_pid": old_pid,
+                "after_pid": server.proc.pid,
+                "published_revision": latest["revision"],
+                "digests": latest["digests"],
+            }
+        )
+    )
 
 
 def test_forged_iframe_send_cannot_start_a_human_turn(server, page):  # noqa: F811

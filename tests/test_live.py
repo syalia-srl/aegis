@@ -311,7 +311,7 @@ async def test_real_claude_lands_an_artifact_and_hears_the_pick(tmp_path: Path):
         s = app.sessions.sessions[r["log_id"]]
         await s.send(
             "Offer me two layouts, A and B, as an aegis artifact with one button "
-            "each, captioned 'Pick a layout'. Then end your turn and wait for my pick."
+            "each, captioned 'Pick a layout'. Use artifact_create with format=legacy_html. Then end your turn and wait for my pick."
         )
         await until(
             lambda: (

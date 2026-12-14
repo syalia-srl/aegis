@@ -43,7 +43,7 @@ dd{margin:0 0 1em}
 <script type="text/plain" data-lang="bash">uvx --from git+https://github.com/apiad/rift@v0.9.0 rift check .
 uv run --locked pytest -o addopts= --collect-only -q tests/test_canvas_document.py tests/test_canvas_document_browser.py
 uv run --locked pytest -o addopts= -q tests/test_canvas_document.py tests/test_canvas_document_browser.py::test_table_canvas_saves_markdown_on_phone_and_sends_from_the_host</script>
-<details class="task" id="task-1" data-state="pending"><summary>1 · documento · Three files and atomic publication <small>src/aegis/{artifacts,artifact_ops,canvas,canvas_ops}.py; src/aegis/transcript/; tests/test_canvas_v5_document.py</small><span class="state"></span></summary><ol>
+<details class="task" id="task-1" data-state="done"><summary>1 · documento · Three files and atomic publication <small>src/aegis/{artifacts,artifact_ops,canvas,canvas_ops}.py; src/aegis/transcript/; tests/test_canvas_v5_document.py</small><span class="state"></span></summary><ol>
 <li>Freeze the shared types, owner keys, discriminators, request identities and browser/agent authority at the operation registry. Decide the explicit backward-compatible create route after exercising existing clients.</li>
 <li>Implement coherent revision commit/read/restore, per-session checkout and three-way merge. Wire artifact records and test partial writes, duplicate requests, stale revisions and copy changes after capture.</li>
 <li>Provide the immutable manifest interface to aplicacion and the byte patch plus conflict response to editor.</li>

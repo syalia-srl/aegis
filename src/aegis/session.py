@@ -823,6 +823,9 @@ class Session:
                 self._fold = Fold()
             self._reads_from = self._fold.rev
             self.artifacts.load(self._fold.entries())
+            from .canvas_v5_ops import recover
+
+            recover(self)
         return self._fold
 
     def entries(self) -> list[dict]:

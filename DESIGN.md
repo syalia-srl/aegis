@@ -1835,7 +1835,7 @@ agent passes columns and rows (or Markdown/HTML) and an optional edit policy;
 aegis writes the draft and lands it in one call, so filter/search/sort (and
 edits the policy allows) do not need a hand-rolled artifact.
 
-**New artifacts open a collaborative Canvas.** The artifact record versions the
+**Explicit legacy HTML drafts open the block Canvas.** The artifact record versions the
 experience, so records without a Canvas version still use the original bridge.
 Canvas stores attributed, revisioned edits in a per-artifact document.
 Transcript notifications carry the revision, and mounted editors use it to
@@ -1856,6 +1856,16 @@ a fresh preview window and preserves the editor. The original component's
 listener cannot observe keys in a nested document, and component-initiated
 navigation cannot replace the mounted window's capability. Ordinary HTML
 file previews keep their existing bridge and sandbox.
+
+**Canvas v5 publishes complete source revisions.** The default draft has
+three editable files. An internal ledger commits the source, attribution,
+work-copy bases and replay result together. The transcript projects the
+published revision and repairs missing projections at fold load. An accepted
+agent update hands back a new work-copy path and retains the old directory
+so a late writer can recover its edits. Human Source edits take UTF-8 byte
+ranges against a visible revision. The source manifest identifies a complete
+revision independently of runtime state. Canvas v5 mounts no legacy HTML
+frame while its own isolated runtime is being wired.
 
 **A secret crosses between an agent and a person without a transcript holding
 it.** `secret.send` reads the agent's file on the server, keeps a random pad of

@@ -158,7 +158,7 @@ async function drawText(f, body, line, isCurrent, drawn) {
 export function drawArtifact(e, { bar, body, acts, popout = null, base = null }) {
   acts.append(phoneButton(e.id));
   if (popout) acts.append(popout);
-  else {
+  else if (e.detail?.url) {
     const open = el("a", "btn icon open");
     open.append(icon("open"));
     open.title = "Open in a new tab";
@@ -171,7 +171,8 @@ export function drawArtifact(e, { bar, body, acts, popout = null, base = null })
   bar.append(entryIcon(e.glyph), el("span", "fn", e.title), el("span", "fs", e.summary));
   body.dataset.preview = "html";
   const stage = artifactStage(e, { base: base ?? undefined });
-  stage.querySelector("iframe").loading = "eager";
+  const frame = stage.querySelector("iframe");
+  if (frame) frame.loading = "eager";
   body.append(stage);
 }
 

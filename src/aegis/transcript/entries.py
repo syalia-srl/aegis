@@ -1118,10 +1118,14 @@ class Fold:
             det.update(
                 artifact_id=aid,
                 file_id=rec.get("file_id"),
-                url=files.url(str(rec.get("file_id")), str(rec.get("name"))),
+                url=files.url(str(rec["file_id"]), str(rec.get("name")))
+                if rec.get("file_id")
+                else None,
                 started=rec.get("started"),
                 canvas_version=rec.get("canvas_version") or 0,
             )
+            if "manifest" in rec:
+                det.update(manifest=rec["manifest"], canvas_revision=rec["revision"])
             status = old["status"] if old else "live"
             return self._upsert(
                 _entry(
@@ -1156,6 +1160,8 @@ class Fold:
                 )
             elif kind == "artifact_canvas":
                 det["canvas_revision"] = rec["revision"]
+                if "manifest" in rec:
+                    det["manifest"] = rec["manifest"]
             elif kind == "artifact_event":
                 det["events"] = (
                     det["events"]
