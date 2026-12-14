@@ -271,7 +271,9 @@ def assert_graph_paint(pg, frame, background, foreground):
 
 def assert_plot_paint(pg, frame, value):
     plot = frame.locator("#plot")
-    plot.scroll_into_view_if_needed()
+    # Reveal the host row before asking Chromium to lay out its frame contents.
+    frame.owner.scroll_into_view_if_needed()
+    plot.evaluate("node => node.scrollIntoView({block: 'nearest', inline: 'nearest'})")
     expect(plot).to_be_visible()
     # Width can change before artifact.js finishes painting the bitmap.
     element = plot.element_handle()
