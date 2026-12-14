@@ -447,11 +447,21 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
     ]
 
     def expect_graph(frame, value):
-        width = frame.locator("svg").evaluate(
-            "node => Math.round(node.getBoundingClientRect().width)"
-        )
-        expect(frame.locator("polyline")).to_have_attribute(
-            "points", f"0,32 {width // 2},{32 - value * 3} {width},32"
+        svg = frame.locator("svg").element_handle()
+        assert svg is not None
+        document = svg.owner_frame()
+        assert document is not None
+        # The transcript is briefly still hidden after the phone pane goes.
+        # Compare dimensions and the painted points in the same layout frame.
+        document.wait_for_function(
+            """value => {
+                const svg = document.querySelector('svg');
+                const width = Math.round(svg.getBoundingClientRect().width);
+                const points = svg.querySelector('polyline')?.getAttribute('points');
+                return width > 0 && points ===
+                    `0,32 ${Math.floor(width / 2)},${32 - value * 3} ${width},32`;
+            }""",
+            arg=value,
         )
         expect(frame.locator("[type=range]")).to_have_value(str(value))
 
