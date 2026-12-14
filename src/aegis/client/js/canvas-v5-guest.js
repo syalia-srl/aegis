@@ -119,7 +119,10 @@ export function guest(exchange) {
     dispatchEvent(event) { return op("emit", this.#id, event.type, event.bubbles, event.cancelable); }
     getContext(type) {
       if (!op("context", this.#id, type)) return null;
-      const context = { canvas: this };
+      const context = {
+        canvas: this,
+        measureText: (text) => op("measureText", this.#id, String(text)),
+      };
       for (const name of "beginPath closePath moveTo lineTo bezierCurveTo quadraticCurveTo arc arcTo ellipse rect roundRect fill stroke clip fillRect strokeRect clearRect fillText strokeText save restore rotate scale translate transform setTransform resetTransform setLineDash".split(" ")) {
         context[name] = (...args) => op("draw", this.#id, name, args);
       }
@@ -257,6 +260,10 @@ export function guest(exchange) {
     });
   }
 
+  for (const name of ["innerWidth", "innerHeight", "devicePixelRatio"]) {
+    Object.defineProperty(globalThis, name, { get: () => op("viewport", 1, name) });
+  }
+
   Object.assign(globalThis, {
     window: globalThis, document,
     Event: class { constructor(type, options = {}) { Object.assign(this, options, { type }); } },
@@ -268,9 +275,11 @@ export function guest(exchange) {
     cancelAnimationFrame: cancel,
     addEventListener(type, fn, options) {
       if (type === "load") loaded.push(fn);
-      else root.addEventListener(type, fn, options);
+      else root.addEventListener(type === "resize" ? "viewport-resize" : type, fn, options);
     },
-    removeEventListener: root.removeEventListener.bind(root),
+    removeEventListener(type, fn, options) {
+      root.removeEventListener(type === "resize" ? "viewport-resize" : type, fn, options);
+    },
     fetch: async (url, options) => {
       const id = ++sequence;
       return new Promise((resolve, reject) => {
@@ -309,8 +318,11 @@ export function guest(exchange) {
       const { node, fn, once, capture } = handler;
       if (once) node.removeEventListener(info.type, fn, capture);
       const result = {};
-      fn.call(node, {
-        ...info, target: wrap(target), currentTarget: node,
+      const resize = info.type === "viewport-resize";
+      const currentTarget = resize ? globalThis : node;
+      fn.call(currentTarget, {
+        ...info, type: resize ? "resize" : info.type,
+        target: resize ? globalThis : wrap(target), currentTarget,
         preventDefault() { result.prevent = true; },
         stopPropagation() { result.stop = true; },
       });

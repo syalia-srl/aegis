@@ -167,6 +167,7 @@ export function themeDocument(doc, vars) {
 }
 
 export function domBridge(doc, dispatch, signal, resources) {
+  const viewport = doc.defaultView;
   const nodes = [null, doc.body];
   const ids = new WeakMap([[doc.body, 1]]);
   const contexts = new WeakMap();
@@ -251,13 +252,25 @@ export function domBridge(doc, dispatch, signal, resources) {
         authored.setProperty(a, b, c === "important" ? c : "");
         resources.set(node, "style", authored.cssText);
         return;
-      case "computed": return doc.defaultView.getComputedStyle(node).getPropertyValue(a);
+      case "viewport":
+        if (id === 1 && ["innerWidth", "innerHeight", "devicePixelRatio"].includes(a)) return viewport[a];
+        return;
+      case "computed": return viewport.getComputedStyle(node).getPropertyValue(a);
       case "rect": return node.getBoundingClientRect().toJSON();
       case "focus": node.focus(); return;
       case "listen": {
-        if (!eventNames.has(a)) throw Error("Unsupported Canvas event");
+        const resize = id === 1 && a === "viewport-resize";
+        if (!resize && !eventNames.has(a)) throw Error("Unsupported Canvas event");
         if (listeners.size >= 256) throw Error("Canvas listener limit exceeded");
+        const target = resize ? viewport : node;
+        const typeName = resize ? "resize" : a;
         const listener = (event) => {
+          if (resize) {
+            if (event.isTrusted && event.target === viewport && !signal.aborted) {
+              dispatch(null, "event", b, null, { type: a, isTrusted: true });
+            }
+            return;
+          }
           const { type, isTrusted, key, code, button, buttons, clientX, clientY, offsetX, offsetY,
             pointerId, pointerType, altKey, ctrlKey, metaKey, shiftKey, deltaX, deltaY } = event;
           const touches = Array.from(event.touches ?? [], ({ identifier, clientX, clientY }) => ({ identifier, clientX, clientY }));
@@ -268,8 +281,8 @@ export function domBridge(doc, dispatch, signal, resources) {
           if (result?.prevent) event.preventDefault();
           if (result?.stop) event.stopPropagation();
         };
-        node.addEventListener(a, listener, { capture: Boolean(c), passive: false, signal });
-        listeners.set(b, [node, a, listener, Boolean(c)]);
+        target.addEventListener(typeName, listener, { capture: Boolean(c), passive: false, signal });
+        listeners.set(b, [target, typeName, listener, Boolean(c)]);
         return;
       }
       case "unlisten": {
@@ -296,6 +309,14 @@ export function domBridge(doc, dispatch, signal, resources) {
         const context = contexts.get(node);
         if (context && drawing.has(a) && Array.isArray(b) && b.length <= 8) context[a](...b);
         return;
+      }
+      case "measureText": {
+        const context = contexts.get(node);
+        if (!context || typeof a !== "string") return;
+        const { width, actualBoundingBoxLeft, actualBoundingBoxRight,
+          actualBoundingBoxAscent, actualBoundingBoxDescent } = context.measureText(a);
+        return { width, actualBoundingBoxLeft, actualBoundingBoxRight,
+          actualBoundingBoxAscent, actualBoundingBoxDescent };
       }
       case "paint": {
         const context = contexts.get(node);

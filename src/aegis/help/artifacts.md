@@ -387,13 +387,22 @@ artifact's styles. The toolbar uses the Aegis theme.
 
 The isolated app supports common DOM selectors, element and text creation,
 attributes, form values, layout and style reads, native events, timers, SVG
-and basic Canvas 2D paths, fills, strokes and text. Geometry and styling run
-in the browser, while script runs in QuickJS. This API has limited DOM
-coverage. Browser modules, storage, observers, nested documents, file inputs,
+and basic Canvas 2D backing-buffer paths, fills, strokes, text and
+`measureText(text)`. Use SVG for visible graphs in Interact while
+Canvas 2D display remains unsupported.
+Use `window.addEventListener("resize", draw)` to redraw when the Interact
+viewport changes width or height. `window.innerWidth`, `window.innerHeight`
+and `window.devicePixelRatio` describe that viewport. To keep drawings sharp,
+size the canvas backing buffer using its element geometry and pixel ratio.
+A resize callback has no gesture authority for Manual script messaging.
+Geometry and styling run in the browser, while script runs in QuickJS.
+Browser modules, storage, observers, nested documents, file inputs,
 SVG animation and Canvas 2D image, pixel and gradient APIs are unavailable.
-Inline HTML event handlers are inert. Use listeners in `artifact.js`.
-`aegis.ready` receives the initial data, theme and version. Shared state and
-script messaging are unavailable in this delivery.
+Inline HTML event handlers and native form submission are blocked. A form
+can use a `type="button"` with a listener in `artifact.js`.
+`aegis.ready` receives the initial data, theme and version. Use the
+[shared state and script messaging interfaces](#canvas-v5-script-messages)
+to persist application data and request delivery.
 
 Open **HTTPS access** in Interact to view, grant or revoke an exact HTTPS
 origin for this artifact. Enter the scheme and hostname, with a port if

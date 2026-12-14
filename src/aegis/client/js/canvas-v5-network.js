@@ -124,7 +124,7 @@ function rewriteCSS(text, load, base, depth, budget = { characters: 512 * 1024 }
     const value = decode(reference);
     if (/^#[\w.-]+$/.test(value)) return `url("${value}")`;
     const declaration = text.slice(Math.max(text.lastIndexOf(";", offset), text.lastIndexOf("{", offset), text.lastIndexOf("}", offset)) + 1, offset);
-    const kind = /^\s*src\s*:/i.test(declaration) ? "font" : "image";
+    const kind = /^\s*src\s*:/i.test(declaration.replace(/\/\*[\s\S]*?\*\//g, "")) ? "font" : "image";
     const blob = load(value, kind, base)?.blob;
     return blob ? `url("${blob}")` : "url(about:blank)";
   });

@@ -187,7 +187,9 @@ def test_v5_card_and_manifest_survive_a_serve_process_restart(server, page):  # 
     running = host_call(server, "canvas.runtime_mount", view)
     assert running["executing_revision"] == 1
     assert running["network_origins"] == []
-    assert running["message_permission"] == "manual"
+    assert (
+        host_call(server, "canvas.runtime_messages", address)["permission"] == "manual"
+    )
     assert running["files"] == before_files
     assert host_call(
         server, "canvas.runtime_grant", {**address, "origin": origin, "enabled": True}
@@ -310,6 +312,7 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
         f'---\nstyles: "{styles}" # cascade mode\n---\n# Graph\n\n'
         "<form><button type=button>Increase</button> <input type=range value=2 max=9>"
         "<svg width=130 height=40></svg></form>"
+        "<canvas id=plot height=40 hidden></canvas><output id=resize-result hidden></output>"
     )
     files = {
         "artifact.md": source,
@@ -318,23 +321,44 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
             if styles == "replace"
             else "button { color: var(--ink); background: var(--surface) }"
         )
-        + " body.custom { background: rgb(238, 224, 192) }",
+        + " svg { display: block; width: 100%; height: 40px } body.custom { background: rgb(238, 224, 192) }",
         "artifact.js": """
           const slider = document.querySelector('input');
           const svg = document.querySelector('svg');
           const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
           svg.appendChild(line);
           const draw = () => {
-            line.setAttribute('points', '0,32 65,' + (32 - slider.value * 3) + ' 130,32');
+            const width = Math.round(svg.getBoundingClientRect().width);
+            line.setAttribute('points', '0,32 ' + Math.floor(width / 2) + ','
+              + (32 - slider.value * 3) + ' ' + width + ',32');
             line.setAttribute('stroke', 'currentColor');
             line.setAttribute('stroke-width', '3');
             line.setAttribute('fill', 'none');
           };
+          const plot = document.querySelector('#plot');
+          const context = plot.getContext('2d');
+          function drawPlot() {
+            plot.width = Math.round(svg.getBoundingClientRect().width);
+            const label = String(slider.value);
+            const width = context.measureText(label).width;
+            context.fillStyle = '#008060';
+            context.fillRect(plot.width - 12, 0, 12, 40);
+            context.fillText(label, plot.width - 16 - width, 24);
+          }
+          window.addEventListener('resize', async () => {
+            draw();
+            drawPlot();
+            const result = await aegis.send({ resize: window.innerWidth });
+            document.querySelector('#resize-result').textContent = result.reason;
+          });
           draw();
+          drawPlot();
+          slider.addEventListener('input', () => { draw(); drawPlot(); });
           document.querySelector('button').addEventListener('click', () => {
             slider.valueAsNumber += 1;
             if (slider.valueAsNumber === 5) document.body.className = 'custom';
             draw();
+            drawPlot();
           });
         """,
     }
@@ -344,7 +368,9 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
 
     row = graph.locator(f'.row[data-id="{aid}"]')
     chat = row.frame_locator("iframe[data-canvas-frame]")
-    expect(chat.locator("polyline")).to_have_attribute("points", "0,32 65,26 130,32")
+    expect(chat.locator("polyline")).to_have_attribute(
+        "points", re.compile(r"^0,32 \d+,26 \d+,32$"), timeout=20000
+    )
     activate(chat.get_by_role("button", name="Increase"))
     expect(chat.locator("input")).to_have_value("3")
     body = chat.locator("body").evaluate(
@@ -376,7 +402,9 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
     expect(dock.locator("input")).to_have_value("3")
     activate(dock.get_by_role("button", name="Increase"))
     expect(dock.locator("input")).to_have_value("4")
-    expect(dock.locator("polyline")).to_have_attribute("points", "0,32 65,20 130,32")
+    expect(dock.locator("polyline")).to_have_attribute(
+        "points", re.compile(r"^0,32 \d+,20 \d+,32$")
+    )
     expect(pane.locator(".canvas-v5")).to_have_attribute("data-mode", "interact")
     expect(graph.locator(".canvas-editor")).to_have_count(0)
     capture(graph, f"v5-dock-{variant}")
@@ -386,12 +414,39 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
         expect(dock.locator("input")).to_have_value("5")
         capture(graph, f"v5-dock-{variant}-authored-background")
         assert_graph_paint(graph, dock, [238, 224, 192], ink)
+    activate(pane.locator(".undock"))
+    expect(pane).to_have_count(0)
+    activate(row.locator(".view"))
+    viewer = graph.locator("#viewer .canvas-v5").frame_locator("iframe")
+    expect(viewer.locator("input")).to_have_value("5" if styles == "replace" else "4")
+    plot = viewer.locator("#plot")
+    before = plot.evaluate("node => node.width")
+    graph.set_viewport_size({"width": 320 if mobile else 980, "height": 800})
+    expect(plot).not_to_have_attribute("width", str(before))
+    width = viewer.locator("svg").evaluate(
+        "node => Math.round(node.getBoundingClientRect().width)"
+    )
+    expect(viewer.locator("polyline")).to_have_attribute(
+        "points", f"0,32 {width // 2},{17 if styles == 'replace' else 20} {width},32"
+    )
+    assert plot.evaluate("""node => {
+        const color = node.getContext('2d').getImageData(node.width - 2, 20, 1, 1).data;
+        return String(color) === '0,128,96,255';
+    }""")
+    expect(viewer.locator("#resize-result")).to_have_text("gesture_required")
+    assert_graph_paint(
+        graph, viewer, [238, 224, 192] if styles == "replace" else background, ink
+    )
+    capture(graph, f"v5-viewer-resized-{variant}")
+    print(f"SVG and Canvas backing width {before} -> {width}")
     current = host_call(
         server, "canvas.source_read", {"log_id": lid, "artifact_id": aid}
     )
     assert current["files"] == files
+    address = {"log_id": lid, "artifact_id": aid}
+    assert host_call(server, "canvas.runtime_grants", address) == {"origins": []}
     assert (
-        current["network_origins"] == [] and current["message_permission"] == "manual"
+        host_call(server, "canvas.runtime_messages", address)["permission"] == "manual"
     )
     print(
         json.dumps(

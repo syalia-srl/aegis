@@ -30,6 +30,11 @@ NAMES = ("first.invalid", "second.invalid")
 
 @pytest.fixture
 def network(tmp_path, fake_claude, fake_opencode):
+    import aegis
+
+    font = (
+        Path(aegis.__file__).parent / "client/fonts/barlowcond-700.woff2"
+    ).read_bytes()
     cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
     subprocess.run(
         [
@@ -91,7 +96,16 @@ def network(tmp_path, fake_claude, fake_opencode):
                     ),
                 )
             if self.path == "/css/nested.css":
-                mime, body_out = "text/css", b"#tile { color: rgb(20, 40, 60); }"
+                mime, body_out = (
+                    "text/css",
+                    (
+                        b"@font-face { font-family: Fixture; font-weight: 700;"
+                        b' /* bundled fixture font */ src: url("fixture.woff2") format("woff2"); }'
+                        b"#tile { color: rgb(20, 40, 60); }"
+                    ),
+                )
+            if self.path == "/css/fixture.woff2":
+                mime, body_out = "font/woff2", font
             if self.path.endswith(".png"):
                 mime, body_out = "image/png", PIXEL
             self.send_response(status)
@@ -164,7 +178,10 @@ def publish(page, title, first, second, turn):
 <img id="wrong" src="{second}/wrong.png" alt="Wrong origin">
 <svg width="8" height="8"><image href="{first}/svg.png" width="8" height="8"/></svg>
 <p id="tile">Result <output id="result">Ready</output></p>
-<button id="get">GET fixture</button> <button id="post">POST fixture</button>
+<span id="font" style="font: 700 28px Fixture, monospace">MMMMMMMM</span>
+<form id="lookup"><label>Lookup <input id="query" value="café"></label>
+<button id="get" type="button">GET fixture</button></form>
+<button id="post">POST fixture</button>
 <button id="redirect">Redirect</button> <button id="waiting">Wait</button>
 """
     script = f"""
@@ -180,7 +197,10 @@ const call = async (path, method, body, origin = {json.dumps(first)}) => {{
     result.textContent = response.status + ' ' + payload.value;
   }} catch (error) {{ result.textContent = 'Denied: ' + error.message; }}
 }};
-document.getElementById('get').onclick = () => call('/get', 'GET');
+document.getElementById('get').onclick = () => {{
+  if (document.getElementById('query').value === 'café') return call('/get', 'GET');
+  result.textContent = 'Edit the lookup';
+}};
 document.getElementById('post').onclick = () => {{
   document.getElementById('dynamic').src = {json.dumps(first + "/dynamic.png")};
   document.getElementById('dynamic').style.backgroundImage = 'url({first}/dynamic-style.png)';
@@ -253,6 +273,18 @@ def test_decision_d2_owner_grants_across_windows(network, browser, theme):  # no
     def counts():
         return Counter((port, method, route) for port, method, route, _, _ in requests)
 
+    def font_width(page):
+        return (
+            frame(page)
+            .locator("#font")
+            .evaluate("""async node => {
+            await node.ownerDocument.fonts.ready;
+            const range = node.ownerDocument.createRange();
+            range.selectNodeContents(node);
+            return range.getBoundingClientRect().width;
+        }""")
+        )
+
     for page, artifact in ((desktop, aid), (desktop, other), (phone, aid)):
         print(
             "Checking initial denial:",
@@ -270,6 +302,12 @@ def test_decision_d2_owner_grants_across_windows(network, browser, theme):  # no
             "src", re.compile(r"^blob:")
         )
         expect(frame(page, artifact).locator("iframe")).to_have_count(0)
+    fallback = {page: font_width(page) for page in (desktop, phone)}
+    query = frame(desktop).locator("#query")
+    query.fill("other")
+    click(desktop, "GET fixture")
+    result(desktop, "Edit the lookup")
+    query.fill("café")
     assert not counts()
     print("Blocked initially: 0 origin requests, direct and linked")
     toggle(phone)
@@ -291,6 +329,18 @@ def test_decision_d2_owner_grants_across_windows(network, browser, theme):  # no
         expect(frame(page).locator("svg image")).to_have_attribute(
             "href", re.compile(r"^blob:")
         )
+        font_frame = frame(page).locator("#font").element_handle().owner_frame()
+        assert font_frame is not None
+        font_frame.wait_for_function(
+            """() => Array.from(document.fonts).some(
+                font => font.family === 'Fixture' && font.status === 'loaded'
+            )""",
+            timeout=10000,
+        )
+        assert abs(font_width(page) - fallback[page]) > 10
+        print(f"Rendered font width: {fallback[page]} -> {font_width(page)} px")
+        frame(page).locator("#font").scroll_into_view_if_needed()
+        capture(page, f"d2-{theme}-font-{'desktop' if page == desktop else 'phone'}")
         click(page, "GET fixture")
         result(page, "200 café")
     click(desktop, "POST fixture")
@@ -307,6 +357,7 @@ def test_decision_d2_owner_grants_across_windows(network, browser, theme):  # no
         "/css/main.css",
         "/css/nested.css",
         "/css/tile.png",
+        "/css/fixture.woff2",
         "/photo.png",
         "/svg.png",
     ):
@@ -340,6 +391,7 @@ def test_decision_d2_owner_grants_across_windows(network, browser, theme):  # no
             "src", re.compile(r"^blob:")
         )
     for page in (desktop, phone):
+        assert font_width(page) == fallback[page]
         expect(frame(page).locator("#wrong")).to_have_js_property("naturalWidth", 1)
     before = counts()
     for page in (desktop, phone):
