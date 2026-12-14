@@ -292,6 +292,63 @@ def patch_source(
     return result, changes
 
 
+def _sparse_diff(left: str, right: str) -> list[Hunk] | None:
+    """Find a short Myers edit script, or give up on a dense rewrite.
+
+    Callers trim equal edges first. Each frontier stores the furthest old
+    offset on a diagonal (old offset minus new offset) and its predecessor.
+    Bound both the trace size and the work extending equal runs.
+    """
+    trace: list[dict[int, tuple[int, int]]] = [{0: (0, 0)}]
+    comparisons = 4_000_000
+    for distance in range(1, 257):
+        previous = trace[-1]
+        frontier = {}
+        for diagonal in range(-distance, distance + 1, 2):
+            insert, delete = diagonal + 1, diagonal - 1
+            old = previous.get(insert, (-1, 0))[0]
+            removed = previous.get(delete, (-1, 0))[0]
+            can_insert = old >= 0 and old - insert < len(right)
+            can_delete = 0 <= removed < len(left)
+            if can_insert and (not can_delete or old > removed):
+                x, parent = old, insert
+            elif can_delete:
+                x, parent = removed + 1, delete
+            else:
+                continue
+            y = x - diagonal
+            while x < len(left) and y < len(right) and left[x] == right[y]:
+                comparisons -= 1
+                if comparisons == 0:
+                    return None
+                x += 1
+                y += 1
+            frontier[diagonal] = (x, parent)
+            if x == len(left) and y == len(right):
+                return _trace_hunks(right, trace, diagonal, parent)
+        if not frontier:
+            break
+        trace.append(frontier)
+    return None
+
+
+def _trace_hunks(
+    right: str, trace: list[dict[int, tuple[int, int]]], diagonal: int, parent: int
+) -> list[Hunk]:
+    # Walk back one edit at a time, joining consecutive edits into a hunk.
+    ranges: list[tuple[int, int, int, int]] = []
+    for frontier in reversed(trace):
+        x, previous_parent = frontier[parent]
+        y = x - parent
+        end_x = x + (parent < diagonal)
+        end_y = y + (parent > diagonal)
+        if ranges and ranges[-1][:2] == (end_x, end_y):
+            _, _, end_x, end_y = ranges.pop()
+        ranges.append((x, y, end_x, end_y))
+        diagonal, parent = parent, previous_parent
+    return [(x, end_x, right[y:end_y]) for x, y, end_x, end_y in reversed(ranges)]
+
+
 def diff(base: str, value: str) -> list[Hunk]:
     """Diff lines first, refining changed regions to character boundaries."""
     old, new = base.splitlines(keepends=True), value.splitlines(keepends=True)
@@ -305,13 +362,17 @@ def diff(base: str, value: str) -> list[Hunk]:
         start, stop = offsets[i], offsets[j]
         left, right = base[start:stop], "".join(new[x:y])
         if len(left) * len(right) > 4_000_000:
-            # Keep large repeated text bounded while preserving shared edges.
             prefix = len(os.path.commonprefix((left, right)))
             suffix = len(
                 os.path.commonprefix((left[prefix:][::-1], right[prefix:][::-1]))
             )
-            hunks.append(
-                (start + prefix, stop - suffix, right[prefix : len(right) - suffix])
+            left = left[prefix : len(left) - suffix]
+            right = right[prefix : len(right) - suffix]
+            refined = _sparse_diff(left, right) if left and right else None
+            if refined is None:
+                refined = [(0, len(left), right)]
+            hunks.extend(
+                (start + prefix + a, start + prefix + b, text) for a, b, text in refined
             )
             continue
         hunks.extend(

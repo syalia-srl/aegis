@@ -184,6 +184,50 @@ async def test_two_agents_human_edits_atomic_conflicts_and_restart(world):
         )
     )
 
+    # Retain all three rejected files, then use a clean old base to refresh.
+    saved = {name: Path(path).read_bytes() for name, path in copy_b["paths"].items()}
+    assert saved == {name: text.encode() for name, text in conflict["proposal"].items()}
+    async with Browser(browser_node(world)) as browser:
+        start = original.encode().index(b"Title")
+        advanced = value(
+            await browser.call(
+                "canvas.source_edit",
+                **host,
+                base=7,
+                request_id=request(),
+                patches=[
+                    {
+                        "file": "artifact.md",
+                        "start_byte": start,
+                        "end_byte": start + len("Title"),
+                        "text": "Published",
+                    }
+                ],
+            )
+        )
+    assert advanced["revision"] == 8
+    for name, text in first["files"].items():
+        write(copy_b, name, text)
+    rebased = await tool(b, "refresh", **address, request_id=request())
+    assert rebased["copy_sync"] == "synced" and rebased["copy"]["base"] == 8
+    published = await tool(b, "read", **address)
+    assert published["revision"] == 8
+    assert Path(rebased["copy"]["paths"]["artifact.md"]).read_bytes() == (
+        original.replace("Title", "Published").encode()
+    )
+    resolved = {
+        **saved,
+        "artifact.md": saved["artifact.md"].replace(b"Agent", b"Published + Agent"),
+    }
+    for name, data in resolved.items():
+        Path(rebased["copy"]["paths"][name]).write_bytes(data)
+    retried = await tool(b, "update", **address, base=8, request_id=request())
+    assert retried["status"] == "ok" and retried["revision"] == 9
+    accepted = await tool(b, "read", **address)
+    assert accepted["files"] == {name: data.decode() for name, data in resolved.items()}
+    assert accepted["history"][-1]["author"]["session"] == b.log_id
+    assert await tool(b, "update", **args_b) == conflict
+
 
 @pytest.mark.slow
 async def test_cli_migration_and_rejected_sources(world, tmp_path):
@@ -363,3 +407,97 @@ async def test_atomic_commit_recovers_projection_and_later_copy_writes(
             }
         )
     )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    "agent_first", [False, True], ids=["human-first", "agent-first"]
+)
+@pytest.mark.parametrize("repeated", [True, False], ids=["repeated", "nonrepeating"])
+async def test_long_line_merges_disjoint_source_edits(world, agent_first, repeated):
+    a, b = await world.spawn(), await world.spawn()
+    draft = await tool(a, "create", title="Long document")
+    address = {"owner": a.log_id, "id": draft["id"]}
+    host = {"log_id": a.log_id, "artifact_id": draft["id"]}
+    middle = (
+        "Middle " * 2500
+        if repeated
+        else "Middle é " + "".join(f"item-{i:04x} " for i in range(2500))
+    )
+    base = f"<section><h1>Title</h1><p>{middle}</p><footer>Footer</footer></section>"
+    write(draft, "artifact.md", base)
+    first = await tool(a, "send", id=draft["id"])
+    assert first["files"] == {
+        "artifact.md": base,
+        "artifact.css": "",
+        "artifact.js": "",
+    }
+    copy = (await tool(b, "checkout", **address, request_id=request()))["copy"]
+    assert a.log_id != b.log_id and copy["base"] == 1
+    write(copy, "artifact.md", base.replace("Middle", "Hello", 1))
+    patches = []
+    for before, after in (("Title", "First"), ("Footer", "Last")):
+        start = base.encode().index(before.encode())
+        patches.append(
+            {
+                "file": "artifact.md",
+                "start_byte": start,
+                "end_byte": start + len(before),
+                "text": after,
+            }
+        )
+    update = {**address, "base": 1, "request_id": request()}
+    async with Browser(browser_node(world)) as browser:
+
+        async def edit():
+            return value(
+                await browser.call(
+                    "canvas.source_edit",
+                    **host,
+                    base=1,
+                    request_id=request(),
+                    patches=patches,
+                )
+            )
+
+        if agent_first:
+            agent = await tool(b, "update", **update)
+            human = await edit()
+        else:
+            human = await edit()
+            agent = await tool(b, "update", **update)
+        for reply in (agent, human):
+            assert reply["status"] == "ok", (
+                reply["status"],
+                [c["base_range"] for c in reply.get("conflicts", [])],
+            )
+        assert (human["revision"], agent["revision"]) == (
+            (3, 2) if agent_first else (2, 3)
+        )
+        assert agent["copy_sync"] == "synced"
+        expected = (
+            base.replace("Title", "First")
+            .replace("Footer", "Last")
+            .replace("Middle", "Hello", 1)
+        )
+        expected_copy = base.replace("Middle", "Hello", 1) if agent_first else expected
+        assert (
+            Path(agent["copy"]["paths"]["artifact.md"]).read_bytes()
+            == expected_copy.encode()
+        )
+        latest = value(await browser.call("canvas.source_read", **host))
+        assert latest["files"] == {
+            "artifact.md": expected,
+            "artifact.css": "",
+            "artifact.js": "",
+        }
+        assert latest["history"][agent["revision"] - 1]["author"]["session"] == b.log_id
+        assert latest["history"][human["revision"] - 1]["author"]["kind"] == "person"
+
+    peer_id = b.log_id
+    await world.restart()
+    b = world.session(peer_id)
+    reopened = await tool(b, "read", **address)
+    assert reopened["files"] == latest["files"]
+    assert reopened["history"] == latest["history"]
+    assert await tool(b, "update", **update) == agent
