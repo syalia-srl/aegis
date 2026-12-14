@@ -196,6 +196,7 @@ class View {
   attach(stage) {
     if (this.stage === stage && this.status.parentNode === stage &&
         (!this.frame || this.frame.parentNode === stage)) return;
+    let needsMount = !this.stage;
     this.shortcut?.abort();
     this.shortcut = new AbortController();
     stage.addEventListener("keydown", (event) => reserveShortcut(event, stage),
@@ -212,9 +213,11 @@ class View {
         this.stop();
         this.frame.remove();
         this.frame = null;
+        needsMount = true;
       }
     }
-    if (!this.run && this.mode === "interact") this.start();
+    // A transfer can carry a failed view and its explicit Reload action.
+    if (needsMount && this.mode === "interact") this.start();
   }
 
   button(label, action) {

@@ -341,38 +341,40 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
           const svg = document.querySelector('svg');
           const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
           svg.appendChild(line);
-          const draw = () => {
-            const width = Math.round(svg.getBoundingClientRect().width);
+          line.setAttribute('stroke', 'currentColor');
+          line.setAttribute('stroke-width', '3');
+          line.setAttribute('fill', 'none');
+          let width = Math.round(svg.getBoundingClientRect().width);
+          const draw = (value) => {
             line.setAttribute('points', '0,32 ' + Math.floor(width / 2) + ','
-              + (32 - slider.value * 3) + ' ' + width + ',32');
-            line.setAttribute('stroke', 'currentColor');
-            line.setAttribute('stroke-width', '3');
-            line.setAttribute('fill', 'none');
+              + (32 - value * 3) + ' ' + width + ',32');
           };
           const plot = document.querySelector('#plot');
           const context = plot.getContext('2d');
-          function drawPlot() {
-            plot.width = Math.round(svg.getBoundingClientRect().width);
-            const label = String(slider.value);
-            const width = context.measureText(label).width;
+          function drawPlot(value) {
+            plot.width = width;
+            const label = String(value);
+            const textWidth = context.measureText(label).width;
             context.fillStyle = '#008060';
             context.fillRect(plot.width - 12, 0, 12, 40);
-            context.fillText(label, plot.width - 16 - width, 24);
+            context.fillText(label, plot.width - 16 - textWidth, 24);
           }
           window.addEventListener('resize', async () => {
-            draw();
-            drawPlot();
+            const value = slider.valueAsNumber;
+            width = Math.round(svg.getBoundingClientRect().width);
+            draw(value);
+            drawPlot(value);
             const result = await aegis.send({ resize: window.innerWidth });
             document.querySelector('#resize-result').textContent = result.reason;
           });
-          draw();
-          drawPlot();
-          slider.addEventListener('input', () => { draw(); drawPlot(); });
+          draw(slider.valueAsNumber);
+          drawPlot(slider.valueAsNumber);
+          slider.addEventListener('input', () => draw(slider.valueAsNumber));
           document.querySelector('button').addEventListener('click', () => {
-            slider.valueAsNumber += 1;
-            if (slider.valueAsNumber === 5) document.body.className = 'custom';
-            draw();
-            drawPlot();
+            const value = slider.valueAsNumber + 1;
+            slider.valueAsNumber = value;
+            if (value === 5) document.body.className = 'custom';
+            draw(value);
           });
         """,
     }
@@ -462,6 +464,7 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
                     `0,32 ${Math.floor(width / 2)},${32 - value * 3} ${width},32`;
             }""",
             arg=value,
+            timeout=5000,
         )
         expect(frame.locator("[type=range]")).to_have_value(str(value))
 
@@ -484,6 +487,8 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
     expect(pane).to_have_count(0)
     value = 5 if styles == "replace" else 4
     expect(chat.locator("#draft")).to_have_value("Unsaved form text")
+    # Offscreen transcript rows skip layout until the reader reaches them.
+    row.locator("iframe[data-canvas-frame]").scroll_into_view_if_needed()
     expect_graph(chat, value)
     activate(chat.get_by_role("button", name="Increase"))
     value += 1
