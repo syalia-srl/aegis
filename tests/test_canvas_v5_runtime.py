@@ -1,0 +1,441 @@
+# ruff: noqa: F811  (pytest fixtures imported from other test modules)
+"""Canvas runtime authority through the served WebSocket and fake harness MCP."""
+
+import asyncio
+import base64
+import ssl
+import subprocess
+from contextlib import suppress
+from collections import Counter
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from aegis import canvas_https
+
+from .conftest import until
+from .policies import Named
+from .test_agents import CONFIG, World, mcp, turn
+from .test_artifacts_e2e import world  # noqa: F401
+from .test_canvas_v5_document import browser_node, request, tool, value, write
+from .test_links import Browser, pair  # noqa: F401
+
+pytestmark = pytest.mark.slow
+PREFIX = "canvas.runtime_"
+
+
+@pytest.fixture
+async def origins(tmp_path):
+    cert = tmp_path / "cert.pem"
+    key = tmp_path / "key.pem"
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=first.invalid",
+            "-addext",
+            "subjectAltName=DNS:first.invalid,DNS:second.invalid",
+            "-keyout",
+            str(key),
+            "-out",
+            str(cert),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    server_tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_tls.load_cert_chain(cert, key)
+    client_tls = ssl.create_default_context(cafile=str(cert))
+    observed = Counter()
+    captured = []
+    waiting = asyncio.Event()
+    release = asyncio.Event()
+
+    async def serve(reader, writer):
+        try:
+            head = (await reader.readuntil(b"\r\n\r\n")).decode("ascii").split("\r\n")
+            method, path, _ = head[0].split()
+            headers = dict(line.lower().split(": ", 1) for line in head[1:] if line)
+            data = await reader.readexactly(int(headers.get("content-length", "0")))
+            port = writer.get_extra_info("sockname")[1]
+            observed[port, method, path] += 1
+            captured.append((port, headers, data))
+            status, body, mime, extra = "200 OK", b"fixture", "text/plain", ""
+            if path == "/redirect":
+                status, body = "307 Temporary Redirect", b""
+                extra = f"Location: {second_url}/landing\r\nSet-Cookie: synthetic=1\r\n"
+            if path == "/style":
+                body, mime = b"p { color: red }", "text/css"
+            if path == "/image":
+                body, mime = b"synthetic-image", "image/png"
+            if path == "/font":
+                body, mime = b"synthetic-font", "font/woff2"
+            if path == "/large":
+                body = b"x" * (canvas_https.MAX_RESPONSE + 1)
+            if path == "/waiting":
+                waiting.set()
+                await release.wait()
+            writer.write(
+                f"HTTP/1.1 {status}\r\nContent-Type: {mime}\r\n{extra}"
+                f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
+                + (b"" if method == "HEAD" else body)
+            )
+            await writer.drain()
+        except ConnectionResetError:
+            # Replacing a mount closes its in-flight request.
+            pass
+        finally:
+            writer.close()
+            with suppress(ConnectionResetError):
+                await writer.wait_closed()
+
+    first = await asyncio.start_server(serve, "127.0.0.1", 0, ssl=server_tls)
+    second = await asyncio.start_server(serve, "127.0.0.1", 0, ssl=server_tls)
+    first_port, second_port = (s.sockets[0].getsockname()[1] for s in (first, second))
+    first_url = f"https://first.invalid:{first_port}"
+    second_url = f"https://second.invalid:{second_port}"
+
+    async def resolve(name, port):
+        if (name, port) not in {
+            ("first.invalid", first_port),
+            ("second.invalid", second_port),
+            ("wrong-name.invalid", first_port),
+        }:
+            raise ValueError("outside the test origins")
+        return ["127.0.0.1"]
+
+    def inject(app):
+        broker = app.canvas_runtime.https
+        broker.resolve = resolve
+        broker.verify = client_tls
+
+    async with first, second:
+        try:
+            yield SimpleNamespace(
+                first=first_url,
+                second=second_url,
+                first_port=first_port,
+                second_port=second_port,
+                counts=observed,
+                captured=captured,
+                waiting=waiting,
+                release=release,
+                inject=inject,
+            )
+        finally:
+            release.set()
+
+
+async def publish(agent, title):
+    draft = await tool(agent, "create", title=title)
+    sent = await tool(agent, "send", id=draft["id"], request_id=request())
+    return {"log_id": agent.log_id, "artifact_id": draft["id"]}, sent
+
+
+async def call(browser, op, address, **params):
+    return await browser.call(PREFIX + op, **address, **params)
+
+
+async def start(browser, address, view=None, **routing):
+    mounted = value(
+        await call(browser, "mount", address, view_id=str(view or uuid4()), **routing)
+    )
+    return {**address, "mount_id": mounted["mount_id"]}, mounted
+
+
+async def fetch(browser, mount, url, **options):
+    return await call(browser, "https", mount, request={"url": url, **options})
+
+
+async def grant(browser, address, origin, enabled=True):
+    return value(await call(browser, "grant", address, origin=origin, enabled=enabled))
+
+
+def error(reply, code):
+    assert reply.get("error", {}).get("code") == code, reply
+
+
+async def test_https_grants_isolate_artifacts_and_revoke_live_windows(world, origins):
+    origins.inject(world.app)
+    agent = await world.spawn()
+    a, _ = await publish(agent, "First document")
+    b, _ = await publish(agent, "Second document")
+    async with (
+        Browser(browser_node(world)) as left,
+        Browser(browser_node(world)) as right,
+    ):
+        left_a, snapshot = await start(left, a)
+        right_a, _ = await start(right, a)
+        right_b, _ = await start(right, b)
+        assert snapshot["network_origins"] == []
+        for browser, mount in ((left, left_a), (right, right_a), (right, right_b)):
+            for origin in (origins.first, origins.second):
+                error(await fetch(browser, mount, origin), "https_denied")
+        assert sum(origins.counts.values()) == 0
+        assert await grant(left, a, origins.first) == {"origins": [origins.first]}
+        error(await fetch(right, right_b, origins.first), "https_denied")
+        error(await fetch(right, left_a, origins.first), "stale_mount")
+        error(await fetch(right, {**right_a, **b}, origins.first), "stale_mount")
+        for browser, mount in ((left, left_a), (right, right_a)):
+            assert (
+                base64.b64decode(
+                    value(await fetch(browser, mount, origins.first))["body_base64"]
+                )
+                == b"fixture"
+            )
+        error(await fetch(left, left_a, origins.first + "/redirect"), "https_denied")
+        assert sum(origins.counts.values()) == 3
+        assert await grant(right, b, origins.second) == {"origins": [origins.second]}
+        error(await fetch(left, left_a, origins.first + "/redirect"), "https_denied")
+        assert sum(origins.counts.values()) == 4
+        assert value(await fetch(right, right_b, origins.second))["status"] == 200
+        await grant(right, a, origins.second)
+        payload = base64.b64encode(b"synthetic payload").decode()
+        redirected = value(
+            await fetch(
+                left,
+                left_a,
+                origins.first + "/redirect",
+                method="POST",
+                body_base64=payload,
+                content_type="text/plain",
+            )
+        )
+        assert redirected["url"] == origins.second + "/landing"
+        assert origins.counts[origins.second_port, "POST", "/landing"] == 1
+        for port, headers, data in origins.captured[-2:]:
+            assert data == b"synthetic payload"
+            assert headers["host"].endswith(f":{port}")
+            assert not headers.keys() & {"cookie", "authorization", "origin", "referer"}
+        for kind in ("style", "image", "font"):
+            assert (
+                value(
+                    await fetch(right, right_a, origins.first + "/" + kind, kind=kind)
+                )["status"]
+                == 200
+            )
+        error(await fetch(right, right_a, origins.first, kind="style"), "bad_resource")
+        error(
+            await fetch(right, right_a, origins.first + "/large"), "response_too_large"
+        )
+        assert (
+            value(await fetch(right, right_a, origins.first, method="HEAD"))[
+                "body_base64"
+            ]
+            == ""
+        )
+        wrong_name = origins.first.replace("first.invalid", "wrong-name.invalid")
+        await grant(left, a, wrong_name)
+        before = origins.counts.copy()
+        error(await fetch(left, left_a, wrong_name), "network_error")
+        await grant(left, a, wrong_name, False)
+        await grant(right, a, origins.first, False)
+        for browser, mount in ((left, left_a), (right, right_a)):
+            error(
+                await fetch(
+                    browser, mount, origins.first, method="POST", body_base64=payload
+                ),
+                "https_denied",
+            )
+        assert origins.counts == before
+
+    await world.restart()
+    origins.inject(world.app)
+    async with Browser(browser_node(world)) as reconnected:
+        error(await fetch(reconnected, right_a, origins.second), "stale_mount")
+        new_a, snapshot = await start(reconnected, a)
+        assert snapshot["network_origins"] == [origins.second]
+        assert value(await call(reconnected, "grants", b)) == {
+            "origins": [origins.second]
+        }
+        error(await fetch(reconnected, new_a, origins.first), "https_denied")
+        assert value(await fetch(reconnected, new_a, origins.second))["status"] == 200
+
+
+async def test_mount_revision_replacement_and_message_isolation(world, origins):
+    origins.inject(world.app)
+    agent = await world.spawn()
+    address, first = await publish(agent, "Revision")
+    view = uuid4()
+    async with (
+        Browser(browser_node(world)) as browser,
+        Browser(browser_node(world)) as other,
+    ):
+        mounted, initial = await start(browser, address, view)
+        peer, _ = await start(other, address, view)
+        assert initial["files"] == first["files"]
+        assert initial["executing_revision"] == initial["published_revision"] == 1
+        revised_script = "document.body.textContent = 'revision two';"
+        write(first["copy"], "artifact.js", revised_script)
+        second = await tool(
+            agent, "update", id=address["artifact_id"], base=1, request_id=request()
+        )
+        assert second["revision"] == 2
+        deferred = value(await call(browser, "status", mounted))
+        assert (deferred["executing_revision"], deferred["published_revision"]) == (
+            1,
+            2,
+        )
+        assert (await turn(agent, mcp("canvas_runtime_grant", **address))).startswith(
+            "mcp error: Unknown tool"
+        )
+        for op, data in (
+            ("artifact.emit", {"name": "escape", "data": {}}),
+            ("artifact.submit", {"data": {}, "label": "Escape"}),
+            ("artifact.error", {"message": "escape"}),
+        ):
+            error(await browser.call(op, **address, **data), "canvas_host_only")
+        error(await call(browser, "send", mounted), "unknown_op")
+
+        await grant(browser, address, origins.first)
+        ongoing = asyncio.create_task(
+            fetch(browser, mounted, origins.first + "/waiting")
+        )
+        await asyncio.wait_for(origins.waiting.wait(), 5)
+        fresh, latest = await start(browser, address, view)
+        error(await ongoing, "stale_mount")
+        origins.release.set()
+        assert latest["files"] == {**first["files"], "artifact.js": revised_script}
+        assert latest["executing_revision"] == latest["published_revision"] == 2
+        error(await call(browser, "status", mounted), "stale_mount")
+        assert value(await call(other, "status", peer))["executing_revision"] == 1
+        assert value(await call(browser, "unmount", fresh)) == {"closed": True}
+        error(await fetch(browser, fresh, origins.first), "stale_mount")
+        assert (
+            await turn(agent, mcp("artifact_close", id=address["artifact_id"]))
+            == "mcp ok: closed"
+        )
+        error(await fetch(other, peer, origins.first), "stale_mount")
+    await until(
+        lambda: not world.app.canvas_runtime.windows, what="discarded browser mounts"
+    )
+
+
+async def test_production_destination_policy_blocks_local_and_invalid_urls(world):
+    agent = await world.spawn()
+    address, _ = await publish(agent, "Production policy")
+    async with Browser(browser_node(world)) as browser:
+        mounted, _ = await start(browser, address)
+        local = "https://127.0.0.2"
+        await grant(browser, address, local)
+        error(await fetch(browser, mounted, local), "bad_destination")
+        error(
+            await call(
+                browser,
+                "grant",
+                address,
+                origin=f"https://127.0.0.1:{world.port}",
+                enabled=True,
+            ),
+            "bad_destination",
+        )
+        for url in ("http://127.0.0.1", "file:///etc/hosts", "https://u@127.0.0.2"):
+            error(await fetch(browser, mounted, url), "bad_destination")
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+async def test_linked_canvas_mounts_use_originating_browser_scope(
+    pair, reverse, origins
+):
+    near, far = pair[::-1] if reverse else pair
+    origins.inject(far.app)
+    address, _ = await publish(await far.spawn(), "Linked")
+    async with Browser(near) as left, Browser(near) as right, Browser(far) as local:
+        mounted, initial = await start(left, address, server=far.name)
+        assert initial["owner"] == address["log_id"]
+        other, _ = await start(right, address, server=far.name)
+        error(await call(right, "status", mounted, server=far.name), "stale_mount")
+        error(await call(local, "status", mounted), "stale_mount")
+        assert (
+            value(await call(right, "status", other, server=far.name))[
+                "published_revision"
+            ]
+            == 1
+        )
+        assert value(
+            await call(
+                left,
+                "grant",
+                address,
+                server=far.name,
+                origin=origins.first,
+                enabled=True,
+            )
+        ) == {"origins": [origins.first]}
+        assert (
+            value(
+                await call(
+                    right,
+                    "https",
+                    other,
+                    server=far.name,
+                    request={"url": origins.first},
+                )
+            )["status"]
+            == 200
+        )
+        assert sum(origins.counts.values()) == 1
+        await left.ws.close()
+        await until(
+            lambda: len(far.app.canvas_runtime.windows) == 1,
+            what="only the connected linked browser mount remains",
+        )
+        assert (
+            value(await call(right, "status", other, server=far.name))["mount_id"]
+            == other["mount_id"]
+        )
+
+
+async def test_host_policy_scopes_grants_and_outbound_requests(
+    tmp_path, fake_claude, origins
+):
+    (tmp_path / ".aegis.yaml").write_text(CONFIG)
+    served = World(tmp_path, fake_claude)
+    policy = served.policy = Named()
+    await served.start()
+    try:
+        assert served.app is not None
+        origins.inject(served.app)
+        agent = await served.spawn()
+        address, _ = await publish(agent, "Host policy")
+        view = served.app.view_of(address["log_id"])
+        assert view is not None
+        owner = view.owner
+        policy.hidden["hidden"] = {owner}
+        policy.read_only["reader"] = {owner}
+        async with (
+            Browser(browser_node(served)) as admin,
+            Browser(browser_node(served), token="tok-reader") as reader,
+            Browser(browser_node(served), token="tok-hidden") as hidden,
+        ):
+            assert reader.welcome["me"]["name"] == "reader"
+            assert hidden.welcome["me"]["name"] == "hidden"
+            await grant(admin, address, origins.first)
+            error(
+                await call(hidden, "mount", address, view_id=str(uuid4())), "no_session"
+            )
+            error(await call(hidden, "grants", address), "no_session")
+            mounted, _ = await start(reader, address)
+            error(
+                await call(
+                    reader, "grant", address, origin=origins.first, enabled=False
+                ),
+                "refused",
+            )
+            error(await fetch(reader, mounted, origins.first, method="POST"), "refused")
+            assert sum(origins.counts.values()) == 0
+            policy.read_only.clear()
+            assert value(await fetch(reader, mounted, origins.first))["status"] == 200
+            policy.hidden["reader"] = {owner}
+            error(await fetch(reader, mounted, origins.first), "no_session")
+            assert sum(origins.counts.values()) == 1
+    finally:
+        await served.stop()

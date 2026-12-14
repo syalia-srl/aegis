@@ -100,6 +100,12 @@ NOT_AN_ID: dict[tuple[str, str], str] = {
             "canvas.source_read",
             "canvas.source_edit",
             "canvas.source_restore",
+            "canvas.runtime_mount",
+            "canvas.runtime_status",
+            "canvas.runtime_unmount",
+            "canvas.runtime_grants",
+            "canvas.runtime_grant",
+            "canvas.runtime_https",
         )
     },
 }
@@ -173,6 +179,13 @@ HAND: dict[str, dict] = {
             {"file": "artifact.md", "start_byte": 0, "end_byte": 0, "text": "x"}
         ]
     },
+    "canvas.runtime_mount": {"view_id": "00000000-0000-0000-0000-000000000003"},
+    **{f"canvas.runtime_{op}": {"mount_id": "0" * 32} for op in ("status", "unmount")},
+    "canvas.runtime_https": {
+        "mount_id": "0" * 32,
+        "request": {"url": "https://example.invalid"},
+    },
+    "canvas.runtime_grant": {"origin": "https://example.invalid", "enabled": True},
     "canvas.send": {"nonce": "00000000-0000-0000-0000-000000000002"},
     "transcript.detail": {"ids": ["e1"]},
     "peer.deliver": {"sender": SENDER},

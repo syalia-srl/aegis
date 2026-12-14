@@ -88,6 +88,7 @@ def test_v5_card_and_manifest_survive_a_serve_process_restart(server, page):  # 
     expect(page.locator("#viewer .stage")).to_have_attribute("data-mode", "interact")
     expect(page.locator("#viewer iframe")).to_have_count(0)
 
+    capture(page, "v5-viewer-restart")
     address = {"log_id": lid, "artifact_id": aid}
     patch = {
         **address,
@@ -111,11 +112,25 @@ def test_v5_card_and_manifest_survive_a_serve_process_restart(server, page):  # 
                     assert "error" not in answer, answer
                     return answer["result"]
 
+    origin = "https://synthetic.invalid"
+    view = {**address, "view_id": str(uuid4())}
+    running = call("canvas.runtime_mount", view)
+    assert running["executing_revision"] == 1
+    assert running["network_origins"] == []
+    assert call(
+        "canvas.runtime_grant", {**address, "origin": origin, "enabled": True}
+    ) == {"origins": [origin]}
     assert call("canvas.source_edit", patch)["revision"] == 2
     old_pid = server.proc.pid
     server.stop()
     server.start()
     assert server.proc.pid != old_pid
+    current_mount = call("canvas.runtime_mount", view)
+    assert (
+        current_mount["executing_revision"] == current_mount["published_revision"] == 2
+    )
+    assert current_mount["mount_id"] != running["mount_id"]
+    assert current_mount["network_origins"] == [origin]
     latest = call("canvas.source_read", address)
     assert latest["files"]["artifact.md"] == "# After\n"
     assert (

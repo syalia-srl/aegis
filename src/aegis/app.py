@@ -74,6 +74,8 @@ from .agent_ops import (
 from .gc_ops import register_gc_ops
 from .annotation_ops import register_annotation_ops
 from .artifact_ops import register_artifact_ops
+from .canvas_runtime import CanvasRuntime
+from .host_connection import HostConnection
 from .config_suggest import register_config_suggest
 from .secret_ops import register_secret_ops
 from .signin.core import SignIns
@@ -805,6 +807,7 @@ class App:
         register_config_suggest(self)
         self.setup_records = setup.register_setup(self)
         register_artifact_ops(self)
+        self.canvas_runtime = CanvasRuntime(self)
         register_gc_ops(self)
         register_annotation_ops(self)
         self.secrets = self.sessions.secrets = register_secret_ops(self)
@@ -930,11 +933,15 @@ class App:
     def count_exit(self, server: str, n: int) -> None:
         self.exit_bytes[server] = self.exit_bytes.get(server, 0) + n
 
-    async def answer_link(self, server: str, op: str, params) -> dict:
+    async def answer_link(
+        self, server: str, op: str, params, host: HostConnection | None = None
+    ) -> dict:
         """Run a call a linked server sent back down its link: as this
         server's admin acting through that link, the same caller a link socket
         is on the far server, so every op keeps one rule for linked calls."""
-        caller = Caller("user", link=server, principal=Principal(self.principals.owner))
+        caller = Caller(
+            "user", link=server, principal=Principal(self.principals.owner), host=host
+        )
         log.info("call %s from linked server %s", op, server)
         try:
             return {"result": await self.registry.call(op, params, caller)}

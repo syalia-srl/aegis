@@ -46,6 +46,7 @@ import os
 import time
 import secrets
 from collections.abc import Iterable
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -70,6 +71,7 @@ from . import chrome as chrome_
 from . import files, fs_paths, pdfjs
 from .app import App
 from .channels import Sub
+from .host_connection import DROP, RUNTIME_PREFIX, HostConnection, LinkedHosts
 from .links import BOTH_WAYS_SINCE, PROTO, Backlink
 from .ops import Caller, OpError
 from .policy import Credential, Refused
@@ -390,6 +392,7 @@ def build_web(
     origins = list(origins)
     # Host header -> the one origin a socket naming that host must come from.
     public = {urlsplit(o).netloc: o for o in map(public_origin, origins)}
+    app.canvas_runtime.exclude_hosts(allowed_hosts | public.keys())
     app.push.origins = list(public.values())  # the VAPID contact (push.py)
     cookie = cookie_name(app.roots.state_root)
     prefix = normalize_prefix(prefix)
@@ -827,6 +830,13 @@ def build_web(
         # A host's raw token was checked at the hello; the server's own and a
         # minted one are checked again at each message (App.checks_itself).
         recheck = app.checks_itself(given)
+
+        def valid_host() -> bool:
+            return not recheck or app.still_valid(given, principal)
+
+        browser_host = HostConnection(valid_host)
+        scope = secrets.token_hex(16)
+        host_links = set()
         # A policy that hides sessions narrows every subscription (#959).
         narrows = app.narrows()
         out: asyncio.Queue[dict] = asyncio.Queue()
@@ -843,6 +853,10 @@ def build_web(
                 return None
 
             back = Backlink(via, out.put_nowait, still, app.links.detach)
+
+        linked_hosts = LinkedHosts(
+            lambda: back is not None and back.state == "linked" and valid_host()
+        )
 
         async def writer() -> None:
             while True:
@@ -867,22 +881,35 @@ def build_web(
                 )
             return found
 
-        async def handle_call(msg: dict) -> None:
+        async def handle_call(msg: dict, host_context: HostConnection | None) -> None:
             reply: dict = {"t": "reply", "id": msg.get("id")}
             server = msg.get("server")
             if server is not None:
                 reply["server"] = server
             op = str(msg.get("op"))
             t0 = time.monotonic()
-            log.info("call %s %s", op, _loggable(msg.get("params")))
+            runtime = op.startswith(RUNTIME_PREFIX)
+            log.info(
+                "call %s %s",
+                op,
+                "<runtime parameters>" if runtime else _loggable(msg.get("params")),
+            )
             try:
                 link = far(server)
                 if link is not None:
                     # A link acts on the far server as its own token.
-                    reply.update(await link.call_raw(op, msg.get("params")))
+                    if runtime:
+                        if not browser_host.live():
+                            raise OpError("host_required", "The host connection ended")
+                        host_links.add(link)
+                        reply.update(
+                            await link.call_raw(op, msg.get("params"), host_scope=scope)
+                        )
+                    else:
+                        reply.update(await link.call_raw(op, msg.get("params")))
                 else:
                     reply["result"] = await app.registry.call(
-                        op, msg.get("params"), caller
+                        op, msg.get("params"), replace(caller, host=host_context)
                     )
             except OpError as e:
                 reply["error"] = {"code": e.code, "message": e.message}
@@ -950,7 +977,13 @@ def build_web(
                     break
                 t = msg.get("t") if isinstance(msg, dict) else None
                 if t == "call":
-                    task = asyncio.create_task(handle_call(msg))
+                    if caller.link:
+                        host_context = linked_hosts.receive(msg)
+                        if msg.get("op") == DROP:
+                            continue
+                    else:
+                        host_context = browser_host
+                    task = asyncio.create_task(handle_call(msg, host_context))
                     calls.add(task)
                     task.add_done_callback(calls.discard)
                 elif t == "rreply" and back is not None:
@@ -1042,6 +1075,10 @@ def build_web(
         except (WebSocketDisconnect, ValueError, RuntimeError):
             pass
         finally:
+            browser_host.close()
+            linked_hosts.close()
+            for link in host_links:
+                link.drop_host(scope)
             for sub in subs.values():
                 app.channels.unsubscribe(sub)
             for sid, (link, _, _) in forwarded.items():

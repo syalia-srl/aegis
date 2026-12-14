@@ -459,6 +459,24 @@ asks `can` before it runs: an operation that names a session asks `list`, `read`
 or `write` on it, and one that names none asks `spawn` when it starts work or
 `read`/`write` otherwise, with `session=None` (#993).
 
+**Canvas v5 execution belongs to a mounted browser view.** The authenticated
+host registers one view at the published three-file revision. The owning
+server issues a mount ID and uses its recorded revision for executing
+identity while looking up the current published identity separately.
+Replacement, leaving Interact and disconnect retire the mount. A link
+carries the originating browser scope outside operation parameters and
+retires its scopes when the link closes. A dock or viewer transfer that
+keeps the same view can keep its mount on the same connection.
+
+HTTPS grants persist on the owner server by artifact and exact HTTPS
+origin. The HTTPS operation requires a live mount and rechecks the
+current grant at each redirect and after DNS resolution. It dials the
+checked public address and verifies TLS for the origin hostname, without
+inheriting proxy settings, cookies or credentials. The result carries a
+bounded body and selected metadata. The trusted renderer must mediate
+declarative resource loads and the runtime bridge must mediate fetch,
+keeping the authenticated socket and grant operations outside guest code.
+
 **Agents call the same operations, as MCP tools named after them.** An operation
 marked for agents is served at `/mcp` under its name with the dot as an underscore,
 so `monitor.start` is `mcp__aegis__monitor_start`. The caller is the session whose
