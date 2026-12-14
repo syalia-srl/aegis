@@ -64,3 +64,82 @@ def read_line(line: str, index: int) -> dict | None:
         "usage": parsed,
         "tools": tools,
     }
+
+
+def reads_stored_json() -> bool:
+    return STORED_JSON
+
+
+def keeps_shell_cwd() -> bool:
+    return KEEPS_SHELL_CWD
+
+
+def note_line(host, index: int, line: str) -> None:
+    host._claude_line(index, line)
+
+
+def reads_steps() -> bool:
+    return False
+
+
+def result_cost(event):
+    return event.cost_usd
+
+
+def call_place(host, call_id: str) -> tuple[str, str]:
+    return "message", host._mid.get(call_id, f"c:{call_id}")
+
+
+def note_model(obj: dict, model: str) -> str:
+    if obj.get("type") == "system" and obj.get("subtype") == "init":
+        return obj.get("model") or model
+    return model
+
+
+def scan_line(scanner, scan, ts: str, obj: dict, model: str) -> str:
+    if obj.get("type") != "assistant":
+        return model
+    message = obj.get("message")
+    if not isinstance(message, dict):
+        return model
+    mid = message.get("id")
+    if not mid or mid in scanner.seen:
+        return model
+    scanner.seen.add(mid)
+    usage = message.get("usage") or {}
+    cc5, cc1, reported = split_cache(usage)
+    call = (
+        scan,
+        ts,
+        message.get("model") or model,
+        int(usage.get("input_tokens") or 0),
+        int(usage.get("output_tokens") or 0),
+        cc5,
+        cc1,
+        int(usage.get("cache_read_input_tokens") or 0),
+    )
+    if reported:
+        scanner._add_call(call, 0.0)
+    else:
+        scanner._unsplit.append(call)
+    return model
+
+
+def outside_call(record: dict) -> dict | None:
+    """One assistant message from a Claude Code transcript file, or None."""
+    if record.get("type") != "assistant":
+        return None
+    message = record.get("message")
+    if not isinstance(message, dict):
+        return None
+    usage = message.get("usage") or {}
+    cc5, cc1, _ = split_cache(usage)
+    return {
+        "id": message.get("id"),
+        "model": message.get("model"),
+        "inp": usage.get("input_tokens", 0) or 0,
+        "out": usage.get("output_tokens", 0) or 0,
+        "cc5": cc5,
+        "cc1": cc1,
+        "cr": usage.get("cache_read_input_tokens", 0) or 0,
+    }

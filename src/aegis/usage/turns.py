@@ -269,11 +269,9 @@ class UsageDeriver:
             from ..harnesses.catalog import usage_reader
 
             reader = usage_reader(src)
-            style = getattr(reader, "STYLE", "")
-            if style == "messages":
-                self._claude_line(i, line)
-            elif style == "requests":
-                self._usage_line(src, line)
+            note = getattr(reader, "note_line", None)
+            if note is not None:
+                note(self, i, line)
             if events is None:
                 p = self._parsers.get(src)
                 if p is None:
@@ -345,7 +343,8 @@ class UsageDeriver:
 
         reader = usage_reader(src)
         seen = len(self._turn.msgs) if self._turn else 0
-        if getattr(reader, "READ_WITH_STAMP", False):
+        stamped = getattr(reader, "reads_with_stamp", None)
+        if stamped is not None and stamped():
             found = reader.read_line(line, self._ts, seen)
         else:
             found = reader.read_line(line)
@@ -384,17 +383,15 @@ class UsageDeriver:
         from ..harnesses.catalog import usage_reader
 
         reader = usage_reader(self._src)
-        if isinstance(ev, Step) and getattr(reader, "STYLE", "") == "steps":
+        steps = getattr(reader, "reads_steps", None)
+        if isinstance(ev, Step) and steps is not None and steps():
             # Cursor's estimate (#1119): one Step per turn_done. OpenCode's
             # steps are read from the raw line in _usage_line instead.
             self._cursor_usage(ts, ev.usage, ev.context_tokens)
             return Derived()
         if isinstance(ev, Result):
-            cost = (
-                ev.cost_usd
-                if getattr(usage_reader(self._src), "STYLE", "") == "messages"
-                else None
-            )
+            billed = getattr(reader, "result_cost", None)
+            cost = billed(ev) if billed is not None else None
             return self._close(i, ts, cost, ev.duration_ms)
         return Derived()
 
@@ -491,9 +488,10 @@ class UsageDeriver:
         )
         from ..harnesses.catalog import usage_reader
 
-        if getattr(usage_reader(self._src), "STYLE", "") == "messages":
+        place = getattr(usage_reader(self._src), "call_place", None)
+        if place is not None and place(self, ev.id)[0] == "message":
             # A call no message line named is its own message.
-            mid = self._mid.get(ev.id, f"c:{ev.id}")
+            mid = place(self, ev.id)[1]
             t.msgs.setdefault(mid, _Msg(model=None)).calls.append(ev.id)
         else:
             t.pending.append(ev.id)
@@ -526,10 +524,8 @@ class UsageDeriver:
                 )
             from ..harnesses.catalog import usage_reader
 
-            if (
-                getattr(usage_reader(self._src), "STYLE", "") == "messages"
-                and ev.parent is None
-            ):
+            keeps = getattr(usage_reader(self._src), "keeps_shell_cwd", None)
+            if keeps is not None and keeps() and ev.parent is None:
                 self.cwd = shell.leading_cd(cmd, cwd) or self.cwd
 
     # -- purposes -----------------------------------------------------

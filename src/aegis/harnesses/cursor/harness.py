@@ -58,6 +58,20 @@ class Cursor(DefaultHarness):
         self.pricer = PriceTable(cursor_prices_for, estimated=True)
         self.quota = QuotaSource((CURSOR_QUOTA,))
 
+    def resume_leftovers(
+        self, resume_id: str, *, state_root, log_id: str, claude_home
+    ) -> list:
+        if not resume_id or "/" in resume_id or "\\" in resume_id:
+            return []
+        found = []
+        for root in (Path.home() / ".cursor", Path.home() / ".config" / "cursor"):
+            if not root.is_dir():
+                continue
+            found.extend(
+                ("cursor", path) for path in root.rglob("*") if resume_id in path.name
+            )
+        return found
+
     def pool(self, model: str | None) -> str | None:
         return "cursor"
 

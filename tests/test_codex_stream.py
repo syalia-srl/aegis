@@ -285,7 +285,7 @@ def test_a_shell_call_shows_the_command_codex_ran_not_its_wrapper():
 
 
 def test_a_priced_model_costs_its_requests_and_a_free_one_costs_nothing():
-    from aegis.usage.prices import codex_prices_for
+    from aegis.harnesses.codex.prices import codex_prices_for
 
     assert (
         codex_prices_for("openrouter/nvidia/x:free").cost(

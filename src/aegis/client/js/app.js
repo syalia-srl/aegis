@@ -1926,7 +1926,7 @@ function renderMeta(s) {
   drawReplies(s);
   drawCold(s);
   drawClosing(s);
-  const web = s.capabilities ? !!s.capabilities.web || s.capabilities.models?.available === false : s.harness?.startsWith("web-");
+  const web = s.capabilities ? !!s.capabilities.web : s.harness?.startsWith("web-");
   $("chip-model").replaceChildren(factIcon("h", s.harness), web ? s.harness_label : s.model);
   $("chip-model").title = web ? app.t("composer.webModel") : s.model_id || "";
   $("chip-model").classList.toggle("click", !web);
@@ -3095,7 +3095,7 @@ for (const [id, cmd] of [
 ]) {
   $(id).classList.add("click");
   $(id).addEventListener("click", () => {
-    if (cmd !== "permission" && (focused()?.capabilities ? !!focused().capabilities.web || focused().capabilities.models?.available === false : focused()?.harness?.startsWith("web-"))) return;
+    if (cmd !== "permission" && (focused()?.capabilities ? !!focused().capabilities.web : focused()?.harness?.startsWith("web-"))) return;
     // Over a draft, the menu's own filter line, as Alt+/ does, so the draft stays.
     if (input.value && !input.value.startsWith("/")) return menu.openOverlay(`/${cmd} `);
     input.value = `/${cmd} `;

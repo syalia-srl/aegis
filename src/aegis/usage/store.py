@@ -98,7 +98,8 @@ def lines(path: Path) -> Iterator[Line]:
             from ..harnesses.catalog import usage_reader
 
             reader = usage_reader(src)
-            if reader is not None and getattr(reader, "STORED_JSON", False):
+            reads = getattr(reader, "reads_stored_json", None)
+            if reader is not None and reads is not None and reads():
                 try:
                     obj = json.loads(rec.get("line") or "")
                 except (ValueError, TypeError):

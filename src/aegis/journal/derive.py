@@ -245,10 +245,8 @@ class Deriver:
         # subagent's calls start afresh each time.
         from ..harnesses.catalog import usage_reader
 
-        if (
-            getattr(usage_reader(self._src), "KEEPS_SHELL_CWD", False)
-            and call.parent is None
-        ):
+        keeps = getattr(usage_reader(self._src), "keeps_shell_cwd", None)
+        if keeps is not None and keeps() and call.parent is None:
             self.cwd = shell.leading_cd(cmd, cwd) or self.cwd
         return rows
 

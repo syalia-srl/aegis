@@ -5,9 +5,9 @@ from __future__ import annotations
 from decimal import Decimal
 
 from ...usage.prices import Prices
-from ..claude.prices import _ZERO
 
 OPENAI_AS_OF = "2026-10-09"
+_ZERO = Prices(Decimal(0), Decimal(0), Decimal(0), Decimal(0), Decimal(0))
 
 
 def _o(inp: str, cached: str, write: str, out: str) -> Prices:

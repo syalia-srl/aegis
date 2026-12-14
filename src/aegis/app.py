@@ -1980,14 +1980,9 @@ class App:
 
     def _bin(self, harness: str) -> str:
         try:
-            found = self.sessions.harnesses.named(harness).bin
+            return self.sessions.harnesses.named(harness).bin
         except ValueError:
-            found = ""
-        if found:
-            return found
-        from .harnesses.catalog import default_name
-
-        return self.sessions.harnesses.named(default_name()).bin
+            return ""
 
     async def boot(self) -> None:
         # Before any session starts its own: the OpenCode servers a server or

@@ -142,6 +142,8 @@ export class Models {
       this.doc = this.config.doc;
       const labels = this.config.vocab?.harness_labels || {};
       const names = this.config.vocab?.harnesses || [];
+      const caps = this.config.vocab?.harness_capabilities || {};
+      this.harnesses = names.map((name) => ({ name, capabilities: caps[name] }));
       const chosen = this.harness.value;
       this.harness.options = names.map((name) => option(name, labels[name] || name));
       this.harness.value = chosen || names[0] || "";
@@ -149,6 +151,7 @@ export class Models {
       this.edit.options = [option("", "New agent"), ...this.doc.agents.map((a) => option(a.name))];
       this.edit.value = value;
       await this.load();
+      this.drawSelection();
     } catch (e) { this.error.textContent = e.message; }
   }
 

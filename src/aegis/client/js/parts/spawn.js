@@ -450,7 +450,7 @@ export class SpawnPart {
 
   fillModels(harness) {
     const caps = this.roster.harnesses.find((h) => h.name === harness)?.capabilities;
-    const web = caps ? !!caps.web || caps.models?.available === false : harness?.startsWith("web-");
+    const web = caps ? !!caps.web : harness?.startsWith("web-");
     this.model.hidden = web;
     this.effort.hidden = caps ? !(caps.efforts || []).length : web;
     if (web) this.model.value = "web";

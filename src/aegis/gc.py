@@ -184,7 +184,6 @@ def run(
             _remove(path)
 
     tdir = state_root / "transcripts"
-    projects = claude_home / "projects"
     for log_id, m in old.items():
         store = tdir / f"{log_id}.jsonl"
         if store.exists():
@@ -195,26 +194,35 @@ def run(
         drop("inbox", state_root / "inbox" / log_id)
         drop("stderr", state_root / "stderr" / f"{log_id}.log")
         rid = m.get("resume_id") or m.get("claude_session_id")
-        from .harnesses.catalog import default_name
+        from .harness_ports import active, equip, lookup
+        from .harnesses.catalog import build, default_name, names
 
         stored = m.get("harness") or default_name()
+        owners = []
         try:
-            from .harness_ports import lookup
-
-            owns_resume = bool(getattr(lookup(stored), "cleans_resume", False))
+            owners = [lookup(stored)]
         except ValueError:
-            try:
-                owns_resume = (
-                    bool(getattr(lookup(default_name()), "cleans_resume", False))
-                    and stored == default_name()
-                )
-            except ValueError:
-                owns_resume = False
-        if owns_resume and rid:
-            if rid not in kept_resume and projects.is_dir():
-                for p in projects.glob(f"*/{rid}.jsonl"):
-                    drop("claude", p)
-                    drop("claude", p.with_suffix(""))
+            registry = active()
+            if registry is not None:
+                owners = [harness for _, harness in registry.items()]
+            else:
+                for name in names():
+                    try:
+                        owners.append(equip(build(name)))
+                    except ValueError:
+                        continue
+        if not rid or rid not in kept_resume:
+            for harness in owners:
+                finder = getattr(harness, "resume_leftovers", None)
+                if finder is None:
+                    continue
+                for kind, path in finder(
+                    rid or "",
+                    state_root=state_root,
+                    log_id=log_id,
+                    claude_home=claude_home,
+                ):
+                    drop(kind, path)
 
     # Sent files: by the session that sent them, or by age for those sent
     # before aegis recorded it.

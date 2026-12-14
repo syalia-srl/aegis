@@ -201,7 +201,7 @@ def _agent(name: str, raw: Any) -> Agent:
         )  # fmt: skip
     error = selector_error or models_error or error
     priming = d.get("priming")
-    keep, keep_error = _keep(d.get("keep_harness_tools"))
+    keep, keep_error = _keep(d.get("keep_harness_tools"), str(d.get("harness") or ""))
     mcp = d.get("mcp")
     mcp_ok = mcp is None or (
         isinstance(mcp, list) and all(isinstance(n, str) and n for n in mcp)
@@ -269,7 +269,7 @@ def _models(d: dict) -> tuple[tuple[str, ...], tuple[str, ...], str | None]:
     return models, repeated, None
 
 
-def _keep(raw: Any) -> tuple[tuple[str, ...], str | None]:
+def _keep(raw: Any, harness: str = "") -> tuple[tuple[str, ...], str | None]:
     """``keep_harness_tools`` as names, or the error that stops the agent. A
     name aegis does not turn off is refused rather than ignored: it is most
     likely a typo, and a typo would silently keep nothing."""
@@ -280,7 +280,11 @@ def _keep(raw: Any) -> tuple[tuple[str, ...], str | None]:
     from .harness_ports import lookup
     from .harnesses.catalog import default_name
 
-    replaced = tuple(getattr(lookup(default_name()), "replaceable_tools", ()))
+    name = harness or default_name()
+    try:
+        replaced = tuple(getattr(lookup(name), "replaceable_tools", ()))
+    except ValueError:
+        replaced = tuple(getattr(lookup(default_name()), "replaceable_tools", ()))
     unknown = [n for n in raw if n not in replaced]
     if unknown:
         return (), (

@@ -15,8 +15,6 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
 
-from .agents import EFFORTS
-
 PERMISSIONS = ("read", "write", "auto", "full")
 
 
@@ -101,6 +99,10 @@ class CliGenerator:
 
     @property
     def available(self) -> bool:
+        """Offered when this generator can turn tools off.
+
+        A harness may override this to check the flags its own command needs.
+        """
         return self.tools_disabled
 
     def bound(self, binary: str):
@@ -234,35 +236,32 @@ class Meter:
 
 
 class Ports:
-    """Defaults a harness inherits until it declares a port of its own."""
+    """Methods a harness inherits until it declares a port of its own.
 
-    src: str
+    Shared attribute defaults live on ``DefaultHarness``.
+    """
+
+    efforts: tuple[str, ...]
+    permissions: tuple[str, ...]
+    models_available: bool
+    models_why: str
+    sign_in: bool
+    sign_in_paste: bool
+    sign_in_note: str
+    dynamic_models: bool
+    cascade_offered: bool
+    settings_agent: bool
+    web: bool
+    quota_by_model_prefix: bool
+    context_estimated: bool
     label: str
+    src: str
     generator: Any
     pricer: Any
     quota: Any
     steers_mid_turn: bool
     contains: frozenset[str]
     mcp_transports: frozenset[str]
-    efforts: tuple[str, ...] = EFFORTS
-    permissions: tuple[str, ...] = PERMISSIONS
-    models_available = True
-    models_why = ""
-    sign_in = False
-    sign_in_paste = False
-    sign_in_note = ""
-    sign_in_label = ""
-    default_bin = ""
-    dynamic_models = False
-    cascade_offered = False
-    settings_agent = False
-    web = False
-    quota_by_model_prefix = False
-    context_estimated = False
-    native_locks = False
-    keeps_background = False
-    mcp_env_conflict = False
-    cleans_resume = False
 
     def check_model(self, model: str) -> str | None:
         return None
@@ -355,6 +354,8 @@ def equip(harness: Any) -> Any:
         harness.quota = QuotaSource()
     if not hasattr(harness, "meter"):
         harness.meter = Meter()
+    from .harnesses.common import DefaultHarness
+
     for name in (
         "native_locks",
         "keeps_background",
@@ -375,9 +376,19 @@ def equip(harness: Any) -> Any:
         "web",
         "quota_by_model_prefix",
         "context_estimated",
+        "name",
+        "label",
+        "src",
+        "cache_ttl_s",
+        "park_measured",
+        "free_provider_selector",
+        "replaceable_tools",
+        "scan_prices",
+        "scan_default_model",
+        "keeps_shell_cwd",
     ):
         if not hasattr(harness, name):
-            setattr(harness, name, getattr(Ports, name))
+            setattr(harness, name, getattr(DefaultHarness, name))
     for name in (
         "check_model",
         "pool",
@@ -441,8 +452,16 @@ def lookup(name: str) -> Any:
     if _ACTIVE is not None and name in dict(_ACTIVE.items()):
         return _ACTIVE.named(name)
     from .harness import harness_for
+    from .harnesses.catalog import default_bin
 
-    return harness_for(name, "claude", "opencode")
+    return harness_for(
+        name,
+        default_bin("claude-code") or "claude",
+        default_bin("opencode") or "opencode",
+        default_bin("codex") or "codex",
+        default_bin("cursor") or "cursor-agent",
+        default_bin("pi") or "pi",
+    )
 
 
 def generator_for(name: str, binary: str) -> Any:

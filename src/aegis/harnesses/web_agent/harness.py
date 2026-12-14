@@ -27,6 +27,22 @@ class WebHarness(DefaultHarness):
         self.name, self.label = provider.name, provider.label
         self.generator = UnavailableGenerator(f"{self.label} has no one-shot calls")
 
+    def resume_leftovers(
+        self, resume_id: str, *, state_root, log_id: str, claude_home
+    ) -> list:
+        from pathlib import Path
+
+        if not resume_id or "/" in resume_id or "\\" in resume_id:
+            return []
+        root = Path(state_root) / "browsers"
+        if not root.is_dir():
+            return []
+        return [
+            ("web", path)
+            for path in root.iterdir()
+            if path.name == resume_id or resume_id in path.name
+        ]
+
     def process(self, launch: Launch) -> WebProcess:
         return WebProcess(launch, self.provider)
 

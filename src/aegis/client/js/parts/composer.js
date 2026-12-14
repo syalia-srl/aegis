@@ -304,7 +304,7 @@ export class ComposerPart {
       n.title = title;
       n.classList.toggle("click", !!this.menu);
     };
-    const web = s?.capabilities ? !!s.capabilities.web || s.capabilities.models?.available === false : s?.harness?.startsWith("web-");
+    const web = s?.capabilities ? !!s.capabilities.web : s?.harness?.startsWith("web-");
     chip("chip-model", "h", s?.harness, (web ? s.harness_label : s?.model) || "", web ? this.t("composer.webModel") : s?.model_id || "");
     byId(this.el, "chip-model").classList.toggle("click", !!this.menu && !web);
     byId(this.el, "chip-effort").hidden = !this.controls || web;

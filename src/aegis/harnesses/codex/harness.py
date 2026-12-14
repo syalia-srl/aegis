@@ -79,6 +79,21 @@ class Codex(DefaultHarness):
         self.quota = QuotaSource((CODEX_QUOTA,))
         self.meter = CodexMeter()
 
+    def resume_leftovers(
+        self, resume_id: str, *, state_root, log_id: str, claude_home
+    ) -> list:
+        import os
+
+        if not resume_id or "/" in resume_id or "\\" in resume_id:
+            return []
+        home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+        sessions = home / "sessions"
+        if not sessions.is_dir():
+            return []
+        return [
+            ("codex", path) for path in sessions.rglob("*") if resume_id in path.name
+        ]
+
     def check_model(self, model: str) -> str | None:
         if "/" not in model:
             return "a Codex model is provider/model, such as openai/gpt-5.5"

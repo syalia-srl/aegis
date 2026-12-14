@@ -2,3 +2,4 @@
 
 NAME = "claude-code"
 DEFAULT_BIN = "claude"
+SRC = "claude"

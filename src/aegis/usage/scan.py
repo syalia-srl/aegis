@@ -39,7 +39,7 @@ from .locality import (
     repos_mentioned,
 )
 from ..harnesses.catalog import default_name
-from .store import lines, sessions, split_cache
+from .store import lines, sessions
 
 log = logging.getLogger(__name__)
 
@@ -286,27 +286,25 @@ class Scanner:
                 key = f"{prefix}:{record.get('sessionId') or path.stem}"
                 scan = self._session(key, source, record.get("cwd"))
                 self._note_paths(scan, line)
-                if record.get("type") != "assistant":
+                from ..harnesses.claude import usage as claude_usage
+
+                found = claude_usage.outside_call(record)
+                if found is None:
                     continue
-                message = record.get("message")
-                if not isinstance(message, dict):
-                    continue
-                mid = message.get("id")
+                mid = found["id"]
                 if mid:
                     if mid in self.seen:
                         continue
                     self.seen.add(mid)
-                usage = message.get("usage") or {}
-                cc5, cc1, _ = split_cache(usage)
                 self._add(
                     scan,
                     ts or "",
-                    message.get("model") or DEFAULT_MODEL,
-                    inp=usage.get("input_tokens", 0) or 0,
-                    out=usage.get("output_tokens", 0) or 0,
-                    cc5=cc5,
-                    cc1=cc1,
-                    cache_read=usage.get("cache_read_input_tokens", 0) or 0,
+                    found["model"] or DEFAULT_MODEL,
+                    inp=found["inp"],
+                    out=found["out"],
+                    cc5=found["cc5"],
+                    cc1=found["cc1"],
+                    cache_read=found["cr"],
                 )
 
     # -- aegis's own store -----------------------------------------------
@@ -336,80 +334,18 @@ class Scanner:
                     cwd = line.obj.get("cwd") or cwd
                     continue
                 reader = usage_reader(line.src)
-                style = getattr(reader, "STYLE", "")
-                if style not in ("messages", "requests"):
+                scan_one = getattr(reader, "scan_line", None)
+                if scan_one is None:
                     continue
                 obj = line.obj
-                if obj.get("type") == "system" and obj.get("subtype") == "init":
-                    model = obj.get("model") or model
+                note = getattr(reader, "note_model", None)
+                if note is not None:
+                    model = note(obj, model)
                 if not in_window(line.ts, self.since, self.until):
                     continue
                 scan = self._session(key, "aegis", cwd, provider)
                 self._note_paths(scan, line.raw)
-                if style == "requests":
-                    model = self._request_usage(
-                        scan, line.ts or "", obj, model, reader, line.src
-                    )
-                    continue
-                if obj.get("type") != "assistant":
-                    continue
-                message = obj.get("message")
-                if not isinstance(message, dict):
-                    continue
-                # No id, no count: an imported legacy tool call carries its
-                # message's usage but not its id, so counting it would charge
-                # that message once more per tool call (the legacy engine
-                # skipped these too). aegis's own lines always carry the id.
-                mid = message.get("id")
-                if not mid or mid in self.seen:
-                    continue
-                self.seen.add(mid)
-                usage = message.get("usage") or {}
-                cc5, cc1, reported = split_cache(usage)
-                call = (
-                    scan,
-                    line.ts or "",
-                    message.get("model") or model,
-                    int(usage.get("input_tokens") or 0),
-                    int(usage.get("output_tokens") or 0),
-                    cc5,
-                    cc1,
-                    int(usage.get("cache_read_input_tokens") or 0),
-                )
-                if reported:
-                    self._add_call(call, 0.0)
-                else:
-                    self._unsplit.append(call)
-
-    def _request_usage(
-        self, scan: SessionScan, ts: str, obj: dict, model: str, reader, src: str
-    ) -> str:
-        """Tokens a harness reports per request. Returns the model in force."""
-        found = (
-            reader.read_obj(obj, 0, 0)
-            if getattr(reader, "READ_WITH_STAMP", False)
-            else reader.read_obj(obj)
-        )
-        if found is None:
-            return model
-        if found["kind"] == "model":
-            return str(found.get("model") or model)
-        key = found["key"]
-        if getattr(reader, "DEDUP", False):
-            if key in self.seen:
-                return model
-            self.seen.add(key)
-        self._add(
-            scan,
-            ts,
-            found.get("model") or model,
-            inp=found["inp"],
-            out=found["out"],
-            cc5=found["cc5"],
-            cc1=found["cc1"],
-            cache_read=found["cr"],
-        )
-        return model
+                model = scan_one(self, scan, line.ts or "", obj, model)
 
     def _add_call(self, call: tuple, cc1_share: float) -> None:
         scan, ts, model, inp, out, cc5, cc1, cache_read = call

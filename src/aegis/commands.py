@@ -26,8 +26,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .harnesses.claude import control
-from .harnesses.events import Catalog
+from .harnesses.events import Catalog, ControlError
 from .ops import OpError
 from .ranking import annotate
 from .session import Session
@@ -423,7 +422,7 @@ class Catalogs:
         key = self._key(s.spec.harness, s.spec.cwd)
         try:
             cat = await s.harness.probe(s.spec, self._stderr)
-        except (control.ControlError, TimeoutError, OSError):
+        except (ControlError, TimeoutError, OSError):
             self._failed.add(key)
             return None
         self.put(s.spec.harness, s.spec.cwd, cat)

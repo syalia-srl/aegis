@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 from ...usage.prices import Prices
-from ..claude.prices import prices_for
-from ..codex.prices import OPENAI
 
 
 def cursor_prices_for(model: str | None) -> Prices | None:
@@ -17,10 +15,23 @@ def cursor_prices_for(model: str | None) -> Prices | None:
     """
     if not model:
         return None
-    if p := prices_for(model):
-        return p
+    from ...harness_ports import lookup
+
+    try:
+        found = lookup("claude-code").pricer.rates(model)
+    except ValueError:
+        found = None
+    if found is not None:
+        return found
     short = model.split("[", 1)[0].strip().lower()
     if short.startswith("gpt-"):
         short = f"openai/{short}"
+    if short.endswith(":free"):
+        return None
     provider, _, model_id = short.partition("/")
-    return OPENAI.get(model_id) if provider == "openai" else None
+    if provider != "openai":
+        return None
+    try:
+        return lookup("codex").pricer.rates(short)
+    except ValueError:
+        return None

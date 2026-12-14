@@ -28,8 +28,6 @@ def _ttl(harness: str) -> int | None:
         return None
 
 
-# Kept for callers that read the measured lifetimes by harness name.
-CACHE_TTL_S: dict[str, int] = {}
 # How many of a session's latest calls the hit rate covers.
 RECENT = 10
 # A warm session's hit rate below this, in percent, means something broke the

@@ -7,7 +7,7 @@ holds the common ports and the name used when a stored record names none.
 
 from __future__ import annotations
 
-from ..harness_ports import Ports
+from ..harness_ports import PERMISSIONS, Ports
 from .catalog import DEFAULT_NAME
 from .events import *  # noqa: F403
 from .events import (  # noqa: F401 — the names callers import from here
@@ -42,6 +42,8 @@ from .events import (  # noqa: F401 — the names callers import from here
     _doc,
 )
 
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
 
 class DefaultHarness(Ports):
     """Common behavior every harness inherits, and the fallback for a missing name."""
@@ -56,6 +58,25 @@ class DefaultHarness(Ports):
     scan_prices = False
     scan_default_model = "opus"
     keeps_shell_cwd = False
+    efforts: tuple[str, ...] = EFFORTS
+    permissions: tuple[str, ...] = PERMISSIONS
+    models_available = True
+    models_why = ""
+    sign_in = False
+    sign_in_paste = False
+    sign_in_note = ""
+    sign_in_label = ""
+    default_bin = ""
+    dynamic_models = False
+    cascade_offered = False
+    settings_agent = False
+    web = False
+    quota_by_model_prefix = False
+    context_estimated = False
+    native_locks = False
+    keeps_background = False
+    mcp_env_conflict = False
+    cleans_resume = False
 
     def sweep(self) -> None:
         """End leftover processes of this harness. Most harnesses leave none."""
@@ -76,3 +97,9 @@ class DefaultHarness(Ports):
     def read_usage(self, line: str):
         """Usage carried by one stored line, or None when the line has none."""
         return None
+
+    def resume_leftovers(
+        self, resume_id: str, *, state_root, log_id: str, claude_home
+    ) -> list:
+        """Files this harness left for a resume, as ``(kind, path)`` pairs."""
+        return []

@@ -55,44 +55,63 @@ def chosen_bins(
     }
 
 
+def _packages():
+    from . import web_agent
+
+    return (*_CLI, web_agent)
+
+
 def usage_reader(src: str):
     """The usage reader declared by the harness whose stored lines use ``src``."""
-    if src == "claude":
-        from .claude import usage
+    from importlib import import_module
 
-        return usage
-    if src == "codex":
-        from .codex import usage
-
-        return usage
-    if src == "opencode":
-        from .opencode import usage
-
-        return usage
-    if src == "cursor":
-        from .cursor import usage
-
-        return usage
+    for module in _packages():
+        if getattr(module, "SRC", None) != src:
+            continue
+        try:
+            return import_module(f"{module.__name__}.usage")
+        except ModuleNotFoundError:
+            return None
     return None
 
 
 def parsers() -> dict:
     """Parser class for each stored src tag, declared by the harness packages."""
-    from .claude.stream import Parser as ClaudeParser
-    from .codex.stream import Parser as CodexParser
-    from .cursor.stream import Parser as CursorParser
-    from .opencode.stream import Parser as OpenCodeParser
-    from .pi.stream import Parser as PiParser
-    from .web_agent.stream import Parser as WebParser
+    from importlib import import_module
 
-    return {
-        "claude": ClaudeParser,
-        "opencode": OpenCodeParser,
-        "codex": CodexParser,
-        "cursor": CursorParser,
-        "pi": PiParser,
-        "web": WebParser,
-    }
+    found = {}
+    for module in _packages():
+        src = getattr(module, "SRC", None)
+        if not src or src in found:
+            continue
+        found[src] = import_module(f"{module.__name__}.stream").Parser
+    return found
+
+
+def quota_providers():
+    """Quota providers declared by each harness package, in catalog order."""
+    from importlib import import_module
+
+    found = []
+    seen = set()
+    for module in _packages():
+        try:
+            quota = import_module(f"{module.__name__}.quota")
+        except ModuleNotFoundError:
+            continue
+        declared = []
+        provider = getattr(quota, "PROVIDER", None)
+        if provider is not None:
+            declared.append(provider)
+        declared.extend(getattr(quota, "PROVIDERS", ()) or ())
+        for item in declared:
+            if getattr(item, "name", None) in seen:
+                continue
+            if getattr(item, "name", None) is None:
+                continue
+            seen.add(item.name)
+            found.append(item)
+    return tuple(found)
 
 
 def default_bin(name: str) -> str:

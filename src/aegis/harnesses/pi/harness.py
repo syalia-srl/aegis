@@ -34,6 +34,24 @@ class Pi(DefaultHarness):
         self.bin = bin
         self.generator = UnavailableGenerator(f"{self.label} has no one-shot calls")
 
+    def resume_leftovers(
+        self, resume_id: str, *, state_root, log_id: str, claude_home
+    ) -> list:
+        root = Path(state_root) / "pi"
+        found = []
+        folder = root / "sessions" / log_id
+        if folder.exists():
+            found.append(("pi", folder))
+        if resume_id:
+            path = Path(resume_id)
+            try:
+                path.resolve().relative_to(root.resolve())
+            except (OSError, ValueError):
+                return found
+            if path.exists() and path != folder:
+                found.append(("pi", path))
+        return found
+
     def process(self, launch: Launch) -> PiProcess:
         return PiProcess(self.bin, launch)
 

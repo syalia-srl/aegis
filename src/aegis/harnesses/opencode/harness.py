@@ -177,6 +177,23 @@ class OpenCode(DefaultHarness):
             )
         return None
 
+    def resume_leftovers(
+        self, resume_id: str, *, state_root, log_id: str, claude_home
+    ) -> list:
+        import os
+
+        if not resume_id or "/" in resume_id or "\\" in resume_id:
+            return []
+        share = Path(
+            os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))
+        )
+        root = share / "opencode"
+        if not root.is_dir():
+            return []
+        return [
+            ("opencode", path) for path in root.rglob("*") if resume_id in path.name
+        ]
+
     def process(self, launch: Launch) -> OpenCodeProcess:
         return OpenCodeProcess(self.bin, launch)
 

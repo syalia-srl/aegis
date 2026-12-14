@@ -230,6 +230,22 @@ class ClaudeCode(DefaultHarness):
             }
         ]
 
+    def resume_leftovers(
+        self, resume_id: str, *, state_root, log_id: str, claude_home
+    ) -> list:
+        from pathlib import Path
+
+        if not resume_id:
+            return []
+        projects = Path(claude_home) / "projects"
+        if not projects.is_dir():
+            return []
+        found = []
+        for path in projects.glob(f"*/{resume_id}.jsonl"):
+            found.append(("claude", path))
+            found.append(("claude", path.with_suffix("")))
+        return found
+
     def pool(self, model: str | None) -> str | None:
         return "claude"
 
