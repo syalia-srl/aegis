@@ -894,8 +894,9 @@ def test_standalone_typed_completion(server, browser, mobile, case):  # noqa: F8
         "block": ("<H2  title='a < b > c'>hola</H2>", None, "h2"),
         "continue": ("<p title='paragraph'>hola</p>", None, "p[title]"),
         "between": (
-            "<Figure title='a > b' onclick='throw 1' style='background-image:url(/unused-image)'>"
-            "<!-- inner --><figcaption><strong>hola</strong></figcaption><p>Text</p></Figure>",
+            "<Figure data-note='<em>hidden</em>' title='a > b' onclick='throw 1' "
+            "style='background-image:url(/unused-image)'>"
+            "<!-- <i>hidden</i> --><figcaption><strong>hola</strong></figcaption><p>Text</p></Figure>",
             None,
             "figure figcaption strong",
         ),
@@ -905,7 +906,18 @@ def test_standalone_typed_completion(server, browser, mobile, case):  # noqa: F8
     editor = open_edit(page)
     gesture(editor.locator("p").nth(1 if before else 0))
     shot = f"standalone-{case}-{'phone' if mobile else 'desktop'}"
-    page.keyboard.type(raw[:-1])
+    remaining = raw
+    if case == "between":
+        end = raw.index("</em>") + len("</em>")
+        page.keyboard.type(raw[:end])
+        expect(editor).to_contain_text(raw[:end])
+        expect(editor.locator("em")).to_have_count(0)
+        comment_end = raw.index("</i>") + len("</i>")
+        page.keyboard.type(raw[end:comment_end])
+        expect(editor).to_contain_text(raw[:comment_end])
+        expect(editor.locator("i")).to_have_count(0)
+        remaining = raw[comment_end:]
+    page.keyboard.type(remaining[:-1])
     expect(editor).to_contain_text(raw[:-1])
     expect(editor.locator(selector)).to_have_count(0)
     capture(page, shot + "-incomplete")
@@ -914,6 +926,7 @@ def test_standalone_typed_completion(server, browser, mobile, case):  # noqa: F8
     if case == "between":
         figure = editor.locator("figure")
         expect(figure).to_have_attribute("title", "a > b")
+        expect(figure).to_have_attribute("data-note", "<em>hidden</em>")
         assert figure.get_attribute("onclick") is None
         expect(figure.locator("p")).to_have_text("Text")
     if case == "block":

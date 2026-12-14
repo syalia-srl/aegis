@@ -12,7 +12,11 @@ const voidTags = new Set(["br", "col", "hr", "wbr"]);
 function completedHTML(doc, typed) {
   const stack = [];
   let outer, shape, supported;
-  for (const match of typed.matchAll(new RegExp(htmlToken.source, "gi"))) {
+  // An unmatched opener can contain apparent tags in a quoted attribute
+  // or comment. Stop there before considering any of those inner tokens.
+  const tokens = new RegExp(htmlToken.source + "|<(?=[a-z!?/])", "gi");
+  for (const match of typed.matchAll(tokens)) {
+    if (match[0] === "<") return;
     const tag = /^<(\/?)([a-z][\w:-]*)/i.exec(match[0]);
     if (!tag) continue;
     const name = tag[2].toLowerCase();
@@ -47,8 +51,8 @@ function completedHTML(doc, typed) {
     }
     visit(template.content, 0);
     if (parsed.join() !== shape.join() || template.content.childNodes.length !== 1) return;
-    const tokens = md.parse(raw, {});
-    if (tokens.length === 1 && tokens[0].type === "html_block") {
+    const documentTokens = md.parse(raw, {});
+    if (documentTokens.length === 1 && documentTokens[0].type === "html_block") {
       return { raw, html: raw, kind: "html", block: true };
     }
     if (shape.some((item) => blocks.has(item.split(":")[1]))) return;
