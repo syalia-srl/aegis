@@ -160,7 +160,7 @@ def test_d3_automatic_renewal_follows_executing_behavior(linked, browser):  # no
     )
     inbox = browser.new_page()
     for window in (desktop, inbox):
-        window.goto(linked.beta.url)
+        window.goto(linked.beta.url, wait_until="commit")
         window.wait_for_selector("#a2[data-view=fleet]")
     publisher, destination = spawn(desktop), spawn(inbox)
 
@@ -230,6 +230,13 @@ def test_d3_automatic_renewal_follows_executing_behavior(linked, browser):  # no
             "data-published-revision", str(published)
         )
 
+    def reveal_card(window, revision):
+        # Opening a session follows its latest transcript entry. Scroll back
+        # to the artifact before checking that Interact starts on its own.
+        stage(window).scroll_into_view_if_needed()
+        expect(stage(window)).to_be_in_viewport()
+        identity(window, revision, revision)
+
     def click_send(window, button, expected):
         result = frame(window).locator("#result")
         # Clear the last response so repeated rejections must come from a new call.
@@ -254,10 +261,10 @@ def test_d3_automatic_renewal_follows_executing_behavior(linked, browser):  # no
         )
         edit(base, "md", markup, newer)
         markup = newer
-    desktop.reload()
-    phone.goto(f"{linked.alpha.url}#s=beta/{publisher}")
+    desktop.reload(wait_until="commit")
+    phone.goto(f"{linked.alpha.url}#s=beta/{publisher}", wait_until="commit")
     for window in (desktop, phone):
-        identity(window, 20, 20)
+        reveal_card(window, 20)
         mode(window, "Manual")
 
     settings(desktop).locator("summary").click()
@@ -331,6 +338,7 @@ def test_d3_automatic_renewal_follows_executing_behavior(linked, browser):  # no
     recipient.press("Home")
     expect(recipient).to_have_value(publisher)
     for window in (desktop, phone):
+        expect(settings(window).get_by_label("Recipient")).to_have_value(publisher)
         mode(window, "Manual")
         click_send(window, "timer", "gesture_required")
     assert receipt(old["receipt"], destination) == original
@@ -362,11 +370,13 @@ def test_d3_automatic_renewal_follows_executing_behavior(linked, browser):  # no
     historical = host("canvas.source_read", revision=20)
     assert historical == {**initial_source, "published_revision": 25}
     for window in (desktop, phone):
-        window.goto(f"{linked.beta.url}#s={publisher}")
-        identity(window, 25, 25)
+        window.goto(f"{linked.beta.url}#s={publisher}", wait_until="commit")
+        reveal_card(window, 25)
         mode(window, "Disabled")
         click_send(window, "timer", "disabled")
-    inbox.goto(f"{linked.beta.url}#s={destination}")
+    inbox.goto(f"{linked.beta.url}#s={destination}", wait_until="commit")
     expect(inbox.locator(".row.inbox")).to_have_count(2)
     expect(desktop.locator(".row.inbox")).to_have_count(0)
+    expect(desktop.locator(".row.user")).to_have_count(2)
+    expect(inbox.locator(".row.user")).to_have_count(0)
     capture(phone, "d3-disabled-after-restart")
