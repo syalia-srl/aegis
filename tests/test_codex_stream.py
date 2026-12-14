@@ -3,7 +3,16 @@ from pathlib import Path
 
 import pytest
 
-from aegis.harnesses.common import Delta, Echo, Init, Result, Step, Text, ToolCall, Usage
+from aegis.harnesses.common import (
+    Delta,
+    Echo,
+    Init,
+    Result,
+    Step,
+    Text,
+    ToolCall,
+    Usage,
+)
 from aegis.harnesses.codex.stream import DELTAS, Parser, diff_pair
 from aegis.transcript.entries import Fold
 

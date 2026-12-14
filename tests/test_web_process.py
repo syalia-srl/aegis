@@ -673,9 +673,9 @@ async def test_chatgpt_pins_the_canonical_chat_after_its_provisional_route(tmp_p
 
     browser = ChatGPT("printf 'verified' > canonical-proof")
     process, events = make(tmp_path, browser)
-    process.provider = importlib.import_module("aegis.harnesses.web_agent.providers").PROVIDERS[
-        "web-chatgpt"
-    ]
+    process.provider = importlib.import_module(
+        "aegis.harnesses.web_agent.providers"
+    ).PROVIDERS["web-chatgpt"]
     await process.start()
     try:
         await process.send("Verify this conversation")

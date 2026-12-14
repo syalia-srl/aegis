@@ -67,9 +67,13 @@ def _synthesis_offered(app) -> bool:
     from .harness_ports import lookup
 
     try:
-        return bool(lookup(agent.harness).get_capabilities(agent.model).synthesis.available)
+        return bool(
+            lookup(agent.harness).get_capabilities(agent.model).synthesis.available
+        )
     except ValueError:
         return False
+
+
 from .knowledge.items import (
     Item,
     check_name,
@@ -1937,11 +1941,7 @@ def register_knowledge_ops(app: App) -> None:
             )
         return {
             **search_fields,
-            **(
-                {"synthesis": True}
-                if ref and _synthesis_offered(app)
-                else {}
-            ),
+            **({"synthesis": True} if ref and _synthesis_offered(app) else {}),
             "items": all_rows,
             "sources": [
                 {

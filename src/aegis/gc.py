@@ -204,9 +204,10 @@ def run(
             owns_resume = bool(getattr(lookup(stored), "cleans_resume", False))
         except ValueError:
             try:
-                owns_resume = bool(
-                    getattr(lookup(default_name()), "cleans_resume", False)
-                ) and stored == default_name()
+                owns_resume = (
+                    bool(getattr(lookup(default_name()), "cleans_resume", False))
+                    and stored == default_name()
+                )
             except ValueError:
                 owns_resume = False
         if owns_resume and rid:

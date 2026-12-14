@@ -46,6 +46,8 @@ TICK_S = 1.0
 TAIL_ROWS = 6
 ROWS = 40
 OPEN = ("starting", "open_url", "paste", "device_code", "choose", "checking")
+
+
 def _sign_label(harness: str) -> str:
     try:
         from ..harness_ports import lookup

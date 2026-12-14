@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from .harnesses.events import Usage
 
+
 def _ttl(harness: str) -> int | None:
     from .harness_ports import lookup
 

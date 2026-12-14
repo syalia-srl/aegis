@@ -130,9 +130,7 @@ async def _find(
     if name.startswith("web-"):
         from importlib.metadata import version
 
-        cat = await _catalog(
-            name, {}, cwd
-        )
+        cat = await _catalog(name, {}, cwd)
         return Found(name, None, version("aegis-harness"), cat.models)
     bin = shutil.which(bins.get(name, name))
     if bin is None:

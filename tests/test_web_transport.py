@@ -31,7 +31,9 @@ def permitted_web(monkeypatch):
 
 
 def setup_bridge(tmp_path, answer=None):
-    manager_type = importlib.import_module("aegis.harnesses.web_agent.transport").WebBridges
+    manager_type = importlib.import_module(
+        "aegis.harnesses.web_agent.transport"
+    ).WebBridges
     chrome = Chrome(tmp_path, lambda *_: None)
     records = []
     session = SimpleNamespace(
@@ -195,7 +197,9 @@ async def test_agents_cannot_use_the_persons_focus_action(world):
 async def test_provider_reports_the_actual_send_button_result(
     tmp_path, submitted, name, url
 ):
-    manager_type = importlib.import_module("aegis.harnesses.web_agent.transport").WebBridges
+    manager_type = importlib.import_module(
+        "aegis.harnesses.web_agent.transport"
+    ).WebBridges
     chrome = Chrome(tmp_path, lambda *_: None)
     session = SimpleNamespace(
         log_id="web-one",

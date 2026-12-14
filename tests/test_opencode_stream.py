@@ -3,8 +3,24 @@ from pathlib import Path
 
 import pytest
 
-from aegis.harnesses.common import Delta, Echo, Init, Result, Step, Text, Title, ToolCall, ToolOutput
-from aegis.harnesses.opencode.stream import DELTAS, STORED, Parser, tool_input, tool_name
+from aegis.harnesses.common import (
+    Delta,
+    Echo,
+    Init,
+    Result,
+    Step,
+    Text,
+    Title,
+    ToolCall,
+    ToolOutput,
+)
+from aegis.harnesses.opencode.stream import (
+    DELTAS,
+    STORED,
+    Parser,
+    tool_input,
+    tool_name,
+)
 from aegis.transcript.entries import Fold
 
 FIX = Path(__file__).parent / "fixtures" / "opencode"

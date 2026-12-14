@@ -20,7 +20,9 @@ def page():
 
 
 def provider(name):
-    return importlib.import_module("aegis.harnesses.web_agent.providers").PROVIDERS[name]
+    return importlib.import_module("aegis.harnesses.web_agent.providers").PROVIDERS[
+        name
+    ]
 
 
 PAGES = {
