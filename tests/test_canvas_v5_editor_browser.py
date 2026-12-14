@@ -218,6 +218,18 @@ def test_person_edits_exact_sources_and_reopens(
         ),
     )
     shot("edit")
+    # Editing the caption can legitimately scroll the heading past the
+    # iframe's edge. Scroll back inside Edit and verify it is reachable.
+    frame = stage.locator("[data-canvas-editor]")
+    frame.evaluate("el => el.scrollIntoView({block: 'center'})")
+    frame.hover()
+    page.mouse.wheel(0, -600)
+    expect(heading).to_be_in_viewport()
+    page.wait_for_function(
+        """frame => frame.contentDocument.querySelector('h1').getBoundingClientRect().top >= 0""",
+        arg=frame.element_handle(),
+    )
+    capture(page, f"editor-{name}-heading")
     save()
     expected["artifact.md"] = markup.replace("Repeat 🐈  ", "Repeat café 🐈  ").replace(
         ">Repeat 🐈</figcaption>", ">Repeated 🐈</figcaption>"
@@ -269,11 +281,14 @@ def test_person_edits_exact_sources_and_reopens(
     textarea = stage.get_by_role("textbox", name="artifact.md", exact=True)
     click(textarea)
     page.keyboard.press("Control+End")
-    page.keyboard.insert_text("<!-- final editable line -->")
-    page.keyboard.press("Shift+Home")
+    last_line = "<!-- final editable line -->"
+    page.keyboard.insert_text(last_line)
+    # Home stops at a visual line boundary in a wrapped textarea.
+    for _ in last_line:
+        page.keyboard.press("Shift+ArrowLeft")
     assert (
         textarea.evaluate("el => el.value.slice(el.selectionStart, el.selectionEnd)")
-        == "<!-- final editable line -->"
+        == last_line
     )
     textarea.evaluate("el => el.scrollIntoView({block: 'end'})")
     capture(page, f"editor-{name}-final-line")
@@ -286,7 +301,7 @@ def test_person_edits_exact_sources_and_reopens(
     )
     print(f"Source bottom edge hit target: {hit}")
     ratios = [contrast(picker), contrast(textarea)]
-    expected["artifact.md"] += "<!-- final editable line -->"
+    expected["artifact.md"] += last_line
     save()
     assert_bytes(read()["files"], expected)
     assert min(ratios) >= 4.5, ratios
