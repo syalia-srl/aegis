@@ -17,6 +17,7 @@ function reconcile() {
     const next = [...view.slots].findLast((slot) => slot.isConnected);
     if (!next) {
       view.stop();
+      view.shortcut?.abort();
       clearInterval(view.messagePoll);
       view.frame?.remove();
       controllers.delete(key);
@@ -34,9 +35,15 @@ function reconcile() {
 }
 
 export function parkCanvasV5(container) {
-  const stage = container?.matches(".canvas-v5") ? container : container?.querySelector(".canvas-v5");
-  const frame = stages.get(stage)?.frame;
-  if (frame && stage.contains(frame) && parking?.moveBefore) parking.moveBefore(frame, null);
+  if (!parking?.moveBefore || !container) return;
+  // A normal DOM removal destroys the iframe's browsing context, even when
+  // a replacement slot for this artifact is connected in the same task.
+  // Keep the frame connected until reconcile can move it to the next slot.
+  for (const frame of container.querySelectorAll("iframe[data-canvas-frame]")) {
+    if (frame.isConnected && stages.get(frame.parentElement)?.frame === frame) {
+      parking.moveBefore(frame, null);
+    }
+  }
 }
 
 export function updateCanvasV5(container, entry) {
@@ -187,7 +194,8 @@ class View {
   }
 
   attach(stage) {
-    if (this.stage === stage && this.status.parentNode === stage) return;
+    if (this.stage === stage && this.status.parentNode === stage &&
+        (!this.frame || this.frame.parentNode === stage)) return;
     this.shortcut?.abort();
     this.shortcut = new AbortController();
     stage.addEventListener("keydown", (event) => reserveShortcut(event, stage),
@@ -195,6 +203,7 @@ class View {
     this.stage = stage;
     stage.dataset.mode = this.mode;
     if (this.executed) stage.dataset.revision = String(this.executed);
+    if (this.published) stage.dataset.publishedRevision = String(this.published);
     stage.prepend(this.messages.root, this.network.root);
     stage.append(this.status);
     if (this.frame && this.frame.parentNode !== stage) {

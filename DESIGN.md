@@ -1907,6 +1907,9 @@ inert HTML/SVG projection in a script-disabled iframe. It loads the default
 document sheet before author styles unless YAML requests replace. The host
 keeps one controller per owner, server and artifact in each tab and transfers
 the live frame between connected stages when the browser supports moving it.
+Before a redraw removes a stage, the host parks its frame in the connected
+document. Reconciliation moves it to the replacement stage or retires the
+mount when no stage remains.
 Stylesheet-only publications can update the running document in place. Other
 source changes offer explicit reload while the old revision remains running.
 Only a live Interact mount can start a per-view QuickJS context. A bounded JSON

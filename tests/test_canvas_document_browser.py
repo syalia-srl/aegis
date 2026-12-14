@@ -295,6 +295,20 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
         else:
             locator.click()
 
+    lifecycle = []
+
+    def sent(payload):
+        if isinstance(payload, str):
+            request = json.loads(payload)
+            op = request.get("op")
+            if op in {
+                "canvas.runtime_mount",
+                "canvas.runtime_activate",
+                "canvas.runtime_unmount",
+            }:
+                lifecycle.append((op, request["params"].get("mount_id")))
+
+    graph.on("websocket", lambda socket: socket.on("framesent", sent))
     graph.goto(server.url)
     graph.wait_for_selector("#a2[data-view=fleet]")
     lid = spawn(graph)
@@ -311,7 +325,7 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
     source = (
         f'---\nstyles: "{styles}" # cascade mode\n---\n# Graph\n\n'
         "<form><button type=button>Increase</button> <input type=range value=2 max=9>"
-        "<svg width=130 height=40></svg></form>"
+        "<svg width=130 height=40></svg></form><input id=draft aria-label=Draft>"
         "<canvas id=plot height=40 hidden></canvas><output id=resize-result hidden></output>"
     )
     files = {
@@ -364,6 +378,19 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
     }
     for name, value in files.items():
         Path(draft["paths"][name]).write_text(value, encoding="utf-8")
+    # Exercise a full transcript resync in the event turn that starts Dock.
+    # The socket still supplies the live entries and the actual layout change.
+    graph.evaluate("""async () => {
+        const { Transcript } = await import('/static/js/transcript.js');
+        const apply = Transcript.prototype.apply;
+        Transcript.prototype.apply = function (...args) {
+            Transcript.prototype.apply = apply;
+            window.redrawGraphTranscript = () => this.snapshot({
+                entries: [...this.entries.values()], rev: this.rev
+            });
+            return apply.apply(this, args);
+        };
+    }""")
     mcp(2, "artifact_send", {"id": aid})
 
     row = graph.locator(f'.row[data-id="{aid}"]')
@@ -371,8 +398,9 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
     expect(chat.locator("polyline")).to_have_attribute(
         "points", re.compile(r"^0,32 \d+,26 \d+,32$"), timeout=20000
     )
+    expect(row.locator(".canvas-v5")).to_have_attribute("data-revision", "1")
     activate(chat.get_by_role("button", name="Increase"))
-    expect(chat.locator("input")).to_have_value("3")
+    expect(chat.locator("[type=range]")).to_have_value("3")
     body = chat.locator("body").evaluate(
         "node => [getComputedStyle(node).margin, getComputedStyle(node).lineHeight]"
     )
@@ -389,6 +417,15 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
     capture(graph, f"v5-chat-{variant}")
     assert_graph_paint(graph, chat, background, ink)
 
+    chat.locator("#draft").fill("Unsaved form text")
+    chat.locator("#draft").evaluate("node => node.setSelectionRange(2, 8)")
+    guest = chat.locator("body").element_handle()
+    assert guest is not None
+    local_input = chat.locator("#draft").element_handle()
+    assert local_input is not None
+    dock_button.evaluate("""button => button.addEventListener('click', () => {
+        queueMicrotask(window.redrawGraphTranscript);
+    }, { once: true })""")
     activate(dock_button)
     pane = graph.locator(f'.pane[data-pane="{aid}"]')
     dock = pane.frame_locator("iframe[data-canvas-frame]")
@@ -397,11 +434,30 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
         expect(tab).to_be_visible()
         activate(tab)
         expect(pane).to_have_class(re.compile(r"\bon\b"))
-    elif not pane.is_visible():
-        activate(row.locator(".view"))
-    expect(dock.locator("input")).to_have_value("3")
+    expect(pane).to_be_visible()
+    expect(pane.locator(".canvas-v5")).to_have_attribute("data-revision", "1")
+    expect(dock.locator("[type=range]")).to_have_value("3")
+    expect(dock.locator("#draft")).to_have_value("Unsaved form text")
+    assert guest.evaluate(
+        "node => node === node.ownerDocument.body && node.isConnected"
+    )
+    assert local_input.evaluate("node => [node.selectionStart, node.selectionEnd]") == [
+        2,
+        8,
+    ]
+
+    def expect_graph(frame, value):
+        width = frame.locator("svg").evaluate(
+            "node => Math.round(node.getBoundingClientRect().width)"
+        )
+        expect(frame.locator("polyline")).to_have_attribute(
+            "points", f"0,32 {width // 2},{32 - value * 3} {width},32"
+        )
+        expect(frame.locator("[type=range]")).to_have_value(str(value))
+
+    expect_graph(dock, 3)
     activate(dock.get_by_role("button", name="Increase"))
-    expect(dock.locator("input")).to_have_value("4")
+    expect(dock.locator("[type=range]")).to_have_value("4")
     expect(dock.locator("polyline")).to_have_attribute(
         "points", re.compile(r"^0,32 \d+,20 \d+,32$")
     )
@@ -411,14 +467,31 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
     assert_graph_paint(graph, dock, background, ink)
     if styles == "replace":
         activate(dock.get_by_role("button", name="Increase"))
-        expect(dock.locator("input")).to_have_value("5")
+        expect(dock.locator("[type=range]")).to_have_value("5")
         capture(graph, f"v5-dock-{variant}-authored-background")
         assert_graph_paint(graph, dock, [238, 224, 192], ink)
     activate(pane.locator(".undock"))
     expect(pane).to_have_count(0)
+    value = 5 if styles == "replace" else 4
+    expect(chat.locator("#draft")).to_have_value("Unsaved form text")
+    expect_graph(chat, value)
+    activate(chat.get_by_role("button", name="Increase"))
+    value += 1
+    expect_graph(chat, value)
+    chat.locator("#draft").focus()
+    chat.locator("#draft").evaluate("node => node.setSelectionRange(2, 8)")
+    graph.evaluate("window.redrawGraphTranscript()")
+    expect(chat.locator("#draft")).to_be_focused()
+    assert local_input.evaluate("node => [node.selectionStart, node.selectionEnd]") == [
+        2,
+        8,
+    ]
+    expect_graph(chat, value)
+    capture(graph, f"v5-chat-return-{variant}")
     activate(row.locator(".view"))
     viewer = graph.locator("#viewer .canvas-v5").frame_locator("iframe")
-    expect(viewer.locator("input")).to_have_value("5" if styles == "replace" else "4")
+    expect(viewer.locator("#draft")).to_have_value("Unsaved form text")
+    expect_graph(viewer, value)
     plot = viewer.locator("#plot")
     before = plot.evaluate("node => node.width")
     graph.set_viewport_size({"width": 320 if mobile else 980, "height": 800})
@@ -427,7 +500,7 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
         "node => Math.round(node.getBoundingClientRect().width)"
     )
     expect(viewer.locator("polyline")).to_have_attribute(
-        "points", f"0,32 {width // 2},{17 if styles == 'replace' else 20} {width},32"
+        "points", f"0,32 {width // 2},{32 - value * 3} {width},32"
     )
     assert plot.evaluate("""node => {
         const color = node.getContext('2d').getImageData(node.width - 2, 20, 1, 1).data;
@@ -435,7 +508,7 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
     }""")
     expect(viewer.locator("#resize-result")).to_have_text("gesture_required")
     assert_graph_paint(
-        graph, viewer, [238, 224, 192] if styles == "replace" else background, ink
+        graph, viewer, [238, 224, 192] if value >= 5 else background, ink
     )
     capture(graph, f"v5-viewer-resized-{variant}")
     print(f"SVG and Canvas backing width {before} -> {width}")
@@ -443,6 +516,16 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
         server, "canvas.source_read", {"log_id": lid, "artifact_id": aid}
     )
     assert current["files"] == files
+    assert current["revision"] == 1
+    assert [op for op, _ in lifecycle] == [
+        "canvas.runtime_mount",
+        "canvas.runtime_activate",
+    ]
+    assert (
+        graph.locator(".row.sys .body").filter(has_text=re.compile(r"^done in")).count()
+        == 2
+    )
+    print(f"Transfer lifecycle: {lifecycle}")
     address = {"log_id": lid, "artifact_id": aid}
     assert host_call(server, "canvas.runtime_grants", address) == {"origins": []}
     assert (

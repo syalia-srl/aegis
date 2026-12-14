@@ -498,6 +498,7 @@ export class Canvas {
     const body = el("div", "pbody");
     body.tabIndex = -1;
     const acts = el("span", "acts");
+    parkCanvasV5(node);
     node.replaceChildren(bar, body);
     delete node.dataset.loading;
     if (id.startsWith("art-")) {

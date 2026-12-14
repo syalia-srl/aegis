@@ -290,6 +290,7 @@ export class Viewer {
     this.annotation?.destroy();
     this.annotation = null;
     const item = this.isOpen ? this.items.get(this.key) : null;
+    parkCanvasV5(this.root);
     const draw = ++this.drawn;
     // A redraw of the same item keeps its tray (newTray), and the note being
     // typed in it, caught before the redraw takes the focus away.
