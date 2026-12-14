@@ -20,6 +20,7 @@ from .ops import Caller, NoParams, OpError
 
 if TYPE_CHECKING:
     from .app import App
+    from .canvas_messages import Send
 
 OWNER = (("log_id", "session"),)
 MAX_MOUNTS = 64
@@ -129,6 +130,7 @@ class Mount:
     generation: int
     started: bool = False
     adoption: tuple[int, int] | None = None
+    message_confirmation: Send | None = None
     events: list[dict] = field(default_factory=list)
     overflow: int | None = None
     pending: set[asyncio.Task] = field(default_factory=set)
@@ -151,6 +153,9 @@ class CanvasRuntime:
         self.windows: dict[HostConnection, dict[UUID, Mount]] = {}
         self.in_flight = 0
         self.register()
+        from . import canvas_messages
+
+        canvas_messages.register(self)
 
     def exclude_hosts(self, hosts) -> None:
         for entry in hosts:

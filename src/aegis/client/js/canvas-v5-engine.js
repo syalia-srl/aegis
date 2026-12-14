@@ -4,7 +4,7 @@ import { domBridge } from "./canvas-v5-dom.js";
 import { guest } from "./canvas-v5-guest.js";
 
 let module;
-export async function execute(doc, source, initial, signal, failed, request, resources, stateWrite) {
+export async function execute(doc, source, initial, signal, failed, request, resources, stateWrite, sendMessage) {
   module ??= loadQuickJS().catch((error) => { module = null; throw error; });
   const wasm = await module;
   if (signal.aborted) return null;
@@ -14,6 +14,8 @@ export async function execute(doc, source, initial, signal, failed, request, res
   let deadline = 0;
   let calls = 0;
   let busy = false;
+  let activeEvent;
+  const consumed = new WeakSet();
   runtime.setInterruptHandler(() => performance.now() > deadline);
   const vm = runtime.newContext();
   const listeners = new AbortController();
@@ -52,7 +54,9 @@ export async function execute(doc, source, initial, signal, failed, request, res
     } finally { busy = false; }
   }
 
-  function dispatch(...message) {
+  function dispatch(...message) { return deliver(null, message); }
+
+  function deliver(event, message) {
     if (closed) return;
     if (busy) {
       // DOM mutations can synchronously trigger native events. Deliver once
@@ -70,8 +74,12 @@ export async function execute(doc, source, initial, signal, failed, request, res
     try {
       return run(() => {
         using data = vm.newString(JSON.stringify(message));
-        using value = vm.unwrapResult(vm.callFunction(callback, vm.undefined, data));
-        const result = vm.dump(value);
+        activeEvent = event;
+        let result;
+        try {
+          using value = vm.unwrapResult(vm.callFunction(callback, vm.undefined, data));
+          result = vm.dump(value);
+        } finally { activeEvent = null; }
         return typeof result === "string" ? JSON.parse(result) : undefined;
       }, ["fetch", "state", "state-result", "ready"].includes(message[0]) ? 350 : 60);
     } catch (error) {
@@ -80,7 +88,27 @@ export async function execute(doc, source, initial, signal, failed, request, res
     }
   }
 
-  const dom = domBridge(doc, dispatch, listeners.signal, resources);
+  const dom = domBridge(doc, (event, ...message) => deliver(event, message), listeners.signal, resources);
+  let pointer;
+  const verified = new WeakSet();
+  doc.addEventListener("pointerup", (event) => {
+    if (event.isTrusted && event.isPrimary && event.button === 0) {
+      pointer = { id: event.pointerId, time: event.timeStamp };
+    }
+  }, { capture: true, signal: listeners.signal });
+  doc.addEventListener("click", (event) => {
+    if (event.isTrusted && pointer?.id === event.pointerId &&
+        event.timeStamp - pointer.time < 1000 && event.detail > 0) {
+      verified.add(event);
+    }
+    pointer = null;
+  }, { capture: true, signal: listeners.signal });
+  function messageGesture() {
+    const event = activeEvent;
+    if (!event?.isTrusted || consumed.has(event) || event.type !== "click") return "none";
+    consumed.add(event);
+    return verified.has(event) ? "verified" : "uncertain";
+  }
   const exchange = vm.newFunction("exchange", (input) => {
     try {
       if (++calls > 1500 || performance.now() > deadline) throw Error("Canvas operation limit exceeded");
@@ -102,18 +130,18 @@ export async function execute(doc, source, initial, signal, failed, request, res
       } else if (op === "cancelTimer") {
         clearTimeout(timers.get(id));
         timers.delete(id);
-      } else if (op === "send") value = { status: "rejected", reason: "unavailable" };
-      else if (op === "launch") finishLaunch(id);
-      else if (op === "state") {
+      } else if (op === "launch") finishLaunch(id);
+      else if (op === "state" || op === "send") {
         if (!Number.isSafeInteger(id) || requests.has(id) || requests.size >= 8) {
           throw Error("Too many concurrent Canvas requests");
         }
         requests.add(id);
         const settle = (result, error) => {
           requests.delete(id);
-          dispatch("state-result", id, result, error);
+          dispatch(op + "-result", id, result, error);
         };
-        stateWrite(flag, delay).then(
+        const result = op === "send" ? sendMessage(flag, messageGesture()) : stateWrite(flag, delay);
+        result.then(
           (result) => settle(result, null),
           (error) => settle(null, String(error.message).slice(0, 256)),
         );

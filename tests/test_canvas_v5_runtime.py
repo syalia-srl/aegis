@@ -3,6 +3,7 @@
 
 import asyncio
 import base64
+import json
 import ssl
 import subprocess
 from contextlib import suppress
@@ -607,3 +608,223 @@ async def test_exact_adoption_preserves_owner_identity_across_publications(world
         assert value(await call(left, "status", a))["executing_revision"] == 2
         assert (await adopt(left, a, 2, 3, "prepare"))["status"] == "ok"
         assert (await adopt(left, a, 2, 3, "confirm"))["executing_revision"] == 3
+
+
+async def test_script_message_owner_acceptance_and_revision_fencing(world):
+    publisher = await world.spawn()
+    destination = await world.spawn()
+    address, _ = await publish(publisher, "Script delivery")
+
+    async with (
+        Browser(browser_node(world)) as left,
+        Browser(browser_node(world)) as right,
+    ):
+
+        async def edit(base, file, text, end=0):
+            return value(
+                await left.call(
+                    "canvas.source_edit",
+                    **address,
+                    base=base,
+                    request_id=request(),
+                    patches=[
+                        {"file": file, "start_byte": 0, "end_byte": end, "text": text}
+                    ],
+                )
+            )["revision"]
+
+        old = "---\nstyles: extend\n---\n\n# Script delivery\n"
+        for revision in range(1, 20):
+            new = f"# Revision {revision + 1}."
+            assert await edit(revision, "artifact.md", new, len(old)) == revision + 1
+            old = new
+
+        a, _ = await start(left, address)
+        b, _ = await start(right, address)
+        for browser, mount in ((left, a), (right, b)):
+            assert (
+                value(await call(browser, "activate", mount, outcome="ready"))["status"]
+                == "ok"
+            )
+
+        async def settings(browser=left):
+            return value(await call(browser, "messages", address))
+
+        async def change(**options):
+            return value(
+                await call(
+                    left,
+                    "message_settings",
+                    address,
+                    version=(await settings())["version"],
+                    **options,
+                )
+            )
+
+        async def send(browser, mount, settings, revision=20, **options):
+            params = {
+                "request_id": request(),
+                "data": {"sample": False},
+                "gesture": "none",
+                "recipient": settings["recipient"],
+                "version": settings["version"],
+                "revision": revision,
+                **options,
+            }
+            return value(await call(browser, "message_send", mount, **params))
+
+        initial = await settings()
+        assert initial["recipient"] == publisher.log_id
+        assert initial["permission"] == "manual"
+        assert (await send(left, a, initial))["reason"] == "gesture_required"
+        selected = await change(recipient=destination.log_id)
+        assert (await send(left, a, initial, gesture="verified"))[
+            "reason"
+        ] == "recipient_changed"
+        assert await edit(20, "artifact.js", "/* changed behavior */") == 21
+        automatic = await change(permission="automatic")
+        assert (await send(left, a, automatic))["reason"] == "gesture_required"
+        delayed = await send(left, a, automatic, gesture="verified")
+        assert delayed["status"] == "accepted"
+        actual = value(
+            await call(
+                left,
+                "message_receipt",
+                address,
+                request_id=delayed["receipt"],
+                recipient=selected["recipient"],
+            )
+        )["receipt"]
+        assert (actual["executing_revision"], actual["published_revision"]) == (20, 21)
+        print("Deferred receipt", actual)
+
+        fresh, _ = await start(right, address)
+        assert (
+            value(await call(right, "activate", fresh, outcome="ready"))["status"]
+            == "ok"
+        )
+        key = request()
+        reply, excess = await asyncio.gather(
+            send(right, fresh, automatic, 21, request_id=key),
+            send(right, fresh, automatic, 21),
+        )
+        assert reply["status"] == "accepted"
+        current_receipt = value(
+            await call(
+                right,
+                "message_receipt",
+                address,
+                request_id=key,
+                recipient=destination.log_id,
+            )
+        )["receipt"]
+        assert (
+            current_receipt["executing_revision"],
+            current_receipt["published_revision"],
+        ) == (21, 21)
+        print("Reloaded receipt", current_receipt)
+        assert excess["reason"] == "rate_limited" and 0 < excess["retryAfter"] <= 60
+        assert await send(right, fresh, automatic, 21, request_id=key) == reply
+        await until(
+            lambda: sum(row["kind"] == "inbox" for row in destination.entries()) == 2
+        )
+        assert not any(row["kind"] == "inbox" for row in publisher.entries())
+
+        assert await edit(21, "artifact.md", "# Revised prose.", len(old)) == 22
+        assert (await settings(right))["permission"] == "automatic"
+        pair = {"base": 21, "target": 22}
+        assert (
+            value(await call(right, "adopt", fresh, phase="prepare", **pair))["status"]
+            == "ok"
+        )
+        assert (await send(right, fresh, automatic, 21))[
+            "reason"
+        ] == "revision_transition"
+        assert (
+            value(await call(right, "adopt", fresh, phase="cancel", **pair))["status"]
+            == "ok"
+        )
+        assert (await send(right, fresh, automatic, 21))["reason"] == "rate_limited"
+        assert (
+            value(await call(right, "adopt", fresh, phase="prepare", **pair))["status"]
+            == "ok"
+        )
+        assert (
+            value(await call(right, "adopt", fresh, phase="confirm", **pair))[
+                "executing_revision"
+            ]
+            == 22
+        )
+
+        assert (
+            await edit(
+                22,
+                "artifact.md",
+                "<button>New control</button>",
+                len("# Revised prose."),
+            )
+            == 23
+        )
+        assert (await settings(right))["permission"] == "manual"
+        await change(permission="automatic")
+        assert await edit(23, "artifact.css", "button { display: none; }") == 24
+        assert (await settings(right))["permission"] == "manual"
+        await change(permission="automatic")
+        assert (await change(recipient=publisher.log_id))["permission"] == "manual"
+        await change(permission="disabled")
+        assert (
+            await edit(
+                24, "artifact.js", "/* more behavior */", len("/* changed behavior */")
+            )
+            == 25
+        )
+        assert (await send(right, fresh, await settings(), 22, gesture="verified"))[
+            "reason"
+        ] == "disabled"
+        assert (await settings(right))["permission"] == "disabled"
+        await change(permission="automatic")
+        restored = value(
+            await left.call(
+                "canvas.source_restore",
+                **address,
+                base=25,
+                revision=20,
+                request_id=request(),
+            )
+        )
+        assert (
+            restored["revision"] == 26
+            and (await settings(right))["permission"] == "manual"
+        )
+        await change(recipient=destination.log_id)
+        await world.app.sessions.close(destination.log_id)
+        # Reconstruct a lost owner checkpoint after the recipient accepted.
+        ledger = canvas_v5.path_for(
+            publisher.state_root, publisher.log_id, address["artifact_id"]
+        )
+        stored = json.loads(ledger.read_text())
+        del stored["script_messages"][delayed["receipt"]]["accepted"]
+        canvas_v5.save(ledger, stored)
+        assert (await send(right, fresh, await settings(), 22, gesture="verified"))[
+            "reason"
+        ] == "recipient_unavailable"
+        assert (
+            value(
+                await call(
+                    left,
+                    "message_receipt",
+                    address,
+                    request_id=delayed["receipt"],
+                    recipient=destination.log_id,
+                )
+            )["receipt"]
+            == actual
+        )
+        await call(right, "unmount", fresh)
+        assert (await send(right, fresh, await settings(), 22))[
+            "reason"
+        ] == "stale_mount"
+        print(
+            "Accepted inbox rows",
+            [row["title"] for row in destination.entries() if row["kind"] == "inbox"],
+        )

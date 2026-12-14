@@ -409,3 +409,22 @@ resource URLs in approved stylesheets resolve against their final HTTPS URL.
 The projection supports common CSS url() and @import references, image
 src/srcset, video posters and SVG raster image references. Browser-native
 media, nested documents and external SVG documents are unavailable.
+
+## Canvas v5 script messages
+
+The Agent messages control shows the destination and permission. The
+publishing session starts as the recipient. Choose another session in the
+control to change the destination, or use Stop automatic messages to return
+to Manual.
+
+In Manual, a direct click can authorize one `await aegis.send(value)`. When
+the browser cannot verify the click, confirm the specific message in the
+Canvas host. Timers and simulated events have no gesture allowance.
+Automatic permits sends without a gesture, at most one per minute across
+the artifact's open windows. Changing the recipient or publishing a change
+with a possible effect on behavior requires granting Automatic again.
+Disabled refuses script messages. HTTPS grants are separate.
+
+An accepted result includes a receipt ID from the recipient's durable
+inbox. A rejection includes a reason, with the remaining seconds in
+`retryAfter` when rate limited.

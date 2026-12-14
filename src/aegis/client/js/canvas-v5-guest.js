@@ -237,6 +237,26 @@ export function guest(exchange) {
     };
   }
 
+  function submit(operation, value, base) {
+    const id = ++sequence;
+    const args = operation === "state" ? [operation, id, value, base] : [operation, id, value];
+    const message = stringify(args, (_key, item) => {
+      const type = typeof item;
+      if (type === "undefined" || type === "function" || type === "symbol"
+          || (type === "number" && !Number.isFinite(item))) {
+        throw new TypeError("Canvas " + operation + " requires a JSON value");
+      }
+      return item;
+    });
+    if (operation === "send" && message.length > 65536) {
+      return Promise.resolve({ status: "rejected", reason: "message_too_large" });
+    }
+    return new Promise((resolve, reject) => {
+      invoke(message);
+      requests.set(id, { resolve, reject });
+    });
+  }
+
   Object.assign(globalThis, {
     window: globalThis, document,
     Event: class { constructor(type, options = {}) { Object.assign(this, options, { type }); } },
@@ -264,26 +284,17 @@ export function guest(exchange) {
       async state(value, options) {
         const base = options?.base;
         if (!Number.isSafeInteger(base) || base < 0) throw new TypeError("Canvas state requires an integer base");
-        const id = ++sequence;
-        const message = stringify(["state", id, value, base], (_key, item) => {
-          const type = typeof item;
-          if (type === "undefined" || type === "function" || type === "symbol"
-              || (type === "number" && !Number.isFinite(item))) {
-            throw new TypeError("Canvas state requires a JSON value");
-          }
-          return item;
-        });
-        return new Promise((resolve, reject) => {
-          invoke(message);
-          requests.set(id, { resolve, reject });
-        });
+        return submit("state", value, base);
       },
-      async send(value) { return op("send", value); },
+      async send(value) {
+        try { return await submit("send", value); }
+        catch { return { status: "rejected", reason: "invalid_json" }; }
+      },
     }),
   });
   return (message) => {
     const [kind, ...args] = parse(message);
-    if (kind === "fetch" || kind === "state-result") {
+    if (kind === "fetch" || kind === "state-result" || kind === "send-result") {
       const [id, data, error] = args;
       const pending = requests.get(id);
       if (!pending) return;

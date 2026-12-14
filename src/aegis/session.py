@@ -1216,24 +1216,10 @@ class Session:
             self.check_lock()
             self.check_handed_off()
         if durable:
-            # This producer uses a stable header as its delivery key. A crash
-            # between inbox delivery and the producer checkpoint can replay it.
-            if self._inbox_received(header):
-                return "sent"
-            if any(m["header"] == header for m in self._flushing_durable):
-                return "held"
-            if not any(m["header"] == header for m in self.held):
-                self._hold(
-                    {"header": header, "body": body, "ts": time.time(), "durable": True}
-                )
-            if (
-                self.in_turn
-                or self._host.quota_hold(self) is not None
-                or self._host.refuse_hold(self) is not None
-            ):
-                return "held"
-            await self._flush_held()
-            return "sent"
+            result = self.accept_durable_inbox(header, body)
+            if result == "sent":
+                return result
+            return await self.flush_durable_inbox()
         raw: dict = {"header": header, "body": body, "ts": time.time()}
         if realtime is not None:
             raw["realtime"] = realtime
@@ -1266,6 +1252,34 @@ class Session:
         await self._send_inbox([msg], by_person=by_person)
         return "sent"
 
+    def durable_inbox_receipt(self, header: str) -> Literal["sent", "held"] | None:
+        """Look up acceptance by stable producer header, including during flush."""
+        if inbox_received(self.entries(), header):
+            return "sent"
+        if any(m["header"] == header for m in self._flushing_durable + self.held):
+            return "held"
+        return None
+
+    def accept_durable_inbox(self, header: str, body: str) -> Literal["sent", "held"]:
+        """Synchronously accept into the session's persistent inbox."""
+        if self.archived:
+            raise Archived(self.log_id)
+        if result := self.durable_inbox_receipt(header):
+            return result
+        self._hold({"header": header, "body": body, "ts": time.time(), "durable": True})
+        return "held"
+
+    async def flush_durable_inbox(self) -> Literal["sent", "held"]:
+        if (
+            self.in_turn
+            or self._flushing
+            or self._host.quota_hold(self) is not None
+            or self._host.refuse_hold(self) is not None
+        ):
+            return "held"
+        await self._flush_held()
+        return "sent"
+
     def _hold(self, msg: dict) -> None:
         self.held.append(msg)
         if voice := msg.get("realtime"):
@@ -1284,16 +1298,6 @@ class Session:
         self._publish_now()
         self._host.status_changed(self)
 
-    def _inbox_received(self, header: str) -> bool:
-        # Older queue attempts used the time of each attempt in the header.
-        key = header.removeprefix("> from ").rsplit(" · ", 1)[0]
-        return any(
-            row["kind"] == "inbox"
-            and row["status"] == "ok"
-            and row["title"].rsplit(" · ", 1)[0] == key
-            for row in self.entries()
-        )
-
     def _quiet(self, msg: dict) -> dict | None:
         """``msg`` as a session with notices off gets it (#983): aegis's own
         messages dropped, except a cut turn's continuation, under a header
@@ -1311,7 +1315,8 @@ class Session:
         batch = [
             m
             for m in map(self._quiet, self.held)
-            if m and not (m.get("durable") and self._inbox_received(m["header"]))
+            if m
+            and not (m.get("durable") and inbox_received(self.entries(), m["header"]))
         ]
         self._flushing_durable = [m for m in batch if m.get("durable")]
         self.held = list(keep or [])
@@ -2105,6 +2110,17 @@ def _cascade_of(raw: Any) -> tuple[str, ...]:
 # (restarts.header) that continue a cut turn.
 AEGIS_HEADER = "> from aegis:"
 CONTINUED = ("> from aegis:restart", "> from aegis:crash")
+
+
+def inbox_received(entries: list[dict], header: str) -> bool:
+    # Older queue attempts used the time of each attempt in the header.
+    key = header.removeprefix("> from ").rsplit(" · ", 1)[0]
+    return any(
+        row["kind"] == "inbox"
+        and row["status"] == "ok"
+        and row["title"].rsplit(" · ", 1)[0] == key
+        for row in entries
+    )
 
 
 def _inbox_text(batch: list[dict]) -> str:

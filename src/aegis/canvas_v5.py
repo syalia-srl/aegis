@@ -270,6 +270,18 @@ def behavior_changed(before: dict[str, str], after: dict[str, str]) -> bool:
     )
 
 
+def messaging(doc: dict) -> dict:
+    return doc.setdefault(
+        "messaging",
+        {
+            "recipient": doc["owner"],
+            "permission": "manual",
+            "version": 0,
+            "behavior": len(doc["revisions"]) or 1,
+        },
+    )
+
+
 def manifest(doc: dict, item: dict) -> dict:
     return {
         "format": "canvas_v5",
@@ -307,6 +319,12 @@ def append(
         "request_id": str(request_id) if request_id else None,
         "restored_from": restored_from,
     }
+    policy = messaging(doc)
+    if parent and behavior_changed(doc["revisions"][-1]["files"], source):
+        policy["behavior"] = item["id"]
+        policy["version"] += 1
+        if policy["permission"] == "automatic":
+            policy["permission"] = "manual"
     doc["revisions"].append(item)
     return item
 

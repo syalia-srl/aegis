@@ -1,3 +1,4 @@
+import { messageControls } from "./canvas-v5-messages.js";
 import { networkControls, resourceProjection } from "./canvas-v5-network.js";
 
 // One controller per owner/artifact in this tab. The existing hold protocol
@@ -16,6 +17,7 @@ function reconcile() {
     const next = [...view.slots].findLast((slot) => slot.isConnected);
     if (!next) {
       view.stop();
+      clearInterval(view.messagePoll);
       view.frame?.remove();
       controllers.delete(key);
       continue;
@@ -84,6 +86,17 @@ export async function canvasV5Identity(stage) {
   return view.run === run ? identity : null;
 }
 
+export function canvasV5Recipient(stage) {
+  return stages.get(stage)?.messages.current()?.recipient ?? null;
+}
+
+function reserveShortcut(event, stage) {
+  if (event.key !== "Enter" || !event.altKey) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  if (event.isTrusted && !event.repeat) host.onShortcut?.(stage);
+}
+
 export function canvasV5Theme(vars) {
   for (const view of controllers.values()) view.theme(vars);
 }
@@ -122,18 +135,67 @@ class View {
       this.setGrants(result.origins);
       this.channel?.postMessage(null);
     }, () => this.refreshGrants(this.run));
+    this.messages = messageControls(host.label, async (params) => {
+      const result = await this.call("message_settings", params);
+      this.messageRefresh = (this.messageRefresh ?? 0) + 1;
+      return result;
+    });
+    this.refreshMessages();
+    this.messagePoll = setInterval(() => this.refreshMessages(), 750);
   }
 
   call(op, params) {
     return host.call("canvas.runtime_" + op, { ...this.address, ...params }, this.server);
   }
 
+  async refreshMessages() {
+    if (offline.has(null) || offline.has(this.server) || this.readingMessages) return;
+    this.readingMessages = true;
+    const version = this.messageRefresh;
+    try {
+      const result = await this.call("messages", {});
+      if (version === this.messageRefresh) this.messages.show(result);
+    } catch {
+      // Retain the visible destination while offline so it cannot silently change.
+    } finally { this.readingMessages = false; }
+  }
+
+  async sendMessage(run, data, gesture) {
+    const settings = this.messages.current();
+    if (!run.started || this.run !== run) return { status: "rejected", reason: "stale_mount" };
+    if (run.adoption) return { status: "rejected", reason: "revision_transition" };
+    if (!settings) return { status: "rejected", reason: "recipient_unavailable" };
+    const request_id = crypto.randomUUID?.() ?? viewId();
+    const params = {
+      ...run.ref, request_id, data, gesture, recipient: settings.recipient,
+      version: settings.version, revision: run.revision,
+    };
+    try {
+      const result = await this.call("message_send", params);
+      if (result.status !== "confirmation_required") return result;
+      const allow = await this.messages.confirm(data, params.recipient, run.abort.signal);
+      return await this.call("message_confirm", { ...run.ref, request_id, allow });
+    } catch {
+      try {
+        const { status } = await this.call("message_receipt", { request_id, recipient: params.recipient });
+        if (status === "accepted") return { status, receipt: request_id };
+      } catch {
+        // A transport failure can leave acceptance unknown until reconnect.
+      }
+      return { status: "rejected", reason: "delivery_unconfirmed", requestId: request_id };
+    } finally { this.refreshMessages(); }
+  }
+
   attach(stage) {
     if (this.stage === stage && this.status.parentNode === stage) return;
+    this.shortcut?.abort();
+    this.shortcut = new AbortController();
+    stage.addEventListener("keydown", (event) => reserveShortcut(event, stage),
+      { capture: true, signal: this.shortcut.signal });
     this.stage = stage;
     stage.dataset.mode = this.mode;
     if (this.executed) stage.dataset.revision = String(this.executed);
-    stage.prepend(this.network.root);
+    stage.prepend(this.messages.root, this.network.root);
     stage.append(this.status);
     if (this.frame && this.frame.parentNode !== stage) {
       if (this.frame.isConnected && stage.moveBefore) stage.moveBefore(this.frame, this.status);
@@ -203,10 +265,12 @@ class View {
     this.published = revision;
     if (this.stage) this.stage.dataset.publishedRevision = String(revision);
     if (this.run?.ref) this.check(this.run);
+    if (this.messages) this.refreshMessages();
   }
 
   identities(executed, published) {
     this.executed = executed;
+    this.messages.revision(executed);
     this.published = Math.max(this.published ?? 0, published);
     this.stage.dataset.revision = String(executed);
     this.stage.dataset.publishedRevision = String(this.published);
@@ -411,12 +475,8 @@ class View {
       await loaded;
       if (signal.aborted) return;
       const doc = frame.contentDocument;
-      doc.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter" || !event.altKey) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (event.isTrusted && !event.repeat) host.onShortcut?.(this.stage);
-      }, { capture: true, signal });
+      doc.addEventListener("keydown", (event) => reserveShortcut(event, this.stage),
+        { capture: true, signal });
       const vars = host.theme();
       this.applyTheme = themeDocument;
       themeDocument(doc, vars);
@@ -450,7 +510,7 @@ class View {
                 this.stop();
                 this.notice("canvas.runtime.failed", true);
               }
-            }, request, resources, stateWrite);
+            }, request, resources, stateWrite, (data, gesture) => this.sendMessage(run, data, gesture));
           outcome = run.engine?.outcome ?? "failed";
         } catch { outcome = "failed"; }
         if (signal.aborted) return;

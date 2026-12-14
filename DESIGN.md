@@ -1886,6 +1886,15 @@ listener cannot observe keys in a nested document, and component-initiated
 navigation cannot replace the mounted window's capability. Ordinary HTML
 file previews keep their existing bridge and sandbox.
 
+**Canvas script delivery is admitted by the artifact owner.** The trusted
+host binds the request to its mount, visible recipient and permission version.
+An unresolved source adoption blocks admission. The owner checks the current
+policy and actual executing revision before synchronously staging a durable
+recipient inbox message. A receipt can be looked up by the bound recipient
+and request ID, including during inbox flush. Script messages do not advance
+source coverage. The publication ledger revokes Automatic together with a
+behavior change and keeps older executing behavior outside a renewed grant.
+
 **Canvas v5 publishes complete source revisions.** The default draft has
 three editable files. An internal ledger commits the source, attribution,
 work-copy bases and replay result together. The transcript projects the

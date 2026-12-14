@@ -261,7 +261,7 @@ export function domBridge(doc, dispatch, signal, resources) {
           const { type, isTrusted, key, code, button, buttons, clientX, clientY, offsetX, offsetY,
             pointerId, pointerType, altKey, ctrlKey, metaKey, shiftKey, deltaX, deltaY } = event;
           const touches = Array.from(event.touches ?? [], ({ identifier, clientX, clientY }) => ({ identifier, clientX, clientY }));
-          const result = dispatch("event", b, lookup(event.target), {
+          const result = dispatch(event, "event", b, lookup(event.target), {
             type, isTrusted, key, code, button, buttons, clientX, clientY, offsetX, offsetY,
             pointerId, pointerType, altKey, ctrlKey, metaKey, shiftKey, deltaX, deltaY, touches,
           });
