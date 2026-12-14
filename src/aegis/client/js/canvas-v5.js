@@ -232,6 +232,7 @@ class View {
       const frame = document.createElement("iframe");
       frame.title = this.title;
       frame.dataset.canvasFrame = "";
+      frame.dataset.canvasStyles = revision.presentation.styles;
       frame.style.visibility = "hidden";
       frame.setAttribute("sandbox", "allow-same-origin");
       frame.srcdoc = shell;
@@ -255,7 +256,7 @@ class View {
       this.applyTheme = themeDocument;
       themeDocument(doc, vars);
       project(doc, revision.presentation.markdown, revision.files["artifact.css"],
-        revision.presentation.styles === "replace");
+        frame.dataset.canvasStyles === "replace");
       const source = revision.files["artifact.js"];
       if (source.trim()) {
         const { execute } = await import("./canvas-v5-engine.js");

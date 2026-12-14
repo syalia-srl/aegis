@@ -1,5 +1,6 @@
 """Canvas through a real browser, server, and fake harness MCP."""
 
+import base64
 import json
 import os
 import re
@@ -230,31 +231,94 @@ def test_v5_card_and_manifest_survive_a_serve_process_restart(server, page):  # 
     )
 
 
-def test_v5_first_phone_tap_and_replace_styles(server, browser):  # noqa: F811
-    phone = browser.new_page(
-        viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True
+def assert_graph_paint(pg, frame, background, foreground):
+    # Screenshots include both the projected document and the host frame backdrop.
+    for locator in (frame.get_by_role("heading", name="Graph"), frame.locator("svg")):
+        box = locator.bounding_box()
+        assert box is not None
+        png = base64.b64encode(pg.screenshot(clip=box)).decode("ascii")
+        sample, foreground_pixels = pg.evaluate(
+            """async ([png, foreground]) => {
+                const bytes = Uint8Array.from(atob(png), char => char.charCodeAt(0));
+                const bitmap = await createImageBitmap(new Blob([bytes], {type: "image/png"}));
+                const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+                const context = canvas.getContext("2d");
+                context.drawImage(bitmap, 0, 0);
+                const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+                let count = 0;
+                for (let i = 0; i < data.length; i += 4) {
+                    if (foreground.every((channel, j) => data[i + j] === channel)) count++;
+                }
+                return [Array.from(data.slice(0, 3)), count];
+            }""",
+            [png, foreground],
+        )
+        print(
+            f"Composed graph paint: background={sample}, foreground pixels={foreground_pixels}"
+        )
+        assert sample == background
+        assert foreground_pixels > 10
+
+
+@pytest.mark.parametrize(
+    ("mobile", "theme", "styles"),
+    [
+        (True, "ink", "replace"),
+        (True, "logbook", "replace"),
+        (False, "ink", "replace"),
+        (False, "logbook", "replace"),
+        (False, "ink", "extend"),
+    ],
+)
+def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, styles):  # noqa: F811
+    graph = browser.new_page(
+        viewport={"width": 390, "height": 844}
+        if mobile
+        else {"width": 1280, "height": 800},
+        has_touch=mobile,
+        is_mobile=mobile,
+        color_scheme="dark" if theme == "ink" else "light",
     )
-    phone.goto(server.url)
-    phone.wait_for_selector("#a2[data-view=fleet]")
-    lid = spawn(phone)
+    graph.add_init_script(f"localStorage.setItem('aegis.theme', '{theme}')")
+    variant = f"{'phone' if mobile else 'desktop'}-{theme}-{styles}"
+    background, ink = (
+        ([255, 255, 255], [0, 0, 0])
+        if styles == "replace"
+        else ([17, 16, 14], [220, 217, 207])
+    )
+
+    def activate(locator):
+        if mobile:
+            locator.tap()
+        else:
+            locator.click()
+
+    graph.goto(server.url)
+    graph.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(graph)
 
     def mcp(turn, name, args):
-        phone.locator("#input").fill(f"/mcp {name} {json.dumps(args)}")
-        phone.locator("#send").tap()
-        turns_done(phone, turn)
+        graph.locator("#input").fill(f"/mcp {name} {json.dumps(args)}")
+        activate(graph.locator("#send"))
+        turns_done(graph, turn)
 
-    mcp(1, "artifact_create", {"title": "Phone graph"})
-    line = phone.locator(".row.prose .md").last.text_content().strip()
+    mcp(1, "artifact_create", {"title": "Interactive graph"})
+    line = graph.locator(".row.prose .md").last.text_content().strip()
     draft = json.loads(line.removeprefix("mcp ok: "))
     aid = draft["id"]
     source = (
-        '---\nstyles: "replace" # only artifact styles\n---\n# Graph\n\n'
+        f'---\nstyles: "{styles}" # cascade mode\n---\n# Graph\n\n'
         "<form><button type=button>Increase</button> <input type=range value=2 max=9>"
         "<svg width=130 height=40></svg></form>"
     )
     files = {
         "artifact.md": source,
-        "artifact.css": "button { color: rgb(111, 22, 33) }",
+        "artifact.css": (
+            "button { color: rgb(111, 22, 33) }"
+            if styles == "replace"
+            else "button { color: var(--ink); background: var(--surface) }"
+        )
+        + " body.custom { background: rgb(238, 224, 192) }",
         "artifact.js": """
           const slider = document.querySelector('input');
           const svg = document.querySelector('svg');
@@ -262,11 +326,14 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser):  # noqa: F811
           svg.appendChild(line);
           const draw = () => {
             line.setAttribute('points', '0,32 65,' + (32 - slider.value * 3) + ' 130,32');
-            line.setAttribute('stroke', 'black');
+            line.setAttribute('stroke', 'currentColor');
+            line.setAttribute('stroke-width', '3');
+            line.setAttribute('fill', 'none');
           };
           draw();
           document.querySelector('button').addEventListener('click', () => {
             slider.valueAsNumber += 1;
+            if (slider.valueAsNumber === 5) document.body.className = 'custom';
             draw();
           });
         """,
@@ -275,35 +342,45 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser):  # noqa: F811
         Path(draft["paths"][name]).write_text(value, encoding="utf-8")
     mcp(2, "artifact_send", {"id": aid})
 
-    row = phone.locator(f'.row[data-id="{aid}"]')
+    row = graph.locator(f'.row[data-id="{aid}"]')
     chat = row.frame_locator("iframe[data-canvas-frame]")
     expect(chat.locator("polyline")).to_have_attribute("points", "0,32 65,26 130,32")
-    chat.get_by_role("button", name="Increase").tap()
+    activate(chat.get_by_role("button", name="Increase"))
     expect(chat.locator("input")).to_have_value("3")
     body = chat.locator("body").evaluate(
         "node => [getComputedStyle(node).margin, getComputedStyle(node).lineHeight]"
     )
-    assert body == ["8px", "normal"]
+    assert body == (["8px", "normal"] if styles == "replace" else ["0px", "24.8px"])
     guest_color = chat.get_by_role("button").evaluate(
         "node => getComputedStyle(node).color"
     )
     dock_button = row.locator(".dock")
     host_color = dock_button.evaluate("node => getComputedStyle(node).color")
-    assert guest_color == "rgb(111, 22, 33)" and host_color != guest_color
-    capture(phone, "v5-chat-phone")
+    if styles == "replace":
+        assert guest_color == "rgb(111, 22, 33)" and host_color != guest_color
+    else:
+        assert guest_color == host_color == "rgb(220, 217, 207)"
+    capture(graph, f"v5-chat-{variant}")
+    assert_graph_paint(graph, chat, background, ink)
 
-    dock_button.tap()
-    pane = phone.locator(f'.pane[data-pane="{aid}"]')
+    activate(dock_button)
+    pane = graph.locator(f'.pane[data-pane="{aid}"]')
     dock = pane.frame_locator("iframe[data-canvas-frame]")
     if not pane.is_visible():
-        row.locator(".view").tap()
+        activate(row.locator(".view"))
     expect(dock.locator("input")).to_have_value("3")
-    dock.get_by_role("button", name="Increase").tap()
+    activate(dock.get_by_role("button", name="Increase"))
     expect(dock.locator("input")).to_have_value("4")
     expect(dock.locator("polyline")).to_have_attribute("points", "0,32 65,20 130,32")
     expect(pane.locator(".canvas-v5")).to_have_attribute("data-mode", "interact")
-    expect(phone.locator(".canvas-editor")).to_have_count(0)
-    capture(phone, "v5-dock-phone")
+    expect(graph.locator(".canvas-editor")).to_have_count(0)
+    capture(graph, f"v5-dock-{variant}")
+    assert_graph_paint(graph, dock, background, ink)
+    if styles == "replace":
+        activate(dock.get_by_role("button", name="Increase"))
+        expect(dock.locator("input")).to_have_value("5")
+        capture(graph, f"v5-dock-{variant}-authored-background")
+        assert_graph_paint(graph, dock, [238, 224, 192], ink)
     current = host_call(
         server, "canvas.source_read", {"log_id": lid, "artifact_id": aid}
     )
@@ -314,7 +391,7 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser):  # noqa: F811
     print(
         json.dumps(
             {
-                "replace_body": body,
+                "document_body": body,
                 "guest_button": guest_color,
                 "host_button": host_color,
             }
