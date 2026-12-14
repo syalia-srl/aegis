@@ -1,0 +1,1 @@
+- **Canvas Interact preserves shared state across windows and reloads.** A new application revision can be loaded explicitly, with recovery controls when startup fails or cannot use the saved value.

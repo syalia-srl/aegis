@@ -65,7 +65,11 @@ def network(tmp_path, fake_claude, fake_opencode):
             if self.path == "/waiting":
                 waiting.set()
                 self.connection.settimeout(8)
-                if self.connection.recv(1) == b"":
+                try:
+                    ended = self.connection.recv(1) == b""
+                except (ConnectionResetError, ssl.SSLEOFError):
+                    ended = True
+                if ended:
                     cancelled.set()
                 return
             status, mime, body_out = 200, "application/json", b'{"value":"caf\xc3\xa9"}'
@@ -326,7 +330,7 @@ def test_decision_d2_owner_grants_across_windows(network, browser, theme):  # no
     controls = stage(phone).locator(".canvas-network")
     controls.get_by_role("button", name=f"Revoke access to {first}").click()
     toggle(desktop)
-    expect(stage(desktop).locator(".canvas-network code")).to_have_text(second)
+    expect(stage(desktop).locator(".canvas-network code")).to_have_text([second])
     capture(phone, f"d2-{theme}-phone-revoked")
     capture(desktop, f"d2-{theme}-desktop-revoked")
     toggle(phone)
@@ -346,7 +350,11 @@ def test_decision_d2_owner_grants_across_windows(network, browser, theme):  # no
     result(phone, "Pending")
     assert waiting.wait(5)
     phone.close()
-    assert cancelled.wait(5)
+    assert cancelled.wait(5), [
+        line.strip()
+        for line in pair.beta.lines
+        if "runtime_https done" in line or "connection closed" in line
+    ][-15:]
 
     row = desktop.locator(f'.row[data-id="{aid}"] .acard')
     row.locator(".dock").click()

@@ -92,10 +92,11 @@ export function project(doc, source, css, replace, resources) {
     const node = doc.createElement("style");
     resources.set(node, "css", text);
     doc.head.append(node);
+    return node;
   };
   if (!replace) style(defaults);
   doc.body.append(fragment(doc, markdown.render(source), resources));
-  style(css);
+  return style(css);
 }
 
 export function themeDocument(doc, vars) {

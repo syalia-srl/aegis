@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import secrets
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 import httpx
-from pydantic import Field
+from pydantic import Field, JsonValue
 from ruamel.yaml import YAML, YAMLError
 
 from . import canvas, canvas_https, canvas_v5, canvas_v5_ops
@@ -24,6 +25,8 @@ OWNER = (("log_id", "session"),)
 MAX_MOUNTS = 64
 MAX_ORIGINS = 64
 MAX_IN_FLIGHT = 32
+MAX_STATE_BYTES = 64 * 1024
+MAX_STATE_EVENTS = 64
 
 
 def presentation(markdown: str) -> dict:
@@ -66,12 +69,59 @@ class HTTPSRequest(MountRef):
     request: canvas_https.Request
 
 
+class StateRequest(MountRef):
+    base: int = Field(strict=True, ge=0, le=2**53 - 1)
+    data: JsonValue
+
+
+class StateStatus(MountRef):
+    after: int = Field(strict=True, ge=0)
+
+
+class LaunchRequest(MountRef):
+    outcome: Literal["ready", "incompatible", "failed"]
+
+
+class RecoveryRequest(MountRef):
+    action: Literal["reset", "restore"]
+
+
+def runtime_state(doc: dict) -> dict:
+    return doc.setdefault(
+        "runtime",
+        {
+            "active": None,
+            "generation": 0,
+            "failure": None,
+            "data": doc.get("initial_state"),
+            "version": 0,
+            "recovery": [],
+        },
+    )
+
+
+def compatible(doc: dict, before: int, after: int) -> bool:
+    old = canvas_v5.revision(doc, before)
+    new = canvas_v5.revision(doc, after)
+    return not any(
+        item["restored_from"] is not None for item in doc["revisions"][before:after]
+    ) and all(
+        old["files"][name] == new["files"][name]
+        for name in ("artifact.md", "artifact.js")
+    )
+
+
 @dataclass(eq=False)
 class Mount:
     id: str
     owner: str
     artifact: str
     executing_revision: int
+    starting_version: int
+    generation: int
+    started: bool = False
+    events: list[dict] = field(default_factory=list)
+    overflow: int | None = None
     pending: set[asyncio.Task] = field(default_factory=set)
 
     def close(self) -> None:
@@ -152,6 +202,58 @@ class CanvasRuntime:
             "published_revision": canvas_v5.revision(doc)["id"],
         }
 
+    def record_state(self, item: Mount, doc: dict, state: dict) -> None:
+        event = {"data": state["data"], "version": state["version"]}
+        for mounts in self.windows.values():
+            for peer in mounts.values():
+                if (peer.owner, peer.artifact) != (item.owner, item.artifact):
+                    continue
+                if (
+                    not peer.started
+                    or peer.generation != state["generation"]
+                    or not compatible(doc, peer.executing_revision, state["active"])
+                ):
+                    continue
+                if len(peer.events) == MAX_STATE_EVENTS:
+                    peer.overflow = peer.events.pop(0)["version"]
+                peer.events.append({**event, "external": peer is not item})
+
+    @staticmethod
+    def previous_snapshot(state: dict) -> dict | None:
+        failed = state["failure"]["revision"]
+        return next(
+            (
+                snap
+                for snap in reversed(state["recovery"])
+                if snap["revision"] is not None and snap["revision"] != failed
+            ),
+            None,
+        )
+
+    @classmethod
+    def recovery_options(cls, state: dict) -> dict | None:
+        if not state["failure"]:
+            return None
+        return {
+            **state["failure"],
+            "restore": cls.previous_snapshot(state) is not None,
+        }
+
+    def ledger(self, item: Mount):
+        session = self.app.sessions.open(item.owner)
+        path, doc = canvas_v5_ops.document(session, item.artifact)
+        return session, path, doc, runtime_state(doc)
+
+    @staticmethod
+    def snapshot(state: dict) -> None:
+        state["recovery"].append(
+            {
+                "revision": state["active"],
+                "data": state["data"],
+                "version": state["version"],
+            }
+        )
+
     def check_destination(self, origin: str) -> None:
         url = canvas_https.destination(origin)
         self.https.check_host(url)
@@ -183,7 +285,10 @@ class CanvasRuntime:
             _, doc = canvas_v5_ops.document(
                 self.app.sessions.open(p.log_id), p.artifact_id
             )
-            revision = canvas_v5.revision(doc)
+            state = runtime_state(doc)
+            revision = canvas_v5.revision(
+                doc, state["failure"]["revision"] if state["failure"] else None
+            )
             mounts = self.windows.get(connection)
             if mounts is None:
                 mounts = self.windows[connection] = {}
@@ -193,7 +298,14 @@ class CanvasRuntime:
                     "mount_limit", "Too many Canvas mounts on this connection"
                 )
             key = secrets.token_hex(16)
-            item = Mount(key, p.log_id, p.artifact_id, revision["id"])
+            item = Mount(
+                key,
+                p.log_id,
+                p.artifact_id,
+                revision["id"],
+                state["version"],
+                state["generation"],
+            )
             if previous := mounts.get(p.view_id):
                 previous.close()
             mounts[p.view_id] = item
@@ -202,7 +314,9 @@ class CanvasRuntime:
                 "mount_id": key,
                 "presentation": presentation(revision["files"]["artifact.md"]),
                 "initial_state": doc.get("initial_state"),
-                "state_version": 0,
+                "state_data": state["data"],
+                "state_version": state["version"],
+                "recovery": self.recovery_options(state),
                 "artifact_id": item.artifact,
                 "executing_revision": item.executing_revision,
                 "network_origins": sorted(self.grants(item.owner, item.artifact)),
@@ -212,6 +326,159 @@ class CanvasRuntime:
         async def status(p: MountRef, caller):
             """Read the executing and currently published revision identities."""
             return self.identities(self.resolve(p, caller))
+
+        @r.op(RUNTIME_PREFIX + "state_status", StateStatus, names=OWNER, access="read")
+        async def state_status(p: StateStatus, caller):
+            """Read identities, pending state events and the trusted recovery status."""
+            item = self.resolve(p, caller)
+            _, _, doc, state = self.ledger(item)
+            published = canvas_v5.revision(doc)["id"]
+            item.events = [event for event in item.events if event["version"] > p.after]
+            return {
+                "executing_revision": item.executing_revision,
+                "published_revision": published,
+                "active_revision": state["active"],
+                "generation_changed": item.generation != state["generation"],
+                "recovery": self.recovery_options(state),
+                "compatible": item.generation == state["generation"]
+                and not state["failure"]
+                and item.started
+                and published > item.executing_revision
+                and compatible(doc, item.executing_revision, published)
+                and (
+                    state["active"] == item.executing_revision
+                    or (
+                        state["active"] is not None
+                        and compatible(doc, item.executing_revision, state["active"])
+                    )
+                ),
+                "events": item.events[:8],
+                "overflow": item.overflow is not None and item.overflow > p.after,
+            }
+
+        # These ledger mutations have no suspension points. Source operations
+        # use the same event loop and atomic ledger replacement.
+        @r.op(RUNTIME_PREFIX + "activate", LaunchRequest, names=OWNER)
+        async def activate(p: LaunchRequest, caller):
+            """Accept the launch result of the current, coherently loaded source."""
+            item = self.resolve(p, caller)
+            self.check_live(item.owner, item.artifact, caller, write=True)
+            _, path, doc, state = self.ledger(item)
+            target = item.executing_revision
+            if (
+                item.started
+                or target != canvas_v5.revision(doc)["id"]
+                or item.starting_version != state["version"]
+                or item.generation != state["generation"]
+                or state["failure"]
+            ):
+                return {"status": "reload_required"}
+            if p.outcome == "ready":
+                if state["active"] != target:
+                    self.snapshot(state)
+                    state["active"] = target
+                    canvas_v5.save(path, doc)
+                item.started = True
+                return {"status": "ok"}
+            self.snapshot(state)
+            state["failure"] = {"revision": target, "reason": p.outcome}
+            canvas_v5.save(path, doc)
+            return {"status": "recovery_required"}
+
+        @r.op(RUNTIME_PREFIX + "adopt_styles", MountRef, names=OWNER)
+        async def adopt_styles(p: MountRef, caller):
+            """Advance a running mount without restarting unchanged markup and script."""
+            item = self.resolve(p, caller)
+            self.check_live(item.owner, item.artifact, caller, write=True)
+            _, path, doc, state = self.ledger(item)
+            target = canvas_v5.revision(doc)
+            active = state["active"]
+            if (
+                not item.started
+                or item.generation != state["generation"]
+                or state["failure"]
+                or active is None
+                or not item.executing_revision <= active <= target["id"]
+                or not compatible(doc, item.executing_revision, target["id"])
+            ):
+                return {"status": "reload_required"}
+            if active != target["id"]:
+                self.snapshot(state)
+                state["active"] = target["id"]
+                canvas_v5.save(path, doc)
+            item.executing_revision = target["id"]
+            return {
+                "status": "ok",
+                "revision": target["id"],
+                "css": target["files"]["artifact.css"],
+            }
+
+        @r.op(RUNTIME_PREFIX + "state", StateRequest, names=OWNER)
+        async def state_write(p: StateRequest, caller):
+            """Replace the whole value with an explicit compare-and-swap base."""
+            item = self.resolve(p, caller)
+            self.check_live(item.owner, item.artifact, caller, write=True)
+            _, path, doc, state = self.ledger(item)
+            if (
+                not item.started
+                or item.generation != state["generation"]
+                or item.executing_revision != state["active"]
+                or state["failure"]
+            ):
+                return {"status": "reload_required"}
+            if p.base != state["version"]:
+                return {
+                    "status": "conflict",
+                    "data": state["data"],
+                    "version": state["version"],
+                }
+            try:
+                encoded = json.dumps(
+                    p.data, allow_nan=False, separators=(",", ":"), ensure_ascii=False
+                ).encode()
+            except (ValueError, RecursionError) as error:
+                raise OpError("bad_state", "Canvas state must be valid JSON") from error
+            if len(encoded) > MAX_STATE_BYTES:
+                raise OpError("bad_state", "Canvas state exceeds the byte limit")
+            state["data"] = p.data
+            state["version"] += 1
+            canvas_v5.save(path, doc)
+            self.record_state(item, doc, state)
+            return {"status": "ok", "version": state["version"]}
+
+        @r.op(RUNTIME_PREFIX + "recover", RecoveryRequest, names=OWNER)
+        async def recover(p: RecoveryRequest, caller):
+            """Resolve the current startup failure through trusted host controls."""
+            item = self.resolve(p, caller)
+            self.check_live(item.owner, item.artifact, caller, write=True)
+            session, path, doc, state = self.ledger(item)
+            failure = state["failure"]
+            if (
+                not failure
+                or failure["revision"] != item.executing_revision
+                or item.generation != state["generation"]
+            ):
+                return {"status": "reload_required"}
+            previous = self.previous_snapshot(state)
+            if p.action == "restore":
+                if previous is None:
+                    raise OpError("no_recovery", "No earlier running Canvas revision")
+                number = previous["revision"]
+                old = canvas_v5.revision(doc, number)
+                canvas_v5.append(
+                    doc, old["files"], canvas_v5_ops.person(caller), None, number
+                )
+                state["data"] = previous["data"]
+            else:
+                state["data"] = doc.get("initial_state")
+            state["active"] = None
+            state["generation"] += 1
+            state["version"] += 1
+            state["failure"] = None
+            canvas_v5.save(path, doc)
+            if p.action == "restore":
+                canvas_v5_ops.project(session, doc)
+            return {"status": "ok", "published_revision": canvas_v5.revision(doc)["id"]}
 
         @r.op(RUNTIME_PREFIX + "unmount", MountRef, names=OWNER, access="read")
         async def unmount(p: MountRef, caller):

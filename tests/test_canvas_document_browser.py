@@ -366,7 +366,12 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
     activate(dock_button)
     pane = graph.locator(f'.pane[data-pane="{aid}"]')
     dock = pane.frame_locator("iframe[data-canvas-frame]")
-    if not pane.is_visible():
+    if mobile:
+        tab = graph.locator(f'.ptabs button[data-pane="{aid}"]')
+        expect(tab).to_be_visible()
+        activate(tab)
+        expect(pane).to_have_class(re.compile(r"\bon\b"))
+    elif not pane.is_visible():
         activate(row.locator(".view"))
     expect(dock.locator("input")).to_have_value("3")
     activate(dock.get_by_role("button", name="Increase"))
@@ -455,7 +460,8 @@ def test_v5_interrupt_preserves_the_document_and_host(server, page):  # noqa: F8
     page.locator("#input").press("Enter")
     turns_done(page, 2)
     stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
-    expect(stage.get_by_role("status")).to_contain_text(re.compile("interrupted", re.I))
+    expect(stage.get_by_role("status")).to_contain_text("Canvas could not start")
+    expect(stage.get_by_role("button", name="Reset to initial state")).to_be_visible()
     expect(stage.frame_locator("iframe").get_by_role("heading")).to_have_text(
         "Still readable"
     )

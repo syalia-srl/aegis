@@ -4,7 +4,7 @@ import { domBridge } from "./canvas-v5-dom.js";
 import { guest } from "./canvas-v5-guest.js";
 
 let module;
-export async function execute(doc, source, initial, signal, failed, request, resources) {
+export async function execute(doc, source, initial, signal, failed, request, resources, stateWrite) {
   module ??= loadQuickJS().catch((error) => { module = null; throw error; });
   const wasm = await module;
   if (signal.aborted) return null;
@@ -21,9 +21,14 @@ export async function execute(doc, source, initial, signal, failed, request, res
   let callback;
   const requests = new Set();
   let closed = false;
+  let finishLaunch;
+  const launch = new Promise((resolve) => { finishLaunch = resolve; });
+  const launchTimeout = setTimeout(() => finishLaunch("failed"), 5000);
   function close() {
     if (closed) return;
     closed = true;
+    clearTimeout(launchTimeout);
+    finishLaunch("failed");
     signal.removeEventListener("abort", close);
     listeners.abort();
     for (const timer of timers.values()) clearTimeout(timer);
@@ -68,7 +73,7 @@ export async function execute(doc, source, initial, signal, failed, request, res
         using value = vm.unwrapResult(vm.callFunction(callback, vm.undefined, data));
         const result = vm.dump(value);
         return typeof result === "string" ? JSON.parse(result) : undefined;
-      }, message[0] === "fetch" ? 350 : 60);
+      }, ["fetch", "state", "state-result", "ready"].includes(message[0]) ? 350 : 60);
     } catch (error) {
       close();
       failed(error);
@@ -80,7 +85,8 @@ export async function execute(doc, source, initial, signal, failed, request, res
     try {
       if (++calls > 1500 || performance.now() > deadline) throw Error("Canvas operation limit exceeded");
       const data = vm.getString(input);
-      if (data.length > 65536 && (!data.startsWith('["fetch",') || data.length > 1600000)) throw Error("Canvas operation is too large");
+      const large = data.startsWith('["fetch",') || data.startsWith('["state",');
+      if (data.length > (large ? 1600000 : 65536)) throw Error("Canvas operation is too large");
       const args = JSON.parse(data);
       const [op, id, flag, delay] = args;
       let value;
@@ -97,7 +103,21 @@ export async function execute(doc, source, initial, signal, failed, request, res
         clearTimeout(timers.get(id));
         timers.delete(id);
       } else if (op === "send") value = { status: "rejected", reason: "unavailable" };
-      else if (op === "state") throw Error("Canvas shared state is unavailable");
+      else if (op === "launch") finishLaunch(id);
+      else if (op === "state") {
+        if (!Number.isSafeInteger(id) || requests.has(id) || requests.size >= 8) {
+          throw Error("Too many concurrent Canvas requests");
+        }
+        requests.add(id);
+        const settle = (result, error) => {
+          requests.delete(id);
+          dispatch("state-result", id, result, error);
+        };
+        stateWrite(flag, delay).then(
+          (result) => settle(result, null),
+          (error) => settle(null, String(error.message).slice(0, 256)),
+        );
+      }
       else if (op === "fetch") {
         if (!Number.isSafeInteger(id) || requests.has(id) || requests.size >= 3) {
           throw Error("Too many concurrent Canvas fetches");
@@ -137,8 +157,11 @@ export async function execute(doc, source, initial, signal, failed, request, res
     run(() => {
       using result = vm.unwrapResult(vm.evalCode(source, "artifact.js", { type: "global" }));
     }, 200);
-    if (dispatch("ready", ...initial)?.incompatible) throw Error("Canvas state is incompatible");
-    return { dispatch, close };
+    dispatch("ready", ...initial);
+    const outcome = await launch;
+    clearTimeout(launchTimeout);
+    if (outcome !== "ready") close();
+    return { dispatch, close, outcome };
   } catch (error) {
     close();
     throw error;

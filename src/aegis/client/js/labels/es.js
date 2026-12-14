@@ -9,6 +9,17 @@
 // quien traduce puede mover la variable dentro de la frase. El plural de un
 // conteo se elige en el código y aquí solo vive el sustantivo.
 export default {
+  "canvas.runtime.reload": "Recargar Canvas",
+  "canvas.runtime.available": "Nueva versión disponible",
+  "canvas.runtime.loading": "Cargando Canvas…",
+  "canvas.runtime.disconnected": "Canvas desconectado",
+  "canvas.runtime.failed": "No se pudo iniciar Canvas",
+  "canvas.runtime.incompatible": "Esta versión no puede usar el estado guardado.",
+  "canvas.runtime.reset": "Reiniciar con el estado inicial",
+  "canvas.runtime.restore": "Restaurar el código y el estado anteriores",
+  "canvas.runtime.recoveryError": "Falló la recuperación. Inténtalo de nuevo.",
+  "canvas.runtime.refreshError": "No se pudo actualizar Canvas.",
+  "canvas.runtime.eventsLost": "Faltan actualizaciones de estado. Recarga para ver el estado actual.",
   "canvas.network.title": "Acceso HTTPS ({count})",
   "canvas.network.origin": "Origen HTTPS",
   "canvas.network.grant": "Autorizar acceso",

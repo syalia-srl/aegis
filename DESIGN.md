@@ -1889,12 +1889,19 @@ inert HTML/SVG projection in a script-disabled iframe. It loads the default
 document sheet before author styles unless YAML requests replace. The host
 keeps one controller per owner, server and artifact in each tab and transfers
 the live frame between connected stages when the browser supports moving it.
-A publication offers explicit reload while the old revision remains running.
+Stylesheet-only publications can update the running document in place. Other
+source changes offer explicit reload while the old revision remains running.
 Only a live Interact mount can start a per-view QuickJS context. A bounded JSON
 bridge projects guest DOM operations onto the document and relays native
 events. The iframe has no legacy message channel. The trusted controller
 owns mount identity, disconnection, teardown, theme and the reserved keyboard
-shortcut. Shared state and script messaging are disabled in this delivery.
+shortcut. The owner checks state writes against both the activated revision and
+an explicit state version. The ledger commits state and recovery snapshots
+atomically, independently of source revision numbering. Connected mounts read
+ordered external commits from a bounded per-mount queue. A launch failure
+blocks writes until host recovery resets the value or publishes an attributed
+restoration of previous code and state. Script messaging uses the mount's
+executing and published identities and remains disabled.
 
 **A secret crosses between an agent and a person without a transcript holding
 it.** `secret.send` reads the agent's file on the server, keeps a random pad of

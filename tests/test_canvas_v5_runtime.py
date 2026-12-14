@@ -439,3 +439,93 @@ async def test_host_policy_scopes_grants_and_outbound_requests(
             assert sum(origins.counts.values()) == 1
     finally:
         await served.stop()
+
+
+async def test_state_cas_order_and_stale_activation(world):
+    agent = await world.spawn()
+    address, first = await publish(agent, "Shared value")
+    async with (
+        Browser(browser_node(world)) as left,
+        Browser(browser_node(world)) as right,
+    ):
+        a, _ = await start(left, address)
+        b, _ = await start(right, address)
+        for browser, mount in ((left, a), (right, b)):
+            assert value(await call(browser, "activate", mount, outcome="ready")) == {
+                "status": "ok"
+            }
+        assert "error" in await call(left, "state", a, data=None)
+        assert "error" in await call(left, "state", a, data=None, base=False)
+        error(await call(left, "state", a, data="x" * 65537, base=0), "bad_state")
+        replies = await asyncio.gather(
+            call(left, "state", a, data=False, base=0),
+            call(right, "state", b, data=0, base=0),
+        )
+        results = [value(reply) for reply in replies]
+        winner = results.index({"status": "ok", "version": 1})
+        expected = [False, 0][winner]
+        conflict = results[1 - winner]
+        assert conflict == {"status": "conflict", "data": expected, "version": 1}
+        assert type(conflict["data"]) is type(expected)
+        assert value(await call(right, "state", b, data=None, base=1)) == {
+            "status": "ok",
+            "version": 2,
+        }
+        events = value(await call(left, "state_status", a, after=0))["events"]
+        assert events == [
+            {"data": expected, "version": 1, "external": winner == 1},
+            {"data": None, "version": 2, "external": True},
+        ]
+        pending, _ = await start(left, address)
+        write(first["copy"], "artifact.js", "aegis.ready(() => {});")
+        updated = await tool(
+            agent, "update", id=address["artifact_id"], base=1, request_id=request()
+        )
+        assert updated["revision"] == 2
+        fresh, mounted = await start(right, address)
+        assert mounted["state_data"] is None and mounted["state_version"] == 2
+        assert (
+            value(await call(right, "activate", fresh, outcome="ready"))["status"]
+            == "ok"
+        )
+        assert value(await call(left, "activate", pending, outcome="failed")) == {
+            "status": "reload_required"
+        }
+        assert value(await call(left, "state", a, data=123, base=2)) == {
+            "status": "reload_required"
+        }
+        await call(left, "unmount", a)
+        error(await call(left, "state", a, data=123, base=2), "stale_mount")
+
+
+async def test_reset_fences_an_old_mount_of_the_same_revision(world):
+    agent = await world.spawn()
+    address, _ = await publish(agent, "Reset fencing")
+    async with Browser(browser_node(world)) as browser:
+        old, _ = await start(browser, address)
+        assert (
+            value(await call(browser, "activate", old, outcome="ready"))["status"]
+            == "ok"
+        )
+        failed, _ = await start(browser, address)
+        assert value(await call(browser, "activate", failed, outcome="failed")) == {
+            "status": "recovery_required"
+        }
+        assert (
+            value(await call(browser, "recover", failed, action="reset"))["status"]
+            == "ok"
+        )
+        fresh, mounted = await start(browser, address)
+        assert mounted["executing_revision"] == 1
+        assert mounted["state_version"] == 1
+        assert (
+            value(await call(browser, "activate", fresh, outcome="ready"))["status"]
+            == "ok"
+        )
+        assert value(await call(browser, "state", old, data=0, base=1)) == {
+            "status": "reload_required"
+        }
+        assert value(await call(browser, "state", fresh, data=0, base=1)) == {
+            "status": "ok",
+            "version": 2,
+        }

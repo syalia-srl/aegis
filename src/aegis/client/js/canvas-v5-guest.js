@@ -12,7 +12,11 @@ export function guest(exchange) {
   let initial;
 
   function op(...args) {
-    const reply = parse(exchange(stringify(args)));
+    return invoke(stringify(args));
+  }
+
+  function invoke(message) {
+    const reply = parse(exchange(message));
     if (reply.error) throw Error(reply.error);
     return reply.value;
   }
@@ -257,19 +261,35 @@ export function guest(exchange) {
     aegis: Object.freeze({
       ready(fn) { if (initial) return fn(...initial); ready.push(fn); },
       onState(fn) { state.push(fn); },
-      async state(value, options) { return op("state", value, options?.base); },
+      async state(value, options) {
+        const base = options?.base;
+        if (!Number.isSafeInteger(base) || base < 0) throw new TypeError("Canvas state requires an integer base");
+        const id = ++sequence;
+        const message = stringify(["state", id, value, base], (_key, item) => {
+          const type = typeof item;
+          if (type === "undefined" || type === "function" || type === "symbol"
+              || (type === "number" && !Number.isFinite(item))) {
+            throw new TypeError("Canvas state requires a JSON value");
+          }
+          return item;
+        });
+        return new Promise((resolve, reject) => {
+          invoke(message);
+          requests.set(id, { resolve, reject });
+        });
+      },
       async send(value) { return op("send", value); },
     }),
   });
   return (message) => {
     const [kind, ...args] = parse(message);
-    if (kind === "fetch") {
+    if (kind === "fetch" || kind === "state-result") {
       const [id, data, error] = args;
       const pending = requests.get(id);
       if (!pending) return;
       requests.delete(id);
       if (error) pending.reject(new TypeError(error));
-      else pending.resolve(response(data));
+      else pending.resolve(kind === "fetch" ? response(data) : data);
     }
     if (kind === "event") {
       const [id, target, info] = args;
@@ -293,10 +313,17 @@ export function guest(exchange) {
     }
     if (kind === "ready") {
       initial = args;
-      for (const fn of ready) {
-        if (fn(...args)?.status === "incompatible") return '{"incompatible":true}';
-      }
-      for (const fn of loaded) fn({ type: "DOMContentLoaded", target: document });
+      const results = ready.map((fn) => fn(...args));
+      const outcome = (values) => values.some((value) => value?.status === "incompatible")
+        ? "incompatible" : "ready";
+      const finish = (values) => {
+        const status = outcome(values);
+        if (status === "ready") {
+          for (const fn of loaded) fn({ type: "DOMContentLoaded", target: document });
+        }
+        op("launch", status);
+      };
+      Promise.all(results).then(finish).catch(() => op("launch", "failed"));
     }
     if (kind === "theme" && initial) initial[1] = args[0];
     if (kind === "state") for (const fn of state) fn(...args);

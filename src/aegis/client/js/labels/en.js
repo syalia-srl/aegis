@@ -8,6 +8,17 @@
 // can move the variable within the sentence. A count's plural is chosen in
 // code and only its noun comes from here.
 export default {
+  "canvas.runtime.reload": "Reload Canvas",
+  "canvas.runtime.available": "New version available",
+  "canvas.runtime.loading": "Loading Canvas…",
+  "canvas.runtime.disconnected": "Canvas disconnected",
+  "canvas.runtime.failed": "Canvas could not start",
+  "canvas.runtime.incompatible": "This version cannot use the saved state.",
+  "canvas.runtime.reset": "Reset to initial state",
+  "canvas.runtime.restore": "Restore previous code and state",
+  "canvas.runtime.recoveryError": "Recovery failed. Try again.",
+  "canvas.runtime.refreshError": "Canvas could not refresh.",
+  "canvas.runtime.eventsLost": "Some state updates were missed. Reload to read the current state.",
   "canvas.network.title": "HTTPS access ({count})",
   "canvas.network.origin": "HTTPS origin",
   "canvas.network.grant": "Grant access",

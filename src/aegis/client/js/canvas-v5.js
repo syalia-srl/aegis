@@ -75,6 +75,15 @@ export function canvasV5Mode(stage, mode) {
   stages.get(stage)?.setMode(mode);
 }
 
+// Trusted editor/notice callers only. The guest never receives this reference.
+export async function canvasV5Identity(stage) {
+  const view = stages.get(stage);
+  const run = view?.run;
+  if (!run?.started) return null;
+  const identity = await view.call("status", run.ref);
+  return view.run === run ? identity : null;
+}
+
 export function canvasV5Theme(vars) {
   for (const view of controllers.values()) view.theme(vars);
 }
@@ -100,7 +109,6 @@ function viewId() {
 class View {
   slots = new Set();
   mode = "interact";
-  viewId = crypto.randomUUID?.() ?? viewId();
 
   constructor(entry, owner, server) {
     this.server = server;
@@ -138,43 +146,120 @@ class View {
     if (!this.run && this.mode === "interact") this.start();
   }
 
+  button(label, action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn";
+    button.textContent = host.label(label);
+    button.addEventListener("click", action);
+    this.status.append(" ", button);
+    return button;
+  }
+
   notice(message, reload = false) {
+    if (this.noticeMessage === message && this.noticeReload === reload) return;
+    this.noticeMessage = message;
+    this.noticeReload = reload;
     this.status.replaceChildren();
     this.status.hidden = !message;
     if (!message) return;
-    this.status.textContent = message;
-    if (reload) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "btn";
-      button.textContent = "Reload";
-      button.addEventListener("click", () => {
+    this.status.textContent = host.label(message);
+    if (reload) this.button("canvas.runtime.reload", () => {
+      this.stop();
+      this.start(true);
+    });
+  }
+
+  recover(run, recovery) {
+    if (run.recovering || run.recovery?.revision === recovery.revision) return;
+    run.recovery = recovery;
+    this.noticeMessage = null;
+    this.notice(recovery.reason === "incompatible"
+      ? "canvas.runtime.incompatible" : "canvas.runtime.failed");
+    const choose = async (action) => {
+      if (run.recovering || this.run !== run) return;
+      run.recovering = true;
+      for (const button of this.status.querySelectorAll("button")) button.disabled = true;
+      try {
+        await this.call("recover", { ...run.ref, action });
+        if (this.run !== run) return;
         this.stop();
         this.start(true);
-      });
-      this.status.append(" ", button);
-    }
+      } catch {
+        if (this.run !== run) return;
+        run.recovering = false;
+        run.recovery = null;
+        this.recover(run, recovery);
+        this.status.append(" ", host.label("canvas.runtime.recoveryError"));
+      }
+    };
+    this.button("canvas.runtime.reset", () => choose("reset"));
+    if (recovery.restore) this.button("canvas.runtime.restore", () => choose("restore"));
   }
 
   update(entry) {
     const revision = entry.detail.canvas_revision ?? entry.detail.manifest.revision;
     if (revision <= (this.published ?? 0)) return;
     this.published = revision;
+    if (this.stage) this.stage.dataset.publishedRevision = String(revision);
     if (this.run?.ref) this.check(this.run);
   }
 
+  identities(executed, published) {
+    this.executed = executed;
+    this.published = Math.max(this.published ?? 0, published);
+    this.stage.dataset.revision = String(executed);
+    this.stage.dataset.publishedRevision = String(this.published);
+  }
+
   async check(run) {
+    if (this.run !== run || run.checking || !run.checkedLaunch) return;
+    run.checking = true;
     try {
-      const result = await this.call("status", run.ref);
+      const result = await this.call("state_status", { ...run.ref, after: run.version });
       if (this.run !== run) return;
-      this.published = Math.max(this.published, result.published_revision);
-      if (result.published_revision > result.executing_revision) this.notice("New version available", true);
-    } catch (error) {
-      if (this.run === run) {
+      this.published = Math.max(this.published ?? 0, result.published_revision);
+      this.stage.dataset.publishedRevision = String(this.published);
+      if (run.recovery && !result.recovery && !run.recovering) {
         this.stop();
-        this.notice(error.message, true);
+        this.start(true);
+        return;
       }
-    }
+      if (result.generation_changed) {
+        this.notice("canvas.runtime.available", true);
+        return;
+      }
+      if (result.recovery?.revision === run.revision && !run.started) {
+        this.recover(run, result.recovery);
+        return;
+      }
+      if (result.overflow) {
+        this.notice("canvas.runtime.eventsLost", true);
+        return;
+      }
+      for (const { external, data, version } of result.events) {
+        if (this.run !== run) return;
+        run.version = version;
+        if (external) run.engine?.dispatch("state", data, version);
+      }
+      if (this.run !== run || run.recovering) return;
+      if (result.compatible) {
+        const updated = await this.call("adopt_styles", run.ref);
+        if (this.run !== run) return;
+        if (updated.status === "ok") {
+          run.resources.set(run.sheet, "css", updated.css);
+          run.revision = updated.revision;
+          this.identities(updated.revision, result.published_revision);
+          this.notice("");
+          return;
+        }
+      }
+      if (this.published > run.revision || !run.started || result.recovery) {
+        this.notice("canvas.runtime.available", true);
+      }
+    } catch {
+      if (this.run === run && !run.recovery) this.notice("canvas.runtime.refreshError", true);
+    } finally { run.checking = false; }
   }
 
   setGrants(origins) {
@@ -208,7 +293,7 @@ class View {
 
   disconnect() {
     this.stop();
-    this.notice("Canvas disconnected");
+    this.notice("canvas.runtime.disconnected");
   }
 
   setMode(mode) {
@@ -233,32 +318,39 @@ class View {
   async start(reload = false) {
     if (this.run || !this.stage?.isConnected || offline.has(null) || offline.has(this.server)) return;
     if (!reload && this.executed && this.published > this.executed) {
-      this.notice("New version available", true);
+      this.notice("canvas.runtime.available", true);
       return;
     }
     const run = { abort: new AbortController() };
     this.run = run;
     const { signal } = run.abort;
-    this.notice("Loading Canvas…");
+    this.notice("canvas.runtime.loading");
     try {
-      const revision = await this.call("mount", { view_id: this.viewId });
+      const revision = await this.call("mount", { view_id: crypto.randomUUID?.() ?? viewId() });
       const ref = { mount_id: revision.mount_id };
       if (signal.aborted) {
         this.call("unmount", ref).catch(() => {});
         return;
       }
       run.ref = ref;
+      run.revision = revision.executing_revision;
+      run.version = revision.state_version;
+      this.published = Math.max(this.published ?? 0, revision.published_revision);
       this.setGrants(revision.network_origins);
       const channel = new BroadcastChannel("canvas-https:" + JSON.stringify([this.server, this.address]));
       this.channel = channel;
       const refresh = () => this.refreshGrants(run);
+      const sync = () => this.check(run);
       channel.addEventListener("message", refresh);
       const interval = setInterval(refresh, 2000);
+      const stateInterval = setInterval(sync, 350);
+      window.addEventListener("focus", sync, { signal });
       window.addEventListener("focus", refresh, { signal });
       signal.addEventListener("abort", () => {
         channel.close();
         this.channel = null;
         clearInterval(interval);
+        clearInterval(stateInterval);
       }, { once: true });
       const request = async (request) => {
         if (signal.aborted) throw Error("Canvas mount ended");
@@ -266,10 +358,10 @@ class View {
         if (signal.aborted) throw Error("Canvas mount ended");
         return response;
       };
-      if (!reload && this.executed && revision.executing_revision !== this.executed) {
+      if (!revision.recovery && !reload && this.executed && revision.executing_revision !== this.executed) {
         this.published = revision.published_revision;
         this.stop();
-        this.notice("New version available", true);
+        this.notice("canvas.runtime.available", true);
         return;
       }
       const { project, shell, themeDocument } = await import("./canvas-v5-dom.js");
@@ -305,29 +397,60 @@ class View {
       themeDocument(doc, vars);
       const resources = run.resources = resourceProjection(doc, request, signal);
       resources.grants(this.origins ?? []);
-      project(doc, revision.presentation.markdown, revision.files["artifact.css"],
+      run.sheet = project(doc, revision.presentation.markdown, revision.files["artifact.css"],
         frame.dataset.canvasStyles === "replace", resources);
+      if (revision.recovery) {
+        frame.style.removeProperty("visibility");
+        run.checkedLaunch = true;
+        this.recover(run, revision.recovery);
+        return;
+      }
       const source = revision.files["artifact.js"];
+      let outcome = "ready";
       if (source.trim()) {
-        const { execute } = await import("./canvas-v5-engine.js");
-        if (signal.aborted) return;
-        run.engine = await execute(doc, source, [revision.initial_state, vars, revision.state_version],
-          signal, (error) => this.fail(run, error), request, resources);
+        const stateWrite = async (data, base) => {
+          if (signal.aborted) throw Error("Canvas mount ended");
+          if (!run.started) return { status: "reload_required" };
+          const result = await this.call("state", { ...ref, base, data });
+          if (signal.aborted) throw Error("Canvas mount ended");
+          this.check(run);
+          return result;
+        };
+        try {
+          const { execute } = await import("./canvas-v5-engine.js");
+          if (signal.aborted) return;
+          run.engine = await execute(doc, source, [revision.state_data, vars, revision.state_version],
+            signal, () => {
+              if (this.run === run && run.started) {
+                this.stop();
+                this.notice("canvas.runtime.failed", true);
+              }
+            }, request, resources, stateWrite);
+          outcome = run.engine?.outcome ?? "failed";
+        } catch { outcome = "failed"; }
         if (signal.aborted) return;
       }
-      frame.style.removeProperty("visibility");
-      doc.defaultView.scrollTo(...scroll);
-      this.executed = revision.executing_revision;
-      this.stage.dataset.revision = String(this.executed);
-      this.notice("");
+      const result = await this.call("activate", { ...ref, outcome });
+      if (signal.aborted) return;
+      run.checkedLaunch = true;
+      if (result.status === "ok") {
+        run.started = true;
+        frame.style.removeProperty("visibility");
+        doc.defaultView.scrollTo(...scroll);
+        this.identities(revision.executing_revision, revision.published_revision);
+        this.notice("");
+      } else {
+        run.engine?.close();
+        if (result.status === "recovery_required") {
+          frame.style.removeProperty("visibility");
+        }
+      }
       this.check(run);
-    } catch (error) { this.fail(run, error); }
-  }
-
-  fail(run, error) {
-    if (this.run !== run) return;
-    this.stop();
-    this.frame?.style.removeProperty("visibility");
-    this.notice("Canvas could not run: " + (error.message || String(error)), true);
+    } catch {
+      if (this.run === run) {
+        this.stop();
+        this.notice("canvas.runtime.refreshError", true);
+      }
+    }
   }
 }
