@@ -764,9 +764,12 @@ def test_typed_completion_and_literal_undo(server, browser, mobile):  # noqa: F8
     expect(stage(page).locator(".canvas-v5-editor [aria-live]")).to_contain_text(
         f"Base revision {result['revision']}"
     )
-    expect(control(page, "Undo interpretation")).to_be_disabled()
+    expect(control(page, "Undo interpretation")).to_be_hidden()
     page.keyboard.press("Control+z")
     expect(paragraph.locator("strong")).to_have_text("stale")
+    assert host_call(server, "canvas.source_read", owner)["files"][
+        "artifact.css"
+    ].startswith("/* newer */")
     assert not outside
 
 

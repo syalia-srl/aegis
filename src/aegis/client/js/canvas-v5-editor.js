@@ -617,6 +617,7 @@ export class CanvasV5Editor {
     if (doc && (rich || stylesChanged)) this.restorePosition(document.activeElement === this.frame);
     this.persist();
     this.describe();
+    if (this.latest > this.base) queueMicrotask(() => this.syncPublished());
     this.schedule();
     if (!this.pending) this.settled();
   }
