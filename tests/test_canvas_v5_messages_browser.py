@@ -1,6 +1,7 @@
 """Canvas script messages in the installed app's isolated browser runtime."""
 
 import json
+import re
 import time
 from pathlib import Path
 from uuid import uuid4
@@ -102,9 +103,11 @@ def exercise_permissions(linked, browser):  # noqa: F811
     expect(messages(phone).locator("summary")).to_contain_text(expected_recipient)
 
     frame(desktop).locator("#send").click()
-    expect(result(desktop)).to_contain_text("gesture_required")
+    # The earlier timer rejection is an object. Only this click writes a pair.
+    expect(result(desktop)).to_have_text(re.compile(r"^\["))
     delivered, denied = json.loads(result(desktop).inner_text())
-    assert delivered["status"] == "accepted" and denied["reason"] == "gesture_required"
+    assert delivered["status"] == "accepted"
+    assert denied == {"status": "rejected", "reason": "gesture_required"}
     receipt = host_call(
         linked.beta,
         "canvas.runtime.message.receipt",
@@ -117,7 +120,11 @@ def exercise_permissions(linked, browser):  # noqa: F811
     )["receipt"]
     assert receipt["recipient"] == destination and receipt["owner"] == publisher
     assert receipt["executing_revision"] == receipt["published_revision"] == 1
-    expect(inbox.locator(".row.inbox .from")).to_contain_text(receipt["id"])
+    assert receipt["id"] == delivered["receipt"] and receipt["artifact_id"] == aid
+    expect(inbox.locator(".row.inbox")).to_have_count(1)
+    expect(inbox.locator(".row.inbox .from")).to_have_text(
+        f"canvas:{aid} · {delivered['receipt']} · script"
+    )
     print("Chromium receipt", receipt)
     for button in ("timer", "synthetic"):
         result(desktop).evaluate("node => { node.textContent = ''; }")
