@@ -397,6 +397,141 @@ class _canvas:
         """canvas.edit"""
     async def read(self, *, log_id: str, artifact_id: str, since: int = ...) -> Any:
         """canvas.read"""
+    async def runtime_activate(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        mount_id: str,
+        outcome: Literal["ready", "incompatible", "failed"],
+    ) -> Any:
+        """Accept the launch result of the current, coherently loaded source."""
+    async def runtime_adopt(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        mount_id: str,
+        base: int,
+        target: int,
+        phase: Literal["prepare", "confirm", "cancel"],
+    ) -> Any:
+        """Authorize exact source, then record what the host actually applied."""
+    async def runtime_grant(
+        self, *, log_id: str, artifact_id: str, origin: str, enabled: bool
+    ) -> Any:
+        """Grant or revoke one HTTPS origin in trusted host controls."""
+    async def runtime_grants(self, *, log_id: str, artifact_id: str) -> Any:
+        """List the person's current HTTPS origins for this artifact."""
+    async def runtime_https(
+        self, *, log_id: str, artifact_id: str, mount_id: str, request: dict[str, Any]
+    ) -> Any:
+        """Perform a bounded request from a live mount with current HTTPS grants."""
+    async def runtime_message_confirm(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        mount_id: str,
+        request_id: str,
+        allow: bool,
+    ) -> Any:
+        """canvas.runtime_message_confirm"""
+    async def runtime_message_receipt(
+        self, *, log_id: str, artifact_id: str, request_id: str, recipient: str
+    ) -> Any:
+        """canvas.runtime_message_receipt"""
+    async def runtime_message_send(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        mount_id: str,
+        request_id: str,
+        recipient: str,
+        version: int,
+        revision: int,
+        gesture: Literal["verified", "uncertain", "none"],
+        data: Any,
+    ) -> Any:
+        """canvas.runtime_message_send"""
+    async def runtime_message_settings(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        version: int,
+        recipient: str | None = ...,
+        permission: Literal["manual", "automatic", "disabled"] | None = ...,
+    ) -> Any:
+        """canvas.runtime_message_settings"""
+    async def runtime_messages(self, *, log_id: str, artifact_id: str) -> Any:
+        """canvas.runtime_messages"""
+    async def runtime_mount(
+        self, *, log_id: str, artifact_id: str, view_id: str
+    ) -> Any:
+        """Start Interact at the current published revision, replacing this host view."""
+    async def runtime_notice_receipt(
+        self, *, log_id: str, artifact_id: str, request_id: str, recipient: str
+    ) -> Any:
+        """canvas.runtime_notice_receipt"""
+    async def runtime_notice_redirect(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        request_id: str,
+        recipient: str,
+        attempt: int,
+        new_recipient: str,
+    ) -> Any:
+        """canvas.runtime_notice_redirect"""
+    async def runtime_notice_retry(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        request_id: str,
+        recipient: str,
+        attempt: int,
+    ) -> Any:
+        """canvas.runtime_notice_retry"""
+    async def runtime_notice_send(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        request_id: str,
+        recipient: str,
+        cutoff: int,
+        local_unpublished: bool,
+    ) -> Any:
+        """canvas.runtime_notice_send"""
+    async def runtime_recover(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        mount_id: str,
+        action: Literal["reset", "restore"],
+    ) -> Any:
+        """Resolve the current startup failure through trusted host controls."""
+    async def runtime_state(
+        self, *, log_id: str, artifact_id: str, mount_id: str, base: int, data: Any
+    ) -> Any:
+        """Replace the whole value with an explicit compare-and-swap base."""
+    async def runtime_state_status(
+        self, *, log_id: str, artifact_id: str, mount_id: str, after: int
+    ) -> Any:
+        """Read identities, pending state events and the trusted recovery status."""
+    async def runtime_status(
+        self, *, log_id: str, artifact_id: str, mount_id: str
+    ) -> Any:
+        """Read the executing and currently published revision identities."""
+    async def runtime_unmount(
+        self, *, log_id: str, artifact_id: str, mount_id: str
+    ) -> Any:
+        """End a view's execution when leaving Interact or closing the view."""
     async def send(
         self,
         *,
@@ -415,6 +550,7 @@ class _canvas:
         log_id: str,
         artifact_id: str,
         revision: int | None = ...,
+        require_current: bool = ...,
         base: int,
         request_id: str,
         patches: builtins.list[dict[str, Any]],
@@ -501,7 +637,7 @@ class _feed:
         max_items: int = ...,
         cwd: str | None = ...,
     ) -> Any:
-        """Start a feed: a file that grows, or a command with a cursor, read every interval_s. Each batch of new items wakes you as one message `> from feed:<name> · batch#<n> · …`, after debounce_s with no new item, or when your turn ends if you are working. aegis keeps the cursor; the feed stays until feed_cancel or your session closes. Use it instead of re-arming a monitor on a file that grows."""
+        """Start a feed for a file, command, or Canvas v5 document, read every interval_s. Canvas feeds follow new person edits by default. Set source.canvas to {"id": artifact_id, "owner": publisher_log_id}, and optionally set authors to person, agent or exact author log IDs. Each batch of new items wakes you as one message `> from feed:<name> · batch#<n> · …`, after debounce_s with no new item, or when your turn ends if you are working. aegis keeps the cursor; the feed stays until feed_cancel or your session closes. Use it instead of re-arming a monitor on a file that grows."""
 
 class _file:
     async def fetch(self, *, file_id: str, name: str, offset: int = ...) -> Any:
