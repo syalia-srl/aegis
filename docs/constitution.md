@@ -234,6 +234,56 @@ The articles with a mechanical command:
 | `SCOPE-1` | no user model, identity assignment or member registry ships |
 | `SCOPE-2` | the quota and cascade tests pass, including the failure paths |
 
+### HARNESS-2 evidence for the Canvas runtime
+
+The verifier reads the candidate's committed Git objects. An executable binary
+with no inspection remains unresolved. For the Canvas QuickJS runtime, provide a
+reviewer-controlled directory with the actual distribution files and reconstructed
+browser bundle through `AEGIS_HARNESS2_QUICKJS_REFERENCE`. Use a directory outside
+the checkout. All text implementation, including the bundle, still goes through
+the ordinary authorization-flow check. The verifier checks the consumer import,
+compares every runtime and license member byte for byte, and uses the reviewer's
+Node installation to validate the candidate module and enumerate its host imports
+without instantiating it. A missing member, missing evidence, invalid module or
+unexpected import blocks the mechanical result.
+
+Prepare the reference in a fresh directory with Node 22 and npm 10. Resolve the
+following exact versions from the public registry with an empty user
+configuration, then verify registry signatures before building. Keep the
+registry metadata, lockfile, signature check output and build log with the
+review. The public registry and build tool are trust inputs. Obtain the reference
+independently of the candidate, including its lockfile and hash list.
+
+```bash
+# Reconstruct the reference from independently resolved official packages
+npm install --ignore-scripts --no-audit --registry=https://registry.npmjs.org \
+  --save-exact @jitl/quickjs-wasmfile-release-sync@0.32.0 \
+  quickjs-emscripten-core@0.32.0 esbuild@0.25.12
+npm audit signatures --registry=https://registry.npmjs.org
+node_modules/.bin/esbuild --sourcefile=quickjs-entry.js --bundle --platform=browser \
+  --format=esm --outfile=quickjs.mjs <<'JS'
+import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
+import release from "@jitl/quickjs-wasmfile-release-sync";
+export const loadQuickJS = () => newQuickJSWASMModuleFromVariant(release);
+JS
+cp node_modules/@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm .
+cp node_modules/@jitl/quickjs-wasmfile-release-sync/LICENSE LICENSE.wasm
+cp node_modules/quickjs-emscripten-core/LICENSE LICENSE.core
+cp node_modules/esbuild/LICENSE.md LICENSE.esbuild
+```
+
+The registry signature binds the package version and archive integrity. It does
+not attest how upstream built the archive. The WASM import names are minified.
+Review their bindings in the reconstructed JavaScript (memory, libc support and
+QuickJS callbacks), then review the Aegis host callbacks. The mechanical check
+establishes identity and the shape of the host boundary. Separately observe the
+installed wheel serving the matched bundle and WASM, exercise its guest isolation
+in Chromium, and challenge the verifier with a provider flow, an opaque
+replacement, and a missing runtime member. The article command and its slow
+test can use the prepared directory offline. Neither the installed client nor
+the article command fetches it.
+
+
 Four articles are not mechanically checkable in this tree, and the command says
 so instead of pretending:
 
