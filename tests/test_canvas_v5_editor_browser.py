@@ -2541,3 +2541,221 @@ def test_editor_adopts_compatible_publications(server, browser, mobile, request)
     expect(source).to_have_value(expected)
     page.close()
     agent.close()
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
+def test_separated_editor_publications(server, browser, mobile, request):  # noqa: F811
+    name = "phone" if mobile else "desktop"
+    if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
+        request.addfinalizer(
+            lambda: (Path(folder) / "serve.log").write_text("".join(server.lines))
+        )
+    agent = browser.new_page()
+    page = browser.new_page(
+        viewport={"width": 390 if mobile else 1280, "height": 844},
+        has_touch=mobile,
+        is_mobile=mobile,
+    )
+    for tab in (agent, page):
+        tab.route(
+            "http**/*",
+            lambda route: (
+                route.continue_()
+                if route.request.url.startswith(f"http://127.0.0.1:{server.port}/")
+                else route.abort()
+            ),
+        )
+
+    writes = []
+    held = []
+
+    def proxy(ws):
+        upstream = ws.connect_to_server()
+
+        def send(raw):
+            message = json.loads(raw)
+            if message.get("op") == "canvas.source_edit":
+                writes.append(message)
+                if len(writes) == 1:
+                    held.append((upstream, raw))
+                    return
+            upstream.send(raw)
+
+        def reply(raw):
+            message = json.loads(raw)
+            if (
+                writes
+                and message.get("t") == "reply"
+                and message["id"] == writes[0]["id"]
+            ):
+                held.append((ws, raw))
+                return
+            ws.send(raw)
+
+        ws.on_message(send)
+        upstream.on_message(reply)
+
+    page.route_web_socket("**/ws", proxy)
+    agent.goto(server.url)
+    lid = spawn(agent)
+
+    def mcp(turn, op, args):
+        agent.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+        agent.locator("#send").click()
+        turns_done(agent, turn)
+        return json.loads(
+            agent.locator(".row.prose .md")
+            .last.text_content()
+            .strip()
+            .removeprefix("mcp ok: ")
+        )
+
+    draft = mcp(1, "artifact_create", {"title": "Concurrent writing"})
+    aid = draft["id"]
+    marker = "Middle uniquely marked café 🐈"
+    initial = f"First\r\n\r\n{marker}\r\n\r\nLast"
+    Path(draft["paths"]["artifact.md"]).write_bytes(initial.encode())
+    published = mcp(2, "artifact_send", {"id": aid})
+
+    def read():
+        return host_call(
+            server, "canvas.source_read", {"log_id": lid, "artifact_id": aid}
+        )
+
+    def update(turn, value):
+        nonlocal published
+        Path(published["copy"]["paths"]["artifact.md"]).write_bytes(value.encode())
+        published = mcp(
+            turn,
+            "artifact_update",
+            {"id": aid, "base": published["revision"], "request_id": str(uuid4())},
+        )
+        assert published["status"] == "ok"
+
+    page.goto(server.url)
+    page.locator(f"#tablist .tab[data-id='{lid}']").click()
+    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+    edit = stage.frame_locator("[data-canvas-editor]")
+
+    def mode(label):
+        button = stage.get_by_role("button", name=label, exact=True)
+        button.evaluate("el => el.scrollIntoView({block: 'center'})")
+        button.tap() if mobile else button.click()
+
+    mode("Edit")
+    paragraph = edit.get_by_text(marker, exact=True)
+    top = paragraph.evaluate("""el => {
+        const doc = el.ownerDocument;
+        doc.body.focus({preventScroll: true});
+        doc.getSelection().setBaseAndExtent(el.firstChild, 15, el.firstChild, 7);
+        return el.getBoundingClientRect().top;
+    }""")
+    revised = initial.replace("First", "Longer title").replace("Last", "Conclusion")
+    update(3, revised)
+    expect(edit.get_by_text("Longer title", exact=True)).to_be_visible(timeout=5000)
+    expect(edit.get_by_text("Conclusion", exact=True)).to_be_visible()
+    position = paragraph.evaluate("""el => {
+        const doc = el.ownerDocument, sel = doc.getSelection();
+        return [sel.anchorNode === el.firstChild, sel.anchorOffset, sel.focusOffset,
+                sel.toString(), doc.activeElement === doc.body, el.getBoundingClientRect().top];
+    }""")
+    print(f"Edit position before={top}, after={position}")
+    assert position[:5] == [True, 15, 7, "uniquely", True]
+    assert abs(position[5] - top) < 3
+    assert read()["files"]["artifact.md"].encode() == revised.encode()
+    capture(page, f"separated-{name}-edit")
+
+    mode("Source")
+    source = stage.get_by_role("textbox", name="artifact.md")
+    source.focus()
+    source.evaluate("""el => {
+        const start = el.value.indexOf('uniquely');
+        el.setSelectionRange(start, start + 8, 'backward');
+    }""")
+    same_line = revised.replace("Middle", "Central").replace(
+        "marked café 🐈", "labeled tea Ω"
+    )
+    update(4, same_line)
+    expect(source).to_have_value(same_line.replace("\r\n", "\n"))
+    start = same_line.replace("\r\n", "\n").index("uniquely")
+    position = source.evaluate(
+        "el => [el.selectionStart, el.selectionEnd, el.selectionDirection, el.scrollTop]"
+    )
+    print(f"Source position after same-line publication={position}")
+    assert position[:3] == [start, start + 8, "backward"]
+    expect(source).to_be_focused()
+
+    source.evaluate(
+        "el => el.setSelectionRange(el.selectionStart + 3, el.selectionStart + 3)"
+    )
+    page.keyboard.insert_text("human")
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    assert len(held) == 1
+    raced = same_line.replace("Longer title", "Opening note").replace(
+        "Conclusion", "Closing"
+    )
+    update(5, raced)
+    expect(status).to_contain_text("New revision available")
+    upstream, raw = held.pop()
+    upstream.send(raw)
+    # Let the owner commit the frozen proposal, but withhold its reply.
+    expect(stage).to_have_attribute("data-published-revision", "5")
+    assert (
+        read()["files"]["artifact.md"].encode()
+        == raced.replace("uniquely", "unihumanquely").encode()
+    )
+    page.keyboard.insert_text(" later")
+    expect(source).to_have_value(re.compile("unihuman laterquely"))
+    assert len(held) == 1
+    downstream, raw = held.pop()
+    assert json.loads(raw).get("t") == "reply"
+    downstream.send(raw)
+    expect(status).to_have_attribute("data-save-state", "saved", timeout=10000)
+    expected = raced.replace("uniquely", "unihuman laterquely")
+    expect(source).to_have_value(expected.replace("\r\n", "\n"))
+    expect(source).to_be_focused()
+    result = read()
+    print(
+        f"Owner r{result['revision']} bytes={result['files']['artifact.md'].encode()!r}"
+    )
+    assert result["files"]["artifact.md"].encode() == expected.encode()
+    assert [write["params"]["base"] for write in writes] == [3, 5]
+    for write, base, inserted in zip(
+        writes,
+        (same_line, raced.replace("uniquely", "unihumanquely")),
+        ("human", " later"),
+        strict=True,
+    ):
+        offset = len(base.split("quely")[0].encode())
+        assert write["params"]["patches"] == [
+            {
+                "file": "artifact.md",
+                "start_byte": offset,
+                "end_byte": offset,
+                "text": inserted,
+            }
+        ]
+    capture(page, f"separated-{name}-source")
+
+    page.reload()
+    expect(stage).to_have_attribute("data-mode", "interact")
+    mode("Source")
+    expect(source).to_have_value(expected.replace("\r\n", "\n"))
+    source.evaluate("""el => {
+        const start = el.value.indexOf('Closing');
+        el.setSelectionRange(start + 1, start + 5, 'backward');
+    }""")
+    # Either copy can account for the original selection, so leave it alone.
+    update(6, raced.replace("Closing", "Closing Closing"))
+    expect(status).to_contain_text("New revision available")
+    expect(source).to_have_value(expected.replace("\r\n", "\n"))
+    assert source.evaluate("el => el.selectionDirection") == "backward"
+    assert (
+        read()["files"]["artifact.md"].encode()
+        == expected.replace("Closing", "Closing Closing").encode()
+    )
+    capture(page, f"separated-{name}-ambiguous")
+    assert agent.locator(".row.prose .md").count() == 6
+    page.close()
+    agent.close()

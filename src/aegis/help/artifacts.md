@@ -469,6 +469,9 @@ after Aegis confirms the changes. Saving starts no agent turn. **Save edits**
 can submit immediately or retry an unconfirmed save. If Aegis rejects a
 save, the draft stays in this view. **Read latest** opens the current
 published revision in your selected mode when you have no pending edits.
+Compatible published changes can appear while you edit, including changes
+on both sides of your selection. When the editor cannot map the selection or
+your draft to the new revision, it keeps your work on the visible base.
 Choose **Interact** to resume the application with its saved state.
 The view keeps your reading position and selection when it can identify the
 same source. Source remembers the selected file. Docking or enlarging a live

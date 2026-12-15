@@ -1938,7 +1938,9 @@ coalesces source edits and freezes one byte-range proposal at a time against
 the visible base. Later edits stay anchored to the frozen files until the host
 acknowledges and reads the exact revision. An uncertain delivery reuses the
 request ID. When newer source arrives, the editor maps positions and later typing through
-revision-relative ranges. A changed range that covers local edits or has no
+revision-relative ranges. The editor uses a bounded alignment of complete
+snapshots and separates changed ranges where every shortest alignment agrees
+on the intervening text. A changed range that covers local edits or has no
 clear selection mapping stays deferred. A rejection retains the local draft
 and pauses publication. Canvas v5 renders Markdown and an
 inert HTML/SVG projection in a sandboxed iframe. The fixed shell's CSP

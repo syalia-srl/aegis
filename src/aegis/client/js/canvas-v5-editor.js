@@ -55,10 +55,11 @@ function patch(file, source, start, end, text) {
 
 // Compare Unicode code points and keep CRLF indivisible. A textarea exposes
 // LF, so add back the exact original spelling of the untouched prefix/suffix.
+const sourceUnits = (text) => text.match(/\r\n|[\s\S]/gu) ?? [];
+
 function difference(old, next, limit = Infinity, exact = false) {
   const comparable = exact ? (text) => text : lf;
-  const parts = (text) => text.match(/\r\n|[\s\S]/gu) ?? [];
-  const before = parts(old), after = parts(next);
+  const before = sourceUnits(old), after = sourceUnits(next);
   let first = 0, last = 0, start = 0, visible = 0, tail = 0;
   while (first < Math.min(before.length, after.length) &&
          visible + comparable(before[first]).length <= limit &&
@@ -120,36 +121,127 @@ function publicationEdit(before, after) {
   return { start, end, text: after.slice(start, after.length - tail) };
 }
 
-const shift = ({ start, end, text }) => text.length - (end - start);
-const splice = (source, { start, end, text }) => source.slice(0, start) + text + source.slice(end);
+// Keep a match only when every shortest insertion/deletion path uses
+// the same pair at that match rank. Ambiguous repeats stay in a single gap.
+// Bound the diagonal band and its total size so a publication cannot tie
+// up the editor. Outside that budget the conservative outer range still works.
+function publicationEdits(before, after) {
+  const left = sourceUnits(before), right = sourceUnits(after);
+  const n = left.length, m = right.length;
+  const band = Math.max(0, Math.min(128, Math.floor((2000000 / (n + 1) - 1) / 2)));
+  const fallback = () => [publicationEdit(before, after)];
+  if (!band || Math.abs(n - m) > band) return fallback();
 
-function rebaseFile(original, published, draft, pieces) {
-  if (published === original) return { draft, pieces };
-  const remote = publicationEdit(original, published);
-  let offset = 0, at = 0;
-  const next = [];
-  for (const local of pieceEdits(original, pieces)) {
-    const { start, end, text } = local;
-    // A shared insertion boundary has no unambiguous ordering.
-    if (start === end && remote.start === remote.end && start === remote.start) return;
-    if (end <= remote.start) offset += shift(local);
-    else if (start < remote.end) return;
-    const delta = start >= remote.end ? shift(remote) : 0;
-    next.push({ start: at, end: start + delta }, text);
-    at = end + delta;
+  const width = 2 * band + 1;
+  const index = (i, j) => i * width + (j - i + band);
+  const outside = 65535;
+  const from = new Uint16Array((n + 1) * width).fill(outside);
+  const to = new Uint16Array(from.length).fill(outside);
+  const distance = (grid, i, j) => i >= 0 && i <= n && j >= 0 && j <= m && Math.abs(i - j) <= band
+    ? grid[index(i, j)] : outside;
+  for (const [grid, step] of [[from, 1], [to, -1]]) {
+    const row = step === 1 ? 0 : n;
+    const column = step === 1 ? 0 : m;
+    grid[index(row, column)] = 0;
+    for (let i = row; i >= 0 && i <= n; i += step) {
+      const first = Math.max(0, i - band), last = Math.min(m, i + band);
+      for (let j = step === 1 ? first : last; j >= first && j <= last; j += step) {
+        if (i === row && j === column) continue;
+        const a = i - step, b = j - step;
+        const same = left[Math.min(i, a)] === right[Math.min(j, b)];
+        grid[index(i, j)] = Math.min(outside, distance(grid, a, j) + 1,
+          distance(grid, i, b) + 1, same ? distance(grid, a, b) : outside);
+      }
+    }
   }
-  next.push({ start: at, end: published.length });
-  const edit = { start: remote.start + offset, end: remote.end + offset, text: remote.text };
-  return { draft: splice(draft, edit), pieces: next, edit };
+
+  const cost = from[index(n, m)];
+  // A path leaving the band already needs more edits than this.
+  if (cost > band) return fallback();
+  const matches = new Int32Array((n + m - cost) / 2).fill(-1);
+  for (let i = 0; i < n; i++) {
+    for (let j = Math.max(0, i - band); j <= Math.min(m - 1, i + band); j++) {
+      const prefix = from[index(i, j)];
+      if (left[i] !== right[j] || prefix + to[index(i + 1, j + 1)] !== cost) continue;
+      const rank = (i + j - prefix) / 2;
+      matches[rank] = matches[rank] === -1 ? index(i, j) : -2;
+    }
+  }
+
+  const offsets = (units) => {
+    const result = [0];
+    for (const unit of units) result.push(result.at(-1) + unit.length);
+    return result;
+  };
+  const old = offsets(left), next = offsets(right);
+  const edits = [];
+  let i = 0, j = 0;
+  const gap = (a, b) => {
+    const text = after.slice(next[j], next[b]);
+    if (before.slice(old[i], old[a]) !== text) edits.push({ start: old[i], end: old[a], text });
+    i = a + 1;
+    j = b + 1;
+  };
+  for (const match of matches) {
+    if (match < 0) continue;
+    const row = Math.floor(match / width);
+    gap(row, row + match % width - band);
+  }
+  gap(n, m);
+  return edits;
 }
 
-function remapPosition(position, edit) {
-  if (!position || !edit) return position;
-  const { start, end } = edit;
-  const at = (point) => point < start ? point : point > end ? point + shift(edit) : undefined;
+const shift = ({ start, end, text }) => text.length - (end - start);
+const moveEdit = (edit, offset) => ({ ...edit, start: edit.start + offset, end: edit.end + offset });
+
+function rebaseFile(original, published, draft, pieces, remote) {
+  if (!remote.length) return { draft, pieces, edits: [] };
+  let localShift = 0, remoteShift = 0, at = 0, index = 0;
+  const next = [], edits = [];
+  const takeRemote = () => {
+    const edit = remote[index++];
+    edits.push(moveEdit(edit, localShift));
+    remoteShift += shift(edit);
+  };
+  for (const local of pieceEdits(original, pieces)) {
+    const { start, end, text } = local;
+    while (remote[index]?.end <= start) {
+      // A shared insertion boundary has no unambiguous ordering.
+      if (start === end && remote[index].start === start) return;
+      takeRemote();
+    }
+    if (remote[index]?.start < end) return;
+    next.push({ start: at, end: start + remoteShift }, text);
+    at = end + remoteShift;
+    localShift += shift(local);
+  }
+  while (index < remote.length) takeRemote();
+  next.push({ start: at, end: published.length });
+
+  let cursor = 0;
+  const chunks = [];
+  for (const { start, end, text } of edits) {
+    chunks.push(draft.slice(cursor, start), text);
+    cursor = end;
+  }
+  chunks.push(draft.slice(cursor));
+  return { draft: chunks.join(""), pieces: next, edits };
+}
+
+function remapPosition(position, edits) {
+  if (!position || !edits.length) return position;
+  const at = (point) => {
+    let offset = 0;
+    for (const edit of edits) {
+      if (point < edit.start) break;
+      if (point <= edit.end) return;
+      offset += shift(edit);
+    }
+    return point + offset;
+  };
   const selection = position.selection?.map(at);
-  if (selection?.includes(undefined) || selection &&
-      Math.min(...selection) < start && Math.max(...selection) > end) return;
+  if (selection?.includes(undefined) || position.selection && edits.some(({ start, end }) =>
+    Math.min(...position.selection) < start && Math.max(...position.selection) > end)) return;
   const reading = position.reading && at(position.reading.at);
   if (position.reading && reading === undefined) return;
   return { ...position, selection, reading: position.reading && { ...position.reading, at: reading } };
@@ -169,6 +261,8 @@ const anchors = (snapshot) => Object.fromEntries(
 const sameFiles = (a, b) => files.every((file) => a[file] === b[file]);
 
 export class CanvasV5Editor {
+  publicationRanges = new WeakMap();
+
   constructor({ label, call, mode, requestId, theme, shortcut, settled, storage }) {
     Object.assign(this, { label, call, mode, requestId, theme, shortcut, settled, storage });
     this.marker = "data-span-" + requestId();
@@ -404,6 +498,8 @@ export class CanvasV5Editor {
       this.draft[file] = source.slice(0, start) + text + source.slice(end);
     }
     this.editVersion += 1;
+    // Rich input finishes installing its projection before retrying a held snapshot.
+    if (this.savedSnapshot || this.publication) queueMicrotask(() => this.retryPublication());
     this.persist();
     this.describe("");
     this.schedule();
@@ -561,20 +657,26 @@ export class CanvasV5Editor {
       return;
     }
     const original = saved ? this.frozen.files : this.original;
-    const updates = files.map((file) =>
-      rebaseFile(original[file], result.files[file], this.draft[file], this.pieces[file]));
+    let ranges = this.publicationRanges.get(result);
+    if (!ranges) {
+      ranges = files.map((file) => original[file] === result.files[file] ? [] :
+        publicationEdits(original[file], result.files[file]));
+      this.publicationRanges.set(result, ranges);
+    }
+    const updates = files.map((file, index) =>
+      rebaseFile(original[file], result.files[file], this.draft[file], this.pieces[file], ranges[index]));
     if (updates.some((update) => !update)) return;
     const draft = Object.fromEntries(files.map((file, index) => [file, updates[index].draft]));
     const pieces = Object.fromEntries(files.map((file, index) => [file, updates[index].pieces]));
 
     const file = this.active === "edit" ? markdown : this.file;
-    const edit = updates[files.indexOf(file)].edit;
+    const edits = updates[files.indexOf(file)].edits;
     const doc = this.active === "edit" && this.frame?.contentDocument;
     const markupChanged = draft[markdown] !== this.draft[markdown];
     const stylesChanged = draft["artifact.css"] !== this.draft["artifact.css"] ||
       result.presentation.styles !== this.presentation.styles;
     const position = this.capturePosition();
-    const mapped = remapPosition(position, edit);
+    const mapped = remapPosition(position, edits);
     if (position && !mapped) return;
 
     const header = encoder.encode(result.files[markdown]).subarray(0, result.presentation.start_byte);
@@ -595,7 +697,7 @@ export class CanvasV5Editor {
     this.pieces = pieces;
     this.visibleSaved = null;
     this.publication = null;
-    if (updates.some(({ edit }) => edit)) this.conversion = null;
+    if (updates.some(({ edits }) => edits.length)) this.conversion = null;
     if (saved) {
       this.acknowledged = { revision: result.revision, version: this.frozen.version };
       this.frozen = null;
@@ -603,7 +705,7 @@ export class CanvasV5Editor {
       this.saveError = null;
     }
     this.position.remember(this.active, file, draft[file], mapped);
-    if (this.active === "source" && edit && this.textarea) {
+    if (this.active === "source" && edits.length && this.textarea) {
       this.textarea.value = draft[file];
       this.restorePosition();
     }
