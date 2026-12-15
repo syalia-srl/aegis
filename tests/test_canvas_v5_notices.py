@@ -1094,14 +1094,17 @@ def test_canvas_revision_feeds_share_only_recipient_coverage(server, browser):  
     edit(2, "Human wins")
     first = human(a, 3)
     assert first["revision_ids"] == [3]
+    turns_done(desktop, 4)
     assert human(a, 3).get("revision_ids", []) == []
+    turns_done(desktop, 5)
 
-    desktop.locator("#input").fill("/busy 5")
+    desktop.locator("#input").fill("/busy 60")
     desktop.locator("#input").press("Enter")
     expect(desktop.locator(".row.tool.running")).to_be_visible()
     edit(3, "Busy one")
     edit(4, "Busy two")
     expect(desktop.locator(".row.inbox").filter(has_text="feed:edits")).to_have_count(0)
+    host_call(server, "session.interrupt", {"log_id": a})
     expect(desktop.locator(".row.inbox").filter(has_text="feed:edits")).to_have_count(
         1,
         timeout=10000,
