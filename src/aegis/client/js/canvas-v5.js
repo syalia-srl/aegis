@@ -114,7 +114,7 @@ export async function canvasV5Identity(stage) {
 }
 
 export function canvasV5Recipient(stage) {
-  return stages.get(stage)?.messages.current()?.recipient ?? null;
+  return stages.get(stage)?.messages.visibleRecipient() ?? null;
 }
 
 function reserveShortcut(event, stage) {
@@ -145,6 +145,8 @@ export function canvasV5Connection(server, connected) {
       view.deliverNotices();
     }
     view.available = available;
+    view.syncDestination();
+    if (view.notices.length) view.showNotices();
     if (!available) view.disconnect();
     else if (view.stage && !view.run && view.mode === "interact") view.start();
   }
@@ -184,11 +186,19 @@ class View {
       this.messageRefresh = (this.messageRefresh ?? 0) + 1;
       this.rememberDestination(result);
       return result;
-    });
+    }, (recipient) => this.chooseDestination(recipient));
     this.noticeStatus = document.createElement("div");
     this.noticeStatus.className = "canvas-v5-notice-status";
     this.noticeStatus.setAttribute("role", "status");
     this.noticeStatus.hidden = true;
+    this.noticeDetails = document.createElement("details");
+    this.noticeDetails.className = "canvas-notice-details";
+    this.noticeDetails.open = true;
+    this.noticeDetails.hidden = true;
+    this.noticeSummary = document.createElement("summary");
+    this.noticeSummary.textContent = host.label("canvas.notice.destinations");
+    this.noticeList = document.createElement("div");
+    this.noticeDetails.append(this.noticeSummary, this.noticeList);
     this.warnNotices = (event) => {
       event.preventDefault();
       event.returnValue = true;
@@ -204,8 +214,9 @@ class View {
       settled: () => { if (!this.stage) queueMicrotask(reconcile); },
     });
     this.editor.noticeContext = this.editor.storage.destination();
+    this.syncDestination();
     this.editor.noticesChanged = () => {
-      this.messages.showCached(this.editor.noticeContext);
+      this.syncDestination();
       if (this.notices.length) this.showNotices();
       queueMicrotask(() => this.deliverNotices());
     };
@@ -227,7 +238,8 @@ class View {
       const result = await this.call("messages", {});
       if (version === this.messageRefresh) {
         this.messages.show(result);
-        this.rememberDestination(result);
+        await this.confirmDestination(result);
+        if (this.notices.length) this.showNotices();
         this.deliverNotices();
       }
     } catch {
@@ -235,22 +247,74 @@ class View {
     } finally { this.readingMessages = false; }
   }
 
-  rememberDestination(settings) {
-    const recipient = settings.recipient;
-    const label = settings.recipients.find(({ id }) => id === recipient)?.label ?? recipient;
-    this.editor.noticeContext = { recipient, label };
+  syncDestination() {
+    const cached = this.editor.noticeContext;
+    this.messages.destination(cached, cached?.proposed, this.available);
+  }
+
+  rememberDestination(settings, proposed = this.editor.noticeContext?.proposed) {
+    const { recipient, version, recipients } = settings;
+    const label = recipients.find(({ id }) => id === recipient)?.label ?? this.destinationLabel(recipient);
+    this.editor.noticeContext = { recipient, label, version, recipients, proposed };
     this.editor.storage.destination(this.editor.noticeContext);
+    this.syncDestination();
+  }
+
+  chooseDestination(recipient) {
+    const cached = this.editor.noticeContext;
+    if (!cached?.recipients?.some(({ id }) => id === recipient)) return;
+    this.messages.destinationError(null);
+    this.rememberDestination(cached, { recipient, version: cached.proposed?.version ?? cached.version });
+    this.refreshMessages();
+  }
+
+  async confirmDestination(settings) {
+    const proposed = this.editor.noticeContext?.proposed;
+    if (!proposed) {
+      this.rememberDestination(settings);
+      return;
+    }
+    let error = null;
+    if (!settings.recipients.some(({ id }) => id === proposed.recipient)) {
+      error = "destinationUnavailable";
+    } else if (settings.recipient !== proposed.recipient) {
+      if (settings.version !== proposed.version) {
+        error = "destinationConflict";
+      } else {
+        try {
+          settings = await this.noticeCall("message_settings", proposed);
+          this.messages.show(settings);
+        } catch (failure) {
+          if (failure.code === "recipient_unavailable" || failure.code === "recipient_forbidden") {
+            this.messages.destinationError("destinationUnavailable");
+            this.rememberDestination(settings, null);
+          } else if (failure.code !== "offline" && failure.code !== "settings_changed") {
+            this.messages.destinationError("settingsError");
+          }
+          return;
+        }
+      }
+    }
+    this.messages.destinationError(error);
+    this.rememberDestination(settings, null);
   }
 
   registerNotice() {
     // The toolbar may be restored before authoritative settings arrive. Its
     // cached destination is only for human notices, never guest permissions.
-    const recipient = this.messages.current()?.recipient ?? this.messages.cachedRecipient();
+    const recipient = this.messages.visibleRecipient();
     this.editor.noticeCut({
       request_id: crypto.randomUUID?.() ?? viewId(),
       recipient: recipient ?? null,
+      recipientLabel: this.destinationLabel(recipient),
       attempts: 0,
     }, this.published);
+  }
+
+  destinationLabel(recipient) {
+    const cached = this.editor.noticeContext;
+    return cached?.recipients?.find(({ id }) => id === recipient)?.label ??
+      (recipient && cached?.recipient === recipient ? cached.label : recipient);
   }
 
   showNotices() {
@@ -262,6 +326,73 @@ class View {
     this.noticeStatus.textContent = host.label("canvas.notice." + state, {
       count: this.notices.length,
     });
+    this.noticeDetails.hidden = !head;
+    const rows = this.notices.map((intent) => ({
+      intent,
+      route: intent.receipt?.recipient ?? intent.recipient,
+      state: !intent.recipient ? "unknown" : intent.status ?? "pending",
+    }));
+    const choices = this.messages.current()?.recipients ?? [];
+    const key = JSON.stringify([rows, choices, this.available, this.deliveringNotices]);
+    if (key !== this.noticeListKey) {
+      this.noticeListKey = key;
+      this.noticeList.replaceChildren(...rows.map(({ intent, route, state }) => {
+        const row = document.createElement("div");
+        const line = document.createElement("p");
+        line.textContent = host.label("canvas.notice.destinationState", {
+          recipient: route === intent.recipient ? intent.recipientLabel ?? this.destinationLabel(route) ??
+            host.label("canvas.notice.noDestination") : this.destinationLabel(route),
+          state: host.label("canvas.notice." + state, { count: 1 }),
+        });
+        row.append(line);
+        if (intent.actionUnavailable) {
+          const message = document.createElement("p");
+          message.textContent = host.label("canvas.messages.destinationUnavailable");
+          row.append(message);
+        }
+        const button = (label, action) => {
+          const control = document.createElement("button");
+          control.type = "button";
+          control.className = "btn";
+          control.textContent = host.label("canvas.notice." + label);
+          control.disabled = !this.available || Boolean(this.deliveringNotices);
+          control.onclick = (event) => {
+            if (event.isTrusted) this.recoverNotice(intent, action());
+          };
+          return control;
+        };
+        if (state === "uncertain") row.append(button("check", () => null));
+        if (state === "undelivered") {
+          row.append(button("retry", () => "retry"));
+          const alternatives = choices.filter(({ id }) => id !== route);
+          if (intent.receipt && alternatives.length) {
+            const label = document.createElement("label");
+            label.textContent = host.label("canvas.notice.redirectTo");
+            const select = document.createElement("select");
+            select.add(new Option(host.label("canvas.notice.choose"), ""));
+            for (const { id, label } of alternatives) select.add(new Option(label, id));
+            const redirect = button("redirect", () => select.value);
+            redirect.disabled = true;
+            select.disabled = !this.available || Boolean(this.deliveringNotices);
+            select.onchange = (event) => {
+              if (event.isTrusted) redirect.disabled = !select.value;
+            };
+            label.append(select);
+            const form = document.createElement("form");
+            form.onsubmit = (event) => event.preventDefault();
+            form.append(label, redirect);
+            row.append(form);
+          }
+        }
+        return row;
+      }));
+    }
+    if (!head && this.lastNoticeReceipt) {
+      this.noticeStatus.textContent = host.label("canvas.notice.destinationState", {
+        recipient: this.destinationLabel(this.lastNoticeReceipt.recipient),
+        state: host.label("canvas.notice.accepted"),
+      });
+    }
     if (head && this.editor.storageFailed) window.addEventListener("beforeunload", this.warnNotices);
     else window.removeEventListener("beforeunload", this.warnNotices);
   }
@@ -277,6 +408,64 @@ class View {
       ]);
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  applyNoticeResult(intent, result) {
+    intent.receipt = result.receipt ?? intent.receipt;
+    intent.reason = result.reason;
+    if (result.status === "accepted") {
+      this.lastNoticeReceipt = result.receipt;
+      this.notices.splice(this.notices.indexOf(intent), 1);
+      this.checkedNotices.delete(intent.request_id);
+    } else if (result.status === "undelivered" ||
+        result.status === "rejected" && result.reason !== "no_receipt") {
+      intent.status = "undelivered";
+    }
+  }
+
+  async recoverNotice(intent, action) {
+    if (!this.available || this.deliveringNotices || !this.notices.includes(intent)) return;
+    this.deliveringNotices = true;
+    this.showNotices();
+    const { request_id, recipient, cutoff, local_unpublished } = intent;
+    const lookup = () => this.noticeCall("notice_receipt", { request_id, recipient });
+    const expected = intent.receipt;
+    delete intent.actionUnavailable;
+    try {
+      let result = await lookup();
+      const route = result.receipt;
+      const sameRoute = route?.recipient === expected?.recipient && route?.attempt === expected?.attempt;
+      const absent = result.status === "rejected" && result.reason === "no_receipt";
+      if (action && (result.status === "undelivered" && sameRoute || action === "retry" && absent && !expected)) {
+        intent.status = "uncertain";
+        this.editor.persist();
+        this.showNotices();
+        if (this.editor.storageFailed) return;
+        if (!route) {
+          intent.attempts++;
+          this.editor.persist();
+          if (this.editor.storageFailed) return;
+          result = await this.noticeCall("notice_send", { request_id, recipient, cutoff, local_unpublished });
+        } else {
+          const params = { request_id, recipient: route.recipient, attempt: route.attempt };
+          result = action === "retry" ? await this.noticeCall("notice_retry", params) :
+            await this.noticeCall("notice_redirect", { ...params, new_recipient: action });
+        }
+        if (result.status === "rejected") {
+          intent.actionUnavailable = ["recipient_unavailable", "recipient_forbidden"].includes(result.reason);
+        }
+        if (result.status === "rejected" || result.status === "uncertain") result = await lookup();
+      }
+      intent.status = absent && !action ? "undelivered" : "uncertain";
+      this.applyNoticeResult(intent, result);
+    } catch {
+      intent.status = "uncertain";
+    } finally {
+      this.deliveringNotices = false;
+      this.editor.persist();
+      this.showNotices();
+      this.deliverNotices();
     }
   }
 
@@ -322,18 +511,7 @@ class View {
           result = await submit();
         }
       }
-      if (result) {
-        head.receipt = result.receipt ?? head.receipt;
-        head.reason = result.reason;
-        if (result.status === "accepted") {
-          this.lastNoticeReceipt = result.receipt;
-          this.notices.splice(this.notices.indexOf(head), 1);
-          this.checkedNotices.delete(request_id);
-        } else if (result.status === "undelivered" ||
-            result.status === "rejected" && result.reason !== "no_receipt") {
-          head.status = "undelivered";
-        }
-      }
+      if (result) this.applyNoticeResult(head, result);
     } catch {
       // Retain the uncertain attempt and reconcile on reopening or reconnect.
     } finally {
@@ -349,7 +527,7 @@ class View {
     const settings = this.messages.current();
     if (!run.started || this.run !== run) return { status: "rejected", reason: "stale_mount" };
     if (run.adoption) return { status: "rejected", reason: "revision_transition" };
-    if (!settings) return { status: "rejected", reason: "recipient_unavailable" };
+    if (!settings || this.editor.noticeContext?.proposed) return { status: "rejected", reason: "recipient_unavailable" };
     const request_id = crypto.randomUUID?.() ?? viewId();
     const params = {
       ...run.ref, request_id, data, gesture, recipient: settings.recipient,
@@ -392,7 +570,7 @@ class View {
     this.network.root.hidden = this.mode !== "interact";
     if (this.executed) stage.dataset.revision = String(this.executed);
     if (this.published) stage.dataset.publishedRevision = String(this.published);
-    stage.prepend(this.editor.toolbar, this.messages.root, this.noticeStatus, this.network.root);
+    stage.prepend(this.editor.toolbar, this.messages.root, this.noticeStatus, this.noticeDetails, this.network.root);
     if (this.editor.root.isConnected && stage.moveBefore) stage.moveBefore(this.editor.root, null);
     else stage.append(this.editor.root);
     if (needsMount && this.mode !== "interact" && this.editor.original) this.editor.render();

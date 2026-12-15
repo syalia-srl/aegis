@@ -2812,15 +2812,15 @@
 .aegis .canvas-v5:not(:has(iframe)){min-height:44px}
 .aegis .canvas-v5 iframe[hidden]{display:none}
 .aegis .canvas-v5.phone{flex-direction:column;align-items:center}
-.aegis :is(.canvas-network,.canvas-messages){width:100%;background:var(--raised);color:var(--ink);font:13px/1.45 var(--font-chrome);border-bottom:1px solid var(--rule)}
-.aegis :is(.canvas-network,.canvas-messages) summary{cursor:pointer;padding:7px 12px;color:var(--strong)}
-.aegis :is(.canvas-network,.canvas-messages)>div{padding:0 12px 10px;overflow-wrap:anywhere;max-height:45vh;overflow:auto}
-.aegis :is(.canvas-network,.canvas-messages) p{margin:4px 0}
-.aegis :is(.canvas-network,.canvas-messages) ul{padding:0;list-style:none;margin:8px 0}
-.aegis :is(.canvas-network,.canvas-messages) li,.aegis :is(.canvas-network,.canvas-messages) form{display:flex;flex-wrap:wrap;align-items:end;gap:6px;margin-block:4px}
-.aegis :is(.canvas-network,.canvas-messages) li code,.aegis :is(.canvas-network,.canvas-messages) label{min-width:0;flex:1}
-.aegis :is(.canvas-network,.canvas-messages) :is(input,select){width:100%;box-sizing:border-box;display:block;padding:6px;color:var(--ink);background:var(--surface);border:1px solid var(--rule);border-radius:var(--r)}
-@media (pointer:coarse){.aegis :is(.canvas-network,.canvas-messages) :is(summary,input,select,.btn){box-sizing:border-box;min-height:44px}}
+.aegis :is(.canvas-network,.canvas-messages,.canvas-notice-details){width:100%;background:var(--raised);color:var(--ink);font:13px/1.45 var(--font-chrome);border-bottom:1px solid var(--rule)}
+.aegis :is(.canvas-network,.canvas-messages,.canvas-notice-details) summary{cursor:pointer;padding:7px 12px;color:var(--strong)}
+.aegis :is(.canvas-network,.canvas-messages,.canvas-notice-details)>div{padding:0 12px 10px;overflow-wrap:anywhere;max-height:45vh;overflow:auto}
+.aegis :is(.canvas-network,.canvas-messages,.canvas-notice-details) p{margin:4px 0}
+.aegis :is(.canvas-network,.canvas-messages,.canvas-notice-details) ul{padding:0;list-style:none;margin:8px 0}
+.aegis :is(.canvas-network,.canvas-messages,.canvas-notice-details) li,.aegis :is(.canvas-network,.canvas-messages,.canvas-notice-details) form{display:flex;flex-wrap:wrap;align-items:end;gap:6px;margin-block:4px}
+.aegis :is(.canvas-network,.canvas-messages,.canvas-notice-details) li code,.aegis :is(.canvas-network,.canvas-messages,.canvas-notice-details) label{min-width:0;flex:1}
+.aegis :is(.canvas-network,.canvas-messages,.canvas-notice-details) :is(input,select){width:100%;box-sizing:border-box;display:block;padding:6px;color:var(--ink);background:var(--surface);border:1px solid var(--rule);border-radius:var(--r)}
+@media (pointer:coarse){.aegis :is(.canvas-network,.canvas-messages,.canvas-notice-details) :is(summary,input,select,.btn){box-sizing:border-box;min-height:44px}}
 .aegis .canvas-message-controls>.btn{margin:4px 12px}
 @media (pointer:coarse){.aegis .canvas-message-controls>.btn{min-height:44px}}
 

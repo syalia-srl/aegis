@@ -122,6 +122,13 @@ def test_human_notice_recipient_and_restart(server, browser):  # noqa: F811
     )
     route = dict(request_id=failed["request_id"], recipient=b, attempt=0)
     assert host("notice_retry", **route) == refused
+    assert host("notice_redirect", **route, new_recipient="missing") == {
+        "status": "rejected",
+        "reason": "recipient_unavailable",
+    }
+    assert (
+        host("notice_receipt", request_id=failed["request_id"], recipient=b) == refused
+    )
     assert (
         host(
             "notice_redirect",
@@ -769,3 +776,213 @@ def test_notice_outbox_survives_offline_reload(server, browser, width):  # noqa:
     capture(page, f"notice-outbox-reconciled-{width}")
     context.close()
     other.close()
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_offline_recipient_choice_and_failed_notice_controls(server, browser, width):  # noqa: F811
+    mobile = width == 390
+    context = browser.new_context(
+        viewport={"width": width, "height": 844}, has_touch=mobile, is_mobile=mobile
+    )
+    sockets, submissions, actions, withheld = [], [], [], []
+
+    def proxy(ws):
+        sockets.append(ws)
+        upstream = ws.connect_to_server()
+        redirects = set()
+
+        def send(raw):
+            message = json.loads(raw)
+            op = message.get("op")
+            if op == "canvas.runtime_notice_send":
+                submissions.append(message["params"])
+            if op in ("canvas.runtime_notice_retry", "canvas.runtime_notice_redirect"):
+                actions.append((op, message["params"]))
+            if op == "canvas.runtime_notice_redirect":
+                redirects.add(message["id"])
+            upstream.send(raw)
+
+        def reply(raw):
+            message = json.loads(raw)
+            if message.get("t") == "reply" and message["id"] in redirects:
+                withheld.append(message)
+            else:
+                ws.send(raw)
+
+        ws.on_message(send)
+        upstream.on_message(reply)
+
+    context.route_web_socket("**/ws", proxy)
+    page = context.new_page()
+    other = browser.new_page()
+    origin = f"http://127.0.0.1:{server.port}/"
+
+    def loopback(route):
+        if route.request.url.startswith(origin):
+            route.continue_()
+        else:
+            route.abort()
+
+    for window in (page, other):
+        window.route("http**/*", loopback)
+        window.goto(server.url)
+        window.wait_for_selector("#a2[data-view=fleet]")
+    a, b = spawn(page), spawn(other)
+
+    def mcp_command(number, op, args):
+        page.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+        page.locator("#send").click()
+        turns_done(page, number)
+        return page.locator(".row.prose .md").last.text_content().strip()
+
+    draft = json.loads(
+        mcp_command(1, "artifact_create", {"title": "Notice recovery"}).removeprefix(
+            "mcp ok: "
+        )
+    )
+    Path(draft["paths"]["artifact.md"]).write_text(
+        "<button id=send>Send script message</button><output id=result></output>"
+    )
+    Path(draft["paths"]["artifact.js"]).write_text(
+        'document.querySelector("#send").onclick = async () => {'
+        ' document.querySelector("#result").textContent = JSON.stringify('
+        'await aegis.send({message: "synthetic script"})); };'
+    )
+    aid = draft["id"]
+    mcp_command(2, "artifact_send", {"id": aid})
+    address = {"log_id": a, "artifact_id": aid}
+
+    def host(op, **params):
+        return host_call(server, "canvas.runtime_" + op, address | params)
+
+    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    messages = stage.locator(".canvas-messages")
+    summary = messages.locator("summary")
+    select = messages.get_by_label("Recipient")
+    details = stage.locator(".canvas-notice-details")
+    status = stage.locator(".canvas-v5-notice-status")
+    source = stage.get_by_role("button", name="Source", exact=True)
+    textarea = stage.get_by_role("textbox", name="artifact.md")
+    frame = stage.frame_locator("iframe[data-canvas-frame]")
+
+    def human():
+        textarea.press("Alt+Enter")
+
+    def activate(locator):
+        if mobile:
+            locator.tap()
+        else:
+            locator.click()
+
+    def shot(target, name):
+        target.scroll_into_view_if_needed()
+        expect(target).to_be_in_viewport()
+        capture(page, f"{name}-{width}")
+
+    activate(summary)
+    expect(select).to_have_value(a)
+    label_a = select.locator(f'option[value="{a}"]').inner_text()
+    label_b = select.locator(f'option[value="{b}"]').inner_text()
+    activate(source)
+    expect(textarea).to_be_visible()
+    context.set_offline(True)
+    sockets[-1].close()
+    expect(page.locator("#a2")).to_have_attribute("data-offline", "")
+    human()
+    select.press("End")
+    expect(select).to_have_value(b)
+    expect(details).to_contain_text(label_a)
+    expect(summary).to_contain_text(f"Recipient change pending · {label_b}")
+    expect(summary).to_be_in_viewport()
+    shot(details, "notice-pending-a-selected-b")
+    expect(summary).to_be_in_viewport()
+
+    context.set_offline(False)
+    expect(summary).to_contain_text(f"{label_b} · Manual")
+    expect(status).to_have_attribute("data-status", "accepted")
+    human()
+    expect(other.locator(".row.inbox").filter(has_text="canvas-human:")).to_have_count(
+        1
+    )
+    expect(status).to_have_attribute("data-status", "accepted")
+    activate(stage.get_by_role("button", name="Interact", exact=True))
+    expect(stage).to_have_attribute("data-revision", "1")
+    activate(frame.locator("#send"))
+    expect(frame.locator("#result")).to_contain_text("accepted")
+    script = json.loads(frame.locator("#result").inner_text())
+    expect(
+        other.locator(".row.inbox").filter(has_text=script["receipt"])
+    ).to_have_count(1)
+
+    context.set_offline(True)
+    sockets[-1].close()
+    expect(page.locator("#a2")).to_have_attribute("data-offline", "")
+    select.press("Home")
+    expect(summary).to_contain_text(f"Recipient change pending · {label_a}")
+    policy = host("messages")
+    host("message_settings", version=policy["version"], permission="disabled")
+    context.set_offline(False)
+    expect(summary).to_contain_text(f"{label_b} · Disabled")
+    expect(messages.get_by_role("status")).to_contain_text("changed elsewhere")
+    assert host("messages")["recipient"] == b
+
+    assert host_call(server, "session.close", {"log_id": b}) is None
+    activate(source)
+    human()
+    expect(status).to_have_attribute("data-status", "undelivered")
+    failed = submissions[-1]
+    assert [item["recipient"] for item in submissions] == [a, b, b]
+    assert [item["cutoff"] for item in submissions] == [1, 1, 1]
+    retry = details.get_by_role("button", name="Retry", exact=True)
+    expect(details).to_contain_text(label_b)
+    shot(retry, "notice-failed-b-actions")
+    activate(retry)
+    expect(retry).to_be_enabled()
+    assert len(actions) == 1
+    details.get_by_label("Redirect to").press("End")
+    activate(details.get_by_role("button", name="Redirect notice"))
+    expect(
+        page.locator(".row.inbox").filter(has_text=failed["request_id"])
+    ).to_have_count(1)
+    page.reload(wait_until="domcontentloaded")
+    expect(status).to_have_attribute("data-status", "accepted")
+    shot(status, "notice-resolved-after-reload")
+
+    assert withheld and len(actions) == 2 and len(submissions) == 3
+    assert actions[0][1]["attempt"] == actions[1][1]["attempt"] == 0
+    receipts = [
+        host(
+            "notice_receipt", request_id=item["request_id"], recipient=item["recipient"]
+        )
+        for item in submissions
+    ]
+    assert [item["status"] for item in receipts] == ["accepted"] * 3
+    assert [item["receipt"]["recipient"] for item in receipts] == [a, b, a]
+    assert [item["receipt"]["attempt"] for item in receipts] == [0, 0, 1]
+    assert [item["receipt"]["original_recipient"] for item in receipts] == [a, b, b]
+    assert [item["receipt"]["cutoff"] for item in receipts] == [1, 1, 1]
+    assert [item["receipt"]["id"] for item in receipts] == [
+        item["request_id"] for item in submissions
+    ]
+    assert host("messages")["recipient"] == b
+    assert host("messages")["permission"] == "disabled"
+    for target, indexes in ((a, [0, 2]), (b, [1])):
+        store = server.root / ".aegis" / "state" / "transcripts" / (target + ".jsonl")
+        records = [json.loads(line) for line in store.read_text().splitlines()]
+        direct_turns = [
+            record
+            for record in records
+            if record.get("kind") == "send" and not record.get("inbox")
+        ]
+        assert len(direct_turns) == (2 if target == a else 0)
+        headers = [
+            message["header"]
+            for record in records
+            for message in record.get("inbox", [])
+        ]
+        for index, result in enumerate(receipts):
+            assert headers.count(result["receipt"]["inbox_id"]) == int(index in indexes)
+        assert sum(script["receipt"] in header for header in headers) == int(
+            target == b
+        )
+    print("Human receipts", receipts, "owner actions", actions, "script", script)

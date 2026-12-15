@@ -1,6 +1,6 @@
 const prefix = "canvas.messages.";
 
-export function messageControls(t, change) {
+export function messageControls(t, change, choose) {
   function element(tag, key) {
     const node = document.createElement(tag);
     if (key) node.textContent = t(prefix + key);
@@ -36,39 +36,42 @@ export function messageControls(t, change) {
   let cached;
   let saving = false;
   let executing;
+  let online = false;
+  let proposed;
 
   function show(settings) {
-    if (JSON.stringify(current) !== JSON.stringify(settings)) {
-      current = settings;
-      if (settings) {
-        const choices = [...settings.recipients];
-        if (!choices.some(({ id }) => id === settings.recipient)) {
-          choices.push({ id: settings.recipient, label: t("canvas.messages.unavailable") });
-        }
-        recipients.replaceChildren(...choices.map(({ id, label }) => {
-          const option = element("option");
-          option.value = id;
-          option.textContent = label;
-          return option;
-        }));
-      }
+    current = settings;
+    const visible = proposed?.recipient ?? current?.recipient ?? cached?.recipient;
+    const choices = [...(current?.recipients ?? cached?.recipients ?? [])];
+    if (visible && !choices.some(({ id }) => id === visible)) {
+      choices.push({ id: visible, label: cached?.recipient === visible
+        ? cached.label : t(prefix + "unavailable") });
     }
-    if (current) {
-      const stale = current.permission === "automatic" && executing && executing < current.behavior;
-      const label = Array.from(recipients.options).find(({ value }) => value === current.recipient).textContent;
-      summary.textContent = t("canvas.messages.title", {
+    const label = choices.find(({ id }) => id === visible)?.label;
+    if (JSON.stringify(choices) !== recipients.dataset.choices) {
+      recipients.dataset.choices = JSON.stringify(choices);
+      recipients.replaceChildren(...choices.map(({ id, label }) => {
+        const option = element("option");
+        option.value = id;
+        option.textContent = label;
+        return option;
+      }));
+    }
+    const stale = current?.permission === "automatic" && executing && executing < current.behavior;
+    summary.textContent = proposed ? t(prefix + "destinationPending", { recipient: label }) :
+      online && current ? t(prefix + "title", {
         recipient: label,
         permission: t(prefix + (stale ? "manualUntilReload" : current.permission)),
-      });
-    }
-    recipients.value = current?.recipient ?? "";
+      }) : visible ? t(prefix + "lastDestination", { recipient: label }) : t(prefix + "loading");
+    recipients.value = visible ?? "";
     permissions.value = current?.permission ?? "manual";
-    recipients.disabled = permissions.disabled = stop.disabled = saving || !current;
-    stop.hidden = current?.permission !== "automatic";
+    recipients.disabled = saving || !choices.length || Boolean(online && proposed);
+    permissions.disabled = stop.disabled = saving || !online || !current || Boolean(proposed);
+    stop.hidden = !online || current?.permission !== "automatic";
   }
 
   async function save(event, field, value) {
-    if (!event.isTrusted || !current || saving) return;
+    if (!event.isTrusted || !online || !current || saving || proposed) return;
     saving = true;
     const version = current.version;
     show(current);
@@ -83,7 +86,10 @@ export function messageControls(t, change) {
     }
   }
 
-  recipients.onchange = (event) => save(event, "recipient", recipients.value);
+  recipients.onchange = (event) => {
+    if (event.isTrusted && !recipients.disabled) choose(recipients.value);
+    show(current);
+  };
   permissions.onchange = (event) => save(event, "permission", permissions.value);
   stop.onclick = (event) => save(event, "permission", "manual");
 
@@ -117,12 +123,14 @@ export function messageControls(t, change) {
   container.append(root, stop);
   return {
     root: container, show, confirm, current: () => current,
-    cachedRecipient: () => cached?.recipient,
-    showCached(destination) {
-      if (current || !destination?.recipient) return;
+    visibleRecipient: () => proposed?.recipient ?? current?.recipient ?? cached?.recipient,
+    destination(destination, pending, connected) {
       cached = destination;
-      summary.textContent = t(prefix + "lastDestination", { recipient: destination.label });
+      proposed = pending;
+      online = connected;
+      show(current);
     },
+    destinationError(key) { result.textContent = key ? t(prefix + key) : ""; },
     revision(value) { executing = value; show(current); },
   };
 }

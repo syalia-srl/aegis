@@ -159,7 +159,10 @@ def register(runtime: CanvasRuntime) -> None:
     async def lookup(p: ReceiptRef, caller):
         _, doc = load(p, caller)
         if record := record_for(doc, p):
-            if record["receipt"]["recipient"] == p.recipient:
+            if p.recipient in (
+                record["receipt"]["original_recipient"],
+                record["receipt"]["recipient"],
+            ):
                 return outcome(app, record)
         return rejected("no_receipt")
 
@@ -177,6 +180,10 @@ def register(runtime: CanvasRuntime) -> None:
         if new_recipient is not None:
             if new_recipient == p.recipient:
                 return rejected("same_recipient")
+            try:
+                recipient_session(app, new_recipient, caller)
+            except OpError as error:
+                return rejected(error.code)
             route(record, new_recipient, p.attempt + 1)
             try:
                 canvas_v5.save(path, doc)
