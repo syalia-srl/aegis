@@ -1,6 +1,7 @@
 """Canvas script messages in the installed app's isolated browser runtime."""
 
 import json
+import time
 from pathlib import Path
 from uuid import uuid4
 
@@ -385,3 +386,293 @@ def test_d3_automatic_renewal_follows_executing_behavior(linked, browser):  # no
     expect(desktop.locator(".row.user")).to_have_count(2)
     expect(inbox.locator(".row.user")).to_have_count(0)
     capture(phone, "d3-disabled-after-restart")
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_joined_canvas_notices(linked, browser, width):  # noqa: F811
+    owner = browser.new_page(viewport={"width": 1280, "height": 900})
+    recipient = browser.new_page()
+    for window in (owner, recipient):
+        window.goto(linked.beta.url)
+        window.wait_for_selector("#a2[data-view=fleet]")
+    a, b = spawn(owner), spawn(recipient)
+    view = browser.new_page(
+        viewport={"width": width, "height": 900},
+        has_touch=width == 390,
+        is_mobile=width == 390,
+    )
+    pending = []
+
+    def hold_first_notice(socket):
+        upstream = socket.connect_to_server()
+
+        def forward(raw):
+            message = json.loads(raw)
+            if message.get("op") == "canvas.runtime_notice_send" and not pending:
+                pending.append((upstream, raw, message["params"]))
+            else:
+                upstream.send(raw)
+
+        socket.on_message(forward)
+
+    view.route_web_socket("**/ws", hold_first_notice)
+
+    def mcp(window, op, **args):
+        replies = window.locator(".row.prose .md").filter(has_text="mcp ")
+        before = replies.count()
+        window.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+        window.locator("#send").click()
+        expect(replies).to_have_count(before + 1, timeout=10000)
+        result = replies.last.text_content().strip()
+        assert result.startswith("mcp ok: "), result
+        if op != "artifact_send":
+            return json.loads(result.removeprefix("mcp ok: "))
+
+    draft = mcp(owner, "artifact_create", title="Three notification channels")
+    aid = draft["id"]
+    source = Path(draft["paths"]["artifact.md"])
+    source.write_text(
+        "A synthetic document.\n\n"
+        "<button id=send>Send script message</button> "
+        "<button id=state>Save application state</button> <output id=result></output>\n"
+    )
+    Path(draft["paths"]["artifact.js"]).write_text("""
+let version;
+const result = document.getElementById("result");
+aegis.ready((data, theme, base) => { version = base; });
+document.getElementById("state").onclick = async () => {
+    result.textContent = JSON.stringify(await aegis.state({sample: 1}, {base: version}));
+};
+document.getElementById("send").onclick = async () => {
+    result.textContent = JSON.stringify(await aegis.send({sample: "script"}));
+};
+""")
+    mcp(owner, "artifact_send", id=aid)
+    address = {"log_id": a, "artifact_id": aid}
+    for window, name in ((owner, "owner-edits"), (recipient, "changes")):
+        feed = mcp(
+            window,
+            "feed_start",
+            name=name,
+            debounce_s=120 if window is owner else 0,
+            source={"canvas": {"owner": a, "id": aid}, "interval_s": 1},
+        )["feed"]
+        assert feed["cursor"] == 1
+        assert feed["canvas"]["authors"] == ["person"]
+
+    direct = f"{linked.beta.url}#s={a}"
+    remote = f"{linked.alpha.url}#s=beta/{a}"
+    view.goto(remote if width == 390 else direct, wait_until="commit")
+    stage = view.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    controls = stage.locator(".canvas-messages")
+    summary = controls.locator("summary")
+    expect(summary).to_contain_text("Manual", timeout=15000)
+    summary.click()
+    target = controls.get_by_label("Recipient")
+    expect(target).to_have_value(a)
+    target.press("End")
+    expect(target).to_have_value(b)
+    target_name = target.locator("option:checked").inner_text()
+    expect(summary).to_contain_text(target_name)
+    guest = stage.frame_locator("[data-canvas-frame]")
+
+    def ready(op):
+        return stage.get_by_role("button", name=op, exact=True)
+
+    def edit(revision, paragraph):
+        if stage.get_attribute("data-mode") != "source":
+            ready("Source").click()
+        field = stage.get_by_role("textbox", name="artifact.md", exact=True)
+        field.press("Control+End")
+        view.keyboard.insert_text("\n" + paragraph + "\n")
+        expect(stage).to_have_attribute("data-published-revision", str(revision))
+        expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
+            f"revision {revision}"
+        )
+        return field
+
+    headers_for_canvas = (
+        "feed:changes",
+        "feed:owner-edits",
+        f"canvas:{aid}",
+        f"canvas-human:{aid}",
+    )
+
+    def transcript(session):
+        path = (
+            linked.beta.root / ".aegis" / "state" / "transcripts" / (session + ".jsonl")
+        )
+        return [json.loads(line) for line in path.read_text().splitlines()]
+
+    def inbox(session):
+        return [
+            item
+            for record in transcript(session)
+            for item in record.get("inbox", [])
+            if item["header"].startswith(
+                tuple(f"> from {prefix} " for prefix in headers_for_canvas)
+            )
+        ]
+
+    def wait_inbox(count):
+        deadline = time.monotonic() + 12
+        messages = inbox(b)
+        while len(messages) < count and time.monotonic() < deadline:
+            time.sleep(0.05)
+            messages = inbox(b)
+        assert len(messages) == count, messages
+        return messages
+
+    def cursors():
+        return {
+            row["name"]: row["cursor"]
+            for row in host_call(linked.beta, "feed.list", {})
+        }
+
+    before_state = (transcript(a), transcript(b))
+    guest.locator("#state").click()
+    expect(guest.locator("#result")).to_contain_text('"status":"ok"')
+    assert (transcript(a), transcript(b)) == before_state
+    expect(stage).to_have_attribute("data-published-revision", "1")
+
+    edit(2, "First person edit.")
+    wait_inbox(1)
+    assert cursors()["changes"] == 2
+
+    recipient.locator("#input").fill("/busy 60")
+    recipient.locator("#send").click()
+    expect(recipient.locator(".row.tool.running")).to_be_visible()
+    edit(3, "The confirmed cutoff.")
+    ready("Interact").click()
+    guest.locator("#send").click()
+    expect(guest.locator("#result")).to_contain_text('"status":"accepted"')
+    script_id = json.loads(guest.locator("#result").inner_text())["receipt"]
+    assert cursors()["changes"] == 2
+
+    if not controls.evaluate("node => node.open"):
+        summary.click()
+    permission = controls.get_by_label("Script messaging")
+    permission.press("End")
+    expect(summary).to_contain_text("Disabled")
+    permission.scroll_into_view_if_needed()
+    expect(permission).to_be_in_viewport()
+    expect(target).to_be_in_viewport()
+    capture(view, f"joined-notice-recipient-{width}")
+
+    guest.locator("#send").click()
+    expect(guest.locator("#result")).to_contain_text('"reason":"disabled"')
+    ready("Source").click()
+    field = stage.get_by_role("textbox", name="artifact.md", exact=True)
+    field.press("Alt+Enter")
+    status = stage.locator(".canvas-v5-notice-status")
+    expect(status).to_have_attribute("data-status", "pending")
+    expect(field).to_be_focused()
+    upstream, raw, submitted = pending[0]
+    assert (submitted["recipient"], submitted["cutoff"]) == (b, 3)
+    edit(4, "A later person edit.")
+    upstream.send(raw)
+    expect(status).to_have_attribute("data-status", "accepted")
+    first = host_call(
+        linked.beta,
+        "canvas.runtime_notice_receipt",
+        address | {"request_id": submitted["request_id"], "recipient": b},
+    )["receipt"]
+    assert first["revision_ids"] == [3]
+    assert cursors()["owner-edits"] == 1
+    host_call(linked.beta, "session.interrupt", {"log_id": b})
+    wait_inbox(4)
+
+    field.press("Alt+Enter")
+    wait_inbox(5)
+    field.press("Alt+Enter")
+    wait_inbox(6)
+    expect(field).to_be_focused()
+    status.scroll_into_view_if_needed()
+    expect(status).to_be_in_viewport()
+    capture(view, f"joined-notice-confirmed-{width}")
+
+    checked_out = mcp(
+        recipient, "artifact_checkout", owner=a, id=aid, request_id=str(uuid4())
+    )
+    copy = Path(checked_out["copy"]["paths"]["artifact.md"])
+    assert checked_out["copy"]["base"] == 4
+    copy.write_text(copy.read_text() + "\nAgent correction.\n")
+    assert (
+        mcp(
+            recipient,
+            "artifact_update",
+            owner=a,
+            id=aid,
+            base=4,
+            request_id=str(uuid4()),
+        )["revision"]
+        == 5
+    )
+    expect(stage).to_have_attribute("data-published-revision", "5")
+    edit(6, "Final person edit.")
+    wait_inbox(7)
+    assert mcp(recipient, "feed_list")[0]["cursor"] == 6
+    assert cursors() == {"owner-edits": 1, "changes": 6}
+    wait_inbox(7)
+    assert inbox(a) == []
+    received = wait_inbox(7)
+    headers = [item["header"] for item in received]
+    assert len(set(headers)) == len(headers) == 7
+    feeds = [
+        item for item in received if item["header"].startswith("> from feed:changes ")
+    ]
+    humans = [
+        item
+        for item in received
+        if item["header"].startswith(f"> from canvas-human:{aid} ")
+    ]
+    (script_message,) = [
+        item
+        for item in received
+        if item["header"] == f"> from canvas:{aid} · {script_id} · script"
+    ]
+    script = json.loads(script_message["body"].splitlines()[0])
+    assert (
+        script["recipient"],
+        script["executing_revision"],
+        script["published_revision"],
+    ) == (b, 3, 3)
+
+    def revisions(message):
+        return [
+            json.loads(line)
+            for line in message["body"].splitlines()
+            if line.startswith('{"revision":')
+        ]
+
+    ordered = [revisions(item) for item in received]
+    assert [rev["revision"] for batch in ordered for rev in batch] == [2, 3, 4, 6]
+    assert all(rev["author"]["kind"] == "person" for batch in ordered for rev in batch)
+    assert [[rev["revision"] for rev in revisions(item)] for item in feeds] == [
+        [2],
+        [4],
+        [6],
+    ]
+    assert len(humans) == 3
+    for message, cutoff, covered in zip(humans, (3, 4, 4), ([3], [], []), strict=True):
+        header = message["header"]
+        receipt = host_call(
+            linked.beta,
+            "canvas.runtime_notice_receipt",
+            address | {"request_id": header.split(" · ")[1], "recipient": b},
+        )["receipt"]
+        assert (receipt["cutoff"], receipt["inbox_id"]) == (cutoff, header)
+        assert [item["revision"] for item in revisions(message)] == covered
+    print(
+        "Joined Canvas evidence",
+        json.dumps(
+            {
+                "width": width,
+                "owner": a,
+                "recipient": b,
+                "canvas": aid,
+                "cursors": {a: 1, b: 6},
+                "messages": received,
+            }
+        ),
+    )
