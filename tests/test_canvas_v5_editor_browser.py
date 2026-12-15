@@ -29,8 +29,10 @@ MARKUP = (
 )
 CSS = ".caption { color: rgb(20, 90, 50); }\r\n/* untouched */\r\n"
 SCRIPT = (
-    "document.querySelector('#guest').onclick = () => {\r\n"
-    "  document.querySelector('#result').textContent = 'Generated 🐈';\r\n"
+    "document.querySelector('#guest').onclick = event => {\r\n"
+    "  const result = document.querySelector('#result');\r\n"
+    "  result.dataset.trusted = String(event.isTrusted);\r\n"
+    "  result.textContent += 'Generated 🐈';\r\n"
     "};\r\n"
 )
 
@@ -202,14 +204,33 @@ def test_person_edits_exact_sources_and_reopens(
     guest = stage.frame_locator("[data-canvas-frame]")
 
     def first_gesture():
-        stage.locator("[data-canvas-frame]").evaluate(
-            "frame => frame.scrollIntoView({block: 'center'})"
+        frame = stage.locator("[data-canvas-frame]")
+        frame.evaluate("frame => frame.scrollIntoView({block: 'center'})")
+        # The guest document can contain the button before the host reveals
+        # the activated frame. Measure the point a person can actually see.
+        expect(frame).to_be_visible()
+        button = guest.locator("#guest")
+        bounds = button.bounding_box()
+        assert bounds is not None
+        x = bounds["x"] + bounds["width"] / 2
+        y = bounds["y"] + bounds["height"] / 2
+        assert frame.evaluate(
+            "(el, [x, y]) => document.elementFromPoint(x, y) === el", [x, y]
         )
+        assert button.evaluate(
+            """el => {
+              const {x, y, width, height} = el.getBoundingClientRect();
+              return el.ownerDocument.elementFromPoint(x + width / 2, y + height / 2) === el;
+            }"""
+        )
+        print(f"First gesture at ({x:.1f}, {y:.1f}): host iframe and guest button")
         if mobile:
-            guest.locator("#guest").tap()
+            page.touchscreen.tap(x, y)
         else:
-            guest.locator("#guest").click()
-        expect(guest.locator("#result")).to_have_text("Generated 🐈")
+            page.mouse.click(x, y)
+        result = guest.locator("#result")
+        expect(result).to_have_text("Generated 🐈")
+        expect(result).to_have_attribute("data-trusted", "true")
 
     first_gesture()
     shot("interact")
@@ -225,6 +246,9 @@ def test_person_edits_exact_sources_and_reopens(
     expect(edit.locator("script")).to_have_count(0)
     expect(edit.locator("img")).not_to_have_attribute("src", "/unused-image")
     heading = edit.get_by_role("heading", name="Café 🐈")
+    stage.locator("[data-canvas-editor]").evaluate(
+        "frame => frame.scrollIntoView({block: 'center'})"
+    )
     expect(heading).to_be_in_viewport()
     assert heading.evaluate("el => el.getBoundingClientRect().top") >= 0
 
