@@ -477,6 +477,13 @@ The view keeps your reading position and selection when it can identify the
 same source. Source remembers the selected file. Docking or enlarging a live
 view keeps the active mode and its identifiable reading position.
 
+In Edit or Source, use **Compare edits** when a publication overlaps your
+work. Review the original, your edit and the published text. Choose either
+version or type a combination for each overlap, then apply the resolution.
+Independent edits are carried forward. If the published revision changes
+while you review, Aegis keeps your proposal and checks it against the new
+revision.
+
 ## Canvas v5 script messages
 
 The Agent messages control shows the destination and permission. The
@@ -495,10 +502,3 @@ Disabled refuses script messages. HTTPS grants are separate.
 An accepted result includes a receipt ID from the recipient's durable
 inbox. A rejection includes a reason, with the remaining seconds in
 `retryAfter` when rate limited.
-
-In Edit or Source, use **Compare edits** when a publication overlaps your
-work. Review the original, your edit and the published text. Choose either
-version or type a combination for each overlap, then apply the resolution.
-Independent edits are carried forward. If the published revision changes
-while you review, Aegis keeps your proposal and checks it against the new
-revision.

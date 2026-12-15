@@ -2843,6 +2843,7 @@ def test_resolve_overlapping_editor_publications(server, browser, mobile):  # no
 
     def click(container, name):
         button = container.get_by_role("button", name=name, exact=True)
+        button.scroll_into_view_if_needed()
         button.tap() if mobile else button.click()
 
     click(stage, "Source" if mobile else "Edit")
@@ -2854,9 +2855,18 @@ def test_resolve_overlapping_editor_publications(server, browser, mobile):  # no
     else:
         heading = edit.get_by_role("heading", name="OOO")
         heading.click()
-        heading.press("Home")
-        heading.press("Shift+End")
+        page.keyboard.press("Home")
+        page.keyboard.press("Shift+End")
+        assert (
+            heading.evaluate("el => el.ownerDocument.getSelection().toString()")
+            == "OOO"
+        )
     page.keyboard.insert_text("LLL")
+    if mobile:
+        expect(source).to_have_value(re.compile("^# LLL"))
+    else:
+        expect(edit.get_by_role("heading", name="LLL")).to_be_visible()
+    expect(status).to_have_attribute("data-save-state", "pending")
     expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
     assert len(held) == 1
     if not mobile:
@@ -2926,7 +2936,14 @@ def test_resolve_overlapping_editor_publications(server, browser, mobile):  # no
     expect(stage).to_have_attribute("data-mode", "source" if mobile else "edit")
     page.reload()
     expect(stage).to_have_attribute("data-mode", "interact")
+    stage.scroll_into_view_if_needed()
+    expect(
+        stage.frame_locator("iframe").get_by_role(
+            "heading", name=final.splitlines()[0][2:]
+        )
+    ).to_be_visible(timeout=15000)
     click(stage, "Source")
+    expect(stage).to_have_attribute("data-mode", "source")
     expect(source).to_have_value(final.replace("\r\n", "\n"))
     print(
         f"Owner revisions 1–4, guarded requests based on 2 and 3, final {final.encode()!r}"
