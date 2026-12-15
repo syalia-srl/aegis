@@ -198,6 +198,7 @@ class View {
     this.noticeSummary = document.createElement("summary");
     this.noticeSummary.textContent = host.label("canvas.notice.destinations");
     this.noticeList = document.createElement("div");
+    this.noticeRows = new Map();
     this.noticeDetails.append(this.noticeSummary, this.noticeList);
     this.warnNotices = (event) => {
       event.preventDefault();
@@ -327,65 +328,34 @@ class View {
       count: this.notices.length,
     });
     this.noticeDetails.hidden = !head;
-    const rows = this.notices.map((intent) => ({
-      intent,
-      route: intent.receipt?.recipient ?? intent.recipient,
-      state: !intent.recipient ? "unknown" : intent.status ?? "pending",
-    }));
+    const active = new Set(this.notices);
+    for (const [intent, { row }] of this.noticeRows) {
+      if (!active.has(intent)) {
+        row.remove();
+        this.noticeRows.delete(intent);
+      }
+    }
     const choices = this.messages.current()?.recipients ?? [];
-    const key = JSON.stringify([rows, choices, this.available, this.deliveringNotices]);
-    if (key !== this.noticeListKey) {
-      this.noticeListKey = key;
-      this.noticeList.replaceChildren(...rows.map(({ intent, route, state }) => {
-        const row = document.createElement("div");
-        const line = document.createElement("p");
-        line.textContent = host.label("canvas.notice.destinationState", {
-          recipient: route === intent.recipient ? intent.recipientLabel ?? this.destinationLabel(route) ??
-            host.label("canvas.notice.noDestination") : this.destinationLabel(route),
-          state: host.label("canvas.notice." + state, { count: 1 }),
-        });
-        row.append(line);
-        if (intent.actionUnavailable) {
-          const message = document.createElement("p");
-          message.textContent = host.label("canvas.messages.destinationUnavailable");
-          row.append(message);
-        }
-        const button = (label, action) => {
-          const control = document.createElement("button");
-          control.type = "button";
-          control.className = "btn";
-          control.textContent = host.label("canvas.notice." + label);
-          control.disabled = !this.available || Boolean(this.deliveringNotices);
-          control.onclick = (event) => {
-            if (event.isTrusted) this.recoverNotice(intent, action());
-          };
-          return control;
-        };
-        if (state === "uncertain") row.append(button("check", () => null));
-        if (state === "undelivered") {
-          row.append(button("retry", () => "retry"));
-          const alternatives = choices.filter(({ id }) => id !== route);
-          if (intent.receipt && alternatives.length) {
-            const label = document.createElement("label");
-            label.textContent = host.label("canvas.notice.redirectTo");
-            const select = document.createElement("select");
-            select.add(new Option(host.label("canvas.notice.choose"), ""));
-            for (const { id, label } of alternatives) select.add(new Option(label, id));
-            const redirect = button("redirect", () => select.value);
-            redirect.disabled = true;
-            select.disabled = !this.available || Boolean(this.deliveringNotices);
-            select.onchange = (event) => {
-              if (event.isTrusted) redirect.disabled = !select.value;
-            };
-            label.append(select);
-            const form = document.createElement("form");
-            form.onsubmit = (event) => event.preventDefault();
-            form.append(label, redirect);
-            row.append(form);
-          }
-        }
-        return row;
-      }));
+    let next = this.noticeList.firstChild;
+    for (const intent of this.notices) {
+      const route = intent.receipt?.recipient ?? intent.recipient;
+      const state = !intent.recipient ? "unknown" : intent.status ?? "pending";
+      // A choice belongs to this failed route and attempt. Refreshing other
+      // notices or eligible recipients must not replace its focused controls.
+      const key = JSON.stringify([state, route, intent.receipt?.attempt]);
+      let controls = this.noticeRows.get(intent);
+      if (controls?.key !== key) {
+        const previous = controls?.row;
+        controls = this.noticeRow(intent, state);
+        controls.key = key;
+        this.noticeRows.set(intent, controls);
+        if (previous && previous === next) next = next.nextSibling;
+        previous?.remove();
+      }
+      const { row, update } = controls;
+      update(route, choices);
+      if (row !== next) this.noticeList.insertBefore(row, next);
+      next = row.nextSibling;
     }
     if (!head && this.lastNoticeReceipt) {
       this.noticeStatus.textContent = host.label("canvas.notice.destinationState", {
@@ -395,6 +365,77 @@ class View {
     }
     if (head && this.editor.storageFailed) window.addEventListener("beforeunload", this.warnNotices);
     else window.removeEventListener("beforeunload", this.warnNotices);
+  }
+
+  noticeRow(intent, state) {
+    const row = document.createElement("div");
+    const line = document.createElement("p");
+    const unavailable = document.createElement("p");
+    unavailable.textContent = host.label("canvas.messages.destinationUnavailable");
+    row.append(line, unavailable);
+
+    const button = (label, action) => {
+      const control = document.createElement("button");
+      control.type = "button";
+      control.className = "btn";
+      control.textContent = host.label("canvas.notice." + label);
+      control.onclick = (event) => {
+        if (event.isTrusted && !control.disabled) this.recoverNotice(intent, action());
+      };
+      return control;
+    };
+    const recovery = state === "uncertain" ? button("check", () => null) :
+      state === "undelivered" ? button("retry", () => "retry") : null;
+    if (recovery) row.append(recovery);
+
+    let updateRedirect;
+    if (state === "undelivered" && intent.receipt) {
+      const label = document.createElement("label");
+      label.textContent = host.label("canvas.notice.redirectTo");
+      const select = document.createElement("select");
+      let selected = "";
+      let choicesKey;
+      const redirect = button("redirect", () => selected);
+      select.onchange = (event) => {
+        if (!event.isTrusted) return;
+        selected = select.value;
+        redirect.disabled = !selected || !this.available || Boolean(this.deliveringNotices);
+      };
+      label.append(select);
+      const form = document.createElement("form");
+      form.onsubmit = (event) => event.preventDefault();
+      form.append(label, redirect);
+      row.append(form);
+      updateRedirect = (alternatives, disabled) => {
+        const key = JSON.stringify(alternatives);
+        if (key !== choicesKey) {
+          choicesKey = key;
+          if (!alternatives.some(({ id }) => id === selected)) selected = "";
+          select.replaceChildren(new Option(host.label("canvas.notice.choose"), ""),
+            ...alternatives.map(({ id, label }) => new Option(label, id)));
+          select.value = selected;
+        }
+        form.hidden = !alternatives.length;
+        select.disabled = !this.available;
+        redirect.disabled = disabled || !selected;
+      };
+    }
+
+    return {
+      row,
+      update: (route, choices) => {
+        const text = host.label("canvas.notice.destinationState", {
+          recipient: route === intent.recipient ? intent.recipientLabel ?? this.destinationLabel(route) ??
+            host.label("canvas.notice.noDestination") : this.destinationLabel(route),
+          state: host.label("canvas.notice." + state, { count: 1 }),
+        });
+        if (text !== line.textContent) line.textContent = text;
+        unavailable.hidden = !intent.actionUnavailable;
+        const disabled = !this.available || Boolean(this.deliveringNotices);
+        if (recovery) recovery.disabled = disabled;
+        updateRedirect?.(choices.filter(({ id }) => id !== route), disabled);
+      },
+    };
   }
 
   async noticeCall(op, params) {

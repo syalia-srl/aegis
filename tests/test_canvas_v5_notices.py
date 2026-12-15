@@ -781,6 +781,15 @@ def test_notice_outbox_survives_offline_reload(server, browser, width):  # noqa:
 
 @pytest.mark.parametrize("width", [1280, 390])
 def test_offline_recipient_choice_and_failed_notice_controls(server, browser, width):  # noqa: F811
+    exercise_failed_notice_controls(server, browser, width)
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_failed_notice_choice_survives_recipient_refresh(server, browser, width):  # noqa: F811
+    exercise_failed_notice_controls(server, browser, width, refresh=True)
+
+
+def exercise_failed_notice_controls(server, browser, width, *, refresh=False):  # noqa: F811
     mobile = width == 390
     context = browser.new_context(
         viewport={"width": width, "height": 844}, has_touch=mobile, is_mobile=mobile
@@ -940,8 +949,58 @@ def test_offline_recipient_choice_and_failed_notice_controls(server, browser, wi
     activate(retry)
     expect(retry).to_be_enabled()
     assert len(actions) == 1
-    details.get_by_label("Redirect to").press("End")
-    activate(details.get_by_role("button", name="Redirect notice"))
+    destination = details.get_by_label("Redirect to")
+    redirect = details.get_by_role("button", name="Redirect notice")
+    destination.press("End")
+    expect(destination).to_have_value(a)
+
+    if refresh:
+        original = destination.element_handle()
+        third = context.new_page()
+        third.route("http**/*", loopback)
+        third.goto(server.url)
+        third.wait_for_selector("#a2[data-view=fleet]")
+        c = spawn(third)
+        third.close()
+        expect(destination.locator(f'option[value="{c}"]')).to_have_count(1)
+        assert original.evaluate(
+            "(node) => node.isConnected && node === document.activeElement"
+        )
+        expect(destination).to_have_value(a)
+        expect(redirect).to_be_enabled()
+
+        # Use the real select's keyboard navigation at both viewport widths.
+        index = destination.locator(f'option[value="{c}"]').evaluate(
+            "(option) => option.index"
+        )
+        destination.press("Home")
+        for _ in range(index):
+            destination.press("ArrowDown")
+        expect(destination).to_have_value(c)
+        assert host_call(server, "session.close", {"log_id": c}) is None
+        expect(destination.locator(f'option[value="{c}"]')).to_have_count(0)
+        expect(destination).to_have_value("")
+        expect(redirect).to_be_disabled()
+        assert len(actions) == 1
+        shot(destination, "notice-redirect-choice-invalidated")
+
+        destination.press("End")
+        expect(destination).to_have_value(a)
+        host_call(
+            server, "session.rename", {"log_id": a, "handle": "renamed-recipient"}
+        )
+        expect(destination.locator(f'option[value="{a}"]')).to_have_text(
+            "renamed-recipient"
+        )
+        expect(destination).to_have_value(a)
+        expect(destination).to_be_focused()
+        expect(redirect).to_be_enabled()
+        shot(redirect, "notice-redirect-choice-retained")
+        print(
+            f"At {width}px: kept {a} through recipient refresh, cleared closed {c}, then kept renamed {a}"
+        )
+
+    activate(redirect)
     expect(
         page.locator(".row.inbox").filter(has_text=failed["request_id"])
     ).to_have_count(1)

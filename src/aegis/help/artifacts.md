@@ -493,6 +493,13 @@ have made no edits. Aegis waits for the edits made before the keypress and
 includes their confirmed revision. If those edits conflict, the notice
 includes the last confirmed revision and says the local draft is unpublished.
 
+If a notice is undelivered, use **Retry** to send it to the same session.
+To send it to another session, choose a destination under **Redirect to**
+and click **Redirect notice**. The choice stays selected while the session
+list refreshes. If that session becomes unavailable, choose another one.
+Redirecting a failed notice keeps the original revision and leaves the
+default recipient for new messages in place.
+
 ## Canvas v5 script messages
 
 The Agent messages control shows the destination and permission. The
