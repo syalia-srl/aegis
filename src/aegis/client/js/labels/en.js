@@ -29,6 +29,8 @@ export default {
   "canvas.editor.loading": "Reading source…",
   "canvas.editor.saved": "Saved",
   "canvas.editor.readError": "Could not read source",
+  "canvas.editor.unsaved": "Unsaved",
+  "canvas.editor.copyDraft": "Copy draft",
   "canvas.editor.pending": "Pending",
   "canvas.editor.rejected": "Edit rejected. Your draft is still here.",
   "canvas.editor.merged": "Saved with another revision. Read latest before making more edits.",

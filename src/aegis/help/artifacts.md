@@ -42,6 +42,14 @@ Clients that consume `path` and `html` must create with
 original operations. The instructions below cover those artifacts. Use
 `file_send` for files and final presentations.
 
+## Recover Canvas v5 edits
+
+Edit and Source save automatically. Pending changes are kept in this browser
+profile. When you reopen the same Canvas, choose Edit or Source to recover
+them, even offline. Saved appears after the server confirms the revision.
+If local storage fails, Unsaved warns you before leaving. Use **Copy draft**
+to copy all three source files as JSON.
+
 ## Edit and send
 
 Edit the Markdown above or below the component. Use **Insert Markdown below**

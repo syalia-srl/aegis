@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from playwright.sync_api import expect
 
-from .test_browser import browser, server, spawn, turns_done  # noqa: F401
+from .test_browser import browser, server, spawn, turns_done, wait_for_device_copy  # noqa: F401
 from .test_canvas_document_browser import capture, host_call
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
@@ -1785,3 +1785,293 @@ def test_autosave_acknowledges_frozen_changes(server, browser, mobile):  # noqa:
         **published["files"],
         "artifact.js": "// still typing中文",
     }
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
+def test_canvas_draft_recovers_after_offline_reload(server, browser, mobile):  # noqa: F811
+    name = "phone" if mobile else "desktop"
+    context = browser.new_context(
+        viewport={"width": 390 if mobile else 1280, "height": 844},
+        has_touch=mobile,
+        is_mobile=mobile,
+        permissions=["clipboard-read", "clipboard-write"],
+    )
+    context.add_init_script("""(() => {
+      const Native = WebSocket;
+      window.WebSocket = class extends Native {
+        constructor(url, ...args) {
+          const address = new URL(url, location.href);
+          // Keep the offline handshake out of Playwright's acknowledgement proxy.
+          // Chromium attempts the real loopback socket with its network disabled.
+          if (!navigator.onLine) address.searchParams.set("offline-test", "1");
+          super(address.href, ...args);
+        }
+      };
+    })()""")
+    page = context.new_page()
+    page.set_default_timeout(12000)
+    origin = f"http://127.0.0.1:{server.port}/"
+    requests = []
+    dropped = []
+    routed = []
+
+    def proxy(ws):
+        routed.append(ws)
+        upstream = ws.connect_to_server()
+        writes = set()
+
+        def send(raw):
+            message = json.loads(raw)
+            if message.get("op") == "canvas.source_edit":
+                requests.append(message["params"])
+                if len(requests) == 2:
+                    writes.add(message["id"])
+            upstream.send(raw)
+
+        def reply(raw):
+            message = json.loads(raw)
+            if message.get("t") == "reply" and message["id"] in writes:
+                dropped.append(message)
+            else:
+                ws.send(raw)
+
+        ws.on_message(send)
+        upstream.on_message(reply)
+
+    context.route_web_socket("**/ws", proxy)
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    try:
+        wait_for_device_copy(page)
+    except AssertionError:
+        print(
+            page.evaluate("""async () => ({
+          secure: isSecureContext,
+          registrations: (await navigator.serviceWorker.getRegistrations()).map(r =>
+            [r.installing?.state, r.waiting?.state, r.active?.state]),
+          caches: await caches.keys(),
+          control: !!navigator.serviceWorker.controller,
+        })"""),
+            flush=True,
+        )
+        raise
+    context.route(
+        "http**/*",
+        lambda route: (
+            route.continue_() if route.request.url.startswith(origin) else route.abort()
+        ),
+    )
+    print("Offline cache complete", flush=True)
+    lid = spawn(page)
+
+    def mcp(turn, operation, args):
+        page.locator("#input").fill(f"/mcp {operation} {json.dumps(args)}")
+        page.locator("#send").click()
+        turns_done(page, turn)
+        return page.locator(".row.prose .md").last.text_content().strip()
+
+    draft = json.loads(
+        mcp(1, "artifact_create", {"title": "Offline writing"}).removeprefix("mcp ok: ")
+    )
+    initial = {
+        "artifact.md": "Start 🐈\r\n",
+        "artifact.css": "/* a */\r\n",
+        "artifact.js": "",
+    }
+    for file, value in initial.items():
+        Path(draft["paths"][file]).write_bytes(value.encode())
+    aid = draft["id"]
+    mcp(2, "artifact_send", {"id": aid})
+    unrelated = json.loads(
+        mcp(3, "artifact_create", {"title": "Separate Canvas"}).removeprefix("mcp ok: ")
+    )
+    Path(unrelated["paths"]["artifact.md"]).write_text(
+        "Separate document", encoding="utf-8"
+    )
+    mcp(4, "artifact_send", {"id": unrelated["id"]})
+    unrelated_stage = page.locator(f'.row[data-id="{unrelated["id"]}"] .canvas-v5')
+    reply_count = page.locator(".row.prose .md").count()
+    owner = {"log_id": lid, "artifact_id": aid}
+    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+    badge = stage.locator(".canvas-v5-toolbar > [role=status]")
+    rich = stage.frame_locator("[data-canvas-editor]").locator("p")
+    select = stage.get_by_role("combobox", name="Source file")
+
+    def read():
+        return host_call(server, "canvas.source_read", owner)
+
+    def click(label):
+        control = stage.get_by_role("button", name=label, exact=True)
+        control.evaluate("element => element.scrollIntoView({block: 'center'})")
+        control.tap() if mobile else control.click()
+
+    def offline():
+        print("Disconnect browser", flush=True)
+        context.set_offline(True)
+        page.wait_for_function("!navigator.onLine")
+        routed[-1].close()
+        expect(page.locator("#a2")).to_have_attribute("data-offline", "", timeout=12000)
+
+    def reconnect():
+        context.set_offline(False)
+
+    def reopen_offline():
+        print("Reload cached app", flush=True)
+        page.reload(wait_until="domcontentloaded")
+        expect(stage).to_have_attribute("data-mode", "interact")
+        expect(badge).to_have_text("Pending")
+        expect(page.locator("#a2")).to_have_attribute("data-offline", "")
+        assert page.evaluate(
+            "!navigator.onLine && !!navigator.serviceWorker.controller"
+        )
+
+    page.wait_for_function(
+        """id => new Promise(resolve => {
+          const open = indexedDB.open('aegis');
+          open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction('transcripts');
+            const req = tx.objectStore('transcripts').getAll();
+            req.onsuccess = () => resolve(req.result.some(row =>
+              id.every(key => JSON.stringify(row.entries).includes(key))));
+            tx.oncomplete = () => db.close();
+          };
+        })""",
+        arg=[aid, unrelated["id"]],
+    )
+    print("Artifact cached", flush=True)
+    click("Edit")
+    expect(rich).to_have_text("Start 🐈")
+    offline()
+    rich.evaluate("""el => {
+        el.ownerDocument.body.focus();
+        el.ownerDocument.getSelection().collapse(el.firstChild, el.firstChild.length);
+    }""")
+    page.keyboard.insert_text(" recovered")
+    expect(status).to_contain_text("Pending")
+    assert read()["revision"] == 1
+    reopen_offline()
+    capture(page, f"recovery-{name}-interact-pending")
+    expect(unrelated_stage).to_have_attribute("data-mode", "interact")
+    expect(unrelated_stage.locator(".canvas-v5-toolbar > [role=status]")).to_be_hidden()
+    click("Edit")
+    expect(rich).to_have_text("Start 🐈 recovered")
+    capture(page, f"recovery-{name}-edit-offline")
+    print("Recovered Edit offline", flush=True)
+    other = browser.new_page()
+    other.route(
+        "http**/*",
+        lambda route: (
+            route.continue_() if route.request.url.startswith(origin) else route.abort()
+        ),
+    )
+    other.goto(server.url)
+    other.wait_for_selector("#a2[data-view=fleet]")
+    other.evaluate("id => { location.hash = '#s=' + id; }", lid)
+    other_stage = other.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    expect(other_stage).to_have_attribute("data-mode", "interact")
+    other_stage.get_by_role("button", name="Source", exact=True).click()
+    expect(other_stage.get_by_role("textbox", name="artifact.md")).to_have_value(
+        "Start 🐈\n"
+    )
+    other.close()
+    reconnect()
+    expect(status).to_contain_text("Saved", timeout=20000)
+    expected = {**initial, "artifact.md": "Start 🐈 recovered\r\n"}
+    assert read()["files"] == expected
+    assert read()["revision"] == 2
+
+    click("Source")
+    select.select_option("artifact.css")
+    css = stage.get_by_role("textbox", name="artifact.css")
+    css.press("Control+Home")
+    page.keyboard.insert_text("/* offline proof */ ")
+    expect(status).to_contain_text("New revision available")
+    assert len(dropped) == 1
+    assert read()["revision"] == 3
+    offline()
+    select.select_option("artifact.js")
+    stage.get_by_role("textbox", name="artifact.js").fill("// later 🐈")
+    expect(status).to_contain_text("Pending")
+    reopen_offline()
+    click("Source")
+    select.select_option("artifact.js")
+    expect(stage.get_by_role("textbox", name="artifact.js")).to_have_value(
+        "// later 🐈"
+    )
+    reconnect()
+    expect(status).to_contain_text("Saved", timeout=20000)
+    assert len(requests) == 4 and requests[1] == requests[2]
+    expected.update(
+        {
+            "artifact.css": "/* offline proof */ /* a */\r\n",
+            "artifact.js": "// later 🐈",
+        }
+    )
+    assert read()["files"] == expected
+    assert read()["revision"] == 4
+
+    offline()
+    page.evaluate("""() => {
+      const set = Storage.prototype.setItem;
+      window.restoreCanvasTestStorage = () => { Storage.prototype.setItem = set; };
+      Storage.prototype.setItem = function(key, value) {
+        if (key.startsWith('aegis.canvas-draft.v1:')) throw new DOMException('Full', 'QuotaExceededError');
+        return set.call(this, key, value);
+      };
+    }""")
+    stage.get_by_role("textbox", name="artifact.js").fill("// only in memory")
+    expect(status).to_contain_text("Unsaved")
+    click("Copy draft")
+    expected["artifact.js"] = "// only in memory"
+    assert json.loads(page.evaluate("navigator.clipboard.readText()")) == expected
+    capture(page, f"recovery-{name}-unsaved")
+    print("Clipboard copy verified", flush=True)
+    with page.expect_event("dialog") as prompted:
+        page.evaluate("setTimeout(() => location.reload(), 0)")
+    dialog = prompted.value
+    assert dialog.type == "beforeunload"
+    dialog.dismiss()
+    reconnect()
+    expect(status).to_contain_text("Saved", timeout=20000)
+    assert read()["revision"] == 5
+    assert read()["files"] == expected
+    assert page.locator(".row.prose .md").count() == reply_count
+    page.evaluate("window.restoreCanvasTestStorage()")
+    # A recovered stale draft keeps its visible base on a conflict.
+    offline()
+    stage.get_by_role("textbox", name="artifact.js").fill("// stale local 🐈")
+    expect(status).to_contain_text("Pending")
+    external = host_call(
+        server,
+        "canvas.source_edit",
+        {
+            **owner,
+            "base": 5,
+            "request_id": str(uuid4()),
+            "patches": [
+                {
+                    "file": "artifact.js",
+                    "start_byte": 0,
+                    "end_byte": len(expected["artifact.js"].encode()),
+                    "text": "// newer owner",
+                }
+            ],
+        },
+    )
+    assert external["status"] == "ok" and external["revision"] == 6
+    reopen_offline()
+    click("Source")
+    select.select_option("artifact.js")
+    script = stage.get_by_role("textbox", name="artifact.js")
+    expect(script).to_have_value("// stale local 🐈")
+    reconnect()
+    expect(status).to_contain_text("Edit rejected", timeout=20000)
+    expect(status).to_contain_text("Base revision 5")
+    expect(status).to_contain_text("Pending")
+    assert read()["revision"] == 6
+    assert read()["files"] == {**expected, "artifact.js": "// newer owner"}
+    assert page.locator(".row.prose .md").count() == reply_count
+    capture(page, f"recovery-{name}-stale")
+    context.close()

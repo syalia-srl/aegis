@@ -116,14 +116,27 @@ const anchors = (snapshot) => Object.fromEntries(
 const sameFiles = (a, b) => files.every((file) => a[file] === b[file]);
 
 export class CanvasV5Editor {
-  constructor({ label, call, mode, requestId, theme, shortcut, settled }) {
-    Object.assign(this, { label, call, mode, requestId, theme, shortcut, settled });
+  constructor({ label, call, mode, requestId, theme, shortcut, settled, storage }) {
+    Object.assign(this, { label, call, mode, requestId, theme, shortcut, settled, storage });
     this.marker = "data-span-" + requestId();
     this.toolbar = document.createElement("div");
     this.toolbar.className = "canvas-v5-toolbar";
     this.toolbar.setAttribute("role", "group");
     this.toolbar.setAttribute("aria-label", label("canvas.editor.mode"));
     this.buttons = modes.map((name) => this.button(this.toolbar, name, () => mode(name)));
+    this.recoveryStatus = document.createElement("span");
+    this.recoveryStatus.setAttribute("role", "status");
+    this.toolbar.append(this.recoveryStatus);
+    this.copyButton = this.button(this.toolbar, "copyDraft", () => this.copyDraft());
+    this.copyField = document.createElement("textarea");
+    this.copyField.hidden = true;
+    this.copyField.readOnly = true;
+    this.copyField.setAttribute("aria-label", label("canvas.editor.copyDraft"));
+    this.toolbar.append(this.copyField);
+    this.warnExit = (event) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
     this.root = document.createElement("div");
     this.root.className = "canvas-v5-editor";
     this.controls = document.createElement("div");
@@ -156,6 +169,60 @@ export class CanvasV5Editor {
     this.connected = true;
     this.editVersion = 0;
     this.show("interact");
+    this.restoring = true;
+    this.restore();
+  }
+
+  async restore() {
+    const draft = await this.storage.open();
+    this.restoring = false;
+    if (draft) {
+      this.adopt({
+        revision: draft.base, files: draft.original,
+        published_revision: draft.base, presentation: draft.presentation,
+      });
+      Object.assign(this, {
+        draft: draft.draft, pieces: draft.pieces, editVersion: draft.version,
+        frozen: draft.frozen, acknowledged: draft.acknowledged, blocked: draft.blocked,
+        saveError: draft.error, visibleSaved: draft.visibleSaved,
+      });
+      this.recovered = true;
+    }
+    this.render();
+    if (this.active !== "interact") this.openEditor();
+    if (!this.pending) this.settled();
+  }
+
+  openEditor() {
+    if (this.restoring) return;
+    if (!this.base) this.read();
+    if (this.recovered) {
+      this.recovered = false;
+      if (this.saveError === "unconfirmed") this.saveError = null;
+      this.describe();
+      this.schedule();
+    }
+  }
+
+  async copyDraft() {
+    const text = JSON.stringify(this.draft, null, 2);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      this.copyField.value = text;
+      this.copyField.hidden = false;
+      this.copyField.focus();
+      this.copyField.select();
+    }
+  }
+
+  persist() {
+    this.storageFailed = this.pending
+      ? !this.storage.write(this.pendingSnapshot())
+      : false;
+    if (!this.pending) this.storage.remove();
+    if (this.storageFailed) window.addEventListener("beforeunload", this.warnExit);
+    else window.removeEventListener("beforeunload", this.warnExit);
   }
 
   button(parent, name, action) {
@@ -177,9 +244,10 @@ export class CanvasV5Editor {
     this.typing = null;
     this.buttons.forEach((button, index) => button.setAttribute("aria-pressed", modes[index] === mode));
     this.root.hidden = mode === "interact";
+    this.describe();
     if (mode === "interact") return;
     this.render();
-    if (!this.base) this.read();
+    this.openEditor();
   }
 
   setTheme(vars) {
@@ -195,9 +263,19 @@ export class CanvasV5Editor {
     if (message !== undefined) this.message = message;
     const base = this.base ? this.label("canvas.editor.base", { revision: this.base }) : "";
     const update = this.latest > this.base ? this.label("canvas.editor.newer") : "";
-    const saving = this.pending || this.composing ? "pending" : this.acknowledged ? "saved" : "";
+    const saving = this.storageFailed ? "unsaved" :
+      this.pending || this.composing ? "pending" : this.acknowledged ? "saved" : "";
+    const status = saving && this.label("canvas.editor." + saving);
+    this.recoveryStatus.textContent = this.active === "interact" && this.pending ? status : "";
+    this.recoveryStatus.hidden = !this.recoveryStatus.textContent;
+    this.recoveryStatus.dataset.saveState = this.recoveryStatus.textContent ? saving : "";
+    this.copyButton.hidden = !this.storageFailed;
+    if (!this.storageFailed) {
+      this.copyField.hidden = true;
+      this.copyField.value = "";
+    }
     this.status.dataset.saveState = saving;
-    this.status.textContent = [base, saving && this.label("canvas.editor." + saving),
+    this.status.textContent = [base, status,
       this.saveError && this.label("canvas.editor." + this.saveError),
       this.message && this.label("canvas.editor." + this.message), update].filter(Boolean).join(" · ");
     this.saveButton.disabled = !this.pending || this.saving || this.reading || this.composing ||
@@ -216,13 +294,14 @@ export class CanvasV5Editor {
     this.base = result.revision;
     this.latest = Math.max(this.latest ?? 0, result.published_revision);
     this.original = result.files;
+    this.presentation = { start_byte: result.presentation.start_byte, styles: result.presentation.styles };
     const header = encoder.encode(result.files[markdown]).subarray(0, result.presentation.start_byte);
     this.prefix = new TextDecoder("utf-8", { ignoreBOM: true }).decode(header).length;
     this.replace = result.presentation.styles === "replace";
   }
 
   async read() {
-    if (this.reading || this.pending || this.composing) return;
+    if (this.restoring || this.reading || this.pending || this.composing) return;
     this.reading = true;
     const version = this.editVersion;
     this.describe("loading");
@@ -266,6 +345,7 @@ export class CanvasV5Editor {
       this.draft[file] = source.slice(0, start) + text + source.slice(end);
     }
     this.editVersion += 1;
+    this.persist();
     this.describe("");
     this.schedule();
   }
@@ -281,14 +361,15 @@ export class CanvasV5Editor {
   // Pending ranges use the frozen files while a proposal is outstanding.
   pendingSnapshot() {
     return structuredClone({
-      base: this.base, original: this.original, draft: this.draft, pieces: this.pieces,
+      base: this.base, original: this.original, presentation: this.presentation,
+      draft: this.draft, pieces: this.pieces,
       version: this.editVersion, frozen: this.frozen, acknowledged: this.acknowledged,
       blocked: this.blocked, error: this.saveError, visibleSaved: this.visibleSaved,
     });
   }
 
   schedule() {
-    if (this.timer || this.composing || !this.connected ||
+    if (this.timer || this.composing || this.recovered || !this.connected ||
         this.blocked || this.saveError === "unconfirmed" || !this.pending) return;
     this.timer = setTimeout(() => this.flush(), saveInterval);
   }
@@ -309,7 +390,7 @@ export class CanvasV5Editor {
     clearTimeout(this.timer);
     this.timer = null;
     if (this.saving) return this.saving;
-    if (!this.pending || this.reading || this.composing || !this.connected || this.blocked) return;
+    if (!this.pending || this.recovered || this.reading || this.composing || !this.connected || this.blocked) return;
     if (!this.frozen) {
       const patches = files.flatMap((file) => sourcePatches(file, this.original[file], this.pieces[file]));
       this.frozen = {
@@ -319,6 +400,13 @@ export class CanvasV5Editor {
       this.pieces = anchors(this.frozen.files);
     }
     this.saveError = null;
+    this.persist();
+    // If writing the frozen identity fails, remove the older snapshot before
+    // sending. Otherwise it could be recovered and sent with a different ID.
+    if (this.storageFailed && !this.storage.remove()) {
+      this.describe();
+      return;
+    }
     this.saving = this.publish(this.frozen);
     this.describe();
     return this.saving;
@@ -349,6 +437,7 @@ export class CanvasV5Editor {
           return;
         }
         frozen.revision = result.revision;
+        this.persist();
       }
       const result = await this.saveCall("source_read", { revision: frozen.revision });
       if (result.revision !== frozen.revision) throw new Error("Unexpected saved revision");
@@ -377,6 +466,7 @@ export class CanvasV5Editor {
       }
     } finally {
       this.saving = null;
+      this.persist();
       this.describe();
       this.schedule();
       if (!this.pending) this.settled();

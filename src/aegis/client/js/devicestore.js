@@ -6,6 +6,8 @@
 // rejects: a browser without IndexedDB, or with storage blocked, keeps
 // nothing and aegis works online as before.
 
+import { clearCanvasDrafts } from "./canvas-v5-drafts.js";
+
 const DB = "aegis";
 const VERSION = 1;
 const KEEP = 20;
@@ -82,6 +84,7 @@ export const saveTranscript = (key, { entries, rev }) =>
   });
 
 export async function clearDevice() {
+  clearCanvasDrafts();
   for (const name of ["fleet", "transcripts", "outbox"]) await run(name, "readwrite", (os) => os.clear());
 }
 

@@ -1498,6 +1498,16 @@ send one twice, a page closed mid-send leaves it to be sent again (with its
 revision, so a send that did arrive asks instead of repeating), and text
 written meanwhile becomes the next draft (#342).
 
+**Canvas drafts keep exact source on this profile.** The trusted Canvas editor
+writes the visible base, authored files, ranges and any frozen request into
+origin storage synchronously on input. A lock keeps each open tab's draft
+independent. Device clearing removes these records. The same owner and artifact
+can recover a draft after closing or reloading a tab. Interact opens first and
+shows Pending. Choosing Edit or Source restores the draft and allows retry
+through the original owner. Only server acknowledgement settles a frozen
+request. The editor warns before leaving and offers a source copy when local
+storage fails.
+
 **A send from the box gets a verdict in 5 seconds and arrives once.** A socket
 can stall without closing, so `conn.open` stays true and a call waits forever
 while the browser buffers every press; when it recovers they all arrive. From

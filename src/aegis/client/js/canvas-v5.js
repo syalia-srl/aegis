@@ -1,3 +1,4 @@
+import { CanvasDraft } from "./canvas-v5-drafts.js";
 import { runtimeOrigins } from "./canvas-v5-origins.js";
 import { CanvasV5Editor } from "./canvas-v5-editor.js";
 import { messageControls } from "./canvas-v5-messages.js";
@@ -27,7 +28,10 @@ function reconcile() {
       view.stage = null;
       view.editor.root.remove();
       view.slots.clear();
-      if (!view.editor.pending) controllers.delete(key);
+      if (!view.editor.pending && !view.editor.restoring) {
+        view.editor.storage.release?.();
+        controllers.delete(key);
+      }
       continue;
     }
     for (const slot of view.slots) if (!slot.isConnected) view.slots.delete(slot);
@@ -160,6 +164,7 @@ class View {
     });
     this.editor = new CanvasV5Editor({
       label: host.label,
+      storage: new CanvasDraft([server, owner, entry.id], crypto.randomUUID?.() ?? viewId()),
       call: (op, params) => host.call("canvas." + op, { ...this.address, ...params }, this.server),
       mode: (mode) => canvasV5Mode(this.stage, mode),
       requestId: () => crypto.randomUUID?.() ?? viewId(),

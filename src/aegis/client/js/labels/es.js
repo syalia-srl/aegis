@@ -30,6 +30,8 @@ export default {
   "canvas.editor.loading": "Leyendo la fuente…",
   "canvas.editor.saved": "Guardado",
   "canvas.editor.readError": "No se pudo leer la fuente",
+  "canvas.editor.unsaved": "Sin guardar",
+  "canvas.editor.copyDraft": "Copiar borrador",
   "canvas.editor.pending": "Pendiente",
   "canvas.editor.rejected": "Edición rechazada. Tu borrador sigue aquí.",
   "canvas.editor.merged": "Se guardó junto con otra revisión. Lee la última versión antes de seguir editando.",
