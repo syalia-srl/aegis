@@ -2,7 +2,11 @@ import { originBlocks } from "./canvas-v5-origins.js";
 import { completedMarkup, moveBlocks, projectSource } from "./canvas-v5-spans.js";
 import { inertDocument, inertMarkdown, shell, themeDocument } from "./canvas-v5-dom.js";
 
-const markdown = "artifact.md";
+import {
+  CanvasPosition, captureDocument, captureSource, markdownFile as markdown, restoreDocument,
+  restoreSource, richPosition,
+} from "./canvas-v5-position.js";
+
 const encoder = new TextEncoder();
 const escape = (string) => string.replace(/[&<>"]/g, (char) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]);
@@ -166,6 +170,7 @@ export class CanvasV5Editor {
     this.surface = document.createElement("div");
     this.root.append(this.controls, this.commands, this.surface);
     this.file = markdown;
+    this.position = new CanvasPosition();
     this.connected = true;
     this.editVersion = 0;
     this.show("interact");
@@ -309,6 +314,7 @@ export class CanvasV5Editor {
       const result = await this.call("source_read", {});
       // A person can start typing while an explicit refresh is in flight.
       if (version !== this.editVersion || this.composing) return;
+      this.capturePosition();
       this.conversion = null;
       this.blockCaret = undefined;
       this.typing = null;
@@ -473,6 +479,32 @@ export class CanvasV5Editor {
     }
   }
 
+  capturePosition() {
+    if (this.root.hidden || !this.draft) return;
+    if (this.active === "source" && this.textarea?.clientHeight) {
+      const source = this.draft[this.file];
+      const position = captureSource(this.textarea, source);
+      this.position.remember("source", this.file, source, position);
+      return position;
+    }
+    const doc = this.frame?.contentDocument;
+    if (this.active === "edit" && doc?.body && this.rich && this.frame.getBoundingClientRect().height) {
+      const position = captureDocument(doc, richPosition(this.rich));
+      this.position.remember("edit", markdown, this.rich.source, position);
+      return position;
+    }
+  }
+
+  restorePosition(select = true) {
+    if (this.active === "source" && this.textarea?.clientHeight) {
+      const source = this.draft[this.file];
+      restoreSource(this.textarea, source, this.position.get(this.file, source));
+    } else if (this.active === "edit" && this.rich) {
+      const position = this.position.get(markdown, this.rich.source);
+      restoreDocument(this.frame.contentDocument, richPosition(this.rich), position, select);
+    }
+  }
+
   render() {
     this.surface.replaceChildren();
     this.textarea = null;
@@ -496,9 +528,11 @@ export class CanvasV5Editor {
     textarea.spellcheck = false;
     textarea.value = this.draft[this.file];
     select.addEventListener("change", () => {
+      this.capturePosition();
       this.file = select.value;
       textarea.value = this.draft[this.file];
       textarea.setAttribute("aria-label", this.file);
+      this.restorePosition();
     });
     let edge = Infinity;
     textarea.addEventListener("compositionstart", () => {
@@ -531,6 +565,7 @@ export class CanvasV5Editor {
       if (!this.composing && !event.isComposing) sync();
     });
     this.surface.append(select, textarea);
+    this.restorePosition();
     if (this.focusSource) {
       (this.focusSource === "file" ? select : textarea).focus();
       this.focusSource = null;
@@ -544,7 +579,7 @@ export class CanvasV5Editor {
     frame.setAttribute("sandbox", "allow-same-origin");
     frame.srcdoc = shell.replace("img-src blob:; font-src blob:;", "img-src 'none'; font-src 'none';");
     frame.addEventListener("load", () => {
-      if (this.frame !== frame || !frame.isConnected) return;
+      if (this.active !== "edit" || this.frame !== frame || !frame.isConnected) return;
       const doc = frame.contentDocument;
       themeDocument(doc, this.theme());
       const prefix = this.draft[markdown].slice(0, this.prefix) === this.original[markdown].slice(0, this.prefix)
@@ -667,6 +702,10 @@ export class CanvasV5Editor {
         else if (!this.composing) this.richInput(doc, event, prefix);
       });
       this.dragSelection(doc, prefix);
+      const active = frame.ownerDocument.activeElement;
+      const canSelect = active === frame.ownerDocument.body || active === frame ||
+        this.toolbar.contains(active);
+      this.restorePosition(canSelect);
     }, { once: true });
     this.surface.append(frame);
   }
@@ -886,7 +925,7 @@ export class CanvasV5Editor {
     const rich = projectSource(source, prefix, this.marker, blockCaret);
     rich.source = source;
     rich.nodes = new WeakMap();
-    rich.body = inertDocument(doc, rich.html, this.draft["artifact.css"], this.replace, (marker, node) => {
+    rich.body = inertDocument(doc, rich.html, this.draft?.["artifact.css"] ?? "", this.replace, (marker, node) => {
       if (!marker.startsWith(this.marker + ":")) return;
       const span = rich.spans[Number(marker.slice(this.marker.length + 1))];
       if (!span || span.text !== node.data || node.parentElement?.closest("[inert]")) return;

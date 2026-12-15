@@ -2,6 +2,7 @@ import { CanvasDraft } from "./canvas-v5-drafts.js";
 import { runtimeOrigins } from "./canvas-v5-origins.js";
 import { CanvasV5Editor } from "./canvas-v5-editor.js";
 import { messageControls } from "./canvas-v5-messages.js";
+import { captureDocument, markdownFile, restoreDocument, runtimePosition } from "./canvas-v5-position.js";
 import { networkControls, resourceProjection } from "./canvas-v5-network.js";
 
 // One controller per owner/artifact in this tab. The existing hold protocol
@@ -21,11 +22,15 @@ function reconcile() {
     if (!next) {
       view.stop();
       view.shortcut?.abort();
+      view.transferResize?.disconnect();
       clearInterval(view.messagePoll);
       view.messagePoll = null;
       view.frame?.remove();
       view.frame = null;
       view.stage = null;
+      view.parked = null;
+      view.mode = "interact";
+      view.editor.show("interact");
       view.editor.root.remove();
       view.slots.clear();
       if (!view.editor.pending && !view.editor.restoring) {
@@ -54,6 +59,8 @@ export function parkCanvasV5(container) {
   for (const stage of slots) {
     const view = stages.get(stage);
     if (!view) continue;
+    if (view.stage === stage && (view.frame?.parentElement === stage ||
+        view.editor.root.parentElement === stage)) view.parked = view.capturePosition();
     if (view.frame?.parentElement === stage) parking.moveBefore(view.frame, null);
     if (view.editor.root.parentElement === stage) parking.moveBefore(view.editor.root, null);
   }
@@ -151,6 +158,7 @@ class View {
     this.title = entry.title;
     this.status = document.createElement("div");
     this.status.setAttribute("role", "status");
+    this.status.className = "canvas-v5-runtime-status";
     this.status.hidden = true;
     this.network = networkControls(host.label, async (origin, enabled) => {
       const result = await this.call("grant", { origin, enabled });
@@ -224,6 +232,10 @@ class View {
     }
     if (this.stage === stage && this.status.parentNode === stage &&
         this.editor.root.parentNode === stage && (!this.frame || this.frame.parentNode === stage)) return;
+    const moving = !!this.stage;
+    const position = this.parked ?? (moving ? this.capturePosition() : null);
+    this.parked = null;
+    this.transferResize?.disconnect();
     let needsMount = !this.stage;
     this.shortcut?.abort();
     this.shortcut = new AbortController();
@@ -231,6 +243,7 @@ class View {
       { capture: true, signal: this.shortcut.signal });
     this.stage = stage;
     stage.dataset.mode = this.mode;
+    this.network.root.hidden = this.mode !== "interact";
     if (this.executed) stage.dataset.revision = String(this.executed);
     if (this.published) stage.dataset.publishedRevision = String(this.published);
     stage.prepend(this.editor.toolbar, this.messages.root, this.network.root);
@@ -249,6 +262,27 @@ class View {
     }
     // A transfer can carry a failed view and its explicit Reload action.
     if (needsMount && this.mode === "interact") this.start();
+    else if (position) this.restoreTransfer(position);
+  }
+
+  restoreTransfer(position) {
+    const mode = this.mode;
+    const target = mode === "interact" ? this.frame : this.editor.root;
+    if (!target) return;
+    const restore = () => {
+      if (mode === "interact") {
+        restoreDocument(target.contentDocument, this.run?.position, position, false);
+      } else this.editor.restorePosition(false);
+    };
+    if (target.clientHeight) restore();
+    else {
+      this.transferResize = new ResizeObserver(() => {
+        if (!target.clientHeight) return;
+        this.transferResize.disconnect();
+        restore();
+      });
+      this.transferResize.observe(target);
+    }
   }
 
   button(label, action) {
@@ -270,6 +304,7 @@ class View {
     if (!message) return;
     this.status.textContent = host.label(message);
     if (reload) this.button("canvas.runtime.reload", () => {
+      this.capturePosition();
       this.stop();
       this.start(true);
     });
@@ -378,8 +413,13 @@ class View {
         return;
       }
       adoption.phase = "cancel";
-      if (this.published <= adoption.target && this.mode === "interact" &&
-          run.applyRevision(offer.markdown, offer.css)) adoption.phase = "confirm";
+      if (this.published <= adoption.target && this.mode === "interact") {
+        const position = this.capturePosition();
+        if (run.applyRevision(offer.markdown, offer.css)) {
+          adoption.phase = "confirm";
+          restoreDocument(this.frame.contentDocument, run.position, position, false);
+        }
+      }
     }
     const result = await this.call("adopt", { ...run.ref, ...adoption });
     if (this.run !== run) return;
@@ -431,13 +471,26 @@ class View {
   }
 
   disconnect() {
+    this.capturePosition();
     this.stop();
     if (this.mode === "interact") this.notice("canvas.runtime.disconnected");
+  }
+
+  capturePosition() {
+    if (this.mode !== "interact") return this.editor.capturePosition();
+    const run = this.run;
+    const doc = this.frame?.contentDocument;
+    if (!doc?.body || !run?.position || !this.frame.getBoundingClientRect().height) return;
+    const position = captureDocument(doc, run.position);
+    this.editor.position.remember("interact", markdownFile, run.source, position);
+    return position;
   }
 
   setMode(mode) {
     if (!["interact", "edit", "source"].includes(mode) || this.mode === mode ||
         this.editor.composing) return;
+    this.capturePosition();
+    this.transferResize?.disconnect();
     this.mode = mode;
     this.stage.dataset.mode = mode;
     this.network.root.hidden = mode !== "interact";
@@ -445,8 +498,6 @@ class View {
     else {
       this.stop();
       if (this.frame) {
-        const win = this.frame.contentDocument?.defaultView;
-        if (win) this.scroll = [win.scrollX, win.scrollY];
         this.frame.remove();
         this.frame = null;
       }
@@ -514,8 +565,6 @@ class View {
       const { project, shell, themeDocument } = await import("./canvas-v5-dom.js");
       if (signal.aborted) return;
 
-      const previous = this.frame?.contentDocument?.defaultView;
-      const scroll = previous ? [previous.scrollX, previous.scrollY] : this.scroll ?? [0, 0];
       const frame = document.createElement("iframe");
       frame.title = this.title;
       frame.dataset.canvasFrame = "";
@@ -542,6 +591,15 @@ class View {
       resources.grants(this.origins ?? []);
       run.applyRevision = project(doc, revision.presentation.markdown, revision.files["artifact.css"],
         frame.dataset.canvasStyles === "replace", resources, signal);
+      run.source = revision.files[markdownFile];
+      try {
+        const authored = this.editor.project(doc, run.source,
+          run.source.length - revision.presentation.markdown.length);
+        run.position = runtimePosition(doc, authored);
+      } catch {
+        // The richer position projection can exceed the inert node budget.
+        // Interact can still run the original authored projection.
+      }
       if (revision.recovery) {
         frame.style.removeProperty("visibility");
         run.checkedLaunch = true;
@@ -582,7 +640,7 @@ class View {
       if (result.status === "ok") {
         run.started = true;
         frame.style.removeProperty("visibility");
-        doc.defaultView.scrollTo(...scroll);
+        restoreDocument(doc, run.position, this.editor.position.get(markdownFile, run.source));
         this.identities(revision.executing_revision, revision.published_revision);
         this.notice("");
       } else {

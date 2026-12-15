@@ -2808,7 +2808,7 @@
 .aegis .canvas-v5 iframe[data-canvas-frame]{background:var(--bg);color-scheme:normal}
 /* A transparent replace document paints over the standalone browser backdrop. */
 .aegis .canvas-v5 iframe[data-canvas-frame][data-canvas-styles=replace]{background:white}
-.aegis .canvas-v5 [role=status]:not([hidden]){position:absolute;inset:auto 0 0;padding:6px 10px;background:var(--bg);color:var(--ink);border-top:1px solid var(--rule)}
+.aegis .canvas-v5-runtime-status:not([hidden]){position:absolute;inset:auto 0 0;padding:6px 10px;background:var(--bg);color:var(--ink);border-top:1px solid var(--rule)}
 .aegis .canvas-v5:not(:has(iframe)){min-height:44px}
 .aegis .canvas-v5 iframe[hidden]{display:none}
 .aegis .canvas-v5.phone{flex-direction:column;align-items:center}

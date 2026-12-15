@@ -1919,7 +1919,11 @@ agent update hands back a new work-copy path and retains the old directory
 so a late writer can recover its edits. Human Source edits take UTF-8 byte
 ranges against a visible revision. The source manifest identifies a complete
 revision independently of runtime state. The trusted mode toolbar stops the
-Interact mount before opening Edit or Source. Edit projects authored markup
+Interact mount before opening Edit or Source. The view keeps reading and selection
+coordinates against exact authored source, with separate positions for the
+other Source files. The Interact host pairs authored text nodes before
+execution and discards a mapping when its text changes. Transfers use the
+same view and restore its reading coordinate after reflow. Edit projects authored markup
 into a separate inert frame and validates direct text changes against mapped
 source spans. A selection move validates the reordered projection before
 changing the draft, and retains source anchors between its removal and

@@ -469,7 +469,10 @@ after Aegis confirms the changes. Saving starts no agent turn. **Save edits**
 can submit immediately or retry an unconfirmed save. If Aegis rejects a
 save, the draft stays in this view. **Read latest** opens the current
 published revision in your selected mode when you have no pending edits.
-Choose **Interact** to resume the application.
+Choose **Interact** to resume the application with its saved state.
+The view keeps your reading position and selection when it can identify the
+same source. Source remembers the selected file. Docking or enlarging a live
+view keeps the active mode and its identifiable reading position.
 
 ## Canvas v5 script messages
 

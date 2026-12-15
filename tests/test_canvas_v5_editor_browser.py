@@ -1952,6 +1952,8 @@ def test_canvas_draft_recovers_after_offline_reload(server, browser, mobile):  #
     expect(status).to_contain_text("Pending")
     assert read()["revision"] == 1
     reopen_offline()
+    badge.evaluate("el => el.scrollIntoView({block: 'center'})")
+    expect(badge).to_be_in_viewport()
     capture(page, f"recovery-{name}-interact-pending")
     expect(unrelated_stage).to_have_attribute("data-mode", "interact")
     expect(unrelated_stage.locator(".canvas-v5-toolbar > [role=status]")).to_be_hidden()
@@ -2075,3 +2077,285 @@ def test_canvas_draft_recovers_after_offline_reload(server, browser, mobile):  #
     assert page.locator(".row.prose .md").count() == reply_count
     capture(page, f"recovery-{name}-stale")
     context.close()
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
+def test_mode_switch_keeps_authored_position(server, browser, mobile, request):  # noqa: F811
+    name = "phone" if mobile else "desktop"
+    if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
+        request.addfinalizer(
+            lambda: (Path(folder) / "serve.log").write_text("".join(server.lines))
+        )
+    page = browser.new_page(
+        viewport={"width": 390 if mobile else 1280, "height": 844},
+        has_touch=mobile,
+        is_mobile=mobile,
+    )
+    page.route(
+        "http**/*",
+        lambda route: (
+            route.continue_()
+            if route.request.url.startswith(f"http://127.0.0.1:{server.port}/")
+            else route.abort()
+        ),
+    )
+    held = []
+
+    def proxy(ws):
+        upstream = ws.connect_to_server()
+
+        def send(raw):
+            if json.loads(raw).get("op") == "canvas.source_edit":
+                held.append(raw)
+            else:
+                upstream.send(raw)
+
+        ws.on_message(send)
+        upstream.on_message(ws.send)
+
+    page.route_web_socket("**/ws", proxy)
+    theme = "logbook" if mobile else "ink"
+    page.add_init_script(f"localStorage.setItem('aegis.theme', {json.dumps(theme)})")
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(page)
+
+    def mcp(turn, op, args):
+        page.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+        page.locator("#send").click()
+        turns_done(page, turn)
+        return json.loads(
+            page.locator(".row.prose .md")
+            .last.text_content()
+            .strip()
+            .removeprefix("mcp ok: ")
+        )
+
+    draft = mcp(1, "artifact_create", {"title": "Reading position"})
+    aid = draft["id"]
+    marker = "Repeated café 🐈"
+    line = marker + "\r\n\r\n"
+    markup = (
+        "---\r\nstyles: " + ("replace" if mobile else "extend") + "\r\n---\r\n"
+        "<div><button id='guest'>Add</button> <output id='result'></output></div>\n\n"
+        + (line + marker + "\n\n") * 33
+        + "Checkpoint 68 · "
+        + line
+        + marker
+        + "\r\r"
+        + (line + marker + "\n\n") * 21
+    )
+    Path(draft["paths"]["artifact.md"]).write_bytes(markup.encode())
+    Path(draft["paths"]["artifact.css"]).write_text("p { margin-block: 34px; }")
+    Path(draft["paths"]["artifact.js"]).write_text("""
+        let value, version;
+        const output = document.querySelector('#result');
+        aegis.ready((data, theme, base) => {
+          version = base;
+          value = data || 0;
+          output.textContent = String(value);
+        });
+        document.querySelector('#guest').onclick = async () => {
+          const result = await aegis.state(value + 1, {base: version});
+          if (result.status === 'ok') {
+            version = result.version;
+            output.textContent = String(++value);
+          }
+        };
+    """)
+    published = mcp(2, "artifact_send", {"id": aid})
+    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    interact = stage.frame_locator("[data-canvas-frame]")
+    edit = stage.frame_locator("[data-canvas-editor]")
+
+    def click(locator):
+        locator.evaluate("el => el.scrollIntoView({block: 'center'})")
+        locator.tap() if mobile else locator.click()
+
+    def mode(label):
+        control = stage.get_by_role("button", name=label, exact=True)
+        click(control)
+        expect(control).to_have_attribute("aria-pressed", "true")
+
+    expect(stage).to_have_attribute("data-mode", "interact")
+    expect(interact.locator("#result")).to_have_text("0")
+    expect(stage).to_have_attribute("data-revision", "1")
+    stage.locator("[data-canvas-frame]").evaluate(
+        "el => el.scrollIntoView({block: 'center'})"
+    )
+    guest = interact.locator("#guest")
+    expect(guest).to_be_in_viewport()
+    hit = guest.evaluate("""el => {
+        const rect = el.getBoundingClientRect();
+        const frame = el.ownerDocument.defaultView.frameElement;
+        const outer = frame.getBoundingClientRect();
+        const hit = frame.ownerDocument.elementFromPoint(
+            outer.left + rect.left + rect.width / 2, outer.top + rect.top + rect.height / 2
+        );
+        return {outerHit: hit?.tagName, classes: hit?.className, top: outer.top, width: outer.width};
+    }""")
+    print(f"{name} first-gesture hit: {hit}", flush=True)
+    assert hit["outerHit"] == "IFRAME"
+    owner = {"log_id": lid, "artifact_id": aid}
+    assert host_call(server, "canvas.runtime_messages", owner)["permission"] == "manual"
+    assert host_call(server, "canvas.runtime_grants", owner)["origins"] == []
+    click(guest)
+    expect(interact.locator("#result")).to_have_text("1")
+    anchor = 67
+    paragraph = interact.locator("p").nth(anchor)
+    paragraph.evaluate("""el => {
+        el.scrollIntoView({block: 'center'});
+        el.ownerDocument.getSelection().setBaseAndExtent(el.firstChild, 0, el.firstChild, 8);
+    }""")
+
+    def measure(locator, *, selected=True):
+        result = locator.evaluate("""el => {
+            const doc = el.ownerDocument;
+            const win = doc.defaultView;
+            const rect = el.getBoundingClientRect();
+            const selection = doc.getSelection();
+            return {
+                top: rect.top, bottom: rect.bottom, height: win.innerHeight, scroll: win.scrollY,
+                anchored: el.contains(selection.anchorNode), text: selection.toString()
+            };
+        }""")
+        print(f"{name} paragraph {anchor}: {result}", flush=True)
+        assert result["scroll"] > 500 and 0 <= result["top"] < result["height"], result
+        if selected:
+            assert result["anchored"] and result["text"] == "Repeated", result
+        return result["top"] / result["height"]
+
+    initial_fraction = measure(paragraph)
+    mode("Edit")
+    rich = edit.locator("p").filter(has_text=marker).nth(anchor)
+    assert abs(measure(rich) - initial_fraction) < 0.1
+    stage.locator("[data-canvas-editor]").evaluate(
+        "el => el.scrollIntoView({block: 'center'})"
+    )
+    capture(page, f"position-{name}-edit")
+    mode("Source")
+    source = stage.get_by_role("textbox", name="artifact.md")
+    normalized = re.sub(r"\r\n?", "\n", markup)
+    start = [match.start() for match in re.finditer(marker, normalized)][anchor]
+    start = len(normalized[:start].encode("utf-16-le")) // 2
+    expect(source).to_have_value(normalized)
+    assert contrast(source) >= 4.5
+    position = source.evaluate(
+        "el => [el.selectionStart, el.selectionEnd, el.scrollTop, el.clientHeight]"
+    )
+    print(f"{name} source: {position}", flush=True)
+    assert position[:2] == [start, start + 8]
+    selection_top = source.evaluate(
+        r"""el => el.value.slice(0, el.selectionStart).split('\n').length *
+            parseFloat(getComputedStyle(el).lineHeight) - el.scrollTop"""
+    )
+    print(f"{name} source selected line bottom relative to scrollport: {selection_top}")
+    assert position[2] > 500 and 0 < selection_top < position[3]
+    source.evaluate("el => el.scrollIntoView({block: 'center'})")
+    capture(page, f"position-{name}-source")
+    file = stage.get_by_role("combobox", name="Source file")
+    file.select_option("artifact.css")
+    css = stage.get_by_role("textbox", name="artifact.css")
+    css.evaluate("el => el.setSelectionRange(4, 10, 'backward')")
+    mode("Interact")
+    expect(interact.locator("#result")).to_have_text("1")
+    assert abs(measure(interact.locator("p").nth(anchor)) - initial_fraction) < 0.1
+    stage.locator("[data-canvas-frame]").evaluate(
+        "el => el.scrollIntoView({block: 'center'})"
+    )
+    capture(page, f"position-{name}-interact")
+    mode("Source")
+    expect(file).to_have_value("artifact.css")
+    assert css.evaluate(
+        "el => [el.selectionStart, el.selectionEnd, el.selectionDirection]"
+    ) == [4, 10, "backward"]
+    assert (
+        host_call(server, "canvas.source_read", {"log_id": lid, "artifact_id": aid})[
+            "files"
+        ]["artifact.md"]
+        == markup
+    )
+    assert page.locator(".row.prose .md").count() == 2
+
+    card = page.locator(f'.row[data-id="{aid}"] .acard')
+    mode("Edit")
+    click(card.locator(".view"))
+    viewer = page.locator("#viewer .canvas-v5")
+    expect(viewer).to_have_attribute("data-mode", "edit")
+    viewer_rich = (
+        viewer.frame_locator("[data-canvas-editor]")
+        .locator("p")
+        .filter(has_text=marker)
+    )
+    assert abs(measure(viewer_rich.nth(anchor)) - initial_fraction) < 0.1
+    capture(page, f"position-{name}-viewer")
+    click(page.get_by_role("button", name="Close the viewer"))
+    expect(viewer).to_have_count(0)
+    expect(stage).to_have_attribute("data-mode", "edit")
+    measure(rich)
+    click(card.locator(".dock"))
+    pane = page.locator(f'.pane[data-pane="{aid}"]')
+    if mobile:
+        click(page.locator(f'.ptabs button[data-pane="{aid}"]'))
+    dock = pane.locator(".canvas-v5")
+    expect(dock).to_have_attribute("data-mode", "edit")
+    dock_rich = (
+        dock.frame_locator("[data-canvas-editor]").locator("p").filter(has_text=marker)
+    )
+    assert abs(measure(dock_rich.nth(anchor)) - initial_fraction) < 0.1
+    capture(page, f"position-{name}-dock")
+    click(pane.locator(".undock"))
+    expect(stage).to_have_attribute("data-mode", "edit")
+    measure(rich)
+
+    def publish_in(label, turn):
+        nonlocal published
+        copy = published["copy"]
+        css_path = Path(copy["paths"]["artifact.css"])
+        css_path.write_text(css_path.read_text() + f"\n/* {label} */")
+        published = mcp(
+            turn,
+            "artifact_update",
+            {"id": aid, "base": published["revision"], "request_id": str(uuid4())},
+        )
+        assert published["status"] == "ok" and published["revision"] == turn - 1
+        expect(stage).to_have_attribute("data-mode", label.lower())
+        assert (
+            host_call(
+                server, "canvas.source_read", {"log_id": lid, "artifact_id": aid}
+            )["revision"]
+            == turn - 1
+        )
+
+    mode("Interact")
+    expect(interact.locator("#result")).to_have_text("1")
+    paragraph.evaluate("el => el.ownerDocument.getSelection().removeAllRanges()")
+    publish_in("Interact", 3)
+    measure(paragraph, selected=False)
+    mode("Edit")
+    measure(rich, selected=False)
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+    rich.evaluate("""el => {
+        el.ownerDocument.body.focus();
+        el.ownerDocument.getSelection().collapse(el.lastChild, el.lastChild.length);
+    }""")
+    page.keyboard.insert_text(" retained")
+    expect(status).to_contain_text("Pending")
+    publish_in("Edit", 4)
+    expect(rich).to_contain_text("retained")
+    expect(status).to_contain_text("Pending")
+    measure(rich, selected=False)
+    mode("Source")
+    file.select_option("artifact.md")
+    expect(source).to_have_value(re.compile("retained"))
+    publish_in("Source", 5)
+    expect(source).to_have_value(re.compile("retained"))
+    expect(status).to_contain_text("Pending")
+    assert held
+    assert page.locator(".row.prose .md").count() == 5
+    assert (
+        host_call(server, "canvas.source_read", {"log_id": lid, "artifact_id": aid})[
+            "files"
+        ]["artifact.md"]
+        == markup
+    )
