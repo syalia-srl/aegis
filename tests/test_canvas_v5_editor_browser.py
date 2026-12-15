@@ -761,6 +761,9 @@ def test_typed_completion_and_literal_undo(server, browser, mobile):  # noqa: F8
         },
     )
     assert result["status"] == "ok"
+    expect(stage(page).locator(".canvas-v5-editor [aria-live]")).to_contain_text(
+        f"Base revision {result['revision']}"
+    )
     expect(control(page, "Undo interpretation")).to_be_disabled()
     page.keyboard.press("Control+z")
     expect(paragraph.locator("strong")).to_have_text("stale")
@@ -2477,6 +2480,7 @@ def test_editor_adopts_compatible_publications(server, browser, mobile, request)
     source.press("Control+End")
     page.keyboard.insert_text("local")
     expect(status).to_have_attribute("data-save-state", "pending")
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
     raced = revised.replace("Intro", "Intro from agent", 1)
     Path(published["copy"]["paths"]["artifact.md"]).write_bytes(raced.encode())
     update(4, "artifact.css", "/* untouched Ω */\r\n")

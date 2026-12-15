@@ -595,6 +595,7 @@ export class CanvasV5Editor {
     this.pieces = pieces;
     this.visibleSaved = null;
     this.publication = null;
+    if (updates.some(({ edit }) => edit)) this.conversion = null;
     if (saved) {
       this.acknowledged = { revision: result.revision, version: this.frozen.version };
       this.frozen = null;
