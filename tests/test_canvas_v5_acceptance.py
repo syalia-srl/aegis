@@ -850,9 +850,9 @@ Session.accept_durable_inbox = fail_first
         assert retries == [] and submissions == [original]
         # A reconciled browser has no Retry button. Probe the same owner
         # operation explicitly and check it does not call the inbox twice.
-        found = host("runtime_notice_receipt", **key)
+        found = host("runtime.notice.receipt", **key)
         assert lost_replies == [found]
-        assert host("runtime_notice_retry", **key, attempt=0) == found
+        assert host("runtime.notice.retry", **key, attempt=0) == found
         assert len(attempts.read_text().splitlines()) == 1
     else:
         retry = stage.locator(".canvas-notice-details").get_by_role(
@@ -862,7 +862,7 @@ Session.accept_durable_inbox = fail_first
         expect(status).to_have_attribute("data-status", "accepted")
         assert retries == [address | key | {"attempt": 0}]
         assert submissions == [original]
-        found = host("runtime_notice_receipt", **key)
+        found = host("runtime.notice.receipt", **key)
     first = found["receipt"]
     assert found["status"] == "accepted"
     assert (first["id"], first["cutoff"], first["attempt"]) == (
@@ -882,7 +882,7 @@ Session.accept_durable_inbox = fail_first
     expect(field).to_be_focused()
     _, unchanged = submissions
     second = host(
-        "runtime_notice_receipt",
+        "runtime.notice.receipt",
         request_id=unchanged["request_id"],
         recipient=agent.log_id,
     )["receipt"]
