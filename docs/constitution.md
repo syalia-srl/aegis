@@ -247,30 +247,32 @@ Node installation to validate the candidate module and enumerate its host import
 without instantiating it. A missing member, missing evidence, invalid module or
 unexpected import blocks the mechanical result.
 
-Prepare the reference in a fresh directory with Node 22 and npm 10. Resolve the
-following exact versions from the public registry with an empty user
-configuration, then verify registry signatures before building. Keep the
-registry metadata, lockfile, signature check output and build log with the
-review. The public registry and build tool are trust inputs. Obtain the reference
-independently of the candidate, including its lockfile and hash list.
+Nightly slow shards and release hermetic tests prepare the reference in a fresh
+runner directory and expose it only to their pytest invocation. The builder
+resolves exact package versions from the public npm registry in an isolated
+environment, disables install scripts and verifies registry signatures before
+running esbuild. The public registry and build tool are trust inputs. The
+reference starts without the candidate's npm configuration, lockfile, distribution
+files or digest list.
+
+To reproduce the positive test from a clean checkout, run `uv sync --locked`
+and put Node 22.22.2 and its bundled npm on `PATH`. Keep the generated lockfile,
+npm cache and build log with the review. For independent review, inspect the
+builder or run an independently obtained copy of the procedure.
 
 ```bash
-# Reconstruct the reference from independently resolved official packages
-npm install --ignore-scripts --no-audit --registry=https://registry.npmjs.org \
-  --save-exact @jitl/quickjs-wasmfile-release-sync@0.32.0 \
-  quickjs-emscripten-core@0.32.0 esbuild@0.25.12
-npm audit signatures --registry=https://registry.npmjs.org
-node_modules/.bin/esbuild --sourcefile=quickjs-entry.js --bundle --platform=browser \
-  --format=esm --outfile=quickjs.mjs <<'JS'
-import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
-import release from "@jitl/quickjs-wasmfile-release-sync";
-export const loadQuickJS = () => newQuickJSWASMModuleFromVariant(release);
-JS
-cp node_modules/@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm .
-cp node_modules/@jitl/quickjs-wasmfile-release-sync/LICENSE LICENSE.wasm
-cp node_modules/quickjs-emscripten-core/LICENSE LICENSE.core
-cp node_modules/esbuild/LICENSE.md LICENSE.esbuild
+# Reproduce the CI test with a freshly built reference
+reference=$(mktemp -d /tmp/quickjs-reference.XXXXXX)
+bash scripts/build-quickjs-reference.sh "$reference" > "$reference.log" 2>&1 &&
+  AEGIS_HARNESS2_QUICKJS_REFERENCE="$reference" \
+  uv run pytest -o addopts= -p no:cacheprovider -q \
+  tests/test_constitution_articles.py::test_harness2_passes_on_this_candidate
 ```
+
+The same environment variable supplies the reference when running local targets
+that include the slow test, such as `make test-slow` and `make test-all`.
+Running the positive case with the variable unset must fail with
+`QuickJS: independent runtime evidence required`.
 
 The registry signature binds the package version and archive integrity. It does
 not attest how upstream built the archive. The WASM import names are minified.
