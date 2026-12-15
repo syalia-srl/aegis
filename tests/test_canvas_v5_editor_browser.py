@@ -2209,6 +2209,7 @@ def test_mode_switch_keeps_authored_position(server, browser, mobile, request): 
     }""")
 
     def measure(locator, *, selected=True):
+        expect(locator).to_be_visible()
         result = locator.evaluate("""el => {
             const doc = el.ownerDocument;
             const win = doc.defaultView;
@@ -2336,11 +2337,12 @@ def test_mode_switch_keeps_authored_position(server, browser, mobile, request): 
     measure(rich, selected=False)
     status = stage.locator(".canvas-v5-editor [aria-live]")
     rich.evaluate("""el => {
-        el.ownerDocument.body.focus();
+        el.ownerDocument.body.focus({preventScroll: true});
         el.ownerDocument.getSelection().collapse(el.lastChild, el.lastChild.length);
     }""")
     page.keyboard.insert_text(" retained")
     expect(status).to_contain_text("Pending")
+    measure(rich, selected=False)
     publish_in("Edit", 4)
     expect(rich).to_contain_text("retained")
     expect(status).to_contain_text("Pending")
