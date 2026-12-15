@@ -71,6 +71,10 @@ export class PickChip extends HTMLElement {
     this.show();
   }
 
+  focus(options) {
+    this.input?.focus(options);
+  }
+
   get disabled() {
     return this.hasAttribute("disabled");
   }

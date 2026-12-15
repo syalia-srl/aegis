@@ -1432,14 +1432,26 @@ def exercise_generated_locations_and_source_navigation(
     expect(control("Source")).to_have_attribute("aria-pressed", "true")
     selector = stage.get_by_role("combobox", name="Source file")
     expect(selector).to_have_value("artifact.js")
-    expect(stage.get_by_role("textbox", name="artifact.js")).to_have_value(
-        expected["artifact.js"]
-    )
+    script = stage.get_by_role("textbox", name="artifact.js")
+    expect(script).to_be_focused()
+    expect(script).to_have_value(expected["artifact.js"])
     selector.evaluate("node => node.scrollIntoView({block: 'center'})")
     capture(page, f"generated-{mobile}-source")
     activate(control("Edit"))
+    unknown.evaluate("node => node.click()")
+    expect(control("Edit")).to_have_attribute("aria-pressed", "true")
     activate(unknown)
+    expect(control("Source")).to_have_attribute("aria-pressed", "true")
     expect(selector).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    page.keyboard.press("ArrowUp")
+    page.keyboard.press("Enter")
+    expect(selector).to_be_focused()
+    expect(selector).to_have_value("artifact.css")
+    expect(stage.get_by_role("textbox", name="artifact.css")).to_have_value(
+        expected["artifact.css"]
+    )
+    verify_bytes()
 
     activate(control("Edit"))
     prose = edit.get_by_text("Neighboring prose.", exact=True)
