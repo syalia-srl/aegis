@@ -228,6 +228,61 @@ function rebaseFile(original, published, draft, pieces, remote) {
   return { draft: chunks.join(""), pieces: next, edits };
 }
 
+function applyRanges(source, edits, start = 0, end = source.length) {
+  const chunks = [];
+  for (const edit of edits) {
+    chunks.push(source.slice(start, edit.start), edit.text);
+    start = edit.end;
+  }
+  return chunks.concat(source.slice(start, end)).join("");
+}
+
+function overlap(left, right) {
+  return left.start < right.end && right.start < left.end ||
+    left.start === left.end && right.start === right.end && left.start === right.start;
+}
+
+// Group competing source ranges while retaining independent edits from both sides.
+function compareFile(source, local, remote) {
+  const edits = [
+    ...local.map((edit) => ({ edit, side: "local" })),
+    ...remote.map((edit) => ({ edit, side: "published" })),
+  ].sort((a, b) => a.edit.start - b.edit.start || a.edit.end - b.edit.end);
+  const groups = [];
+  let group = [];
+  const finish = () => {
+    if (!group.length) return;
+    if (group.length === 1) groups.push(group[0].edit);
+    else {
+      const start = group[0].edit.start;
+      const end = group.reduce((maximum, { edit }) => Math.max(maximum, edit.end), start);
+      const value = (side) => applyRanges(source,
+        group.filter((entry) => entry.side === side).map(({ edit }) => edit), start, end);
+      const local = value("local"), published = value("published");
+      groups.push(local === published ? { start, end, text: local } :
+        { start, end, original: source.slice(start, end), local, published });
+    }
+    group = [];
+  };
+  for (const entry of edits) {
+    if (!group.some(({ edit, side }) => side !== entry.side && overlap(edit, entry.edit))) finish();
+    group.push(entry);
+  }
+  finish();
+  return groups;
+}
+
+function piecesFor(source, value) {
+  let at = 0;
+  const pieces = [];
+  for (const { start, end, text } of publicationEdits(source, value)) {
+    pieces.push({ start: at, end: start }, text);
+    at = end;
+  }
+  pieces.push({ start: at, end: source.length });
+  return pieces;
+}
+
 function remapPosition(position, edits) {
   if (!position || !edits.length) return position;
   const at = (point) => {
@@ -292,6 +347,7 @@ export class CanvasV5Editor {
     this.status.setAttribute("aria-live", "polite");
     this.controls.append(this.status);
     this.saveButton = this.button(this.controls, "save", () => this.flush());
+    this.compareButton = this.button(this.controls, "compare", () => this.openComparison());
     this.refreshButton = this.button(this.controls, "refresh", () => this.read());
     this.undoButton = this.button(this.controls, "undoInterpretation", () => {
       const doc = this.frame?.contentDocument;
@@ -333,6 +389,7 @@ export class CanvasV5Editor {
         draft: draft.draft, pieces: draft.pieces, editVersion: draft.version,
         frozen: draft.frozen, acknowledged: draft.acknowledged, blocked: draft.blocked,
         saveError: draft.error, visibleSaved: draft.visibleSaved,
+        guarded: draft.guarded, needsComparison: draft.needsComparison, comparisonInput: draft.comparisonInput,
       });
       this.recovered = true;
     }
@@ -392,6 +449,7 @@ export class CanvasV5Editor {
     this.commands.hidden = mode !== "edit";
     this.typing = null;
     this.buttons.forEach((button, index) => button.setAttribute("aria-pressed", modes[index] === mode));
+    if (this.dialog?.open) this.dialog.close();
     this.root.hidden = mode === "interact";
     this.describe();
     if (mode === "interact") return;
@@ -428,8 +486,10 @@ export class CanvasV5Editor {
     this.status.textContent = [base, status,
       this.saveError && this.label("canvas.editor." + this.saveError),
       this.message && this.label("canvas.editor." + this.message), update].filter(Boolean).join(" · ");
+    this.compareButton.hidden = !this.comparison && !this.needsComparison;
+    this.compareButton.disabled = this.composing || !!this.saving || this.syncing;
     this.saveButton.disabled = !this.pending || this.saving || this.reading || this.composing ||
-      !this.connected || this.blocked || !!this.savedSnapshot;
+      !this.connected || this.blocked || !!this.savedSnapshot || !!this.comparison || this.needsComparison;
     this.refreshButton.disabled = this.pending || this.reading || this.composing;
     this.undoButton.hidden = this.active !== "edit" || !this.conversion;
     this.undoButton.disabled = !this.canUndo();
@@ -488,6 +548,7 @@ export class CanvasV5Editor {
   }
 
   applyChanges(file, edits) {
+    this.comparison = null;
     this.conversion = null;
     this.typing = null;
     this.blockCaret = undefined;
@@ -510,7 +571,7 @@ export class CanvasV5Editor {
   }
 
   get pending() {
-    return !!this.frozen || this.dirty;
+    return !!this.frozen || this.dirty || !!this.guarded;
   }
 
   // Pending ranges use the frozen files while a proposal is outstanding.
@@ -520,12 +581,13 @@ export class CanvasV5Editor {
       draft: this.draft, pieces: this.pieces,
       version: this.editVersion, frozen: this.frozen, acknowledged: this.acknowledged,
       blocked: this.blocked, error: this.saveError, visibleSaved: this.visibleSaved,
+      guarded: this.guarded, needsComparison: this.needsComparison, comparisonInput: this.comparisonInput,
     });
   }
 
   schedule() {
     if (this.timer || this.composing || this.recovered || this.savedSnapshot || !this.connected ||
-        this.blocked || this.saveError === "unconfirmed" || !this.pending) return;
+        this.blocked || this.comparison || this.needsComparison || this.saveError === "unconfirmed" || !this.pending) return;
     this.timer = setTimeout(() => this.flush(), saveInterval);
   }
 
@@ -547,15 +609,20 @@ export class CanvasV5Editor {
     this.timer = null;
     if (this.saving) return this.saving;
     if (!this.pending || this.recovered || this.reading || this.syncing || this.savedSnapshot ||
-        this.composing || !this.connected || this.blocked) return;
+        this.composing || !this.connected || this.blocked || this.comparison || this.needsComparison) return;
     if (!this.frozen) {
       const patches = files.flatMap((file) => {
         const original = this.original[file];
         return pieceEdits(original, this.pieces[file]).map(({ start, end, text }) =>
           patch(file, original, start, end, text));
       });
+      if (this.guarded && !patches.length) patches.push(patch(markdown, this.original[markdown], 0, 0, ""));
       this.frozen = {
-        proposal: { base: this.base, request_id: this.requestId(), patches },
+        basePieces: this.pieces,
+        proposal: {
+          base: this.base, request_id: this.requestId(), patches,
+          ...(this.guarded ? { require_current: true } : {}),
+        },
         files: { ...this.draft }, version: this.editVersion,
       };
       this.pieces = anchors(this.frozen.files);
@@ -591,6 +658,21 @@ export class CanvasV5Editor {
     try {
       if (!frozen.revision) {
         const result = await this.saveCall("source_edit", frozen.proposal);
+        if (result.status === "conflict") {
+          this.latest = Math.max(this.latest ?? 0, result.current);
+          // Later typing is anchored to the rejected batch. Translate those
+          // anchors back into the original base before comparing the draft.
+          const basePieces = frozen.basePieces ?? Object.fromEntries(files.map((file) =>
+            [file, piecesFor(this.original[file], frozen.files[file])]));
+          this.pieces = Object.fromEntries(files.map((file) => [file,
+            this.pieces[file].flatMap((piece) => typeof piece === "string" ? [piece] :
+              slices(basePieces[file], piece.start, piece.end)),
+          ]));
+          this.frozen = null;
+          this.needsComparison = true;
+          this.publication = null;
+          return;
+        }
         if (result.status !== "ok") {
           this.latest = Math.max(this.latest ?? 0, result.current ?? 0);
           this.blocked = true;
@@ -626,7 +708,7 @@ export class CanvasV5Editor {
     this.retryPublication();
     if (this.active === "interact" || !this.base || this.latest <= this.base ||
         this.frozen || this.saving || this.reading || this.syncing || this.composing ||
-        this.blocked || !this.connected || this.publication?.revision === this.latest) return;
+        this.blocked || !this.connected || this.comparison || this.publication?.revision === this.latest) return;
     const base = this.base;
     const target = this.latest;
     this.syncing = true;
@@ -648,11 +730,11 @@ export class CanvasV5Editor {
   }
 
   retryPublication() {
-    if (this.composing || this.reading || this.blocked) return;
+    if (this.composing || this.reading || this.blocked || this.comparison) return;
     const saved = this.savedSnapshot;
     const result = saved ?? this.publication;
     if (!result || !saved && (this.active === "interact" || this.frozen || this.saving)) return;
-    if (result.revision <= this.base) {
+    if (!saved && result.revision <= this.base) {
       this.publication = null;
       return;
     }
@@ -663,9 +745,23 @@ export class CanvasV5Editor {
         publicationEdits(original[file], result.files[file]));
       this.publicationRanges.set(result, ranges);
     }
-    const updates = files.map((file, index) =>
-      rebaseFile(original[file], result.files[file], this.draft[file], this.pieces[file], ranges[index]));
-    if (updates.some((update) => !update)) return;
+    const updates = files.map((file, index) => {
+      const rebased = rebaseFile(original[file], result.files[file], this.draft[file], this.pieces[file], ranges[index]);
+      if (rebased) return rebased;
+      const groups = compareFile(original[file], pieceEdits(original[file], this.pieces[file]), ranges[index]);
+      if (groups.some((group) => group.text === undefined)) return { groups };
+      const draft = applyRanges(original[file], groups);
+      return {
+        draft, pieces: piecesFor(result.files[file], draft),
+        edits: publicationEdits(this.draft[file], draft),
+      };
+    });
+    if (updates.some(({ groups }) => groups)) {
+      this.comparison = { result, updates, saved };
+      this.conversion = null;
+      this.describe();
+      return;
+    }
     const draft = Object.fromEntries(files.map((file, index) => [file, updates[index].draft]));
     const pieces = Object.fromEntries(files.map((file, index) => [file, updates[index].pieces]));
 
@@ -698,7 +794,10 @@ export class CanvasV5Editor {
     this.visibleSaved = null;
     this.publication = null;
     if (updates.some(({ edits }) => edits.length)) this.conversion = null;
+    this.needsComparison = false;
     if (saved) {
+      this.guarded = false;
+      this.comparisonInput = null;
       this.acknowledged = { revision: result.revision, version: this.frozen.version };
       this.frozen = null;
       this.savedSnapshot = null;
@@ -722,6 +821,103 @@ export class CanvasV5Editor {
     if (this.latest > this.base) queueMicrotask(() => this.syncPublished());
     this.schedule();
     if (!this.pending) this.settled();
+  }
+
+  async openComparison() {
+    await this.syncPublished();
+    if (!this.comparison || this.composing || this.dialog?.open || this.root.hidden) return;
+    const comparison = this.comparison;
+    const { result, updates } = comparison;
+    const dialog = this.dialog = document.createElement("dialog");
+    dialog.className = "canvas-v5-comparison";
+    const title = document.createElement("h2");
+    title.textContent = this.label("canvas.editor.compare");
+    dialog.setAttribute("aria-label", title.textContent);
+    const revisions = document.createElement("p");
+    revisions.textContent = this.label("canvas.editor.compareRevision", { revision: result.revision });
+    dialog.append(title, revisions);
+    const choices = [];
+    for (const [index, { groups }] of updates.entries()) {
+      if (!groups) continue;
+      for (const group of groups) {
+        if (group.text !== undefined) continue;
+        const key = JSON.stringify([result.revision, files[index], group.start, group.end, group.local]);
+        const section = document.createElement("fieldset");
+        const legend = document.createElement("legend");
+        legend.textContent = files[index];
+        section.append(legend);
+        for (const side of ["original", "local", "published"]) {
+          const label = document.createElement("strong");
+          label.textContent = this.label("canvas.editor." + side);
+          const value = document.createElement("pre");
+          value.textContent = group[side] || this.label("canvas.editor.empty");
+          section.append(label, value);
+        }
+        const field = document.createElement("textarea");
+        const label = document.createElement("label");
+        label.textContent = this.label("canvas.editor.combine");
+        label.append(field);
+        const choice = { group, value: this.comparisonInput?.[key], composing: false };
+        choices.push(choice);
+        field.value = choice.value ?? "";
+        const set = (value) => {
+          choice.value = value;
+          (this.comparisonInput ??= {})[key] = value;
+          this.persist();
+          apply.disabled = choices.some((item) => item.value === undefined || item.composing);
+        };
+        const actions = document.createElement("div");
+        this.button(actions, "keepLocal", () => { field.value = group.local; set(group.local); });
+        this.button(actions, "keepPublished", () => { field.value = group.published; set(group.published); });
+        const sync = () => {
+          const old = choice.value ?? "";
+          const { start, end, text } = difference(old, field.value);
+          set(old.slice(0, start) + text + old.slice(end));
+        };
+        field.addEventListener("compositionstart", () => {
+          choice.composing = true;
+          apply.disabled = true;
+        });
+        field.addEventListener("compositionend", () => { choice.composing = false; sync(); });
+        field.addEventListener("input", (event) => {
+          if (!choice.composing && !event.isComposing) sync();
+        });
+        section.append(actions, label);
+        dialog.append(section);
+      }
+    }
+    const actions = document.createElement("footer");
+    this.button(actions, "cancelComparison", () => dialog.close());
+    const apply = this.button(actions, "applyResolution", () => {
+      for (const { group, value } of choices) group.text = value;
+      this.resolveComparison(comparison);
+      dialog.close();
+    });
+    apply.disabled = choices.some(({ value }) => value === undefined);
+    dialog.append(actions);
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    this.root.append(dialog);
+    dialog.showModal();
+  }
+
+  resolveComparison({ result, updates, saved }) {
+    const original = saved ? this.frozen.files : this.original;
+    this.capturePosition();
+    this.draft = Object.fromEntries(files.map((file, index) => {
+      const update = updates[index];
+      return [file, update.groups ? applyRanges(original[file], update.groups) : update.draft];
+    }));
+    this.pieces = Object.fromEntries(files.map((file) => [file,
+      piecesFor(result.files[file], this.draft[file])]));
+    this.adopt(result);
+    this.frozen = this.savedSnapshot = this.publication = this.comparison = null;
+    this.visibleSaved = this.acknowledged = this.saveError = null;
+    this.needsComparison = false;
+    this.guarded = true;
+    this.editVersion += 1;
+    this.persist();
+    this.render();
+    this.flush();
   }
 
   capturePosition() {

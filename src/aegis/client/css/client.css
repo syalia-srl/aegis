@@ -2840,6 +2840,17 @@
 .aegis .canvas-v5-editor select{margin:4px;font:14px var(--font-chrome)}
 .aegis .canvas-v5-editor option{background:var(--surface);color:var(--ink)}
 .aegis .canvas-v5-editor textarea{width:100%;min-height:240px;font:14px/1.5 var(--font-mono);resize:vertical}
+.aegis .canvas-v5-comparison{
+  background:var(--surface);color:var(--ink);border:1px solid var(--rule);border-radius:var(--r);
+  width:min(620px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;
+  padding:12px;box-sizing:border-box;overflow-wrap:anywhere
+}
+.aegis .canvas-v5-comparison::backdrop{background:#0009}
+.aegis .canvas-v5-comparison h2{margin:0;font:600 18px var(--font-chrome)}
+.aegis .canvas-v5-comparison fieldset{min-width:0;margin:0 0 8px;padding:8px;border:1px solid var(--rule)}
+.aegis .canvas-v5-comparison pre{white-space:pre-wrap;margin:2px 0 8px;max-height:7em;overflow:auto}
+.aegis .canvas-v5-comparison :is(footer,fieldset div){display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.aegis .canvas-v5-comparison textarea{display:block;min-height:4em}
 .aegis .canvas-v5-editor textarea::selection{background:var(--accent);color:var(--on-accent)}
 .aegis .canvas-v5 :is(.canvas-v5-toolbar button,.canvas-v5-editor select,.canvas-v5-editor textarea):focus-visible{
   outline:2px solid var(--accent);outline-offset:-2px

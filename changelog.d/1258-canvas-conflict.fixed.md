@@ -1,0 +1,1 @@
+- Canvas Edit and Source let you compare and resolve overlapping edits while keeping independent changes.

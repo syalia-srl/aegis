@@ -40,6 +40,7 @@ class HostSource(BaseModel):
 
 
 class HostEdit(HostSource):
+    require_current: bool = Field(False, strict=True)
     base: int = POSITION
     request_id: UUID
     patches: list[source.Patch] = Field(min_length=1, max_length=1024)
@@ -246,6 +247,8 @@ def transact(session, p, author, operation, *, working=False):
     request = p.model_dump(
         mode="json", exclude={"owner", "log_id", "id", "artifact_id"}
     )
+    if isinstance(p, HostEdit) and not p.require_current:
+        request.pop("require_current")
     identity = {"op": operation, "params": source.request_identity(request)}
     result = source.replay(doc, key, identity)
     if result is not None:
@@ -257,7 +260,10 @@ def transact(session, p, author, operation, *, working=False):
     current = source.revision(doc)
     revision = current["id"]
 
-    if operation == "checkout":
+    guarded = isinstance(p, HostEdit) and p.require_current
+    if guarded and p.base != revision:
+        result = conflict(doc, p.base, [])
+    elif operation == "checkout":
         copy = (
             source.copy_info(root, doc, actor)
             if actor in doc["copies"]
@@ -297,7 +303,7 @@ def transact(session, p, author, operation, *, working=False):
             if local:
                 result["copy"] = source.copy_info(root, doc, actor)
         else:
-            if operation != "refresh":
+            if operation != "refresh" and (not guarded or merged != current["files"]):
                 item = source.append(
                     doc,
                     merged,

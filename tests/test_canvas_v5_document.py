@@ -501,3 +501,56 @@ async def test_long_line_merges_disjoint_source_edits(world, agent_first, repeat
     assert reopened["files"] == latest["files"]
     assert reopened["history"] == latest["history"]
     assert await tool(b, "update", **update) == agent
+
+
+@pytest.mark.slow
+async def test_guarded_human_resolution_rechecks_head_and_replays(world):
+    owner = await world.spawn()
+    draft = await tool(owner, "create", title="Concurrent resolution")
+    write(draft, "artifact.md", "Title 🐈\r\n")
+    await tool(owner, "send", id=draft["id"])
+    host = {"log_id": owner.log_id, "artifact_id": draft["id"]}
+
+    async with Browser(browser_node(world)) as browser:
+
+        async def edit(**params):
+            return value(await browser.call("canvas.source_edit", **host, **params))
+
+        pending = {
+            "base": 1,
+            "request_id": request(),
+            "require_current": True,
+            "patches": [
+                {"file": "artifact.md", "start_byte": 0, "end_byte": 5, "text": "Human"}
+            ],
+        }
+        changed = await edit(
+            base=1,
+            request_id=request(),
+            patches=[
+                {
+                    "file": "artifact.css",
+                    "start_byte": 0,
+                    "end_byte": 0,
+                    "text": "/* Ω */\r\n",
+                }
+            ],
+        )
+        assert changed["revision"] == 2
+        stale = await edit(**pending)
+        assert (stale["status"], stale["current"]) == ("conflict", 2)
+        accepted = {**pending, "base": 2, "request_id": request()}
+        assert (await edit(**accepted))["revision"] == 3
+        assert await edit(**pending) == stale
+        assert (await edit(**accepted))["revision"] == 3
+        # Keeping the published text succeeds without creating a duplicate revision.
+        assert (await edit(**{**accepted, "base": 3, "request_id": request()}))[
+            "revision"
+        ] == 3
+        snapshot = value(await browser.call("canvas.source_read", **host))
+        assert snapshot["files"] == {
+            "artifact.md": "Human 🐈\r\n",
+            "artifact.css": "/* Ω */\r\n",
+            "artifact.js": "",
+        }
+        assert snapshot["revision"] == 3

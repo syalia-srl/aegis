@@ -345,7 +345,7 @@ def test_person_edits_exact_sources_and_reopens(
         page.keyboard.press("Delete")
         page.keyboard.insert_text("L")
         expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
-            "Edit rejected"
+            "New revision available"
         )
         assert css.input_value().startswith("L* exact")
         click(control("Edit"))
@@ -2075,7 +2075,7 @@ def test_canvas_draft_recovers_after_offline_reload(server, browser, mobile):  #
     script = stage.get_by_role("textbox", name="artifact.js")
     expect(script).to_have_value("// stale local 🐈")
     reconnect()
-    expect(status).to_contain_text("Edit rejected", timeout=20000)
+    expect(status).to_contain_text("New revision available", timeout=20000)
     expect(status).to_contain_text("Base revision 5")
     expect(status).to_contain_text("Pending")
     assert read()["revision"] == 6
@@ -2757,5 +2757,179 @@ def test_separated_editor_publications(server, browser, mobile, request):  # noq
     )
     capture(page, f"separated-{name}-ambiguous")
     assert agent.locator(".row.prose .md").count() == 6
+    page.close()
+    agent.close()
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
+def test_resolve_overlapping_editor_publications(server, browser, mobile):  # noqa: F811
+    agent = browser.new_page()
+    page = browser.new_page(
+        viewport={"width": 390 if mobile else 1280, "height": 844},
+        has_touch=mobile,
+        is_mobile=mobile,
+    )
+    for tab in (agent, page):
+        tab.route(
+            "http**/*",
+            lambda route: (
+                route.continue_()
+                if route.request.url.startswith(f"http://127.0.0.1:{server.port}/")
+                else route.abort()
+            ),
+        )
+    held, writes = [], []
+    hold = [True]
+
+    def proxy(ws):
+        upstream = ws.connect_to_server()
+
+        def send(raw):
+            message = json.loads(raw)
+            if message.get("op") == "canvas.source_edit":
+                writes.append(message["params"])
+                if hold[0]:
+                    held.append((upstream, raw))
+                    return
+            upstream.send(raw)
+
+        ws.on_message(send)
+        upstream.on_message(ws.send)
+
+    def release():
+        upstream, raw = held.pop(0)
+        upstream.send(raw)
+
+    page.route_web_socket("**/ws", proxy)
+    agent.goto(server.url)
+    lid = spawn(agent)
+
+    def mcp(turn, operation, args):
+        agent.locator("#input").fill(f"/mcp {operation} {json.dumps(args)}")
+        agent.locator("#send").click()
+        turns_done(agent, turn)
+        return json.loads(
+            agent.locator(".row.prose .md")
+            .last.text_content()
+            .strip()
+            .removeprefix("mcp ok: ")
+        )
+
+    draft = mcp(1, "artifact_create", {"title": "Concurrent title"})
+    aid = draft["id"]
+    owner = {"log_id": lid, "artifact_id": aid}
+    original = "# OOO\r\n\r\nMiddle café 🐈\r\n\r\nFooter Ω\r\n"
+    Path(draft["paths"]["artifact.md"]).write_bytes(original.encode())
+    published = mcp(2, "artifact_send", {"id": aid})
+
+    def update(turn, text, css):
+        nonlocal published
+        copy = published["copy"]
+        Path(copy["paths"]["artifact.md"]).write_bytes(text.encode())
+        Path(copy["paths"]["artifact.css"]).write_bytes(css.encode())
+        published = mcp(
+            turn,
+            "artifact_update",
+            {"id": aid, "base": published["revision"], "request_id": str(uuid4())},
+        )
+        assert published["status"] == "ok"
+
+    page.goto(server.url)
+    page.locator(f"#tablist .tab[data-id='{lid}']").click()
+    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+    source = stage.get_by_role("textbox", name="artifact.md")
+    edit = stage.frame_locator("[data-canvas-editor]")
+
+    def click(container, name):
+        button = container.get_by_role("button", name=name, exact=True)
+        button.tap() if mobile else button.click()
+
+    click(stage, "Source" if mobile else "Edit")
+    if mobile:
+        source.press("Control+Home")
+        source.press("ArrowRight")
+        source.press("ArrowRight")
+        source.press("Shift+End")
+    else:
+        heading = edit.get_by_role("heading", name="OOO")
+        heading.click()
+        heading.press("Home")
+        heading.press("Shift+End")
+    page.keyboard.insert_text("LLL")
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    assert len(held) == 1
+    if not mobile:
+        click(stage, "Source")
+    source.press("Control+End")
+    page.bring_to_front()
+    cdp = page.context.new_cdp_session(page)
+    cdp.send(
+        "Input.imeSetComposition",
+        {"text": "日", "selectionStart": 1, "selectionEnd": 1},
+    )
+    css = "/* agent café */\r\n"
+    remote = original.replace("OOO", "PPP").replace("Footer", "Published footer")
+    update(3, remote, css)
+    release()
+    expect(source).to_have_value(re.compile("日$"))
+    expect(stage.get_by_role("button", name="Compare edits")).to_be_hidden()
+    cdp.send("Input.insertText", {"text": "日本"})
+    expect(status).to_have_attribute("data-save-state", "pending")
+    if not mobile:
+        click(stage, "Edit")
+    click(stage, "Compare edits")
+    dialog = page.get_by_role("dialog", name="Compare edits")
+    expect(dialog.locator("pre")).to_have_text(["OOO", "LLL", "PPP"])
+    expect(dialog.get_by_role("button", name="Apply resolution")).to_be_disabled()
+    for locator in [
+        *dialog.locator("pre").all(),
+        dialog.get_by_role("button", name="Apply resolution"),
+    ]:
+        expect(locator).to_be_in_viewport()
+    capture(page, f"conflict-{'phone' if mobile else 'desktop'}-r2")
+    click(dialog, "Keep my edit")
+    combination = dialog.get_by_role("textbox", name="Combined text")
+    expect(combination).to_have_value("LLL")
+    combination.fill("XXX 🐈")
+    click(dialog, "Cancel")
+    expect(dialog).to_be_hidden()
+    assert host_call(server, "canvas.source_read", owner)["revision"] == 2
+    click(stage, "Compare edits")
+    expect(combination).to_have_value("XXX 🐈")
+    click(dialog, "Apply resolution")
+    assert len(held) == 1 and writes[-1]["require_current"]
+    remote = remote.replace("PPP", "QQQ")
+    update(4, remote, css)
+    release()
+    click(stage, "Compare edits")
+    expect(dialog.locator("pre")).to_have_text(["PPP", "XXX 🐈", "QQQ"])
+    capture(page, f"conflict-{'phone' if mobile else 'desktop'}-r3")
+    if mobile:
+        click(dialog, "Keep published")
+        final = remote + "日本"
+    else:
+        combination.fill("QQQ and XXX 🐈")
+        final = remote.replace("QQQ", "QQQ and XXX 🐈") + "日本"
+    hold[0] = False
+    click(dialog, "Apply resolution")
+    expect(status).to_have_attribute("data-save-state", "saved")
+    result = host_call(server, "canvas.source_read", owner)
+    assert result["revision"] == 4
+    assert result["files"] == {
+        "artifact.md": final,
+        "artifact.css": css,
+        "artifact.js": "",
+    }
+    assert [write["base"] for write in writes] == [1, 2, 3]
+    assert agent.locator(".row.prose .md").count() == 4
+    expect(stage).to_have_attribute("data-mode", "source" if mobile else "edit")
+    page.reload()
+    expect(stage).to_have_attribute("data-mode", "interact")
+    click(stage, "Source")
+    expect(source).to_have_value(final.replace("\r\n", "\n"))
+    print(
+        f"Owner revisions 1–4, guarded requests based on 2 and 3, final {final.encode()!r}"
+    )
     page.close()
     agent.close()

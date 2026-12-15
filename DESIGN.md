@@ -1940,9 +1940,12 @@ acknowledges and reads the exact revision. An uncertain delivery reuses the
 request ID. When newer source arrives, the editor maps positions and later typing through
 revision-relative ranges. The editor uses a bounded alignment of complete
 snapshots and separates changed ranges where every shortest alignment agrees
-on the intervening text. A changed range that covers local edits or has no
-clear selection mapping stays deferred. A rejection retains the local draft
-and pauses publication. Canvas v5 renders Markdown and an
+on the intervening text. Unclear selection mappings defer adoption.
+Overlapping source edits pause publication and offer a trusted text
+comparison. The person chooses the overlapping ranges while independent
+changes are carried forward. The owner checks the compared revision in the
+same transaction as the write, and the editor keeps the resolution proposal
+if the owner reports a newer head. Canvas v5 renders Markdown and an
 inert HTML/SVG projection in a sandboxed iframe. The fixed shell's CSP
 blocks native scripts and inline handlers while the iframe supports native
 Canvas 2D bitmap rendering. It loads the default
