@@ -87,7 +87,7 @@ function slices(pieces, from, to) {
   return result;
 }
 
-function sourcePatches(file, original, pieces) {
+function pieceEdits(original, pieces) {
   const patches = [];
   let at = 0, text = "";
   for (const piece of [...pieces, { start: original.length, end: original.length }]) {
@@ -98,12 +98,61 @@ function sourcePatches(file, original, pieces) {
     const previous = original.slice(at, piece.start);
     if (previous !== text) {
       const delta = difference(previous, text, Infinity, true);
-      patches.push(patch(file, original, at + delta.start, at + delta.end, delta.text));
+      patches.push({ start: at + delta.start, end: at + delta.end, text: delta.text });
     }
     at = piece.end;
     text = "";
   }
   return patches;
+}
+
+// A full published snapshot does not identify which copy of repeated text
+// was edited. Keep only the common outer coordinates. Where prefix and
+// suffix compete for the same characters, include them in the changed range.
+function publicationEdit(before, after) {
+  const forward = difference(before, after, Infinity, true);
+  const backward = difference(before, after, 0, true);
+  const suffix = before.length - backward.end;
+  const start = Math.min(forward.start, before.length - suffix, after.length - suffix);
+  const limit = Math.max(0, Math.min(before.length, after.length) - forward.start);
+  const tail = Math.min(suffix, limit);
+  const end = before.length - tail;
+  return { start, end, text: after.slice(start, after.length - tail) };
+}
+
+const shift = ({ start, end, text }) => text.length - (end - start);
+const splice = (source, { start, end, text }) => source.slice(0, start) + text + source.slice(end);
+
+function rebaseFile(original, published, draft, pieces) {
+  if (published === original) return { draft, pieces };
+  const remote = publicationEdit(original, published);
+  let offset = 0, at = 0;
+  const next = [];
+  for (const local of pieceEdits(original, pieces)) {
+    const { start, end, text } = local;
+    // A shared insertion boundary has no unambiguous ordering.
+    if (start === end && remote.start === remote.end && start === remote.start) return;
+    if (end <= remote.start) offset += shift(local);
+    else if (start < remote.end) return;
+    const delta = start >= remote.end ? shift(remote) : 0;
+    next.push({ start: at, end: start + delta }, text);
+    at = end + delta;
+  }
+  next.push({ start: at, end: published.length });
+  const edit = { start: remote.start + offset, end: remote.end + offset, text: remote.text };
+  return { draft: splice(draft, edit), pieces: next, edit };
+}
+
+function remapPosition(position, edit) {
+  if (!position || !edit) return position;
+  const { start, end } = edit;
+  const at = (point) => point < start ? point : point > end ? point + shift(edit) : undefined;
+  const selection = position.selection?.map(at);
+  if (selection?.includes(undefined) || selection &&
+      Math.min(...selection) < start && Math.max(...selection) > end) return;
+  const reading = position.reading && at(position.reading.at);
+  if (position.reading && reading === undefined) return;
+  return { ...position, selection, reading: position.reading && { ...position.reading, at: reading } };
 }
 
 const modes = ["interact", "edit", "source"];
@@ -207,6 +256,7 @@ export class CanvasV5Editor {
       this.describe();
       this.schedule();
     }
+    this.syncPublished();
   }
 
   async copyDraft() {
@@ -262,6 +312,7 @@ export class CanvasV5Editor {
   published(revision) {
     this.latest = Math.max(this.latest ?? 0, revision);
     this.describe();
+    this.syncPublished();
   }
 
   describe(message) {
@@ -284,7 +335,7 @@ export class CanvasV5Editor {
       this.saveError && this.label("canvas.editor." + this.saveError),
       this.message && this.label("canvas.editor." + this.message), update].filter(Boolean).join(" · ");
     this.saveButton.disabled = !this.pending || this.saving || this.reading || this.composing ||
-      !this.connected || this.blocked;
+      !this.connected || this.blocked || !!this.savedSnapshot;
     this.refreshButton.disabled = this.pending || this.reading || this.composing;
     this.undoButton.hidden = this.active !== "edit" || !this.conversion;
     this.undoButton.disabled = !this.canUndo();
@@ -315,6 +366,7 @@ export class CanvasV5Editor {
       // A person can start typing while an explicit refresh is in flight.
       if (version !== this.editVersion || this.composing) return;
       this.capturePosition();
+      this.publication = null;
       this.conversion = null;
       this.blockCaret = undefined;
       this.typing = null;
@@ -332,6 +384,7 @@ export class CanvasV5Editor {
       this.reading = false;
       if (this.message === "loading") this.message = "";
       this.describe();
+      this.syncPublished();
       this.schedule();
     }
   }
@@ -375,7 +428,7 @@ export class CanvasV5Editor {
   }
 
   schedule() {
-    if (this.timer || this.composing || this.recovered || !this.connected ||
+    if (this.timer || this.composing || this.recovered || this.savedSnapshot || !this.connected ||
         this.blocked || this.saveError === "unconfirmed" || !this.pending) return;
     this.timer = setTimeout(() => this.flush(), saveInterval);
   }
@@ -388,6 +441,7 @@ export class CanvasV5Editor {
       this.saveError = null;
     }
     this.describe();
+    this.syncPublished();
     this.schedule();
   }
 
@@ -396,9 +450,14 @@ export class CanvasV5Editor {
     clearTimeout(this.timer);
     this.timer = null;
     if (this.saving) return this.saving;
-    if (!this.pending || this.recovered || this.reading || this.composing || !this.connected || this.blocked) return;
+    if (!this.pending || this.recovered || this.reading || this.syncing || this.savedSnapshot ||
+        this.composing || !this.connected || this.blocked) return;
     if (!this.frozen) {
-      const patches = files.flatMap((file) => sourcePatches(file, this.original[file], this.pieces[file]));
+      const patches = files.flatMap((file) => {
+        const original = this.original[file];
+        return pieceEdits(original, this.pieces[file]).map(({ start, end, text }) =>
+          patch(file, original, start, end, text));
+      });
       this.frozen = {
         proposal: { base: this.base, request_id: this.requestId(), patches },
         files: { ...this.draft }, version: this.editVersion,
@@ -447,22 +506,9 @@ export class CanvasV5Editor {
       }
       const result = await this.saveCall("source_read", { revision: frozen.revision });
       if (result.revision !== frozen.revision) throw new Error("Unexpected saved revision");
-      this.acknowledged = { revision: result.revision, version: frozen.version };
-      if (!sameFiles(result.files, frozen.files)) {
-        // Until concurrent changes can be mapped into the visible draft,
-        // keep its coordinates and suspend writes.
-        this.latest = Math.max(this.latest ?? 0, result.published_revision);
-        this.blocked = true;
-        this.saveError = "merged";
-        if (!this.dirty) {
-          this.frozen = null;
-          this.visibleSaved = frozen.files;
-          this.pieces = anchors(this.draft);
-        }
-        return;
-      }
-      this.adopt(result);
-      this.frozen = null;
+      this.latest = Math.max(this.latest ?? 0, result.published_revision);
+      this.savedSnapshot = result;
+      this.retryPublication();
     } catch (error) {
       if (!frozen.revision && rejectedEdits.has(error.code)) {
         this.blocked = true;
@@ -474,9 +520,104 @@ export class CanvasV5Editor {
       this.saving = null;
       this.persist();
       this.describe();
+      this.syncPublished();
       this.schedule();
       if (!this.pending) this.settled();
     }
+  }
+
+  async syncPublished() {
+    this.retryPublication();
+    if (this.active === "interact" || !this.base || this.latest <= this.base ||
+        this.frozen || this.saving || this.reading || this.syncing || this.composing ||
+        this.blocked || !this.connected || this.publication?.revision === this.latest) return;
+    const base = this.base;
+    const target = this.latest;
+    this.syncing = true;
+    try {
+      const result = await this.saveCall("source_read", {});
+      if (this.base === base && result.revision > base) {
+        this.latest = Math.max(this.latest, result.published_revision);
+        this.publication = result;
+        this.retryPublication();
+      }
+    } catch {
+      // The visible draft remains usable. Reconnect or Refresh can retry.
+    } finally {
+      this.syncing = false;
+      if (this.latest > target) this.syncPublished();
+      this.describe();
+      this.schedule();
+    }
+  }
+
+  retryPublication() {
+    if (this.composing || this.reading || this.blocked) return;
+    const saved = this.savedSnapshot;
+    const result = saved ?? this.publication;
+    if (!result || !saved && (this.active === "interact" || this.frozen || this.saving)) return;
+    if (result.revision <= this.base) {
+      this.publication = null;
+      return;
+    }
+    const original = saved ? this.frozen.files : this.original;
+    const updates = files.map((file) =>
+      rebaseFile(original[file], result.files[file], this.draft[file], this.pieces[file]));
+    if (updates.some((update) => !update)) return;
+    const draft = Object.fromEntries(files.map((file, index) => [file, updates[index].draft]));
+    const pieces = Object.fromEntries(files.map((file, index) => [file, updates[index].pieces]));
+
+    const file = this.active === "edit" ? markdown : this.file;
+    const edit = updates[files.indexOf(file)].edit;
+    const doc = this.active === "edit" && this.frame?.contentDocument;
+    const markupChanged = draft[markdown] !== this.draft[markdown];
+    const stylesChanged = draft["artifact.css"] !== this.draft["artifact.css"] ||
+      result.presentation.styles !== this.presentation.styles;
+    const position = this.capturePosition();
+    const mapped = remapPosition(position, edit);
+    if (position && !mapped) return;
+
+    const header = encoder.encode(result.files[markdown]).subarray(0, result.presentation.start_byte);
+    const prefix = new TextDecoder("utf-8", { ignoreBOM: true }).decode(header).length;
+    const richPrefix = draft[markdown].slice(0, prefix) === result.files[markdown].slice(0, prefix)
+      ? prefix : draft[markdown].length;
+    let rich;
+    if (doc && this.rich && (markupChanged || richPrefix !== this.richPrefix)) {
+      if (this.selected(doc) && !position?.selection) return;
+      rich = this.project(doc, draft[markdown], richPrefix, null);
+      const offsets = rich.spans.filter(({ node, text }) => node?.nodeType === 3 && text)
+        .map(({ offsets }) => offsets);
+      if (mapped?.selection?.some((at) => !offsets.some((range) => range.includes(at)))) return;
+    }
+
+    this.adopt(result);
+    this.draft = draft;
+    this.pieces = pieces;
+    this.visibleSaved = null;
+    this.publication = null;
+    if (saved) {
+      this.acknowledged = { revision: result.revision, version: this.frozen.version };
+      this.frozen = null;
+      this.savedSnapshot = null;
+      this.saveError = null;
+    }
+    this.position.remember(this.active, file, draft[file], mapped);
+    if (this.active === "source" && edit && this.textarea) {
+      this.textarea.value = draft[file];
+      this.restorePosition();
+    }
+    if (rich) {
+      this.blockCaret = undefined;
+      this.typing = this.conversion = this.selection = null;
+      this.richPrefix = richPrefix;
+      this.install(doc, rich);
+    }
+    if (doc && this.rich && stylesChanged) this.installStyles(doc);
+    if (doc && (rich || stylesChanged)) this.restorePosition(document.activeElement === this.frame);
+    this.persist();
+    this.describe();
+    this.schedule();
+    if (!this.pending) this.settled();
   }
 
   capturePosition() {
@@ -511,6 +652,7 @@ export class CanvasV5Editor {
     this.frame = null;
     this.rich = null;
     this.generatedButtons = [];
+    this.editorSheets = [];
     this.selection = null;
     this.describe();
     if (!this.original || this.active === "interact") return;
@@ -545,6 +687,7 @@ export class CanvasV5Editor {
       this.composing = false;
       select.disabled = false;
       sync();
+      queueMicrotask(() => this.syncPublished());
       this.describe();
       this.schedule();
     });
@@ -564,6 +707,7 @@ export class CanvasV5Editor {
     textarea.addEventListener("input", (event) => {
       if (!this.composing && !event.isComposing) sync();
     });
+    textarea.addEventListener("selectionchange", () => this.retryPublication());
     this.surface.append(select, textarea);
     this.restorePosition();
     if (this.focusSource) {
@@ -634,7 +778,8 @@ export class CanvasV5Editor {
         }
       `;
       doc.head.append(caretStyle);
-      const rich = this.project(doc, this.draft[markdown], prefix, true);
+      this.installStyles(doc);
+      const rich = this.project(doc, this.draft[markdown], prefix);
       this.install(doc, rich);
       doc.body.contentEditable = "true";
       doc.body.setAttribute("aria-label", this.label("canvas.editor.edit"));
@@ -643,6 +788,7 @@ export class CanvasV5Editor {
       doc.addEventListener("selectionchange", () => {
         const range = this.selected(doc);
         if (range) this.selection = range.cloneRange();
+        this.retryPublication();
       });
       doc.addEventListener("keydown", (event) => {
         if (!event.isTrusted || event.defaultPrevented || event.isComposing || event.altKey ||
@@ -656,8 +802,8 @@ export class CanvasV5Editor {
         const format = { b: "bold", i: "emphasis", "`": "inlineCode" }[key];
         if (format && this.selected(doc)?.collapsed === false) {
           event.preventDefault();
-          this.format(doc, prefix, format);
-        } else if (key === "z" && this.undo(doc, prefix)) event.preventDefault();
+          this.format(doc, this.richPrefix, format);
+        } else if (key === "z" && this.undo(doc, this.richPrefix)) event.preventDefault();
       });
       doc.addEventListener("keyup", () => { this.literalChord = false; });
       doc.addEventListener("paste", (event) => {
@@ -666,7 +812,7 @@ export class CanvasV5Editor {
         const literal = this.literalPaste || this.literalChord;
         this.literalPaste = this.literalChord = false;
         this.describe();
-        if (event.clipboardData) this.paste(doc, prefix, event.clipboardData.getData("text/plain"),
+        if (event.clipboardData) this.paste(doc, this.richPrefix, event.clipboardData.getData("text/plain"),
           event.clipboardData.getData("text/html"), literal);
       });
       let composition;
@@ -687,21 +833,22 @@ export class CanvasV5Editor {
         const { start, end } = composition;
         composition = null;
         this.composing = false;
-        this.install(doc, this.project(doc, this.draft[markdown], prefix), start?.at, end?.at);
+        this.install(doc, this.project(doc, this.draft[markdown], this.richPrefix), start?.at, end?.at);
         const selection = doc.getSelection();
         if (event.data && start && end && selection.rangeCount) {
           const range = selection.getRangeAt(0);
-          this.edit(doc, prefix, "insertText", event.data,
+          this.edit(doc, this.richPrefix, "insertText", event.data,
             this.point(range.startContainer, range.startOffset),
             this.point(range.endContainer, range.endOffset));
         } else this.describe(event.data ? "refused" : undefined);
+        queueMicrotask(() => this.syncPublished());
         this.schedule();
       });
       doc.addEventListener("beforeinput", (event) => {
         if (event.inputType === "insertFromDrop" || event.inputType === "deleteByDrag") event.preventDefault();
-        else if (!this.composing) this.richInput(doc, event, prefix);
+        else if (!this.composing) this.richInput(doc, event, this.richPrefix);
       });
-      this.dragSelection(doc, prefix);
+      this.dragSelection(doc);
       const active = frame.ownerDocument.activeElement;
       const canSelect = active === frame.ownerDocument.body || active === frame ||
         this.toolbar.contains(active);
@@ -710,7 +857,7 @@ export class CanvasV5Editor {
     this.surface.append(frame);
   }
 
-  dragSelection(doc, prefix) {
+  dragSelection(doc) {
     const win = doc.defaultView;
     const handle = doc.createElement("button");
     handle.type = "button";
@@ -841,7 +988,7 @@ export class CanvasV5Editor {
         if (!current.touch && target) doc.getSelection().collapse(target.range.startContainer, target.range.startOffset);
         return;
       }
-      if (target) this.moveSelection(doc, prefix, current, target);
+      if (target) this.moveSelection(doc, this.richPrefix, current, target);
     });
     for (const event of ["pointercancel", "lostpointercapture"]) {
       doc.addEventListener(event, (event) => {
@@ -897,7 +1044,7 @@ export class CanvasV5Editor {
     const next = edits.reduce((draft, edit) =>
       draft.slice(0, edit.start) + edit.text + draft.slice(edit.end), source);
     if (next === source) return;
-    const rich = this.project(doc, next, prefix, false, null);
+    const rich = this.project(doc, next, prefix, null);
     if (!blocks) {
       const moved = start.span.text.slice(start.offset, end.offset);
       const expected = new Map([[start.span, start.span.text], [point.span, point.span.text]]);
@@ -921,7 +1068,17 @@ export class CanvasV5Editor {
     this.applyChanges(markdown, edits);
   }
 
-  project(doc, source, prefix, initial = false, blockCaret = this.blockCaret) {
+  installStyles(doc) {
+    for (const sheet of this.editorSheets ?? []) sheet.remove();
+    const previous = doc.head.lastChild;
+    inertDocument(doc, "", this.draft["artifact.css"], this.replace, undefined, true);
+    this.editorSheets = Array.from(doc.head.childNodes).slice(
+      Array.from(doc.head.childNodes).indexOf(previous) + 1,
+    );
+    this.frame.dataset.canvasEditor = this.replace ? "replace" : "extend";
+  }
+
+  project(doc, source, prefix, blockCaret = this.blockCaret) {
     const rich = projectSource(source, prefix, this.marker, blockCaret);
     rich.source = source;
     rich.nodes = new WeakMap();
@@ -931,7 +1088,7 @@ export class CanvasV5Editor {
       if (!span || span.text !== node.data || node.parentElement?.closest("[inert]")) return;
       span.node = node;
       rich.nodes.set(node, span);
-    }, initial);
+    });
     for (const node of rich.body.querySelectorAll(`[${this.marker}]`)) {
       const span = rich.spans[Number(node.getAttribute(this.marker))];
       if (!span?.blank && !span?.edge) continue;
@@ -1048,7 +1205,7 @@ export class CanvasV5Editor {
     const source = this.draft[markdown];
     const blockCaret = this.blockCaret === undefined ? null
       : this.blockCaret < to ? this.blockCaret : this.blockCaret + text.length - (to - from);
-    const rich = this.project(doc, source.slice(0, from) + text + source.slice(to), prefix, false, blockCaret);
+    const rich = this.project(doc, source.slice(0, from) + text + source.slice(to), prefix, blockCaret);
     if (!this.locate(rich, at) || !this.locate(rich, end) ||
         this.blockMarkup(doc, rich.html) !== this.blockMarkup(doc, expected)) return false;
     doc.body.focus();
@@ -1257,7 +1414,7 @@ export class CanvasV5Editor {
       return this.blockCaret < to ? this.blockCaret : this.blockCaret + text.length - (to - from);
     };
     const project = () => this.project(doc, source.slice(0, from) + text + source.slice(to),
-      prefix, false, blockCaret());
+      prefix, blockCaret());
     let rich = project();
     caret ??= from + text.length;
     const index = this.rich.spans.indexOf(span);
@@ -1337,7 +1494,7 @@ export class CanvasV5Editor {
     const replacement = escape(span.text.slice(0, left)) + fragment.html + escape(span.text.slice(offset));
     const caret = start + fragment.raw.length;
     const rich = this.project(doc, source.slice(0, start) + fragment.raw + source.slice(end),
-      prefix, false, fragment.block ? caret : null);
+      prefix, fragment.block ? caret : null);
     let expected = this.rich.html.replace(previous, () => replacement);
     if (fragment.block) {
       if (!span.paragraph?.ordinary || start !== span.paragraph.start || end !== span.paragraph.end) return false;
@@ -1367,7 +1524,7 @@ export class CanvasV5Editor {
     const { start, end, raw, kind, literalMarkup } = this.conversion;
     const source = this.draft[markdown];
     if (source.slice(start, end) !== raw) return false;
-    const project = (text) => this.project(doc, source.slice(0, start) + text + source.slice(end), prefix, false, null);
+    const project = (text) => this.project(doc, source.slice(0, start) + text + source.slice(end), prefix, null);
     let text = kind === "html" ? raw.replace(/[&<>]/g, escape) : raw.replace(/[*_~]/g, entity);
     let rich = project(text);
     if (this.projectionMarkup(rich.html) !== literalMarkup) {

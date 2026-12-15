@@ -2361,3 +2361,176 @@ def test_mode_switch_keeps_authored_position(server, browser, mobile, request): 
         ]["artifact.md"]
         == markup
     )
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
+def test_editor_adopts_compatible_publications(server, browser, mobile, request):  # noqa: F811
+    name = "phone" if mobile else "desktop"
+    if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
+        request.addfinalizer(
+            lambda: (Path(folder) / "serve.log").write_text("".join(server.lines))
+        )
+    agent = browser.new_page()
+    page = browser.new_page(
+        viewport={"width": 390 if mobile else 1280, "height": 844},
+        has_touch=mobile,
+        is_mobile=mobile,
+    )
+    for tab in (agent, page):
+        tab.route(
+            "http**/*",
+            lambda route: (
+                route.continue_()
+                if route.request.url.startswith(f"http://127.0.0.1:{server.port}/")
+                else route.abort()
+            ),
+        )
+    held = []
+    writes = []
+    delay = [True]
+
+    def proxy(ws):
+        upstream = ws.connect_to_server()
+
+        def send(raw):
+            message = json.loads(raw)
+            if message.get("op") == "canvas.source_edit":
+                writes.append(message["params"])
+                if delay[0]:
+                    held.append((upstream, raw))
+                    return
+            upstream.send(raw)
+
+        ws.on_message(send)
+        upstream.on_message(ws.send)
+
+    page.route_web_socket("**/ws", proxy)
+    agent.goto(server.url)
+    lid = spawn(agent)
+
+    def mcp(turn, op, args):
+        agent.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+        agent.locator("#send").click()
+        turns_done(agent, turn)
+        return json.loads(
+            agent.locator(".row.prose .md")
+            .last.text_content()
+            .strip()
+            .removeprefix("mcp ok: ")
+        )
+
+    draft = mcp(1, "artifact_create", {"title": "Concurrent writing"})
+    aid = draft["id"]
+    marker = "Repeated café 🐈"
+    initial = "Intro\r\n\r\n" + (marker + "\r\n\r\n") * 45 + "End Ω\r\n"
+    Path(draft["paths"]["artifact.md"]).write_bytes(initial.encode())
+    published = mcp(2, "artifact_send", {"id": aid})
+    owner = {"log_id": lid, "artifact_id": aid}
+
+    def read():
+        return host_call(server, "canvas.source_read", owner)
+
+    def update(turn, file, value):
+        nonlocal published
+        copy = published["copy"]
+        Path(copy["paths"][file]).write_bytes(value.encode())
+        published = mcp(
+            turn,
+            "artifact_update",
+            {"id": aid, "base": published["revision"], "request_id": str(uuid4())},
+        )
+        assert published["status"] == "ok"
+
+    page.goto(server.url)
+    page.locator(f"#tablist .tab[data-id='{lid}']").click()
+    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+    edit = stage.frame_locator("[data-canvas-editor]")
+
+    def mode(label):
+        button = stage.get_by_role("button", name=label, exact=True)
+        button.tap() if mobile else button.click()
+
+    mode("Edit")
+    paragraph = edit.locator("p").filter(has_text=marker).nth(26)
+    before = paragraph.evaluate("""el => {
+        el.scrollIntoView({block: 'center'});
+        const doc = el.ownerDocument;
+        doc.body.focus({preventScroll: true});
+        doc.getSelection().setBaseAndExtent(el.firstChild, 8, el.firstChild, 0);
+        return el.getBoundingClientRect().top;
+    }""")
+    revised = "Agent heading\r\n\r\n" + initial
+    update(3, "artifact.md", revised)
+    expect(edit.get_by_text("Agent heading")).to_be_visible(timeout=5000)
+    position = paragraph.evaluate("""el => {
+        const doc = el.ownerDocument, sel = doc.getSelection();
+        return [sel.anchorNode === el.firstChild, sel.anchorOffset, sel.focusOffset,
+                doc.activeElement === doc.body, el.getBoundingClientRect().top];
+    }""")
+    assert position[:4] == [True, 8, 0, True]
+    assert abs(position[4] - before) < 3
+    capture(page, f"sync-{name}-edit")
+
+    mode("Source")
+    source = stage.get_by_role("textbox", name="artifact.md")
+    source.press("Control+End")
+    page.keyboard.insert_text("local")
+    expect(status).to_have_attribute("data-save-state", "pending")
+    raced = revised.replace("Intro", "Intro from agent", 1)
+    Path(published["copy"]["paths"]["artifact.md"]).write_bytes(raced.encode())
+    update(4, "artifact.css", "/* untouched Ω */\r\n")
+    expect(status).to_contain_text("New revision available")
+    page.keyboard.insert_text(" later")
+    assert len(held) == 1
+    upstream, raw = held.pop()
+    delay[0] = False
+    upstream.send(raw)
+    expect(status).to_have_attribute("data-save-state", "saved", timeout=10000)
+    assert source.input_value() == raced.replace("\r\n", "\n") + "local later"
+    expect(source).to_be_focused()
+    result = read()
+    assert result["files"]["artifact.md"].encode() == (raced + "local later").encode()
+    assert result["files"]["artifact.css"].encode() == "/* untouched Ω */\r\n".encode()
+    assert [write["base"] for write in writes] == [2, 4]
+    page.bring_to_front()
+    cdp = page.context.new_cdp_session(page)
+    cdp.send(
+        "Input.imeSetComposition",
+        {
+            "text": "日",
+            "selectionStart": 1,
+            "selectionEnd": 1,
+        },
+    )
+    expect(source).to_have_value(re.compile("later日$"))
+    update(5, "artifact.css", "/* during composition */\r\n")
+    expect(status).to_contain_text("New revision available")
+    expect(source).to_have_value(re.compile("later日$"))
+    assert len(writes) == 2
+    cdp.send("Input.insertText", {"text": "日本"})
+    expect(status).to_have_attribute("data-save-state", "saved", timeout=10000)
+    assert read()["files"]["artifact.md"] == raced + "local later日本"
+    assert read()["files"]["artifact.css"] == "/* during composition */\r\n"
+
+    source.evaluate("""el => {
+        const start = el.value.indexOf('Intro');
+        el.setSelectionRange(start, start + 5, 'backward');
+    }""")
+    remote = raced.replace("Intro", "Opening", 1)
+    update(6, "artifact.md", remote + "local later日本")
+    expect(status).to_contain_text("New revision available")
+    expect(source).to_have_value(re.compile("Intro from agent"))
+    assert source.evaluate("el => el.selectionDirection") == "backward"
+    assert read()["files"]["artifact.md"] == remote + "local later日本"
+    source.press("Control+End")
+    expected = remote.replace("\r\n", "\n") + "local later日本"
+    expect(source).to_have_value(expected)
+    assert agent.locator(".row.prose .md").count() == 6
+    capture(page, f"sync-{name}-source")
+    page.reload()
+    expect(stage).to_have_attribute("data-mode", "interact")
+    mode("Source")
+    expect(source).to_have_value(expected)
+    page.close()
+    agent.close()
