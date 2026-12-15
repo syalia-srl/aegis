@@ -106,8 +106,28 @@ NOT_AN_ID: dict[tuple[str, str], str] = {
             "canvas.runtime.grants",
             "canvas.runtime.grant",
             "canvas.runtime.https",
+            "canvas.runtime.messages",
+            "canvas.runtime.message.settings",
+            "canvas.runtime.message.receipt",
+            "canvas.runtime.notice.send",
+            "canvas.runtime.notice.receipt",
+            "canvas.runtime.notice.retry",
+            "canvas.runtime.notice.redirect",
         )
     },
+    **{
+        (op, "artifact_id"): "part of the mount identity on this host and log_id"
+        for op in (
+            "canvas.runtime.state.status",
+            "canvas.runtime.activate",
+            "canvas.runtime.adopt",
+            "canvas.runtime.state",
+            "canvas.runtime.recover",
+            "canvas.runtime.message.send",
+            "canvas.runtime.message.confirm",
+        )
+    },
+    ("canvas.runtime.adopt", "target"): "a revision of the mounted document",
 }
 
 NOT_FOUND = {
@@ -180,7 +200,20 @@ HAND: dict[str, dict] = {
         ]
     },
     "canvas.runtime.mount": {"view_id": "00000000-0000-0000-0000-000000000003"},
-    **{f"canvas.runtime.{op}": {"mount_id": "0" * 32} for op in ("status", "unmount")},
+    **{
+        f"canvas.runtime.{op}": {"mount_id": "0" * 32}
+        for op in (
+            "status",
+            "unmount",
+            "state.status",
+            "activate",
+            "adopt",
+            "state",
+            "recover",
+            "message.send",
+            "message.confirm",
+        )
+    },
     "canvas.runtime.https": {
         "mount_id": "0" * 32,
         "request": {"url": "https://example.invalid"},

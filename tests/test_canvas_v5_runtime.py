@@ -425,6 +425,44 @@ async def test_host_policy_scopes_grants_and_outbound_requests(
             )
             error(await call(hidden, "grants", address), "no_session")
             mounted, _ = await start(reader, address)
+            assert (
+                value(await call(reader, "state.status", mounted, after=0))[
+                    "published_revision"
+                ]
+                == 1
+            )
+            error(await call(admin, "state.status", mounted, after=0), "stale_mount")
+            error(await call(hidden, "state.status", mounted, after=0), "no_session")
+            error(await call(reader, "state", mounted, base=0, data=None), "refused")
+            assert value(await call(reader, "messages", address))["version"] == 0
+            error(await call(hidden, "messages", address), "no_session")
+            error(
+                await call(
+                    reader,
+                    "message.settings",
+                    address,
+                    version=0,
+                    permission="disabled",
+                ),
+                "refused",
+            )
+            notice = {"request_id": request(), "recipient": address["log_id"]}
+            assert value(await call(reader, "notice.receipt", address, **notice)) == {
+                "status": "rejected",
+                "reason": "no_receipt",
+            }
+            error(await call(hidden, "notice.receipt", address, **notice), "no_session")
+            error(
+                await call(
+                    reader,
+                    "notice.send",
+                    address,
+                    **notice,
+                    cutoff=1,
+                    local_unpublished=False,
+                ),
+                "refused",
+            )
             error(
                 await call(
                     reader, "grant", address, origin=origins.first, enabled=False
