@@ -1110,8 +1110,10 @@ def test_canvas_revision_feeds_share_only_recipient_coverage(server, browser):  
     assert human(a, 5).get("revision_ids", []) == []
     assert host("messages")["recipient"] == b
 
+    refresh = tool(desktop, "artifact_refresh", id=draft["id"], request_id=str(uuid4()))
+    assert refresh["copy"]["base"] == 5
+    Path(refresh["copy"]["paths"]["artifact.md"]).write_text("# Agent correction")
     copy = tool(desktop, "artifact_read", id=draft["id"])
-    Path(copy["copy"]["paths"]["artifact.md"]).write_text("# Agent correction")
     assert (
         tool(
             desktop, "artifact_update", id=draft["id"], base=5, request_id=str(uuid4())
