@@ -107,8 +107,14 @@ Use `feed_list` to see the filter and cursor. The cursor is through the last
 revision before any matching, uncovered revision. Feed coverage is private to
 the recipient session and independent of the Canvas toolbar destination. A
 person's Alt+Enter to your session can include matching revisions through its
-cutoff. Those revisions need no second feed delivery. `feed_cancel` stops the
-subscription by name.
+cutoff. The cutoff is fixed after earlier edits are confirmed, or at the last
+confirmed revision if those edits conflict. Feed and human delivery share
+coverage within the recipient session. Coverage advances after durable inbox
+acceptance, and retry with the same notice ID excludes revisions already
+accepted for that recipient. A deliberate human notice still delivers when
+its coverage is empty. Explicit redirection of a failed notice retains the
+cutoff and checks coverage for the new session, leaving the old cursor in
+place. `feed_cancel` stops the subscription by name.
 
 ## The wake
 

@@ -1,1 +1,0 @@
-- **Canvas Edit and Source keep your place when a publication changes separate parts of the document.** Compatible changes on either side of your selection or typing can appear together.

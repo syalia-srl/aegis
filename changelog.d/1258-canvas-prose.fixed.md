@@ -1,1 +1,0 @@
-- Canvas Interact applies supported Markdown heading and paragraph corrections without restarting the app or clearing live inputs.

@@ -1,2 +1,3 @@
-- Canvas scripts can send to a person-selected session under Manual, Automatic, or Disabled permission. Accepted messages carry a durable inbox receipt.
+- **Canvas scripts can send to a person-selected session.** Choose
+  Manual, Automatic or Disabled. Accepted messages have a durable receipt.
 help: artifacts#canvas-v5-script-messages

@@ -1,1 +1,0 @@
-- Canvas source updates can merge separated edits on long lines without treating the unchanged text between them as a conflict.

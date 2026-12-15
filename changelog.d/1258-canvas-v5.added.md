@@ -1,3 +1,4 @@
-- Canvas v5 drafts default to Markdown, CSS and JavaScript with attributed, recoverable revisions. Clients expecting one HTML path can select the legacy format.
-
+- **Canvas drafts use Markdown, CSS and JavaScript.** Work copies publish
+  attributed revisions, merge independent edits and preserve conflicting
+  proposals. Clients expecting one HTML path can request the legacy format.
 help: artifacts#canvas-v5-source

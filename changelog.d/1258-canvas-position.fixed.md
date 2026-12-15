@@ -1,1 +1,0 @@
-- Keep the identifiable reading position and selection when switching Canvas modes or moving a live view.

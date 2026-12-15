@@ -1,2 +1,4 @@
-- Canvas v5 documents open in Interact and run their JavaScript in an isolated runtime in chat, the dock and the viewer.
+- **Canvas opens in Interact in chat, the dock and the viewer.** Forms and
+  graphs run in isolation. Compatible prose and style updates preserve
+  live controls, and mode changes keep the identifiable reading position.
 help: artifacts#interact

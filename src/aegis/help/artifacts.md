@@ -7,40 +7,52 @@ hints:
   - Use Send to Agent or Alt+Enter in Canvas to send your changes.
 ---
 
+Send an artifact when the person needs to interact with a document or edit it
+in Canvas. New artifacts use Canvas v5. Existing cards open in the format
+in which they were published.
 
 ## Canvas v5 source
 
-By default, `artifact_create` returns the paths of `artifact.md`, `artifact.css`
-and `artifact.js`. Write Markdown, YAML front matter and embedded HTML to the
-first file. The other two hold document CSS and optional behavior. Send the
-draft with `artifact_send` to publish revision 1. Its source manifest identifies
-the owner session, artifact, revision and file digests. The initial mode is
-Interact. The first-send receipt records the publishing session as the
-initial recipient, Manual as the initial messaging permission, and an empty
-list of HTTPS grants. Retrying the send returns the original receipt.
+Call `artifact_create` with a one-line `title` of up to 140 characters. Optionally pass a
+Markdown `caption` and up to 64 KB of initial JSON `state`. The default `format="canvas_v5"` returns an `id` and the paths of
+`artifact.md`, `artifact.css`, and `artifact.js`. Write Markdown, YAML front
+matter and embedded HTML to the first file. The other two hold document CSS
+and optional behavior.
 
-Use `artifact_read` for the published snapshot and its attributed history.
-Pass `through` to read a specific revision. Source reads omit messaging policy
-and HTTPS grants. Interact's trusted host controls show the current settings. For another session's document,
-pass its log ID as `owner` and the artifact ID as `id`. The session's normal
-access policy applies. `artifact_checkout` creates a work copy for your
-session. Pass a UUID as the request ID. Use the base and paths it returns.
+- `artifact_send` with `id, request_id?, dock?` publishes revision 1. The receipt
+  records the owner, source digests, Interact mode, Manual messaging, the
+  publisher as recipient and an empty HTTPS grant list.
+- `artifact_read` with `id, owner?, since?, through?` returns the published snapshot,
+  attributed history and available work-copy metadata. Use `since` to filter
+  history and `through` to select a snapshot. The host shows current permissions.
+- `artifact_checkout` with `id, request_id, owner?` gets your own work copy and base.
+  Repeated checkout keeps your existing edits.
+- `artifact_update` with `id, base, request_id, owner?` proposes all three work files.
+  Compatible changes merge atomically. An overlap rejects the entire proposal
+  and reports the base, current revision, file ranges and competing text.
+- `artifact_refresh` with `id, request_id, owner?` rebases your copy without
+  publishing. If refresh conflicts, the copy and base stay available. Save
+  the rejected proposal separately, restore the work files to the recorded
+  base, refresh, then apply the reconciled edits and update with the returned
+  base and a fresh request ID.
+- `artifact_restore` with `id, base, revision, request_id, owner?` publishes a prior
+  snapshot as a new revision. Pass the current head as `base`.
+- `artifact_close` with `id, label?` withdraws your artifact.
 
-After editing, call `artifact_update` with that base and a fresh request ID.
-A compatible update publishes all three files. On conflict the result includes
-the base and current revisions, byte ranges, and the original, published and
-proposed text. The response includes the full rejected proposal. Your copy
-remains available. Use `artifact_refresh` to rebase
-the copy without publishing. Use the paths returned by a successful update
-or refresh. The recovery path holds the previous copy, including writes that
-landed there after capture. Reuse a request ID only to retry the same request.
-`artifact_restore` publishes a prior revision as a new one against the current
-base. Source writes do not start an agent turn.
+`markdown` on send and `revision`, `edit`, `state`, `caption` and `resend` on update
+belong to the legacy routes described below.
 
-Clients that consume `path` and `html` must create with
-`format="legacy_html"`. Existing artifact IDs and `table_send` keep their
-original operations. The instructions below cover those artifacts. Use
-`file_send` for files and final presentations.
+The publishing session owns the document. Use its log ID as `owner` only
+when addressing another session's Canvas. Normal session access policy
+applies. Each revision records its actual author. Updating the document
+leaves the owner and message recipient in place. Use the paths returned by
+a successful update or refresh. The recovery path holds the previous copy,
+including late local writes. Use UUID request IDs and reuse one only to retry
+the same request. Source writes start no agent turn.
+
+Clients that consume `path` and `html` should pass `format="legacy_html"`
+when creating. Existing artifact IDs and `table_send` stay on their original
+routes. Use `file_send` for final presentations.
 
 ## Recover Canvas v5 edits
 
@@ -51,6 +63,9 @@ If local storage fails, Unsaved warns you before leaving. Use **Copy draft**
 to copy all three source files as JSON.
 
 ## Edit and send
+
+These controls apply to block Canvas, including tables and newly sent
+legacy HTML drafts. Canvas v5 uses [Edit and Source](#edit-and-source).
 
 Edit the Markdown above or below the component. Use **Insert Markdown below**
 to add a block. Headings, lists, links and fences with language labels render
@@ -105,7 +120,9 @@ they had when sent. Runtime errors are attributed to the component.
 
 ## Historical artifacts
 
-The original bridge contract below applies to artifacts already stored before Canvas.
+Stored pre-Canvas artifacts use the original bridge. Explicit legacy HTML
+creation also provides the HTML draft and historical bridge interfaces. Newly
+sent legacy HTML drafts open in block Canvas.
 
 
 An artifact is an interactive page you write for the person: a choice among
@@ -396,27 +413,31 @@ artifact's styles. The toolbar uses the Aegis theme.
 The isolated app supports common DOM selectors, element and text creation,
 attributes, form values, layout and style reads, native events, timers, SVG
 and basic Canvas 2D backing-buffer paths, fills, strokes, text and
-`measureText(text)`. Use SVG for visible graphs in Interact while
-Canvas 2D display remains unsupported.
+`measureText(text)`. SVG and Canvas 2D drawings are visible in Interact. The
+host composites the native backing bitmap onto the same canvas element.
 Use `window.addEventListener("resize", draw)` to redraw when the Interact
 viewport changes width or height. `window.innerWidth`, `window.innerHeight`
 and `window.devicePixelRatio` describe that viewport. To keep drawings sharp,
 size the canvas backing buffer using its element geometry and pixel ratio.
 A resize callback has no gesture authority for Manual script messaging.
-Geometry and styling run in the browser, while script runs in QuickJS.
+Geometry and styling run in the browser, while `artifact.js` runs in a
+per-view QuickJS context through a bounded host bridge. The sandboxed frame
+blocks browser-native scripts and direct network access.
 Browser modules, storage, observers, nested documents, file inputs,
 SVG animation and Canvas 2D image, pixel and gradient APIs are unavailable.
 Inline HTML event handlers and native form submission are blocked. A form
 can use a `type="button"` with a listener in `artifact.js`.
 `aegis.ready` receives the initial data, theme and version. Use the
-[shared state and script messaging interfaces](#canvas-v5-script-messages)
+[state interface](#canvas-v5-shared-state) and
+[script messaging interface](#canvas-v5-script-messages)
 to persist application data and request delivery.
 
 Open **HTTPS access** in Interact to view, grant or revoke an exact HTTPS
 origin for this artifact. Enter the scheme and hostname, with a port if
 needed, such as `https://example.com`. This lets the artifact read from and
 send data to the origin. Redirects require permission for their destination.
-Opening Interact leaves grants untouched. Messaging has its own permission.
+Revocation applies to open views and cancels outstanding access. Opening
+Interact leaves grants untouched. Messaging has its own permission.
 
 `fetch(url, {method, headers, body})` uses absolute HTTPS URLs, string request
 bodies up to 256 KiB and the optional Content-Type header. Responses expose
@@ -441,7 +462,10 @@ Typing completed Markdown emphasis or balanced HTML in Edit shows its
 formatting. An HTML block can start in its own paragraph. Incomplete markup stays visible as text. Use
 **Undo interpretation** or Ctrl+Z (Command+Z on macOS) to restore its literal
 spelling while it is the latest edit, including after saving. Save the Undo
-to publish the literal spelling. Edit keeps the document's code inactive.
+to publish the literal spelling. For example, undoing `<strong>hello</strong>`
+saves `&lt;strong&gt;hello&lt;/strong&gt;` in ordinary Markdown text. The
+literal intent travels with the source to another profile. Edit keeps the
+document's code inactive, and generated DOM never enters the saved source.
 
 Select text and use **Bold**, **Emphasis**, or **Inline code** to toggle a
 mark. On a keyboard use Ctrl+B, Ctrl+I, or Ctrl+backtick (Command on macOS).
@@ -492,6 +516,9 @@ messaging Disabled. Each press sends a separate notice, including when you
 have made no edits. Aegis waits for the edits made before the keypress and
 includes their confirmed revision. If those edits conflict, the notice
 includes the last confirmed revision and says the local draft is unpublished.
+Offline intents keep the recipient visible at the keypress. A later recipient
+change applies to new notices. Aegis checks the original receipt before retrying
+or redirecting a notice whose outcome is uncertain.
 
 If a notice is undelivered, use **Retry** to send it to the same session.
 To send it to another session, choose a destination under **Redirect to**
@@ -499,6 +526,28 @@ and click **Redirect notice**. The choice stays selected while the session
 list refreshes. If that session becomes unavailable, choose another one.
 Redirecting a failed notice keeps the original revision and leaves the
 default recipient for new messages in place.
+
+## Canvas v5 shared state
+
+The guest bridge has four calls. Three manage state, and
+[`aegis.send(data)`](#canvas-v5-script-messages) requests inbox delivery.
+
+- `aegis.ready(fn)` invokes `fn(data, theme, version)` at startup. Return
+  `{status: "incompatible"}` if this application cannot open the saved data.
+- `aegis.state(data, {base})` proposes the complete JSON value against an
+  explicit integer state version. The promise returns `{status: "ok", version}`
+  on success or `{status: "conflict", data, version}` with the current value
+  when the base is stale. Keep the local proposal and reconcile before retrying.
+- `aegis.onState(fn)` delivers external commits as `fn(data, version)`.
+  Keep the original base for any proposal already in progress.
+
+The shared state version advances independently of source revisions and
+saving it starts no turn. A running older revision can still operate locally
+after another view activates a newer one. Its writes return
+`{status: "reload_required"}`. Reload to activate the published source.
+If startup fails or reports incompatible state, writes are blocked for that
+instance. The host offers reset with the previous state retained or recovery
+of prior source and state. Restoring source creates another revision.
 
 ## Canvas v5 script messages
 
@@ -510,11 +559,16 @@ to Manual.
 In Manual, a direct click can authorize one `await aegis.send(value)`. When
 the browser cannot verify the click, confirm the specific message in the
 Canvas host. Timers and simulated events have no gesture allowance.
-Automatic permits sends without a gesture, at most one per minute across
-the artifact's open windows. Changing the recipient or publishing a change
+Automatic permits sends without a gesture. The provisional limit is one
+accepted automatic send per minute across the artifact's open windows.
+Excess calls are rejected immediately and are never queued. Changing the recipient or publishing a change
 with a possible effect on behavior requires granting Automatic again.
-Disabled refuses script messages. HTTPS grants are separate.
+Supported pure-prose changes retain Automatic. Disabled refuses script
+messages and remains Disabled across updates. HTTPS grants are separate.
 
 An accepted result includes a receipt ID from the recipient's durable
-inbox. A rejection includes a reason, with the remaining seconds in
+inbox. It acknowledges acceptance, independently of any reply from the agent.
+The owner identifies the mounted instance, executing and published revisions,
+and recipient when the send is registered. A rejection includes a reason,
+with the remaining seconds in
 `retryAfter` when rate limited.

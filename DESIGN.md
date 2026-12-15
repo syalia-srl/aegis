@@ -1980,8 +1980,9 @@ the live frame between connected stages when the browser supports moving it.
 Before a redraw removes a stage, the host parks its frame in the connected
 document. Reconciliation moves it to the replacement stage or retires the
 mount when no stage remains.
-Stylesheet-only publications can update the running document in place. Other
-source changes offer explicit reload while the old revision remains running.
+Stylesheet-only publications and supported mapped prose changes can update
+the running document in place. Changes requiring a restart offer explicit
+reload while the old revision remains running.
 Only a live Interact mount can start a per-view QuickJS context. A bounded JSON
 bridge projects guest DOM operations onto the document and relays native
 events. The iframe has no legacy message channel. The trusted controller
@@ -1992,7 +1993,13 @@ atomically, independently of source revision numbering. Connected mounts read
 ordered external commits from a bounded per-mount queue. A launch failure
 blocks writes until host recovery resets the value or publishes an attributed
 restoration of previous code and state. Script messaging uses the mount's
-executing and published identities and remains disabled.
+executing and published identities and the trusted recipient at registration.
+Manual uses an immediate verified gesture once or a host confirmation.
+The owner checks Automatic authority against current behavior and recipient
+and applies the shared artifact limit. Disabled rejects script delivery.
+The iframe cannot authorize egress. The trusted controller sends supported
+HTTPS requests and declarative resources through the owner, which checks
+the artifact's exact origin grant at each hop and enforces revocation.
 
 **A secret crosses between an agent and a person without a transcript holding
 it.** `secret.send` reads the agent's file on the server, keeps a random pad of

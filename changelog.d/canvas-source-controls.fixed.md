@@ -1,1 +1,2 @@
-- Canvas v5 Source fields and the file picker follow the host theme. The transcript navigator leaves room to edit and select text in Canvas.
+- **Canvas Source follows the host theme.** Its fields and file picker
+  remain readable, and the transcript navigator leaves room to edit and select.
