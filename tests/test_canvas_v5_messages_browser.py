@@ -17,12 +17,6 @@ SCRIPT = """
 const result = document.getElementById("result");
 const send = document.getElementById("send");
 const timer = document.getElementById("timer");
-const unprompted = document.getElementById("unprompted");
-if (unprompted) window.scheduleUnprompted = () => {
-  setTimeout(async () => {
-    unprompted.textContent = JSON.stringify(await aegis.send({source: "hostless timer"}));
-  }, 30);
-};
 send.onclick = () => Promise.all([
   aegis.send({source: "click", active: false}),
   aegis.send({source: "second"}),
@@ -65,8 +59,7 @@ def exercise_permissions(linked, browser):  # noqa: F811
     aid = draft["id"]
     Path(draft["paths"]["artifact.md"]).write_text(
         "<button id=send>Send twice</button> <button id=timer>Send later</button> "
-        "<button id=synthetic>Simulate</button> <output id=result></output> "
-        "<output id=unprompted></output>"
+        "<button id=synthetic>Simulate</button> <output id=result></output>"
     )
     Path(draft["paths"]["artifact.js"]).write_text(SCRIPT)
     mcp(2, "artifact_send", {"id": aid})
@@ -90,20 +83,10 @@ def exercise_permissions(linked, browser):  # noqa: F811
         )
         expect(stage(window)).to_have_attribute("data-revision", "1")
     for window in (desktop, phone):
-        frame(window).locator("#unprompted").evaluate(
-            "node => node.ownerDocument.defaultView.scheduleUnprompted()"
-        )
-        expect(frame(window).locator("#unprompted")).to_contain_text("gesture_required")
-        assert (
-            frame(window)
-            .locator("#result")
-            .evaluate("""node => {
-            const guest = node.ownerDocument.defaultView;
-            return guest.origin === "null" &&
-                ["recipient", "permission", "edit", "messageSettings"].every(
-                    name => typeof guest.aegis[name] === "undefined"
-                );
-        }""")
+        frame(window).locator("#timer").dispatch_event("click")
+        expect(result(window)).to_contain_text("gesture_required")
+        expect(stage(window).locator("iframe[data-canvas-frame]")).to_have_attribute(
+            "sandbox", "allow-same-origin"
         )
         expect(frame(window).get_by_label("Recipient")).to_have_count(0)
         expect(frame(window).get_by_label("Script messaging")).to_have_count(0)

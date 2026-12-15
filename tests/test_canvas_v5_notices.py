@@ -1445,7 +1445,9 @@ async def exercise_notice_retry(world, monkeypatch, feed_first, lost_ack):  # no
                 fault.setattr(a, "accept_durable_inbox", accept_without_ack)
                 uncertain = value(await call(host, "notice_send", address, **intent))
             assert uncertain["status"] == "uncertain"
-            await until(lambda: revisions(a) == [18], what="initial human r18")
+            header = uncertain["receipt"]["inbox_id"]
+            assert a.durable_inbox_receipt(header) == "held"
+            assert revision_ids([item["body"] for item in a.held]) == [18]
             print("Accepted at inbox but uncertain at owner", uncertain)
         else:
             with monkeypatch.context() as fault:
@@ -1497,10 +1499,10 @@ async def exercise_notice_retry(world, monkeypatch, feed_first, lost_ack):  # no
             await run_feeds()
 
         def human():
-            return [item for item in inbox(a) if "canvas-human:" in item["md"]]
+            return [item for item in inbox(a) if item["detail"].get("durable_human")]
 
         await until(lambda: len(human()) == 1, what="original human notice")
-        assert key["request_id"] in human()[0]["md"]
+        assert key["request_id"] in human()[0]["title"]
         assert "through confirmed revision 18." in human()[0]["md"]
         fresh = value(
             await call(
