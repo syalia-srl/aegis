@@ -113,3 +113,23 @@ async def test_session_group_creates_joins_leaves_and_renames(world):  # noqa: F
     await turn(a, mcp("session_group", group="mine", name="ours"))
     assert a.wire()["group_name"] == b.wire()["group_name"] == "ours"
     await until(lambda: a.status == "idle", timeout=8, what="the last turn")
+
+
+async def test_group_get_lists_closed_members_and_spend(world):  # noqa: F811
+    """The group's mini-Fleet page (#1262): closed siblings and cost sum."""
+    reg = world.app.sessions
+    a, b = await world.spawn(), await world.spawn()
+    key = reg.set_group([a.log_id, b.log_id], "new", world.app.user)
+    a._set(cost_usd=1.25)
+    b._set(cost_usd=0.75)
+    await reg.close(b.log_id)
+    page = reg.group_page(key, world.app.server_name)
+    assert page["name"] == reg.groups.get(key).name
+    assert page["open"] == 1
+    assert [m["log_id"] for m in page["closed"]] == [b.log_id]
+    assert page["cost_usd"] == pytest.approx(2.0)
+    assert page["tokens"] == 0
+    # The client's full key form matches the same members.
+    full = f"{key}@{world.app.server_name}"
+    again = reg.group_page(full, world.app.server_name)
+    assert again["key"] == full and again["closed"][0]["log_id"] == b.log_id

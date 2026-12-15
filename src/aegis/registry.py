@@ -19,13 +19,14 @@ import dataclasses
 import logging
 import re
 import secrets
+import sqlite3
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
 
-from .archive import Position, count_workers, page as archive_page
+from .archive import Position, count_workers, key as archive_key, page as archive_page
 from . import attention, cache, guards, restarts, secret_store
 from .cascade import Step
 from .cgroups import SessionCgroups
@@ -694,6 +695,81 @@ class Registry(Host):
         if members:
             self._publish("sessions", [{"upsert": s.wire()} for s in members])
         return {"key": g.key, "name": g.name}
+
+    def group_page(self, key: str, server_name: str) -> dict:
+        """A group's mini-Fleet payload (#1262): its name and title, every
+        archived member that still carries the group, and money plus tokens
+        spent across open and closed members. ``key`` is the client's
+        ``grp-…@server`` form, or a bare ``grp-`` key of this server."""
+        bare, at = key.split("@", 1) if "@" in key else (key, None)
+        # A linked server's group: this server only knows members that carry
+        # the far key; the record and its name live over there.
+        g = None if at is not None and at != server_name else self.groups.get(bare)
+        full_key = key if at is not None else f"{bare}@{server_name}"
+
+        def match(group: str | None) -> bool:
+            if not group:
+                return False
+            member = group if "@" in group else f"{group}@{server_name}"
+            return member == full_key
+
+        cost = 0.0
+        log_ids: list[str] = []
+        open_n = 0
+        named = None
+        for s in self.sessions.values():
+            if not match(s.spec.group):
+                continue
+            open_n += 1
+            cost += float(s.cost_usd or 0)
+            log_ids.append(s.log_id)
+            if named is None:
+                named = s.wire().get("group_name")
+        closed: list[dict] = []
+        for m in self.archived.values():
+            group = m.get("group")
+            if not isinstance(group, str) or not match(group):
+                continue
+            closed.append(_public(m))
+            cost += float(m.get("cost_usd") or 0)
+            log_ids.append(str(m["log_id"]))
+        closed.sort(key=archive_key, reverse=True)
+        return {
+            "key": full_key,
+            "name": g.name if g is not None else (named or bare),
+            "title": g.title if g is not None else "",
+            "closed": closed,
+            "cost_usd": round(cost, 6),
+            "tokens": self._group_tokens(log_ids),
+            "open": open_n,
+        }
+
+    def _group_tokens(self, log_ids: list[str]) -> int:
+        """Tokens spent by ``log_ids`` in usage_parts, or 0 when the journal
+        has no usage table yet."""
+        if not log_ids or self.journal is None:
+            return 0
+        from .journal import db as journal_db
+
+        try:
+            con = journal_db.open_read(self.journal.path)
+        except (OSError, sqlite3.Error):
+            return 0
+        try:
+            if not con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage_parts'"
+            ).fetchone():
+                return 0
+            ph = ",".join("?" * len(log_ids))
+            row = con.execute(
+                f"SELECT COALESCE(SUM(tokens), 0) FROM usage_parts WHERE log_id IN ({ph})",
+                log_ids,
+            ).fetchone()
+            return int(row[0]) if row else 0
+        except sqlite3.Error:
+            return 0
+        finally:
+            con.close()
 
     def retitle_group(self, key: str, name: str | None, title: str) -> bool:
         """The generator's name and title for ``key`` (group_names.py, #1047):

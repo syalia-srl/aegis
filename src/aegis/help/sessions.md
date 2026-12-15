@@ -376,9 +376,12 @@ your name as the author; the agent that wrote it is not told its own.
 The session tabs' order is this browser's own, and a reload keeps it. Sessions can
 also sit in a group: one block in the bar, drawn under the group's name, with
 a group name at its head. Click the count chip to fold the block to one tab and
-`+N`, and again to unfold it. Click the group's name to open its page: the
-Fleet over just its members, in the same order, quiet sessions and workers
-included, where a card opens that session.
+`+N`, and again to unfold it. Click the group's name to open its page: a mini
+Fleet for that task. Open members appear as cards (quiet sessions and workers
+included); closed members that still belong to the group stay in a history
+list under them; the band shows money and tokens spent across both, and a
+Rename group button. A card opens a live session; a history row reads or
+reopens a closed one.
 
 A group fills by itself. What a session spawns or enqueues joins that
 session's group, and a session in no group that starts its first child makes a

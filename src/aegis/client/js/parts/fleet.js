@@ -17,6 +17,7 @@ import { byId } from "../dom.js";
 import { applyLabels, labelsFor } from "../labels.js";
 import {
   ago,
+  money,
   patchCard,
   renderArchive,
   renderBand,
@@ -29,6 +30,15 @@ import { groupKey } from "../groups.js";
 import { startInstall } from "../install.js";
 import { markNeedsNet } from "../net.js";
 
+// Tokens spent on a group page (#1262): the same scale the Usage page uses
+// for short counts.
+function tokensLabel(n, t) {
+  if (!n) return t("fleet.groupTokens.none");
+  if (n >= 1e6) return t("fleet.groupTokens.m", { n: (n / 1e6).toFixed(1) });
+  if (n >= 1000) return t("fleet.groupTokens.k", { n: (n / 1000).toFixed(1) });
+  return t("fleet.groupTokens.n", { n });
+}
+
 // The markup this part owns. The ids stay as they are: they are the browser
 // suite's hooks, and two mounts' copies are harmless because every lookup is
 // scoped to the part's own element.
@@ -39,6 +49,16 @@ const FLEET_HTML = `
   <div><h5><span class="band-server" id="band-server" data-t="fleet.server"></span><span class="band-link"></span></h5><div class="counts band-counts" id="band-counts"></div></div>
   <div><h5 data-t="sidebar.host"></h5><div class="band-host" id="band-host"></div></div>
   <div class="q band-quota-col" id="band-quota-col" hidden><h5><span class="qlink" id="band-quota-link" data-t-title="sidebar.quotaTitle"><span data-t="sidebar.quota"></span></span><span class="age band-quota-age" id="band-quota-age"></span></h5><div class="band-quota" id="band-quota"></div></div>
+</section>
+<section class="group-band" id="group-band" hidden>
+  <div class="gb-text">
+    <h3 id="group-name"></h3>
+    <p class="gb-title" id="group-title" hidden></p>
+    <p class="gb-spend" id="group-spend"></p>
+  </div>
+  <div class="gb-acts">
+    <button type="button" class="btn" id="group-rename" data-t="tabs.renameGroup"></button>
+  </div>
 </section>
 <div class="order"><h3 data-t="fleet.sessions"></h3>
   <div class="seg" id="fleet-order">
@@ -52,6 +72,10 @@ const FLEET_HTML = `
   </div>
 </div>
 <section class="cards" id="cards" tabindex="-1"></section>
+<section class="group-history" id="group-history" hidden>
+  <div class="archive-head"><h3 data-t="fleet.groupHistory"></h3></div>
+  <div id="group-closed"></div>
+</section>
 <section class="cards chrome-cards" id="chrome-cards" hidden></section>
 <div id="remotes"></div>
 <section class="archive">
@@ -119,6 +143,13 @@ export class FleetPart {
     const n = (id) => byId(this.el, id);
     this.install = n("install-offer");
     this.bandBox = n("band");
+    this.groupBand = n("group-band");
+    this.groupName = n("group-name");
+    this.groupTitle = n("group-title");
+    this.groupSpend = n("group-spend");
+    this.groupRename = n("group-rename");
+    this.groupHistory = n("group-history");
+    this.groupClosed = n("group-closed");
     this.orderBox = n("fleet-order");
     this.orderTitle = this.el.querySelector(".order h3");
     this.kindsBox = this.el.querySelector(".kinds");
@@ -137,6 +168,9 @@ export class FleetPart {
 
     n("band-mark").append(gorgoneion());
     n("band-quota-link").addEventListener("click", () => this.act.go?.("#usage"));
+    this.groupRename.addEventListener("click", () => {
+      if (this.groupKey) this.act.startRename?.(this.groupKey);
+    });
     startInstall(this.install);
 
     // The card menu the page draws for a card, a tab or a waiting row.
@@ -223,16 +257,28 @@ export class FleetPart {
     if (!this.loaded) this.loadArchive();
   }
 
-  // A group's page (#1039): the Fleet's own cards, over that group's members
-  // only, quiet sessions and workers included, ranked as the Fleet ranks. A
-  // group whose last member left keeps an empty page (its record is gone).
+  // A group's page (#1039, #1262): open members as Fleet cards, then closed
+  // history and a spend line from group.get. Quiet sessions and workers stay
+  // on the page. A group whose last member left keeps an empty page.
   renderGroup(key) {
     const members = this.groupMembers(key);
     const name = members.find((m) => m.group_name)?.group_name || key;
+    const title = members.find((m) => m.group_title)?.group_title || "";
     this.setGroup(key, name);
+    this.drawGroupBand({
+      name,
+      title,
+      cost_usd: members.reduce((a, m) => a + (m.cost_usd || 0), 0),
+      tokens: 0,
+      open: members.length,
+      closed: [],
+    });
     renderCards(this.cards, members, this.act.open, "attention", this.act.close, null, this.t);
+    this.groupHistory.hidden = true;
+    this.groupClosed.replaceChildren();
     this.mark(false);
     markNeedsNet(this.el);
+    this.loadGroup(key);
     return name;
   }
 
@@ -243,12 +289,79 @@ export class FleetPart {
     return this.mount.state.ordered.filter((m) => groupKey(m, this.stacks.here) === key);
   }
 
-  // The view is a group's page while `key` is set: the band, the order's
-  // segments and the archive belong to the whole Fleet and go (client.css).
+  // The view is a group's page while `key` is set: the Fleet band, order
+  // segments and archive go; the group band and history take their place
+  // (client.css).
   setGroup(key, name = "") {
     this.groupKey = key || null;
     this.el.classList.toggle("groupview", !!key);
+    this.groupBand.hidden = !key;
     this.orderTitle.textContent = key ? name : this.t("fleet.sessions");
+    if (!key) {
+      this.groupHistory.hidden = true;
+      this.groupClosed.replaceChildren();
+    }
+  }
+
+  // group.get fills the spend line and the closed-member history (#1262).
+  async loadGroup(key) {
+    try {
+      const r = await this.mount.call("group.get", { group: key });
+      if (this.groupKey !== key) return;
+      this.drawGroupBand(r);
+      this.drawGroupHistory(r.closed || []);
+      if (r.name) {
+        this.groupName.textContent = r.name;
+        this.orderTitle.textContent = r.name;
+      }
+    } catch {
+      // Offline, or an older server without group.get: the open cards and
+      // the local spend estimate already on the band stay.
+    }
+  }
+
+  drawGroupBand(r) {
+    this.groupName.textContent = r.name || this.groupKey || "";
+    const title = (r.title || "").trim();
+    this.groupTitle.hidden = !title;
+    this.groupTitle.textContent = title;
+    const parts = [money(r.cost_usd || 0)];
+    if (r.tokens) parts.push(tokensLabel(r.tokens, this.t));
+    const closed = (r.closed || []).length;
+    const open = r.open ?? this.groupMembers(this.groupKey || "").length;
+    parts.push(this.t("fleet.groupCounts", { open, closed }));
+    this.groupSpend.textContent = parts.join(" · ");
+  }
+
+  drawGroupHistory(items) {
+    const rows = items.map((m) => this.mount.withKey(m, m.server && m.server !== this.mount.conn.server ? m.server : null));
+    this.groupHistory.hidden = !rows.length;
+    if (!rows.length) {
+      this.groupClosed.replaceChildren();
+      return;
+    }
+    renderArchive(this.groupClosed, rows, {
+      onReopen: (id) => this.act.reopen?.(id),
+      onRead: (id) => this.act.read?.(id),
+      t: this.t,
+    });
+    this.act.attachMenu?.(
+      this.groupClosed,
+      (t) => {
+        const read = t.querySelector?.("button.read");
+        const again = t.querySelector?.("button.reopen");
+        if (!t.dataset?.id || !read) return null;
+        return {
+          groups: [
+            [
+              { id: "read", label: this.t("fleet.read"), icon: "book", run: () => read.click() },
+              again && { id: "reopen", label: this.t("fleet.reopen"), icon: "again", run: () => again.click() },
+            ].filter(Boolean),
+          ],
+        };
+      },
+      { selector: "tr[data-id]" },
+    );
   }
 
   // A member of the group on its page changed: patch its card, or draw the
@@ -262,6 +375,7 @@ export class FleetPart {
       return !m || !patchCard(this.cards, m, this.act.open, "attention", this.act.close, this.t);
     });
     if (redraw) this.renderGroup(this.groupKey);
+    else this.loadGroup(this.groupKey);
     markNeedsNet(this.el);
   }
 
@@ -487,6 +601,10 @@ export class FleetPart {
       }
     }
     this.drawArchive();
+    // A close that belonged to the open group page joins its history (#1262).
+    if (this.groupKey && groupKey(row, this.stacks.here) === this.groupKey) {
+      this.loadGroup(this.groupKey);
+    }
   }
 
   // The router reads an archived session's meta before opening it read-only.

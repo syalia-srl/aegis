@@ -256,6 +256,7 @@ const fleet = new FleetPart(app, root, {
   measure: (server) => measureNet(server),
   attachCardMenu: (box) => attachCardMenu(box),
   attachMenu: (box, items, opts) => cmenu.attach(box, items, opts),
+  startRename: (key) => header.startRename(key),
 });
 
 // The state the views share lives on the mount (mount.js's MountState). Quota
