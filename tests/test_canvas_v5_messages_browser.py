@@ -258,6 +258,8 @@ def exercise_automatic_renewal(linked, browser):  # noqa: F811
 
     def permission(value):
         control = settings(desktop).get_by_label("Script messaging")
+        # A proposed recipient is displayed while the owner confirms the change.
+        expect(control).to_be_enabled()
         control.press({"automatic": "ArrowDown", "disabled": "End"}[value])
         expect(control).to_have_value(value)
         mode(desktop, value.title())
