@@ -13,7 +13,18 @@ from uuid import uuid4
 import pytest
 from playwright.sync_api import expect
 
-from .test_browser import CONFIG, Server, browser, linked, server, spawn, turns_done  # noqa: F401
+from .test_browser import (  # noqa: F401
+    CONFIG,
+    PICK,
+    Server,
+    _artifact,
+    browser,
+    historical_linked,
+    linked,
+    server,
+    spawn,
+    turns_done,
+)
 from .test_canvas_document_browser import assert_plot_paint, composed_pixels, host_call
 from .test_canvas_v5_editor_browser import (
     contrast,
@@ -40,6 +51,7 @@ from .test_canvas_v5_notices import (
     world,  # noqa: F401
 )
 from .test_canvas_v5_runtime import exercise_script_message_fencing
+from .test_canvas_v5_state_browser import MARKUP, SCRIPT
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
@@ -204,9 +216,9 @@ def shot(locator, name):
         locator.screenshot(path=Path(folder) / f"{name}.png")
 
 
-def save_server_log(request, instance):
+def save_server_log(request, instance, suffix=""):
     if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
-        destination = Path(folder).parent / f"{request.node.name}.serve.log"
+        destination = Path(folder).parent / f"{request.node.name}{suffix}.serve.log"
         request.addfinalizer(lambda: destination.write_text("".join(instance.lines)))
 
 
@@ -942,3 +954,436 @@ async def test_decision_d3_rate_interval(world, monkeypatch):  # noqa: F811
     clock = [1000.0]
     monkeypatch.setattr(canvas_messages, "time", SimpleNamespace(time=lambda: clock[0]))
     await exercise_script_message_fencing(world, clock=clock)
+
+
+# Keep the application's draft base independent of subscription updates, and
+# expose the subscription calls separately from ready and local save results.
+STATE_MARKUP = (
+    MARKUP
+    + """
+<output id=events></output>
+<button id=message>Send sample</button>
+<output id=receipt></output>
+"""
+)
+STATE_SCRIPT = (
+    SCRIPT.replace(
+        "aegis.onState(show);",
+        """const events = [];
+aegis.onState((value, number) => {
+  events.push([number, value]);
+  document.getElementById("events").textContent = JSON.stringify(events);
+  show(value, number);
+});""",
+    )
+    + """
+document.getElementById("message").onclick = async () => {
+  const receipt = await aegis.send({ sample: document.querySelector("h1").textContent });
+  document.getElementById("receipt").textContent = JSON.stringify(receipt);
+};
+"""
+)
+
+
+def state_files(label, color, script=STATE_SCRIPT):
+    return {
+        "artifact.md": f"# {label}\n\n{STATE_MARKUP}",
+        "artifact.css": f"h1 {{ color: {color}; }}",
+        "artifact.js": script,
+    }
+
+
+class StateView:
+    def __init__(self, chromium, instance, mobile, session):
+        self.instance = instance
+        self.session = session
+        self.page = chromium.new_page(
+            viewport={"width": 390 if mobile else 1280, "height": 844},
+            has_touch=mobile,
+            is_mobile=mobile,
+        )
+        self.page.route(
+            "http**/*",
+            lambda route: (
+                route.continue_()
+                if route.request.url.startswith(f"http://127.0.0.1:{instance.port}/")
+                else route.abort()
+            ),
+        )
+        self.mounts = []
+
+        def receive(payload):
+            result = json.loads(payload).get("result")
+            if (
+                isinstance(result, dict)
+                and "mount_id" in result
+                and "digests" in result
+            ):
+                self.mounts.append(result)
+
+        self.page.on("websocket", lambda socket: socket.on("framereceived", receive))
+
+    def reopen(self, aid):
+        self.page.goto(f"{self.instance.url}#s={self.session}")
+        self.stage = self.page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+        self.stage.scroll_into_view_if_needed()
+        self.guest = self.stage.frame_locator("iframe[data-canvas-frame]")
+
+    def click(self, name, *, host=False):
+        self.stage.scroll_into_view_if_needed()
+        root = self.stage if host else self.guest
+        activate(self.page, root.get_by_role("button", name=name, exact=True))
+
+    def draft(self, value):
+        self.stage.scroll_into_view_if_needed()
+        self.guest.get_by_label("Draft").fill(value, timeout=8000)
+
+    def save(self, value, version):
+        self.draft(value)
+        self.click("Save draft")
+        self.result({"status": "ok", "version": version})
+
+    def result(self, value):
+        expect(self.guest.locator("#result")).to_have_text(compact_json(value))
+
+    def current(self, version, data, app="APP"):
+        expect(self.guest.locator("#current")).to_have_text(
+            compact_json([version, data, app])
+        )
+
+    def revision(self, executing, published):
+        expect(self.stage).to_have_attribute("data-revision", str(executing))
+        expect(self.stage).to_have_attribute("data-published-revision", str(published))
+
+    def manifest(self, revision, files, heading, color):
+        self.revision(revision, revision)
+        expect(self.guest.get_by_role("heading")).to_have_text(heading)
+        expect(self.guest.get_by_role("heading")).to_have_css("color", color)
+        mount = self.mounts[-1]
+        assert mount["executing_revision"] == mount["revision"] == revision
+        assert mount["files"] == files
+        digests = {
+            name: hashlib.sha256(text.encode()).hexdigest()
+            for name, text in files.items()
+        }
+        assert mount["digests"] == digests
+        print("Mount", self.page.viewport_size["width"], revision, digests)
+
+
+def compact_json(value):
+    return json.dumps(value, separators=(",", ":"))
+
+
+@pytest.fixture
+def state_windows(linked, browser, request):  # noqa: F811
+    save_server_log(request, linked.beta, "-owner")
+    save_server_log(request, linked.alpha, "-link")
+    with closing(open_page(browser, linked.beta)) as agent:
+        publisher = Publisher(agent, linked.beta)
+        direct = StateView(browser, linked.beta, False, publisher.log_id)
+        phone = StateView(browser, linked.alpha, True, "beta/" + publisher.log_id)
+        with closing(direct.page), closing(phone.page):
+            yield publisher, direct, phone
+
+
+def start_state(publisher, views, files):
+    draft = json.loads(
+        publisher.call("artifact_create", {"title": "Shared samples", "state": False})
+    )
+    for name, source in files.items():
+        Path(draft["paths"][name]).write_text(source)
+    aid = draft["id"]
+    publisher.call("artifact_send", {"id": aid})
+    for view in views:
+        view.reopen(aid)
+        view.current(0, False)
+        expect(view.stage.locator("iframe[data-canvas-frame]")).to_have_attribute(
+            "sandbox", "allow-same-origin"
+        )
+    return aid, draft["paths"]
+
+
+def state_ledger(publisher, aid):
+    path = (
+        publisher.server.root
+        / ".aegis/state/canvas-v5"
+        / publisher.log_id
+        / f"{aid}.json"
+    )
+    return json.loads(path.read_text())
+
+
+def no_state_delivery(publisher, views, turns, *, inbox=0):
+    expect(
+        publisher.page.locator(".row.sys .body").filter(has_text="done in")
+    ).to_have_count(turns)
+    for view in views:
+        expect(view.page.locator(".row.inbox")).to_have_count(inbox)
+
+
+def test_state_compare_and_swap(state_windows):
+    publisher, desktop, phone = state_windows
+    views = (desktop, phone)
+    aid, _ = start_state(publisher, views, state_files("Shared samples", "navy"))
+    initial = state_ledger(publisher, aid)
+    for number in range(1, 6):
+        desktop.save(str(number), number)
+    phone.current(5, "5")
+    phone.draft("phone")
+    desktop.save("desktop", 6)
+    phone.current(6, "desktop")
+    phone.click("Save without base")
+    expect(phone.guest.locator("#result")).to_have_text("Base required")
+    phone.click("Save draft")
+    phone.result({"status": "conflict", "data": "desktop", "version": 6})
+    expect(phone.guest.get_by_label("Draft")).to_have_value("phone")
+    phone.click("Reconcile and save")
+    phone.result({"status": "ok", "version": 7})
+    for view, expected in (
+        (desktop, [[7, "desktop+phone"]]),
+        (phone, [[1, "1"], [2, "2"], [3, "3"], [4, "4"], [5, "5"], [6, "desktop"]]),
+    ):
+        view.current(7, "desktop+phone")
+        expect(view.guest.locator("#events")).to_have_text(compact_json(expected))
+        print("onState", view.page.viewport_size["width"], expected)
+        shot(view.stage, f"state-v7-{view.page.viewport_size['width']}")
+        view.page.reload()
+        view.current(7, "desktop+phone")
+    final = state_ledger(publisher, aid)
+    assert final["runtime"]["version"] == 7
+    assert final["runtime"]["data"] == "desktop+phone"
+    assert final["revisions"] == initial["revisions"]
+    no_state_delivery(publisher, views, 2)
+    print(
+        "Missing base rejected; stale base 5 returned v6 desktop; base 6 persisted combined v7"
+    )
+
+
+def test_deferred_reload(state_windows):
+    publisher, desktop, phone = state_windows
+    # Prepare the publication before opening the two measured runtime mounts.
+    first = state_files("Earlier samples", "navy")
+    aid, paths = start_state(publisher, (), first)
+    for revision in range(1, 20):
+        paths = publisher.revise(
+            aid,
+            paths,
+            revision,
+            {**first, "artifact.css": f"/* {revision + 1} */\n{first['artifact.css']}"},
+        )
+    first["artifact.css"] = "/* 20 */\n" + first["artifact.css"]
+    second = state_files(
+        "Later samples", "teal", STATE_SCRIPT.replace('"APP"', '"NEW"')
+    )
+    for view in (desktop, phone):
+        view.reopen(aid)
+        view.current(0, False)
+        view.manifest(20, first, "Earlier samples", "rgb(0, 0, 128)")
+        view.draft("direct" if view is desktop else "linked")
+
+    desktop.click("Save draft")
+    desktop.result({"status": "ok", "version": 1})
+    phone.current(1, "direct")
+    phone.click("Save draft")
+    phone.result({"status": "conflict", "data": "direct", "version": 1})
+    publisher.revise(aid, paths, 20, second)
+
+    addr = {"log_id": publisher.log_id, "artifact_id": aid}
+
+    def send(view, expected, prior_receipt=None):
+        view.click("Send sample")
+        result = view.guest.locator("#receipt")
+        expect(result).to_contain_text('"status":"accepted"')
+        message = json.loads(result.inner_text())
+        assert message["receipt"] != prior_receipt
+        record = host_call(
+            publisher.server,
+            "canvas.runtime_message_receipt",
+            {**addr, "request_id": message["receipt"], "recipient": publisher.log_id},
+        )["receipt"]
+        assert (record["executing_revision"], record["published_revision"]) == expected
+        assert record["recipient"] == record["owner"] == publisher.log_id
+        expect(
+            publisher.page.locator(".row.inbox .from").filter(has_text=record["id"])
+        ).to_have_count(1)
+        print("Authorized script receipt", record)
+        return message["receipt"]
+
+    for view in (desktop, phone):
+        view.revision(20, 21)
+        reload_control = view.stage.get_by_role(
+            "button", name="Reload Canvas", exact=True
+        )
+        expect(reload_control).to_be_visible()
+        frame_rect = view.stage.locator("iframe[data-canvas-frame]").bounding_box()
+        reload_rect = reload_control.bounding_box()
+        assert reload_rect["y"] >= frame_rect["y"] + frame_rect["height"] - 1
+        print("Deferred reload control below frame", view.page.viewport_size["width"])
+        expect(view.guest.get_by_role("heading")).to_have_text("Earlier samples")
+        expect(view.guest.get_by_role("heading")).to_have_css("color", "rgb(0, 0, 128)")
+        view.current(1, "direct")
+        expect(view.stage.locator(".canvas-messages summary")).to_contain_text("Manual")
+        shot(view.stage, f"deferred-{view.page.viewport_size['width']}")
+    old = send(phone, (20, 21))
+    desktop.click("Reload Canvas", host=True)
+    desktop.current(1, "direct", "NEW")
+    desktop.manifest(21, second, "Later samples", "rgb(0, 128, 128)")
+    # Reconciliation uses current v1, so only the old executing revision can
+    # account for this refusal.
+    phone.click("Reconcile and save")
+    phone.result({"status": "reload_required"})
+    phone.revision(20, 21)
+    desktop.current(1, "direct", "NEW")
+    assert state_ledger(publisher, aid)["runtime"]["data"] == "direct"
+    new = send(desktop, (21, 21), old)
+    phone.click("Reload Canvas", host=True)
+    phone.current(1, "direct", "NEW")
+    phone.manifest(21, second, "Later samples", "rgb(0, 128, 128)")
+    expect(publisher.page.locator(".row.inbox")).to_have_count(2)
+    for view in (desktop, phone):
+        expect(view.page.locator(".row.inbox")).to_have_count(2)
+        expect(view.stage.locator(".canvas-messages summary")).to_contain_text("Manual")
+        shot(view.stage, f"reloaded-{view.page.viewport_size['width']}")
+    ledger = state_ledger(publisher, aid)
+    assert ledger["runtime"]["version"] == 1
+    assert len(ledger["revisions"]) == 21
+    assert set(ledger["script_messages"]) == {old, new}
+    print(
+        "Same base 0: first writer persisted v1, stale writer conflicted; compatible CAS base v1 on r20 then required reload"
+    )
+
+
+def test_restore_history(linked, state_windows):  # noqa: F811
+    publisher, desktop, phone = state_windows
+    incompatible = STATE_SCRIPT.replace(
+        "  show(data, version);",
+        """  if (data !== false) {
+    aegis.state("unwanted replacement", { base: version }).catch(() => {});
+    return { status: "incompatible" };
+  }
+  show(data, version);""",
+        1,
+    )
+    old_files = state_files("Initial samples", "navy", incompatible)
+    current_files = state_files("Current samples", "teal")
+    aid, paths = start_state(publisher, (desktop, phone), old_files)
+    publisher.revise(aid, paths, 1, current_files)
+    desktop.click("Reload Canvas", host=True)
+    desktop.current(0, False)
+    desktop.save("saved samples", 1)
+    addr = {"log_id": publisher.log_id, "artifact_id": aid}
+
+    def restore(base):
+        restored = json.loads(
+            publisher.call(
+                "artifact_restore",
+                {"id": aid, "base": base, "revision": 1, "request_id": str(uuid4())},
+            )
+        )
+        assert restored["status"] == "ok" and restored["revision"] == base + 1
+
+    def awaiting(view):
+        expect(
+            view.stage.get_by_role("button", name="Reset to initial state")
+        ).to_be_visible()
+        expect(
+            view.stage.get_by_role("button", name="Restore previous code and state")
+        ).to_be_visible()
+        ledger = state_ledger(publisher, aid)
+        assert ledger["runtime"]["data"] == "saved samples"
+        assert ledger["runtime"]["failure"]["reason"] == "incompatible"
+        return ledger
+
+    restore(2)
+    desktop.click("Reload Canvas", host=True)
+    before_restart = awaiting(desktop)
+    assert before_restart["runtime"]["version"] == 1
+    shot(desktop.stage, "recovery-desktop")
+    # The earlier running instance cannot write while the owner awaits a decision.
+    phone.draft("late writer")
+    phone.click("Save draft")
+    phone.result({"status": "reload_required"})
+    assert state_ledger(publisher, aid) == before_restart
+    linked.stop()
+    linked.beta.start()
+    linked.alpha.start()
+    publisher.page.goto(f"{linked.beta.url}#s={publisher.log_id}")
+    phone.reopen(aid)
+    assert awaiting(phone) == before_restart
+    shot(phone.stage, "recovery-phone")
+    phone.click("Restore previous code and state", host=True)
+    phone.current(2, "saved samples")
+    phone.revision(4, 4)
+    desktop.reopen(aid)
+    desktop.current(2, "saved samples")
+
+    restore(4)
+    desktop.click("Reload Canvas", host=True)
+    assert awaiting(desktop)["runtime"]["version"] == 2
+    desktop.click("Reset to initial state", host=True)
+    desktop.current(3, False)
+    desktop.revision(5, 5)
+    ledger = state_ledger(publisher, aid)
+    assert any(
+        item["data"] == "saved samples" and item["version"] == 2
+        for item in ledger["runtime"]["recovery"]
+    )
+    assert ledger["runtime"]["data"] is False
+    history = host_call(publisher.server, "canvas.source_read", addr)["history"]
+    assert [row["id"] for row in history] == [1, 2, 3, 4, 5]
+    assert [history[i].get("restored_from") for i in (2, 3, 4)] == [1, 2, 1]
+    assert history[2]["author"]["kind"] == history[4]["author"]["kind"] == "agent"
+    assert history[3]["author"]["kind"] == "person" and history[3]["author"]["link"]
+    assert ledger["revisions"][:3] == before_restart["revisions"]
+    for row, files in zip(
+        history, (old_files, current_files, old_files, current_files, old_files)
+    ):
+        version = host_call(
+            publisher.server, "canvas.source_read", {**addr, "revision": row["id"]}
+        )
+        assert version["files"] == files
+        assert version["digests"] == row["digests"]
+    no_state_delivery(publisher, (desktop, phone), 5)
+    print("History", history, "state recovery", ledger["runtime"])
+
+
+def test_restore_history_original_bridge(historical_linked, browser, request):  # noqa: F811
+    pair = historical_linked
+    save_server_log(request, pair.beta, "-owner")
+    save_server_log(request, pair.alpha, "-link")
+    with closing(open_page(browser, pair.beta)) as publisher:
+        session = spawn(publisher)
+        desktop_id, _ = _artifact(publisher, pair.beta, PICK, 0, title="Sample picker")
+        phone_id, _ = _artifact(publisher, pair.beta, PICK, 2, title="Sample picker")
+        pair.stop()
+        pair.beta.historical = pair.alpha.historical = False
+        pair.beta.start()
+        pair.alpha.start()
+        for mobile, instance, key, aid in (
+            (False, pair.beta, session, desktop_id),
+            (True, pair.alpha, "beta/" + session, phone_id),
+        ):
+            with closing(open_page(browser, instance, mobile)) as person:
+                person.goto(f"{instance.url}#s={key}")
+                selector = f"iframe[data-artifact='{aid}']"
+                person.locator(selector).scroll_into_view_if_needed()
+                expect(person.locator(selector)).to_have_attribute(
+                    "sandbox", "allow-scripts"
+                )
+                guest = person.frame_locator(selector)
+                expect(guest.locator("#st")).to_have_text("{}")
+                shot(
+                    person.locator(selector),
+                    f"historical-clean-{390 if mobile else 1280}",
+                )
+                activate(person, guest.get_by_role("button", name="B"))
+                expect(
+                    person.locator(".row.inbox .from").filter(
+                        has_text=f"artifact:{aid} · submit"
+                    )
+                ).to_have_count(1)
+                print(
+                    "Historical submit",
+                    "linked phone" if mobile else "direct desktop",
+                    aid,
+                )
