@@ -1911,7 +1911,11 @@ ranges against a visible revision. The source manifest identifies a complete
 revision independently of runtime state. The trusted mode toolbar stops the
 Interact mount before opening Edit or Source. Edit projects authored markup
 into a separate inert frame and validates direct text changes against mapped
-source spans. Typed inline completion reprojects the authored fragment and
+source spans. A selection move validates the reordered projection before
+changing the draft, and retains source anchors between its removal and
+insertion. The Edit frame captures the pointer for that gesture and uses
+the same authored mapping for its origin and destination. Typed inline
+completion reprojects the authored fragment and
 checks that the surrounding projection is unchanged. Undo records the latest
 interpretation in the view and writes literal escaping to the same source span.
 Source keeps the exact strings beside the textarea so that its

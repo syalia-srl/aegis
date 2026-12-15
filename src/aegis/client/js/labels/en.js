@@ -32,6 +32,8 @@ export default {
   "canvas.editor.pending": "Pending",
   "canvas.editor.rejected": "Edit rejected. Your draft is still here.",
   "canvas.editor.unconfirmed": "Save unconfirmed. Your draft is still here.",
+  "canvas.editor.drag": "Drag selection",
+  "canvas.editor.move": "Move",
   "canvas.editor.refused": "This edit needs Source.",
   "canvas.runtime.reload": "Reload Canvas",
   "canvas.runtime.available": "New version available",

@@ -109,13 +109,14 @@ export function projectSource(source, prefix, marker, blockCaret) {
   const spans = [];
   const paragraphs = [];
   const boundaries = [];
+  const authored = [];
   const render = (text, offsets, paragraph, html = false) => {
     const span = { text, offsets: offsets.map((offset) => positions[offset]), paragraph, html };
     const index = spans.push(span) - 1;
     return `<!--${marker}:${index}-->` + md.utils.escapeHtml(text);
   };
 
-  function markup(raw, offset, paragraph) {
+  function markup(raw, offset, block) {
     // Raw-text elements and foreign content have different tokenization rules.
     if (/<(?:script|style|template|textarea|title|xmp|iframe|noscript|svg|math|plaintext)\b/i.test(raw)) return raw;
     let cursor = 0;
@@ -129,7 +130,10 @@ export function projectSource(source, prefix, marker, blockCaret) {
       else {
         const text = md.utils.unescapeAll(value.replace(/\\/g, "&#92;"));
         const offsets = textOffsets(raw, cursor, text, true);
-        output += offsets ? render(text, offsets.map((at) => at + offset), paragraph, true) : value;
+        if (offsets) {
+          output += render(text, offsets.map((at) => at + offset), null, true);
+          spans.at(-1).block = block;
+        } else output += value;
       }
       cursor += value.length;
     }
@@ -143,7 +147,9 @@ export function projectSource(source, prefix, marker, blockCaret) {
     const line = normalized.slice(first, last);
     const raw = line.replace(/\n$/, "");
     if (token.type === "html_block") {
-      token.content = markup(line, first, null);
+      const block = { start: positions[first], end: positions[first + raw.length] };
+      authored.push(block);
+      token.content = markup(line, first, block);
       boundaries.push({
         index, end: index, first, last, figure: /^<figure\b/i.test(raw),
         caret: positions[first + raw.length] === blockCaret ? first + raw.length : undefined,
@@ -166,6 +172,7 @@ export function projectSource(source, prefix, marker, blockCaret) {
       ordinary: token.type === "paragraph_open",
     };
     paragraphs.push(paragraph);
+    authored.push(paragraph);
     boundaries.push({ index, end: index + 2, first, last, paragraph });
     let cursor = at;
     const mapped = [];
@@ -289,5 +296,40 @@ export function projectSource(source, prefix, marker, blockCaret) {
       output += blank(at, missing);
     }
   }
-  return { html: output, spans, paragraphs };
+  return { html: output, spans, paragraphs, authored };
+}
+
+// Validate the reordered Markdown in its actual context. Rendering each
+// compartment in isolation would miss joins, delimiter changes and HTML
+// blocks that swallow following prose.
+export function moveBlocks(source, prefix, first, last, target, after, signature) {
+  let start = first.start, end = last.end;
+  const at = after ? target.end : target.start;
+  if (at >= start && at <= end) return null;
+  const raw = source.slice(start, end);
+  const line = /\r\n|\r|\n/;
+  // CRLF is indivisible, even when there is only one break at an edge.
+  const breaks = /(?:\r\n|\r(?!\n)|(?<!\r)\n)[ \t]*(?:\r\n|\r(?!\n)|(?<!\r)\n)/;
+  const following = new RegExp("^" + breaks.source).exec(source.slice(end));
+  const preceding = new RegExp(breaks.source + "(?![\\s\\S])").exec(source.slice(prefix, start));
+  const gap = following?.[0] ?? preceding?.[0];
+  if (following) end += gap.length;
+  else if (preceding) start -= gap.length;
+  if (at > start && at < end) return null;
+  const newline = (gap ?? source.slice(prefix)).match(line)?.[0] ?? "\n";
+  const join = gap ?? newline + newline;
+  const text = after ? join + raw : raw + join;
+  const before = at < start;
+  const head = source.slice(prefix, before ? at : start);
+  const middle = source.slice(before ? at : end, before ? start : at);
+  const tail = source.slice(before ? end : at);
+  const next = before ? head + text + middle + tail : head + middle + text + tail;
+  const render = (part) => md.render(part);
+  const expected = (before ? [head, raw, middle, tail] : [head, middle, raw, tail])
+    .map(render).join("");
+  const original = (before ? [head, middle, raw, tail] : [head, raw, middle, tail])
+    .map(render).join("");
+  if (signature(render(source.slice(prefix))) !== signature(original) ||
+      signature(render(next)) !== signature(expected)) return;
+  return { start, end, at, text, offset: after ? join.length : 0 };
 }

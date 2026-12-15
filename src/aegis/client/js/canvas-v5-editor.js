@@ -1,5 +1,5 @@
 import { originBlocks } from "./canvas-v5-origins.js";
-import { completedMarkup, projectSource } from "./canvas-v5-spans.js";
+import { completedMarkup, moveBlocks, projectSource } from "./canvas-v5-spans.js";
 import { inertDocument, inertMarkdown, shell, themeDocument } from "./canvas-v5-dom.js";
 
 const markdown = "artifact.md";
@@ -230,14 +230,20 @@ export class CanvasV5Editor {
   }
 
   change(file, { start, end, text }) {
+    this.applyChanges(file, [{ start, end, text }]);
+  }
+
+  applyChanges(file, edits) {
     this.conversion = null;
     this.typing = null;
     this.blockCaret = undefined;
-    const source = this.draft[file];
-    if (file === markdown) {
-      this.pieces = [...slices(this.pieces, 0, start), text, ...slices(this.pieces, end, source.length)];
+    for (const { start, end, text } of edits) {
+      const source = this.draft[file];
+      if (file === markdown) {
+        this.pieces = [...slices(this.pieces, 0, start), text, ...slices(this.pieces, end, source.length)];
+      }
+      this.draft[file] = source.slice(0, start) + text + source.slice(end);
     }
-    this.draft[file] = source.slice(0, start) + text + source.slice(end);
     this.dirty = files.some((name) => this.draft[name] !== this.original[name]);
     this.proposal = null;
     this.describe(this.dirty ? "pending" : "");
@@ -380,6 +386,29 @@ export class CanvasV5Editor {
         button[${this.marker}-generated]::before {
           content: attr(aria-label) !important;
         }
+        [data-canvas-drag-handle], [data-canvas-drop] {
+          all: revert !important;
+          position: fixed !important;
+          z-index: 2147483647 !important;
+        }
+        [data-canvas-drag-handle] {
+          touch-action: none !important;
+          width: 44px !important;
+          height: 44px !important;
+          background: var(--bg, #fff) !important;
+          color: var(--ink, #222) !important;
+          border: 1px solid currentColor !important;
+          border-radius: .4rem !important;
+          cursor: grab !important;
+        }
+        [data-canvas-drop] {
+          pointer-events: none !important;
+          background: #167fd6 !important;
+          box-shadow: 0 0 0 1px white !important;
+        }
+        [data-canvas-drag-handle][hidden], [data-canvas-drop][hidden] {
+          display: none !important;
+        }
         @media (pointer: coarse) {
           button[${this.marker}-generated] { min-height: 44px !important; }
         }
@@ -449,11 +478,223 @@ export class CanvasV5Editor {
         } else this.describe(event.data ? "refused" : undefined);
       });
       doc.addEventListener("beforeinput", (event) => {
-        if (!this.composing) this.richInput(doc, event, prefix);
+        if (event.inputType === "insertFromDrop" || event.inputType === "deleteByDrag") event.preventDefault();
+        else if (!this.composing) this.richInput(doc, event, prefix);
       });
-      doc.addEventListener("drop", (event) => { event.preventDefault(); this.describe("refused"); });
+      this.dragSelection(doc, prefix);
     }, { once: true });
     this.surface.append(frame);
+  }
+
+  dragSelection(doc, prefix) {
+    const win = doc.defaultView;
+    const handle = doc.createElement("button");
+    handle.type = "button";
+    handle.tabIndex = -1;
+    handle.dataset.canvasDragHandle = "";
+    handle.setAttribute("aria-label", this.label("canvas.editor.drag"));
+    handle.textContent = this.label("canvas.editor.move");
+    const line = doc.createElement("div");
+    line.dataset.canvasDrop = "";
+    line.setAttribute("aria-hidden", "true");
+    line.hidden = handle.hidden = true;
+    doc.documentElement.append(handle, line);
+    const touch = win.matchMedia("(pointer: coarse)");
+    let gesture;
+    const available = () => this.active === "edit" && this.frame?.isConnected &&
+      this.frame.contentDocument === doc && !this.saving && !this.reading && !this.composing;
+    const positionHandle = () => {
+      const range = this.selected(doc);
+      const rect = range && !range.collapsed && range.getClientRects()[0];
+      handle.hidden = !touch.matches || !available() || !rect || rect.bottom < 0 ||
+        rect.top > win.innerHeight || !!gesture;
+      if (handle.hidden) return;
+      const x = Math.max(0, Math.min(rect.right + 6, win.innerWidth - 44));
+      const y = Math.max(0, Math.min(rect.bottom, win.innerHeight - 44));
+      handle.style.setProperty("left", x + "px", "important");
+      handle.style.setProperty("top", y + "px", "important");
+    };
+    const currentDraft = (drag) => available() && drag.rich === this.rich &&
+      drag.base === this.base && drag.latest === this.latest;
+    const caret = (x, y) => {
+      if (x < 0 || y < 0 || x >= win.innerWidth || y >= win.innerHeight) return;
+      const hit = doc.elementFromPoint(x, y);
+      if (!doc.body.contains(hit) || hit.closest(`[inert], [${this.marker}-generated]`)) return;
+      const range = doc.createRange();
+      const position = doc.caretPositionFromPoint?.(x, y);
+      const legacy = !position && doc.caretRangeFromPoint?.(x, y);
+      const node = position?.offsetNode ?? legacy?.startContainer;
+      const offset = position?.offset ?? legacy?.startOffset;
+      if (!node) return;
+      range.setStart(node, offset);
+      range.collapse(true);
+      const blank = hit.closest("p");
+      const point = this.rich.nodes.get(blank)?.blank
+        ? this.point(blank, 0) : this.point(node, offset);
+      if (point && hit.contains(point.span.node)) return { range, point };
+      // Blank margins at the ends of rendered lines can hit an ancestor.
+      if (point && point.span.node.parentElement?.contains(hit)) return { range, point };
+    };
+    const destination = (event) => {
+      const target = caret(event.clientX, event.clientY);
+      if (!target) return;
+      const { span, at } = target.point;
+      const blank = span.blank;
+      const next = blank && this.rich.authored.find((block) => block.start >= at);
+      const previous = blank && !next && this.rich.authored.findLast((block) => block.end <= at);
+      const block = span.paragraph ?? span.block ?? (next || previous);
+      if (gesture.blocks && blank && block) {
+        return { ...target, block, after: !!previous, rect: span.node.getBoundingClientRect() };
+      }
+      if (!gesture.blocks || !block) {
+        const rect = target.range.getBoundingClientRect();
+        return { ...target, rect, vertical: true };
+      }
+      let node = target.point.span.node.parentElement;
+      while (node.parentElement !== doc.body) node = node.parentElement;
+      const rect = node.getBoundingClientRect();
+      const after = event.clientY >= rect.top + rect.height / 2;
+      return { ...target, block, after, rect };
+    };
+    const finish = () => {
+      const current = gesture;
+      gesture = null;
+      line.hidden = true;
+      if (current && doc.documentElement.hasPointerCapture(current.id)) {
+        doc.documentElement.releasePointerCapture(current.id);
+      }
+      positionHandle();
+      return current;
+    };
+    doc.addEventListener("selectionchange", positionHandle);
+    win.addEventListener("scroll", positionHandle);
+    win.addEventListener("resize", positionHandle);
+    for (const event of ["dragstart", "dragover", "drop"]) {
+      // Only a trusted pointer captured by this document can move source.
+      doc.addEventListener(event, (event) => event.preventDefault(), true);
+    }
+    doc.addEventListener("pointerdown", (event) => {
+      if (!event.isTrusted || !available() || gesture || !event.isPrimary || event.button ||
+          event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+      const range = this.selected(doc);
+      if (!range || range.collapsed) return;
+      const { clientX: x, clientY: y, pointerId: id } = event;
+      if (event.pointerType === "touch" ? event.target !== handle :
+          !Array.from(range.getClientRects()).some((r) =>
+            x >= r.left && x < r.right && y >= r.top && y < r.bottom)) return;
+      event.preventDefault();
+      const start = this.point(range.startContainer, range.startOffset);
+      const end = this.point(range.endContainer, range.endOffset);
+      const blocks = this.selectedBlocks(start, end);
+      gesture = { id, x, y, start, end, blocks, rich: this.rich, range: range.cloneRange(),
+        touch: event.pointerType === "touch", base: this.base, latest: this.latest };
+      doc.documentElement.setPointerCapture(id);
+      positionHandle();
+    });
+    doc.addEventListener("pointermove", (event) => {
+      if (!event.isTrusted || gesture?.id !== event.pointerId) return;
+      if (!currentDraft(gesture)) return finish();
+      gesture.moved ||= Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) >= 5;
+      if (!gesture.moved) return;
+      const target = destination(event);
+      line.hidden = !target;
+      if (!target) return;
+      const { rect, vertical, after } = target;
+      for (const [property, value] of Object.entries({
+        left: rect.left, top: after ? rect.bottom : rect.top,
+        width: vertical ? 2 : rect.width, height: vertical ? rect.height : 3,
+      })) line.style.setProperty(property, value + "px", "important");
+    });
+    doc.addEventListener("pointerup", (event) => {
+      if (!event.isTrusted || gesture?.id !== event.pointerId) return;
+      const target = destination(event);
+      const current = finish();
+      if (!currentDraft(current)) return;
+      const range = this.selected(doc);
+      if (!range || range.compareBoundaryPoints(Range.START_TO_START, current.range) ||
+          range.compareBoundaryPoints(Range.END_TO_END, current.range)) return;
+      if (!current.moved) {
+        if (!current.touch && target) doc.getSelection().collapse(target.range.startContainer, target.range.startOffset);
+        return;
+      }
+      if (target) this.moveSelection(doc, prefix, current, target);
+    });
+    for (const event of ["pointercancel", "lostpointercapture"]) {
+      doc.addEventListener(event, (event) => {
+        if (event.isTrusted && event.pointerId === gesture?.id) finish();
+      });
+    }
+    win.addEventListener("blur", finish);
+    doc.addEventListener("keydown", (event) => {
+      if (!gesture || !event.isTrusted || event.key !== "Escape") return;
+      event.preventDefault();
+      finish();
+    }, true);
+  }
+
+  selectedBlocks(start, end) {
+    const first = start?.span.paragraph, last = end?.span.paragraph;
+    if (!first?.ordinary || !last?.ordinary) return;
+    const spans = this.rich.spans.filter((span) => span.node && span.text);
+    const leading = spans.find((span) => span.paragraph === first);
+    const trailing = spans.findLast((span) => span.paragraph === last);
+    // Outer formatting delimiters are authored bytes even when no caret
+    // can land before or after them in the rendered selection.
+    if (start.at !== leading?.offsets[0] || end.at !== trailing?.offsets.at(-1)) return;
+    return { first, last };
+  }
+
+  moveSelection(doc, prefix, { start, end, blocks }, target) {
+    const refuse = () => this.describe("refused");
+    if (!start || !end || start.at >= end.at) return refuse();
+    const source = this.draft[markdown];
+    const point = target.point;
+    if (point.at >= start.at && point.at <= end.at) return;
+    let move, left = 0, right = end.at - start.at;
+    if (blocks) {
+      const { first, last } = blocks;
+      if (!target.block) return refuse();
+      move = moveBlocks(source, prefix, first, last, target.block, target.after,
+        (html) => this.blockMarkup(doc, html));
+      if (move === null) return;
+      left = start.at - first.start;
+      right = end.at - first.start;
+    } else if (start.span === end.span && !start.span.blank && !start.span.edge &&
+        !point.span.blank && !point.span.edge &&
+        start.span.html === point.span.html &&
+        !start.span.node.parentElement.closest("code, pre") &&
+        !point.span.node.parentElement.closest("code, pre")) {
+      move = { start: start.at, end: end.at, at: point.at, offset: 0, text: source.slice(start.at, end.at) };
+    }
+    if (!move) return refuse();
+    const { start: from, end: to, at, text, offset } = move;
+    const edits = [{ start: from, end: to, text: "" }, { start: at, end: at, text }]
+      .sort((a, b) => b.start - a.start || b.end - a.end);
+    const next = edits.reduce((draft, edit) =>
+      draft.slice(0, edit.start) + edit.text + draft.slice(edit.end), source);
+    if (next === source) return;
+    const rich = this.project(doc, next, prefix, false, null);
+    if (!blocks) {
+      const moved = start.span.text.slice(start.offset, end.offset);
+      const expected = new Map([[start.span, start.span.text], [point.span, point.span.text]]);
+      const inline = [{ span: start.span, from: start.offset, to: end.offset, text: "" },
+        { span: point.span, from: point.offset, to: point.offset, text: moved }]
+        .sort((a, b) => b.from - a.from);
+      for (const edit of inline) {
+        const value = expected.get(edit.span);
+        expected.set(edit.span, value.slice(0, edit.from) + edit.text + value.slice(edit.to));
+      }
+      let html = this.rich.html;
+      for (const [span, value] of expected) {
+        const marker = `<!--${this.marker}:${this.rich.spans.indexOf(span)}-->`;
+        html = html.replace(marker + escape(span.text), () => marker + escape(value));
+      }
+      if (this.projectionMarkup(rich.html) !== this.projectionMarkup(html)) return refuse();
+    }
+    const inserted = at + offset - (at >= to ? to - from : 0);
+    if (!this.locate(rich, inserted + left) || !this.locate(rich, inserted + right)) return refuse();
+    this.install(doc, rich, inserted + left, inserted + right);
+    this.applyChanges(markdown, edits);
   }
 
   project(doc, source, prefix, initial = false, blockCaret = this.blockCaret) {

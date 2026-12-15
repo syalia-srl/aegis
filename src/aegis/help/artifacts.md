@@ -442,6 +442,12 @@ clipboard. Use Ctrl+Shift+V (Command+Shift+V on macOS) or **Paste literal**
 to keep Markdown and HTML punctuation visible. If the browser requires a
 native paste gesture, choose **Paste literal** and then use its Paste command.
 
+Drag selected prose to move it. On a touch screen, drag the **Move** control
+that appears beside the selection. For a full paragraph, the placement line
+shows which side of the destination paragraph or figure will receive it.
+Escape cancels a desktop drag. If the editor cannot move the selection
+faithfully, it keeps the selection and offers **Open Source**.
+
 After you use **Interact**, **Edit** can show a **Generated** button beside
 authored content that the script changed or drew on. The authored content
 remains editable. Choose **Generated · Open artifact.js** to open the script

@@ -1312,3 +1312,299 @@ def test_generated_locations_and_source_navigation(server, browser, mobile, requ
     expect(edit.get_by_text("Neighboring prose. Updated", exact=True)).to_be_visible()
     expect(edit.get_by_role("button", name=re.compile("^Generated"))).to_have_count(0)
     verify_bytes()
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
+def test_drag_authored_selection(server, browser, mobile, request):  # noqa: F811
+    name = "phone" if mobile else "desktop"
+    if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
+        request.addfinalizer(
+            lambda: (Path(folder) / f"drag-{name}.serve.log").write_text(
+                "".join(server.lines)
+            )
+        )
+    page = browser.new_page(
+        viewport={"width": 390 if mobile else 1280, "height": 844},
+        has_touch=mobile,
+        is_mobile=mobile,
+    )
+    page.route(
+        "http**/*",
+        lambda route: (
+            route.continue_()
+            if route.request.url.startswith(f"http://127.0.0.1:{server.port}/")
+            else route.abort()
+        ),
+    )
+    sent = []
+    page.on(
+        "websocket",
+        lambda socket: socket.on("framesent", lambda data: sent.append(data)),
+    )
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(page)
+
+    def mcp(turn, operation, args):
+        page.locator("#input").fill(f"/mcp {operation} {json.dumps(args)}")
+        page.locator("#send").click()
+        turns_done(page, turn)
+        return page.locator(".row.prose .md").last.text_content().strip()
+
+    draft = json.loads(
+        mcp(1, "artifact_create", {"title": "Authored drag"}).removeprefix("mcp ok: ")
+    )
+    aid = draft["id"]
+    initial = {
+        "artifact.md": (
+            "Move **café** &amp; 🐈\r\n\r\n"
+            "<!-- keep  &amp; -->\r\n\n"
+            "Before.\n\n"
+            "<figure data-note=' x > y '><figcaption>Title here</figcaption></figure>\r\n\r\n"
+            "After.\n\nTail café.\r\n"
+        ),
+        "artifact.css": "figure { margin: 0; }\r\n",
+        "artifact.js": "// preserved\r\n",
+    }
+    wanted = {
+        **initial,
+        "artifact.md": (
+            "<!-- keep  &amp; -->\r\n\n"
+            "New Before.\n\n"
+            "<figure data-note=' x > y '><figcaption>New Title here</figcaption></figure>\r\n\r\n"
+            "After new.\r\n\r\nMove **café** &amp; 🐈\n\nTail café.\r\n"
+        ),
+    }
+    for file, value in initial.items():
+        Path(draft["paths"][file]).write_bytes(value.encode())
+    mcp(2, "artifact_send", {"id": aid})
+
+    def read():
+        return host_call(
+            server, "canvas.source_read", {"log_id": lid, "artifact_id": aid}
+        )["files"]
+
+    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+
+    def control(label):
+        return stage.get_by_role("button", name=label, exact=True)
+
+    def activate(locator):
+        locator.scroll_into_view_if_needed()
+        (locator.tap if mobile else locator.click)()
+
+    expect(control("Interact")).to_have_attribute("aria-pressed", "true")
+    activate(control("Edit"))
+    frame = stage.locator("[data-canvas-editor]")
+    edit = stage.frame_locator("[data-canvas-editor]")
+    before = edit.locator("p").filter(has_text="Before.")
+    after = edit.locator("p").filter(has_text="After")
+    moved = edit.locator("p").filter(has_text="Move café")
+    caption = edit.locator("figcaption")
+    frame.evaluate("el => el.scrollIntoView({block: 'center'})")
+
+    def caret(locator, offset):
+        activate(locator)
+        locator.evaluate(
+            "(el, offset) => el.ownerDocument.getSelection().collapse(el.firstChild, offset)",
+            offset,
+        )
+
+    for locator, offset, text in [
+        (caption, 0, "New "),
+        (before, 0, "New "),
+        (after, 5, " new"),
+    ]:
+        caret(locator, offset)
+        page.keyboard.insert_text(text)
+    expect(caption).to_have_text("New Title here")
+    expect(before).to_have_text("New Before.")
+    expect(after).to_have_text("After new.")
+    capture(page, f"drag-{name}-before")
+
+    cdp = page.context.new_cdp_session(page)
+    if not mobile:
+        cdp.send("Input.setInterceptDrags", {"enabled": True})
+
+    def mouse(kind, x, y, **details):
+        cdp.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, **details})
+
+    def select(start, end):
+        start.evaluate(
+            """(el, end) => el.ownerDocument.getSelection().setBaseAndExtent(
+              el.firstChild, 0, end.lastChild, end.lastChild.length)""",
+            end.element_handle(),
+        )
+
+    def gesture(target, suffix, *, cancel=False, lower=True, offset=None, stale=False):
+        frame.evaluate("el => el.scrollIntoView({block: 'center'})")
+        target.scroll_into_view_if_needed()
+        if mobile:
+            handle = edit.get_by_role("button", name="Drag selection")
+            expect(handle).to_be_visible()
+            rect = handle.bounding_box()
+            x, y = rect["x"] + rect["width"] / 2, rect["y"] + rect["height"] / 2
+        else:
+            local = frame.evaluate(
+                """frame => {
+                  const r = frame.contentDocument.getSelection().getRangeAt(0).getClientRects()[0];
+                  return [r.x + Math.min(5, r.width / 2), r.y + r.height / 2];
+                }"""
+            )
+            rect = frame.bounding_box()
+            x, y = rect["x"] + local[0], rect["y"] + local[1]
+        rect = target.bounding_box()
+        tx = rect["x"] + min(12, rect["width"] / 2)
+        ty = rect["y"] + rect["height"] * (0.8 if lower else 0.2)
+        if offset is not None:
+            left, top = target.evaluate(
+                """(el, offset) => {
+                  const range = el.ownerDocument.createRange();
+                  range.setStart(el.firstChild, offset);
+                  range.collapse(true);
+                  const r = range.getBoundingClientRect();
+                  return [r.left + 2, r.top + r.height / 2];
+                }""",
+                offset,
+            )
+            frame_rect = frame.bounding_box()
+            tx, ty = frame_rect["x"] + left, frame_rect["y"] + top
+        for hit in [(x, y), (tx, ty)]:
+            assert frame.evaluate(
+                "(frame, [x, y]) => document.elementFromPoint(x, y) === frame", hit
+            ), hit
+        if mobile:
+            cdp.send(
+                "Input.dispatchTouchEvent",
+                {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]},
+            )
+            cdp.send(
+                "Input.dispatchTouchEvent",
+                {"type": "touchMove", "touchPoints": [{"x": tx, "y": ty}]},
+            )
+        else:
+            mouse("mouseMoved", x, y)
+            mouse("mousePressed", x, y, button="left", buttons=1, clickCount=1)
+            for step in range(1, 9):
+                mouse(
+                    "mouseMoved",
+                    x + (tx - x) * step / 8,
+                    y + (ty - y) * step / 8,
+                    buttons=1,
+                )
+        assert frame.evaluate(
+            'el => !!el.contentDocument.querySelector("[data-canvas-drop]")'
+        ), "The drag has no placement indicator"
+        expect(edit.locator("[data-canvas-drop]")).to_be_visible()
+        capture(page, f"drag-{name}-{suffix}-destination")
+        if stale:
+            frame.evaluate("el => el.contentDocument.getSelection().collapseToStart()")
+        if mobile:
+            cdp.send(
+                "Input.dispatchTouchEvent",
+                {
+                    "type": "touchCancel" if cancel else "touchEnd",
+                    "touchPoints": [],
+                },
+            )
+        else:
+            if cancel:
+                page.keyboard.press("Escape")
+            mouse("mouseReleased", tx, ty, button="left", clickCount=1)
+
+    select(moved, moved)
+    gesture(after, "cancel", cancel=True)
+    expect(moved).to_have_text("Move café & 🐈")
+    gesture(moved, "inside-selection")
+    expect(moved).to_have_text("Move café & 🐈")
+    gesture(after, "stale", stale=True)
+    expect(after.locator("xpath=preceding-sibling::figure[1]")).to_have_count(1)
+    expect(moved.locator("xpath=following-sibling::p[1]")).to_have_text("New Before.")
+    select(moved, moved)
+    gesture(after, "move")
+    expect(after.locator("xpath=following-sibling::p[1]")).to_have_text(
+        "Move café & 🐈"
+    )
+    capture(page, f"drag-{name}-after")
+    activate(control("Save edits"))
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
+    assert read() == wanted
+    requests = [
+        json.loads(data)
+        for data in sent
+        if isinstance(data, str) and "canvas.source_edit" in data
+    ]
+    assert len(requests) == 1
+    print("Outgoing owner operation:", requests[0])
+    payload = requests[0]["params"]
+    patches = payload["patches"]
+    assert [
+        (p["file"], p["start_byte"], p["end_byte"], p["text"]) for p in patches
+    ] == [
+        ("artifact.md", 0, 29, ""),
+        ("artifact.md", 52, 52, "New "),
+        ("artifact.md", 101, 101, "New "),
+        ("artifact.md", 142, 142, " new"),
+        ("artifact.md", 143, 143, "\r\n\r\nMove **café** &amp; 🐈"),
+    ]
+
+    select(before, caption)
+    selected = frame.evaluate("el => el.contentDocument.getSelection().toString()")
+    gesture(after, "refusal")
+    expect(control("Open Source")).to_be_visible()
+    expect(control("Edit")).to_have_attribute("aria-pressed", "true")
+    assert (
+        frame.evaluate("el => el.contentDocument.getSelection().toString()") == selected
+    )
+    expect(control("Save edits")).to_be_disabled()
+    assert read() == wanted
+    capture(page, f"drag-{name}-refusal")
+
+    page.reload()
+    activate(control("Edit"))
+    expect(caption).to_have_text("New Title here")
+    expect(after.locator("xpath=following-sibling::p[1]")).to_have_text(
+        "Move café & 🐈"
+    )
+    assert read() == wanted
+
+    # The same Markdown-to-HTML selection can travel when it encloses the
+    # whole figure and the two boundary paragraphs.
+    tail = edit.locator("p").filter(has_text="Tail café.")
+    select(before, after)
+    gesture(tail, "mixed-down")
+    expect(tail.locator("xpath=following-sibling::p[1]")).to_have_text("New Before.")
+    activate(control("Save edits"))
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
+    assert read() == {
+        **initial,
+        "artifact.md": (
+            "<!-- keep  &amp; -->\r\n\n"
+            "Move **café** &amp; 🐈\n\nTail café.\r\n\r\n"
+            "New Before.\n\n"
+            "<figure data-note=' x > y '><figcaption>New Title here</figcaption></figure>\r\n\r\n"
+            "After new.\r\n"
+        ),
+    }
+    select(before, after)
+    gesture(moved, "mixed-up", lower=False)
+    expect(after.locator("xpath=following-sibling::p[1]")).to_have_text(
+        "Move café & 🐈"
+    )
+    activate(control("Save edits"))
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
+    assert read() == wanted
+
+    tail.evaluate(
+        """el => el.ownerDocument.getSelection().setBaseAndExtent(
+          el.firstChild, 4, el.firstChild, 9)"""
+    )
+    gesture(tail, "inline", offset=10)
+    expect(edit.get_by_text("Tail. café", exact=True)).to_be_visible()
+    activate(control("Save edits"))
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
+    assert read() == {
+        **wanted,
+        "artifact.md": wanted["artifact.md"].removesuffix("Tail café.\r\n")
+        + "Tail. café\r\n",
+    }

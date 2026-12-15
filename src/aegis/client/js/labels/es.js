@@ -33,6 +33,8 @@ export default {
   "canvas.editor.pending": "Pendiente",
   "canvas.editor.rejected": "Edición rechazada. Tu borrador sigue aquí.",
   "canvas.editor.unconfirmed": "Guardado sin confirmar. Tu borrador sigue aquí.",
+  "canvas.editor.drag": "Arrastrar selección",
+  "canvas.editor.move": "Mover",
   "canvas.editor.refused": "Este cambio requiere Fuente.",
   "canvas.runtime.reload": "Recargar Canvas",
   "canvas.runtime.available": "Nueva versión disponible",
