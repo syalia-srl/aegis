@@ -59,14 +59,16 @@ def contrast(locator):
 
 
 @pytest.mark.parametrize(
-    ("mobile", "theme"),
+    ("mobile", "theme", "source_order"),
     [
-        pytest.param(False, "ink", id="desktop"),
-        pytest.param(True, "ink", id="phone"),
-        pytest.param(False, "logbook", id="desktop-logbook"),
-        pytest.param(True, "logbook", id="phone-logbook"),
-        pytest.param(False, "cobalt", id="desktop-cobalt"),
-        pytest.param(True, "cobalt", id="phone-cobalt"),
+        pytest.param(False, "ink", "adopted", id="desktop"),
+        pytest.param(True, "ink", "adopted", id="phone"),
+        pytest.param(False, "ink", "stale", id="desktop-stale"),
+        pytest.param(True, "ink", "stale", id="phone-stale"),
+        pytest.param(False, "logbook", "adopted", id="desktop-logbook"),
+        pytest.param(True, "logbook", "adopted", id="phone-logbook"),
+        pytest.param(False, "cobalt", "adopted", id="desktop-cobalt"),
+        pytest.param(True, "cobalt", "adopted", id="phone-cobalt"),
     ],
 )
 def test_person_edits_exact_sources_and_reopens(
@@ -74,9 +76,12 @@ def test_person_edits_exact_sources_and_reopens(
     browser,  # noqa: F811
     mobile,
     theme,
+    source_order,
     request,
 ):
     name = f"{'phone' if mobile else 'desktop'}-{theme}"
+    if source_order == "stale":
+        name += "-stale"
     if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
 
         def save_server_log():
@@ -102,6 +107,33 @@ def test_person_edits_exact_sources_and_reopens(
             request_route.abort()
 
     page.route("http**/*", route)
+    watching_source = False
+    writes, responses, held = [], [], []
+
+    def proxy(ws):
+        upstream = ws.connect_to_server()
+        write_ids = set()
+
+        def send(raw):
+            message = json.loads(raw)
+            if watching_source and message.get("op") == "canvas.source.edit":
+                write_ids.add(message["id"])
+                writes.append(message["params"])
+                if source_order == "stale" and len(writes) == 1:
+                    held.append((upstream, raw))
+                    return
+            upstream.send(raw)
+
+        def reply(raw):
+            message = json.loads(raw)
+            if message.get("t") == "reply" and message["id"] in write_ids:
+                responses.append(message["result"])
+            ws.send(raw)
+
+        ws.on_message(send)
+        upstream.on_message(reply)
+
+    page.route_web_socket("**/ws", proxy)
     page.add_init_script(f"localStorage.setItem('aegis.theme', {json.dumps(theme)})")
     page.goto(server.url)
     expect(page.locator("html")).to_have_attribute("data-theme", theme)
@@ -128,6 +160,7 @@ def test_person_edits_exact_sources_and_reopens(
         Path(draft["paths"][file]).write_bytes(text.encode())
     mcp(2, "artifact_send", {"id": aid})
     replies = page.locator(".row.prose .md").count()
+    user_rows = page.locator(".row.user").count()
 
     def read():
         return host_call(
@@ -316,11 +349,20 @@ def test_person_edits_exact_sources_and_reopens(
     expect(edit.locator("figcaption")).to_have_text("Repeated 🐈")
     assert_bytes(read()["files"], expected)
     assert "Generated" not in read()["files"]["artifact.md"]
-    if not mobile:
-        click(control("Source"))
-        stage.get_by_role("combobox", name="Source file").select_option("artifact.css")
-        css = stage.get_by_role("textbox", name="artifact.css", exact=True)
-        base = read()["revision"]
+    click(control("Source"))
+    picker.select_option("artifact.css")
+    css = stage.get_by_role("textbox", name="artifact.css", exact=True)
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+    base = read()["revision"]
+    original = expected["artifact.css"]
+    remote = {**expected, "artifact.css": "R" + original[1:]}
+    local = {**expected, "artifact.css": "L" + original[1:]}
+    watching_source = True
+
+    def patch(text):
+        return {"file": "artifact.css", "start_byte": 0, "end_byte": 1, "text": text}
+
+    def publish_remote():
         external = host_call(
             server,
             "canvas.source.edit",
@@ -329,32 +371,99 @@ def test_person_edits_exact_sources_and_reopens(
                 "artifact_id": aid,
                 "request_id": str(uuid4()),
                 "base": base,
-                "patches": [
-                    {
-                        "file": "artifact.css",
-                        "start_byte": 0,
-                        "end_byte": 1,
-                        "text": "R",
-                    }
-                ],
+                "patches": [patch("R")],
             },
         )
-        assert external["status"] == "ok"
-        expect(control("Source")).to_have_attribute("aria-pressed", "true")
+        assert external == {"status": "ok", "revision": base + 1}
+        published = read()
+        assert published["revision"] == base + 1
+        assert published["history"][-1]["author"]["kind"] == "person"
+        assert_bytes(published["files"], remote)
+        print(f"Owner r{base + 1}: {published['files']['artifact.css'].encode()!r}")
+
+    def type_local(visible_revision, visible_css):
+        expect(status).to_have_text(f"Base revision {visible_revision}")
+        expect(css).to_have_value(visible_css.replace("\r\n", "\n"))
         css.press("Control+Home")
-        page.keyboard.press("Delete")
+        css.press("Shift+ArrowRight")
+        expect(status).to_have_text(f"Base revision {visible_revision}")
+        expect(css).to_have_value(visible_css.replace("\r\n", "\n"))
+        print(f"Before input r{visible_revision}: {css.input_value()!r}")
         page.keyboard.insert_text("L")
-        expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
-            "New revision available"
+        expect(css).to_have_value(local["artifact.css"].replace("\r\n", "\n"))
+        expect(status).to_have_attribute("data-save-state", "pending")
+
+    if source_order == "adopted":
+        publish_remote()
+        type_local(base + 1, remote["artifact.css"])
+        expect(status).to_have_text(f"Base revision {base + 2} · Saved")
+        assert responses == [{"status": "ok", "revision": base + 2}]
+        assert [(w["base"], w["patches"]) for w in writes] == [(base + 1, [patch("L")])]
+        saved = read()
+        assert saved["revision"] == base + 2
+        assert saved["history"][-1]["author"]["kind"] == "person"
+        assert_bytes(saved["files"], local)
+        print(f"Owner r{base + 2}: {saved['files']['artifact.css'].encode()!r}")
+        shot("source-adopted")
+        assert page.locator(".row.prose .md").count() == replies
+        page.reload()
+        expect(control("Interact")).to_have_attribute("aria-pressed", "true")
+        click(control("Source"))
+        picker.select_option("artifact.css")
+        expect(css).to_have_value(local["artifact.css"].replace("\r\n", "\n"))
+        assert_bytes(read()["files"], local)
+    else:
+        # Freeze the autosave at the socket so the owner can publish R first.
+        type_local(base, original)
+        expect(control("Save edits")).to_be_disabled()
+        assert len(held) == 1 and not responses
+        assert_bytes(read()["files"], expected)
+        publish_remote()
+        expect(stage).to_have_attribute("data-published-revision", str(base + 1))
+        upstream, request_bytes = held.pop()
+        upstream.send(request_bytes)
+        compare = control("Compare edits")
+        expect(compare).to_be_visible()
+        expect(compare).to_be_enabled()
+        expect(status).to_have_text(
+            f"Base revision {base} · Pending · New revision available"
         )
-        assert css.input_value().startswith("L* exact")
+        assert [(w["base"], w["patches"]) for w in writes] == [(base, [patch("L")])]
+        assert [(r["status"], r["current"]) for r in responses] == [
+            ("conflict", base + 1)
+        ]
+        assert responses[0]["conflicts"] == [
+            {
+                "file": "artifact.css",
+                "base_range": [0, 1],
+                "original": "/",
+                "published": "R",
+                "proposed": "L",
+            }
+        ]
+        assert_bytes(responses[0]["proposal"], local)
+        expect(css).to_have_value(local["artifact.css"].replace("\r\n", "\n"))
         click(control("Edit"))
         click(control("Source"))
-        assert css.input_value().startswith("L* exact")
-        expected["artifact.css"] = "R" + expected["artifact.css"][1:]
-        assert_bytes(read()["files"], expected)
-        capture(page, "editor-desktop-rejected")
+        expect(css).to_have_value(local["artifact.css"].replace("\r\n", "\n"))
+        click(compare)
+        dialog = page.get_by_role("dialog", name="Compare edits")
+        expect(dialog.locator("fieldset legend")).to_have_text("artifact.css")
+        expect(dialog.locator("pre")).to_have_text(["/", "L", "R"])
+        capture(page, f"editor-{name}-source-conflict")
+        final = read()
+        assert final["revision"] == base + 1
+        assert_bytes(final["files"], remote)
+        original_snapshot = host_call(
+            server,
+            "canvas.source.read",
+            {"log_id": lid, "artifact_id": aid, "revision": base},
+        )
+        assert_bytes(original_snapshot["files"], expected)
+    expect(control("Source")).to_have_attribute("aria-pressed", "true")
+    print(f"Source writes: {writes!r}; owner responses: {responses!r}")
     assert page.locator(".row.prose .md").count() == replies
+    assert page.locator(".row.user").count() == user_rows
     assert not outside
 
 
