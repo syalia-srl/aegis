@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 from pathlib import Path
 from uuid import uuid4
 
@@ -789,7 +790,14 @@ def test_failed_notice_choice_survives_recipient_refresh(server, browser, width)
     exercise_failed_notice_controls(server, browser, width, refresh=True)
 
 
-def exercise_failed_notice_controls(server, browser, width, *, refresh=False):  # noqa: F811
+def exercise_failed_notice_controls(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    width,
+    *,
+    refresh=False,
+    check_feeds=False,  # noqa: F811
+):
     mobile = width == 390
     context = browser.new_context(
         viewport={"width": width, "height": 844}, has_touch=mobile, is_mobile=mobile
@@ -865,6 +873,62 @@ def exercise_failed_notice_controls(server, browser, width, *, refresh=False):  
     def host(op, **params):
         return host_call(server, "canvas.runtime_" + op, address | params)
 
+    state = server.root / ".aegis" / "state"
+
+    def cursors():
+        return {
+            entry["owner"]: entry["pos"]["revision"]
+            for entry in json.loads((state / "feeds.json").read_text())
+        }
+
+    def coverage():
+        doc = json.loads((state / "canvas-v5" / a / (aid + ".json")).read_text())
+        return doc.get("revision_coverage", {})
+
+    def edit(base):
+        assert (
+            host_call(
+                server,
+                "canvas.source_edit",
+                address
+                | dict(
+                    base=base,
+                    request_id=request(),
+                    patches=[
+                        dict(
+                            file="artifact.md",
+                            start_byte=0,
+                            end_byte=0,
+                            text="Sample edit.\n\n",
+                        )
+                    ],
+                ),
+            )["revision"]
+            == base + 1
+        )
+        expect(stage).to_have_attribute("data-published-revision", str(base + 1))
+
+    def wait_cursors(expected):
+        deadline = time.monotonic() + 10
+        while cursors() != expected and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert cursors() == expected
+
+    if check_feeds:
+        params = dict(
+            name="edits",
+            debounce_s=120,
+            source={"canvas": {"owner": a, "id": aid}, "interval_s": 1},
+        )
+        for window, turn_count in ((page, 3), (other, 1)):
+            window.locator("#input").fill(f"/mcp feed_start {json.dumps(params)}")
+            window.locator("#send").click()
+            turns_done(window, turn_count)
+            reply = window.locator(".row.prose .md").last.text_content().strip()
+            assert reply.startswith("mcp ok: "), reply
+            assert json.loads(reply.removeprefix("mcp ok: "))["feed"]["cursor"] == 1
+        assert cursors() == {a: 1, b: 1}
+
     stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
     messages = stage.locator(".canvas-messages")
     summary = messages.locator("summary")
@@ -910,13 +974,15 @@ def exercise_failed_notice_controls(server, browser, width, *, refresh=False):  
     context.set_offline(False)
     expect(summary).to_contain_text(f"{label_b} · Manual")
     expect(status).to_have_attribute("data-status", "accepted")
+    if check_feeds:
+        edit(1)
     human()
     expect(other.locator(".row.inbox").filter(has_text="canvas-human:")).to_have_count(
         1
     )
     expect(status).to_have_attribute("data-status", "accepted")
     activate(stage.get_by_role("button", name="Interact", exact=True))
-    expect(stage).to_have_attribute("data-revision", "1")
+    expect(stage).to_have_attribute("data-revision", "2" if check_feeds else "1")
     activate(frame.locator("#send"))
     expect(frame.locator("#result")).to_contain_text("accepted")
     script = json.loads(frame.locator("#result").inner_text())
@@ -936,13 +1002,21 @@ def exercise_failed_notice_controls(server, browser, width, *, refresh=False):  
     expect(messages.get_by_role("status")).to_contain_text("changed elsewhere")
     assert host("messages")["recipient"] == b
 
+    if check_feeds:
+        # Leave r3 eligible for both feeds. The debounce keeps any scheduled
+        # delivery from masking which recipient the explicit redirect covers.
+        wait_cursors({a: 1, b: 2})
+        edit(2)
+        before_close = cursors()
+        assert before_close == {a: 1, b: 2}
     assert host_call(server, "session.close", {"log_id": b}) is None
     activate(source)
     human()
     expect(status).to_have_attribute("data-status", "undelivered")
     failed = submissions[-1]
     assert [item["recipient"] for item in submissions] == [a, b, b]
-    assert [item["cutoff"] for item in submissions] == [1, 1, 1]
+    cutoffs = [1, 2, 3] if check_feeds else [1, 1, 1]
+    assert [item["cutoff"] for item in submissions] == cutoffs
     retry = details.get_by_role("button", name="Retry", exact=True)
     expect(details).to_contain_text(label_b)
     shot(retry, "notice-failed-b-actions")
@@ -1000,6 +1074,12 @@ def exercise_failed_notice_controls(server, browser, width, *, refresh=False):  
             f"At {width}px: kept {a} through recipient refresh, cleared closed {c}, then kept renamed {a}"
         )
 
+    if check_feeds:
+        before_redirect = cursors()
+        assert before_redirect == {a: 1}
+        b_coverage = coverage().get(b, {})
+        assert b_coverage == {"accepted": [2]}
+        shot(redirect, "notice-explicit-destination-a")
     activate(redirect)
     expect(
         page.locator(".row.inbox").filter(has_text=failed["request_id"])
@@ -1020,12 +1100,26 @@ def exercise_failed_notice_controls(server, browser, width, *, refresh=False):  
     assert [item["receipt"]["recipient"] for item in receipts] == [a, b, a]
     assert [item["receipt"]["attempt"] for item in receipts] == [0, 0, 1]
     assert [item["receipt"]["original_recipient"] for item in receipts] == [a, b, b]
-    assert [item["receipt"]["cutoff"] for item in receipts] == [1, 1, 1]
+    assert [item["receipt"]["cutoff"] for item in receipts] == cutoffs
     assert [item["receipt"]["id"] for item in receipts] == [
         item["request_id"] for item in submissions
     ]
     assert host("messages")["recipient"] == b
     assert host("messages")["permission"] == "disabled"
+    if check_feeds:
+        assert receipts[1]["receipt"]["revision_ids"] == [2]
+        assert receipts[2]["receipt"]["revision_ids"] == [2, 3]
+        wait_cursors({a: 3})
+        assert coverage().get(b, {}) == b_coverage
+        assert coverage()[a]["accepted"] == [2, 3]
+        print(
+            "Persisted feed cursors before close, before redirect, after redirect",
+            before_close,
+            before_redirect,
+            cursors(),
+            "closed B coverage",
+            b_coverage,
+        )
     for target, indexes in ((a, [0, 2]), (b, [1])):
         store = server.root / ".aegis" / "state" / "transcripts" / (target + ".jsonl")
         records = [json.loads(line) for line in store.read_text().splitlines()]
@@ -1034,7 +1128,7 @@ def exercise_failed_notice_controls(server, browser, width, *, refresh=False):  
             for record in records
             if record.get("kind") == "send" and not record.get("inbox")
         ]
-        assert len(direct_turns) == (2 if target == a else 0)
+        assert len(direct_turns) == (2 if target == a else 0) + int(check_feeds)
         headers = [
             message["header"]
             for record in records
@@ -1045,6 +1139,10 @@ def exercise_failed_notice_controls(server, browser, width, *, refresh=False):  
         assert sum(script["receipt"] in header for header in headers) == int(
             target == b
         )
+        if check_feeds:
+            assert not any(
+                header.startswith("> from feed:edits ") for header in headers
+            )
     print("Human receipts", receipts, "owner actions", actions, "script", script)
 
 

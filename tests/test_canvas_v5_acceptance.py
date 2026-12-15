@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 from playwright.sync_api import expect
 
-from .test_browser import browser, linked, server, spawn, turns_done  # noqa: F401
+from .test_browser import CONFIG, Server, browser, linked, server, spawn, turns_done  # noqa: F401
 from .test_canvas_document_browser import assert_plot_paint, composed_pixels, host_call
 from .test_canvas_v5_editor_browser import (
     contrast,
@@ -35,6 +35,7 @@ from .test_canvas_v5_network_browser import (  # noqa: F401
 from .test_canvas_v5_notices import (
     exercise_failed_notice_controls,
     exercise_notice_retry,
+    revision_ids,
     world,  # noqa: F401
 )
 from .test_canvas_v5_runtime import exercise_script_message_fencing
@@ -621,8 +622,291 @@ def test_notice_retry_focused_shortcut(linked, browser, touch):  # noqa: F811
     exercise_joined_notices(linked, browser, 390 if touch else 1280)
 
 
+@pytest.mark.parametrize("feed_first", [False, True], ids=["retry-first", "feed-first"])
+@pytest.mark.parametrize("lost_ack", [False, True], ids=["rejected", "lost-ack"])
+def test_notice_retry_in_chromium(
+    browser,  # noqa: F811
+    touch,
+    tmp_path,
+    fake_claude,
+    request,
+    feed_first,
+    lost_ack,  # noqa: F811
+):
+    (tmp_path / ".aegis.yaml").write_text(CONFIG)
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    enable = tmp_path / "enable-feed"
+    attempts = tmp_path / "human-attempts"
+    # Reject the first human acceptance in the owner process for the
+    # pre-inbox fault. The scheduler runs normally once released.
+    (hooks / "sitecustomize.py").write_text(f"""
+from pathlib import Path
+from aegis.feeds import Feeds
+from aegis.session import Session
+
+enable = Path({str(enable)!r})
+attempts = Path({str(attempts)!r})
+tick = Feeds._tick
+accept = Session.accept_durable_inbox
+
+async def gated_tick(self, feed):
+    if enable.exists():
+        await tick(self, feed)
+
+def fail_first(self, header, body, **kwargs):
+    if not kwargs.get("by_person"):
+        return accept(self, header, body, **kwargs)
+    first = not attempts.exists()
+    with attempts.open("a") as out:
+        print(header, file=out)
+    if first and not {lost_ack!r}:
+        raise OSError("synthetic delivery fault")
+    return accept(self, header, body, **kwargs)
+
+Feeds._tick = gated_tick
+Session.accept_durable_inbox = fail_first
+""")
+    instance = Server(tmp_path, fake_claude)
+    instance.env["PYTHONPATH"] = os.pathsep.join(
+        (str(hooks), os.environ.get("PYTHONPATH", ""))
+    )
+    instance.start()
+    request.addfinalizer(instance.stop)
+    save_server_log(request, instance)
+
+    owner = open_page(browser, instance)
+    agent = Publisher(owner, instance)
+    aid, _ = agent.publish(
+        {"artifact.md": "# Sample document", "artifact.css": "", "artifact.js": ""},
+        title="Notice delivery",
+    )
+    address = {"log_id": agent.log_id, "artifact_id": aid}
+
+    def host(op, **params):
+        return host_call(instance, "canvas." + op, address | params)
+
+    for base in range(1, 17):
+        result = host(
+            "source_edit",
+            base=base,
+            request_id=str(uuid4()),
+            patches=[
+                dict(file="artifact.md", start_byte=0, end_byte=0, text="Sample\n\n")
+            ],
+        )
+        assert result["revision"] == base + 1
+    feed = json.loads(
+        agent.call(
+            "feed_start",
+            {
+                "name": "edits",
+                "debounce_s": 0,
+                "max_items": 1,
+                "source": {"canvas": {"id": aid}, "interval_s": 1},
+            },
+        )
+    )["feed"]
+    assert feed["cursor"] == 17
+
+    submissions, retries, held, lost_replies = [], [], [], []
+    gate_lookup = lost_ack
+
+    def proxy(socket):
+        upstream = socket.connect_to_server()
+        drop_reply = None
+
+        def send(raw):
+            nonlocal drop_reply
+            message = json.loads(raw)
+            op = message.get("op")
+            if op == "canvas.runtime_notice_send":
+                if lost_ack and not submissions:
+                    drop_reply = message["id"]
+                submissions.append(message["params"])
+            if op == "canvas.runtime_notice_retry":
+                retries.append(message["params"])
+            if op == "canvas.runtime_notice_receipt" and gate_lookup:
+                held.append((upstream, raw))
+            else:
+                upstream.send(raw)
+
+        def reply(raw):
+            message = json.loads(raw)
+            if message.get("t") == "reply" and message["id"] == drop_reply:
+                lost_replies.append(message["result"])
+                # Surface a transport failure immediately instead of waiting
+                # for the client's ten-second timeout. The owner sent success.
+                socket.send(
+                    json.dumps(
+                        {
+                            "t": "reply",
+                            "id": drop_reply,
+                            "error": {
+                                "code": "transport",
+                                "message": "Synthetic lost reply",
+                            },
+                        }
+                    )
+                )
+            else:
+                socket.send(raw)
+
+        socket.on_message(send)
+        upstream.on_message(reply)
+
+    width = 390 if touch else 1280
+    page = browser.new_page(
+        viewport={"width": width, "height": 844}, has_touch=touch, is_mobile=touch
+    )
+    origin = f"http://127.0.0.1:{instance.port}/"
+    page.route(
+        "http**/*",
+        lambda route: (
+            route.continue_() if route.request.url.startswith(origin) else route.abort()
+        ),
+    )
+    page.route_web_socket("**/ws", proxy)
+    page.goto(f"{instance.url}#s={agent.log_id}")
+    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    activate(page, control(stage, "Source"))
+    field = stage.get_by_role("textbox", name="artifact.md", exact=True)
+    page.evaluate("""() => window.addEventListener('keydown', event => {
+        if (event.altKey && event.key === 'Enter')
+            window.trustedShortcut = event.isTrusted &&
+                event.target.matches('textarea[aria-label="artifact.md"]') &&
+                event.target === document.activeElement;
+    }, {capture: true})""")
+    expect(stage).to_have_attribute("data-published-revision", "17")
+
+    def edit(revision):
+        field.press("Control+End")
+        page.keyboard.insert_text(f"\n\nPerson edit {revision}.")
+        expect(stage).to_have_attribute("data-published-revision", str(revision))
+
+    def cursor():
+        (row,) = host_call(instance, "feed.list", {})
+        return row["cursor"]
+
+    rows = page.locator(".row.inbox")
+    humans = rows.filter(has_text=f"canvas-human:{aid}")
+    scheduled = rows.filter(has_text="feed:edits")
+    status = stage.locator(".canvas-v5-notice-status")
+    edit(18)
+    assert cursor() == 17
+    field.press("Alt+Enter")
+    expect(field).to_be_focused()
+    assert page.evaluate("window.trustedShortcut") is True
+    if lost_ack:
+        expect(humans).to_have_count(1)
+        assert lost_replies[0]["status"] == "accepted"
+    else:
+        expect(status).to_have_attribute("data-status", "undelivered")
+        expect(humans).to_have_count(0)
+    (original,) = submissions
+    assert (original["cutoff"], original["recipient"]) == (18, agent.log_id)
+    assert len(attempts.read_text().splitlines()) == 1
+    print(
+        "first inbox attempt",
+        original,
+        "accepted before fault",
+        lost_ack,
+        "cursor",
+        cursor(),
+    )
+    shot(status, f"first-attempt-{request.node.callspec.id}")
+    edit(19)
+
+    def run_feed():
+        enable.touch()
+        expect(scheduled).to_have_count(1 if lost_ack or not feed_first else 2)
+        assert cursor() == 19
+        print("scheduled delivery complete", cursor())
+
+    if feed_first:
+        run_feed()
+    key = {name: original[name] for name in ("request_id", "recipient")}
+    if lost_ack:
+        gate_lookup = False
+        ((upstream, raw),) = held
+        upstream.send(raw)
+        expect(status).to_have_attribute("data-status", "accepted")
+        assert retries == [] and submissions == [original]
+        # A reconciled browser has no Retry button. Probe the same owner
+        # operation explicitly and check it does not call the inbox twice.
+        found = host("runtime_notice_receipt", **key)
+        assert lost_replies == [found]
+        assert host("runtime_notice_retry", **key, attempt=0) == found
+        assert len(attempts.read_text().splitlines()) == 1
+    else:
+        retry = stage.locator(".canvas-notice-details").get_by_role(
+            "button", name="Retry", exact=True
+        )
+        activate(page, retry)
+        expect(status).to_have_attribute("data-status", "accepted")
+        assert retries == [address | key | {"attempt": 0}]
+        assert submissions == [original]
+        found = host("runtime_notice_receipt", **key)
+    first = found["receipt"]
+    assert found["status"] == "accepted"
+    assert (first["id"], first["cutoff"], first["attempt"]) == (
+        original["request_id"],
+        18,
+        0,
+    )
+    assert first.get("revision_ids", []) == ([18] if lost_ack or not feed_first else [])
+    expect(humans).to_have_count(1)
+    print("explicit retry or reconciliation complete", first)
+    if not feed_first:
+        run_feed()
+
+    field.press("Alt+Enter")
+    expect(humans).to_have_count(2)
+    expect(status).to_have_attribute("data-status", "accepted")
+    expect(field).to_be_focused()
+    _, unchanged = submissions
+    second = host(
+        "runtime_notice_receipt",
+        request_id=unchanged["request_id"],
+        recipient=agent.log_id,
+    )["receipt"]
+    assert second["id"] != first["id"]
+    assert second["cutoff"] == 19 and not second.get("revision_ids")
+
+    transcript = tmp_path / ".aegis/state/transcripts" / (agent.log_id + ".jsonl")
+    messages = [
+        item
+        for line in transcript.read_text().splitlines()
+        for item in json.loads(line).get("inbox", [])
+        if item["header"].startswith(
+            (f"> from canvas-human:{aid} ", "> from feed:edits ")
+        )
+    ]
+    headers = [item["header"] for item in messages]
+    assert (
+        len(headers) == len(set(headers)) == (4 if feed_first and not lost_ack else 3)
+    )
+    assert [h for h in headers if h.startswith("> from canvas-human:")] == [
+        first["inbox_id"],
+        second["inbox_id"],
+    ]
+    assert "through confirmed revision 18." in next(
+        item["body"] for item in messages if item["header"] == first["inbox_id"]
+    )
+    assert revision_ids([item["body"] for item in messages]) == [18, 19]
+    assert cursor() == 19
+    assert len(attempts.read_text().splitlines()) == (2 if lost_ack else 3)
+    print(
+        "ordered inbox",
+        [(item["header"], revision_ids([item["body"]])) for item in messages],
+    )
+    shot(status, f"unchanged-press-{request.node.callspec.id}")
+
+
 def test_recipient_change(server, browser, touch):  # noqa: F811
-    exercise_failed_notice_controls(server, browser, 390 if touch else 1280)
+    exercise_failed_notice_controls(
+        server, browser, 390 if touch else 1280, check_feeds=True
+    )
 
 
 def test_permissions(linked, browser):  # noqa: F811
