@@ -3211,7 +3211,12 @@ def test_same_profile_recovers_independent_canvas_drafts(server, browser, mobile
     assert len(dropped) == 1
     assert read()["revision"] == 4
     offline(a, b)
-    source(a).fill("# AAA\n\nTail Ω later\n")
+    later = source(a)
+    later.focus()
+    later.evaluate(
+        "el => el.setSelectionRange(el.value.length - 1, el.value.length - 1)"
+    )
+    a.keyboard.insert_text(" later")
     source(b, "artifact.js").fill("// later input 中文")
     expect(status(a)).to_contain_text("Base revision 1")
     expect(status(b)).to_contain_text("Pending")
