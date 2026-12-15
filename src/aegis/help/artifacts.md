@@ -484,6 +484,15 @@ Independent edits are carried forward. If the published revision changes
 while you review, Aegis keeps your proposal and checks it against the new
 revision.
 
+## Send a Canvas notice
+
+Press **Alt+Enter** while focused in Canvas to notify the session displayed
+in Agent messages. This works in Interact, Edit and Source, even with script
+messaging Disabled. Each press sends a separate notice, including when you
+have made no edits. Aegis waits for the edits made before the keypress and
+includes their confirmed revision. If those edits conflict, the notice
+includes the last confirmed revision and says the local draft is unpublished.
+
 ## Canvas v5 script messages
 
 The Agent messages control shows the destination and permission. The

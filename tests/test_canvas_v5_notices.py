@@ -213,3 +213,284 @@ async def test_uncertain_notice_resolves_original_inbox_before_redirect(
         assert [m["header"] for m in recipient.meta()["held"]] == [inbox]
         assert not publisher.durable_inbox_receipt(inbox)
         print("Interrupted acceptance", uncertain, "resolved", receipt)
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_trusted_human_shortcut(server, browser, width):  # noqa: F811
+    page = browser.new_page(
+        viewport={"width": width, "height": 900},
+        has_touch=width == 390,
+        is_mobile=width == 390,
+    )
+
+    def loopback(route):
+        if route.request.url.startswith(f"http://127.0.0.1:{server.port}/"):
+            route.continue_()
+        else:
+            route.abort()
+
+    page.route("http**/*", loopback)
+    saves, submitted, held, unsent = [], [], [], []
+    gate = {"reply": False, "request": False}
+
+    def proxy(ws):
+        upstream = ws.connect_to_server()
+        reply_ids = set()
+
+        def send(raw):
+            message = json.loads(raw)
+            if message.get("op") == "canvas.runtime_notice_send":
+                submitted.append(message["params"])
+            if message.get("op") == "canvas.source_edit":
+                saves.append(message["params"])
+                if gate["reply"]:
+                    reply_ids.add(message["id"])
+                    gate["reply"] = False
+                if gate["request"]:
+                    unsent.append((upstream, raw))
+                    gate["request"] = False
+                    return
+            upstream.send(raw)
+
+        def reply(raw):
+            message = json.loads(raw)
+            if message.get("t") == "reply" and message["id"] in reply_ids:
+                held.append((ws, raw))
+            else:
+                ws.send(raw)
+
+        ws.on_message(send)
+        upstream.on_message(reply)
+
+    page.route_web_socket("**/ws", proxy)
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    owner = spawn(page)
+    other = browser.new_page()
+    other.route("http**/*", loopback)
+    other.goto(server.url)
+    other.wait_for_selector("#a2[data-view=fleet]")
+    destination = spawn(other)
+
+    def mcp_command(number, op, args):
+        page.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+        page.locator("#send").click()
+        turns_done(page, number)
+        return page.locator(".row.prose .md").last.text_content().strip()
+
+    draft = json.loads(
+        mcp_command(1, "artifact_create", {"title": "Shortcut"}).removeprefix(
+            "mcp ok: "
+        )
+    )
+    source = '<input id="guest" value="café">\n\nSynthetic prose.'
+    Path(draft["paths"]["artifact.md"]).write_text(source, encoding="utf-8")
+    mcp_command(2, "artifact_send", {"id": draft["id"]})
+    address = {"log_id": owner, "artifact_id": draft["id"]}
+    policy = host_call(server, "canvas.runtime_messages", address)
+    host_call(
+        server,
+        "canvas.runtime_message_settings",
+        address
+        | {
+            "version": policy["version"],
+            "permission": "disabled",
+        },
+    )
+    stage = page.locator(f'.row[data-id="{draft["id"]}"] .canvas-v5')
+    expect(stage.locator(".canvas-messages summary")).to_contain_text("Disabled")
+    guest = stage.frame_locator("[data-canvas-frame]").locator("#guest")
+    page.locator("#input").fill("/busy 5")
+    page.locator("#send").click()
+    expect(page.locator(".row.tool.running")).to_be_visible()
+    guest.focus()
+    guest.dispatch_event("keydown", {"key": "Enter", "altKey": True})
+    for count in (1, 2):
+        page.keyboard.down("Alt")
+        page.keyboard.down("Enter")
+        page.keyboard.down("Enter")
+        page.keyboard.up("Enter")
+        page.keyboard.up("Alt")
+        expect(
+            page.locator(".row.inbox").filter(has_text="canvas-human:")
+        ).to_have_count(count, timeout=3000)
+        expect(guest).to_be_focused()
+        expect(guest).to_have_value("café")
+
+    stage.get_by_role("button", name="Edit", exact=True).click()
+    rich = stage.frame_locator("[data-canvas-editor]").locator("body")
+    rich.focus()
+    page.keyboard.press("Alt+Enter")
+    expect(rich).to_be_focused()
+    stage.get_by_role("button", name="Source", exact=True).click()
+    textarea = stage.get_by_role("textbox", name="artifact.md", exact=True)
+    textarea.press("Alt+Enter")
+    expect(textarea).to_be_focused()
+    expect(textarea).to_have_value(source)
+    rows = page.locator(".row.inbox").filter(has_text="canvas-human:")
+    expect(rows).to_have_count(4)
+    state = server.root / ".aegis" / "state"
+    ledger = json.loads(
+        (state / "canvas-v5" / owner / (draft["id"] + ".json")).read_text()
+    )
+    notices = ledger["human_notices"]
+    assert len(notices) == 4
+    for request_id in notices:
+        result = host_call(
+            server,
+            "canvas.runtime_notice_receipt",
+            address
+            | {
+                "request_id": request_id,
+                "recipient": owner,
+            },
+        )
+        assert result["status"] == "accepted"
+        assert result["receipt"]["cutoff"] == 1
+        assert not result["receipt"]["local_unpublished"]
+    saved = host_call(server, "canvas.source_read", address)
+    assert saved["revision"] == 1
+    assert saved["files"]["artifact.md"].encode("utf-8") == source.encode("utf-8")
+    card = page.locator(f'.row[data-id="{draft["id"]}"] .acard')
+    card.locator(".view").click()
+    viewer = page.locator("#viewer .canvas-v5")
+    expect(viewer).to_have_attribute("data-mode", "source")
+    viewer.get_by_role("textbox", name="artifact.md").press("Alt+Enter")
+    expect(viewer.locator(".canvas-v5-notice-status")).to_have_attribute(
+        "data-status", "accepted"
+    )
+    page.get_by_role("button", name="Close the viewer").click()
+    expect(rows).to_have_count(5)
+    card.locator(".dock").click()
+    if width == 390:
+        page.locator(f'.ptabs button[data-pane="{draft["id"]}"]').click()
+    pane = page.locator(f'.pane[data-pane="{draft["id"]}"]')
+    stage = pane.locator(".canvas-v5")
+    textarea = stage.get_by_role("textbox", name="artifact.md")
+    textarea.press("Alt+Enter")
+    status = stage.locator(".canvas-v5-notice-status")
+    expect(status).to_have_attribute("data-status", "accepted")
+    assert len(submitted) == 6
+
+    def append(text):
+        textarea.press("Control+End")
+        page.keyboard.insert_text(text)
+
+    def read(revision=None):
+        params = {"revision": revision} if revision else {}
+        return host_call(server, "canvas.source_read", address | params)
+
+    gate["reply"] = True
+    append(" α")
+    expect(stage).to_have_attribute("data-published-revision", "2")
+    assert len(held) == 1
+    append(" β")
+    textarea.press("Alt+Enter")
+    expect(status).to_have_attribute("data-status", "pending")
+    append(" γ")
+    policy = host_call(server, "canvas.runtime_messages", address)
+    host_call(
+        server,
+        "canvas.runtime_message_settings",
+        address
+        | {
+            "version": policy["version"],
+            "recipient": destination,
+        },
+    )
+    new_label = next(
+        choice["label"]
+        for choice in policy["recipients"]
+        if choice["id"] == destination
+    )
+    expect(stage.locator(".canvas-messages summary")).to_contain_text(new_label)
+    expect(textarea).to_have_value(source + " α β γ")
+    assert len(submitted) == 6
+    capture(page, f"trusted-shortcut-pending-{width}")
+    ws, raw = held.pop()
+    ws.send(raw)
+    expect(status).to_have_attribute("data-status", "accepted")
+    assert submitted[-1]["recipient"] == owner
+    assert submitted[-1]["cutoff"] == 3
+    assert read(3)["files"]["artifact.md"].encode() == (source + " α β").encode()
+    expect(stage).to_have_attribute("data-published-revision", "4")
+    assert read(4)["files"]["artifact.md"].encode() == (source + " α β γ").encode()
+
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("revision 4")
+    gate["request"] = True
+    textarea.press("Control+End")
+    textarea.press("Backspace")
+    page.keyboard.insert_text("local")
+    textarea.press("Alt+Enter")
+    expect(status).to_have_attribute("data-status", "pending")
+    assert len(unsent) == 1
+    end = len((source + " α β γ").encode())
+    result = host_call(
+        server,
+        "canvas.source_edit",
+        address
+        | {
+            "base": 4,
+            "request_id": str(uuid4()),
+            "patches": [
+                {
+                    "file": "artifact.md",
+                    "start_byte": end - len("γ".encode()),
+                    "end_byte": end,
+                    "text": "remote",
+                }
+            ],
+        },
+    )
+    assert result["revision"] == 5
+    upstream, raw = unsent.pop()
+    upstream.send(raw)
+    expect(status).to_have_attribute("data-status", "accepted")
+    expect(
+        stage.get_by_role("button", name="Compare edits", exact=True)
+    ).to_be_visible()
+    expect(textarea).to_have_value(source + " α β local")
+    assert submitted[-1]["recipient"] == destination
+    assert submitted[-1]["cutoff"] == 4 and submitted[-1]["local_unpublished"]
+    assert read()["files"]["artifact.md"].encode() == (source + " α β remote").encode()
+    expect(
+        other.locator(".row.inbox").filter(has_text=submitted[-1]["request_id"])
+    ).to_have_count(1)
+    assert len({params["request_id"] for params in submitted}) == len(submitted) == 8
+    for target in (owner, destination):
+        transcript = state / "transcripts" / (target + ".jsonl")
+        records = [json.loads(line) for line in transcript.read_text().splitlines()]
+        plain_sends = [
+            record["text"]
+            for record in records
+            if record.get("kind") == "send" and not record.get("inbox")
+        ]
+        assert len(plain_sends) == (3 if target == owner else 0)
+        if target == owner:
+            assert plain_sends[-1] == "/busy 5"
+            steered = [
+                message["header"]
+                for record in records
+                if record.get("steered")
+                for message in record.get("inbox", [])
+            ]
+            assert all(
+                any(params["request_id"] in header for header in steered)
+                for params in submitted[:2]
+            )
+        delivered = [
+            message["header"]
+            for record in records
+            for message in record.get("inbox", [])
+        ]
+        for params in submitted:
+            assert sum(params["request_id"] in header for header in delivered) == int(
+                params["recipient"] == target
+            )
+    print(
+        "Shortcut requests",
+        submitted,
+        "save IDs",
+        [item["request_id"] for item in saves],
+    )
+    capture(page, f"trusted-shortcut-{width}")

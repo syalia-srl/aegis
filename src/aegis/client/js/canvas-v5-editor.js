@@ -317,6 +317,7 @@ const sameFiles = (a, b) => files.every((file) => a[file] === b[file]);
 
 export class CanvasV5Editor {
   publicationRanges = new WeakMap();
+  noticeCuts = [];
 
   constructor({ label, call, mode, requestId, theme, shortcut, settled, storage }) {
     Object.assign(this, { label, call, mode, requestId, theme, shortcut, settled, storage });
@@ -599,7 +600,43 @@ export class CanvasV5Editor {
     });
   }
 
+  noticeCut(published, resolve) {
+    if (!this.pending && !this.noticeCuts.length) {
+      resolve(Math.max(published ?? 0, this.base ?? 0), false);
+      return;
+    }
+    this.noticeCuts.push({
+      version: this.editVersion, files: { ...this.draft }, pieces: { ...this.pieces },
+      baseFiles: this.frozen?.files ?? this.original, resolve,
+    });
+    this.flush();
+  }
+
+  settleNoticeCuts(revision, version, unpublished) {
+    while (this.noticeCuts[0]?.version <= version) {
+      this.noticeCuts.shift().resolve(revision, unpublished);
+    }
+  }
+
+  rebaseNoticeCuts(original, published, ranges) {
+    for (const cut of this.noticeCuts) {
+      if (cut.baseFiles !== original || cut.conflict) continue;
+      const updates = files.map((file, index) =>
+        rebaseFile(original[file], published[file], cut.files[file], cut.pieces[file], ranges[index]));
+      if (updates.some((update) => !update)) {
+        cut.conflict = true;
+        continue;
+      }
+      cut.baseFiles = published;
+      cut.files = Object.fromEntries(files.map((file, index) => [file, updates[index].draft]));
+      cut.pieces = Object.fromEntries(files.map((file, index) => [file, updates[index].pieces]));
+    }
+  }
+
   schedule() {
+    if (this.noticeCuts.length && !this.saving && this.saveError !== "unconfirmed") {
+      this.flush();
+    }
     if (this.timer || this.composing || this.recovered || this.savedSnapshot || !this.connected ||
         this.blocked || this.comparison || this.needsComparison || this.saveError === "unconfirmed" || !this.pending) return;
     this.timer = setTimeout(() => this.flush(), saveInterval);
@@ -622,24 +659,44 @@ export class CanvasV5Editor {
     clearTimeout(this.timer);
     this.timer = null;
     if (this.saving) return this.saving;
-    if (!this.pending || this.recovered || this.reading || this.syncing || this.savedSnapshot ||
-        this.composing || !this.connected || this.blocked || this.comparison || this.needsComparison) return;
+    if (this.noticeCuts.length && (this.blocked || this.comparison || this.needsComparison)) {
+      this.settleNoticeCuts(this.savedSnapshot?.revision ?? this.base, Infinity, true);
+    }
+    if ((!this.pending && !this.noticeCuts.length) || this.recovered || this.reading || this.syncing ||
+        this.savedSnapshot || this.composing || !this.connected || this.blocked || this.comparison ||
+        this.needsComparison) return;
     if (!this.frozen) {
+      while (this.noticeCuts.length) {
+        const cut = this.noticeCuts[0];
+        if (!cut.conflict && (this.guarded || !sameFiles(cut.files, this.original))) break;
+        this.noticeCuts.shift().resolve(this.base, !!cut.conflict);
+      }
+      if (!this.pending && !this.noticeCuts.length) return;
+      const cut = this.noticeCuts[0];
+      const snapshot = cut?.files ?? this.draft;
+      const basePieces = cut?.pieces ?? this.pieces;
       const patches = files.flatMap((file) => {
         const original = this.original[file];
-        return pieceEdits(original, this.pieces[file]).map(({ start, end, text }) =>
+        return pieceEdits(original, basePieces[file]).map(({ start, end, text }) =>
           patch(file, original, start, end, text));
       });
       if (this.guarded && !patches.length) patches.push(patch(markdown, this.original[markdown], 0, 0, ""));
       this.frozen = {
-        basePieces: this.pieces,
+        basePieces,
         proposal: {
           base: this.base, request_id: this.requestId(), patches,
           ...(this.guarded ? { require_current: true } : {}),
         },
-        files: { ...this.draft }, version: this.editVersion,
+        files: { ...snapshot }, version: cut?.version ?? this.editVersion,
       };
-      this.pieces = anchors(this.frozen.files);
+      this.pieces = cut && !sameFiles(snapshot, this.draft)
+        ? Object.fromEntries(files.map((file) => [file, piecesFor(snapshot[file], this.draft[file])]))
+        : anchors(this.frozen.files);
+      for (const waiting of this.noticeCuts) {
+        waiting.baseFiles = this.frozen.files;
+        waiting.pieces = Object.fromEntries(files.map((file) =>
+          [file, piecesFor(snapshot[file], waiting.files[file])]));
+      }
     }
     this.saveError = null;
     this.persist();
@@ -684,6 +741,7 @@ export class CanvasV5Editor {
           ]));
           this.frozen = null;
           this.needsComparison = true;
+          this.settleNoticeCuts(this.base, Infinity, true);
           this.publication = null;
           return;
         }
@@ -700,6 +758,7 @@ export class CanvasV5Editor {
       if (result.revision !== frozen.revision) throw new Error("Unexpected saved revision");
       this.latest = Math.max(this.latest ?? 0, result.published_revision);
       this.savedSnapshot = result;
+      this.settleNoticeCuts(result.revision, frozen.version, false);
       this.retryPublication();
     } catch (error) {
       if (!frozen.revision && rejectedEdits.has(error.code)) {
@@ -771,6 +830,7 @@ export class CanvasV5Editor {
       };
     });
     if (updates.some(({ groups }) => groups)) {
+      this.settleNoticeCuts(saved ? result.revision : this.base, Infinity, true);
       this.comparison = { result, updates, saved };
       this.conversion = null;
       this.describe();
@@ -802,6 +862,7 @@ export class CanvasV5Editor {
       if (mapped?.selection?.some((at) => !offsets.some((range) => range.includes(at)))) return;
     }
 
+    this.rebaseNoticeCuts(original, result.files, ranges);
     this.adopt(result);
     this.draft = draft;
     this.pieces = pieces;

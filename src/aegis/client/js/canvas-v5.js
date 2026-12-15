@@ -33,7 +33,7 @@ function reconcile() {
       view.editor.show("interact");
       view.editor.root.remove();
       view.slots.clear();
-      if (!view.editor.pending && !view.editor.restoring) {
+      if (!view.editor.pending && !view.editor.restoring && !view.notices.length) {
         view.editor.storage.release?.();
         controllers.delete(key);
       }
@@ -119,9 +119,14 @@ export function canvasV5Recipient(stage) {
 
 function reserveShortcut(event, stage) {
   if (event.key !== "Enter" || !event.altKey) return;
+  const view = stages.get(stage);
+  if (!view || view.stage !== stage || event.isComposing || event.keyCode === 229 ||
+      view.editor.composing) return;
   event.preventDefault();
   event.stopImmediatePropagation();
-  if (event.isTrusted && !event.repeat) host.onShortcut?.(stage);
+  if (event.isTrusted && !event.repeat && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+    view.registerNotice();
+  }
 }
 
 export function canvasV5Theme(vars) {
@@ -135,6 +140,7 @@ export function canvasV5Connection(server, connected) {
     if (server !== null && view.server !== server) continue;
     const available = !offline.has(null) && !offline.has(view.server);
     view.editor.connection(available);
+    if (available) view.deliverNotices();
     if (!available) view.disconnect();
     else if (view.stage && !view.run && view.mode === "interact") view.start();
   }
@@ -151,6 +157,7 @@ function viewId() {
 class View {
   slots = new Set();
   mode = "interact";
+  notices = [];
 
   constructor(entry, owner, server) {
     this.server = server;
@@ -170,6 +177,14 @@ class View {
       this.messageRefresh = (this.messageRefresh ?? 0) + 1;
       return result;
     });
+    this.noticeStatus = document.createElement("div");
+    this.noticeStatus.className = "canvas-v5-notice-status";
+    this.noticeStatus.setAttribute("role", "status");
+    this.noticeStatus.hidden = true;
+    this.warnNotices = (event) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
     this.editor = new CanvasV5Editor({
       label: host.label,
       storage: new CanvasDraft([server, owner, entry.id], crypto.randomUUID?.() ?? viewId()),
@@ -193,10 +208,76 @@ class View {
     const version = this.messageRefresh;
     try {
       const result = await this.call("messages", {});
-      if (version === this.messageRefresh) this.messages.show(result);
+      if (version === this.messageRefresh) {
+        this.messages.show(result);
+        for (const intent of this.notices) intent.recipient ??= result.recipient;
+        this.deliverNotices();
+      }
     } catch {
       // Retain the visible destination while offline so it cannot silently change.
     } finally { this.readingMessages = false; }
+  }
+
+  registerNotice() {
+    const intent = {
+      request_id: crypto.randomUUID?.() ?? viewId(),
+      recipient: this.messages.current()?.recipient,
+    };
+    this.notices.push(intent);
+    window.addEventListener("beforeunload", this.warnNotices);
+    this.showNotices();
+    this.editor.noticeCut(this.published, (cutoff, local_unpublished) => {
+      intent.cutoff = cutoff;
+      intent.local_unpublished = local_unpublished;
+      this.deliverNotices();
+    });
+  }
+
+  showNotices() {
+    const head = this.notices.find((intent) => !intent.status) ?? this.notices[0];
+    const state = head ? head.status ?? "pending" : "accepted";
+    this.noticeStatus.dataset.status = state;
+    this.noticeStatus.hidden = false;
+    this.noticeStatus.textContent = host.label("canvas.notice." + state, {
+      count: this.notices.length,
+    });
+  }
+
+  async deliverNotices() {
+    const head = this.notices.find((intent) => !intent.status);
+    if (this.deliveringNotices || !head?.recipient || !head.cutoff ||
+        offline.has(null) || offline.has(this.server)) return;
+    this.deliveringNotices = true;
+    try {
+      let result;
+      try {
+        result = await this.call("notice_send", head);
+      } catch {
+        // Acceptance may have happened even though the reply was lost.
+      }
+      if (!result || result.status === "uncertain") {
+        const { request_id, recipient } = head;
+        result = await this.call("notice_receipt", { request_id, recipient });
+      }
+      if (result.status === "accepted") {
+        this.notices.splice(this.notices.indexOf(head), 1);
+      } else {
+        head.receipt = result.receipt;
+        head.status = result.status === "undelivered" ||
+          result.status === "rejected" && result.reason !== "no_receipt"
+          ? "undelivered" : "uncertain";
+      }
+    } catch {
+      head.status = "uncertain";
+    } finally {
+      this.deliveringNotices = false;
+      this.showNotices();
+      if (!this.notices.length) {
+        window.removeEventListener("beforeunload", this.warnNotices);
+        if (!this.stage) queueMicrotask(reconcile);
+      }
+    }
+    this.deliverNotices();
   }
 
   async sendMessage(run, data, gesture) {
@@ -246,7 +327,7 @@ class View {
     this.network.root.hidden = this.mode !== "interact";
     if (this.executed) stage.dataset.revision = String(this.executed);
     if (this.published) stage.dataset.publishedRevision = String(this.published);
-    stage.prepend(this.editor.toolbar, this.messages.root, this.network.root);
+    stage.prepend(this.editor.toolbar, this.messages.root, this.noticeStatus, this.network.root);
     if (this.editor.root.isConnected && stage.moveBefore) stage.moveBefore(this.editor.root, null);
     else stage.append(this.editor.root);
     if (needsMount && this.mode !== "interact" && this.editor.original) this.editor.render();
