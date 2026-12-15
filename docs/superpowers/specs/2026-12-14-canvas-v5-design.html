@@ -41,20 +41,30 @@ dd{margin:0 0 1em}
 <section id="document"><h2>01 · One document, three files</h2>
 <p><code>artifact_create</code> creates <code>artifact.md</code>, <code>artifact.css</code> and <code>artifact.js</code> in an agent working copy. Markdown contains YAML front matter and arbitrary embedded HTML. CSS controls document presentation. JS may be empty and runs only in Interact. <code>artifact_send</code> publishes the first revision from all three files. The internal revision becomes canonical immediately. <code>artifact_read</code> returns a snapshot, attributed history and the caller's working-copy metadata. A separate checkout or refresh intent returns or rebases that caller's copy while retaining its proposal on conflict. <code>artifact_update</code> publishes proposals. Human Source edits use the same transaction. The originating session owns the card independently of later writers or message recipients.</p>
 <p>The front matter field <code>styles: extend | replace</code> defaults to <code>extend</code>. Load Aegis document CSS first and artifact CSS second so ordinary cascade rules apply. Replace omits the Aegis document sheet. The host editor, toolbar and permission UI live outside this cascade. The same document stylesheet order applies to the inert Edit projection and Interact.</p>
-<pre>ArtifactKey = (ownerSessionId, artifactId)
+<p>The following pseudotypes describe the stored revision, work copy and operation results. Field names match the implementation. A question mark marks an optional response field, and <code>null</code> is an explicit value.</p>
+<pre>ArtifactKey = (owner session log ID, artifact ID)
 Files = { "artifact.md": UTF8, "artifact.css": UTF8, "artifact.js": UTF8 }
-Revision = { id: integer, parent: integer?, files: Files, author: Actor,
-             restoredFrom: integer? }
-WorkCopy = { owner: SessionId, artifact: ArtifactKey, base: integer,
-             paths: FilePaths, digests: FileDigests }
-Patch = { file: FileName, startByte: integer, endByte: integer, text: UTF8 }
-Publish = { artifact: ArtifactKey, base: integer, requestId: UUID,
-            proposal: Files | Patch[] }
-Conflict = { file: FileName, baseRange: [integer, integer], original: UTF8,
+Revision = { id: integer, parent: integer | null, files: Files,
+             digests: FileDigests, author: Actor, committed_at: number,
+             request_id: UUID | null, restored_from: integer | null }
+WorkCopy = { owner: session log ID, base: integer, paths: FilePaths,
+             digests: FileDigests, recovery_path: string | null }
+Patch = { file: FileName, start_byte: integer, end_byte: integer, text: UTF8 }
+Conflict = { file: FileName, base_range: [integer, integer], original: UTF8,
              proposed: UTF8, published: UTF8 }
-PublishResult = { status: "ok", revision: integer, copySync?: SyncStatus }
-              | { status: "conflict", base: integer, current: integer,
-                  conflicts: Conflict[] }</pre>
+PublishResult = { status: "ok", revision: integer, copy?: WorkCopy,
+                  copy_sync?: "synced" | "retained" }
+              | { status: "conflict", id: artifact ID, owner: session log ID,
+                  base: integer, current: integer, conflicts: Conflict[],
+                  proposal?: Files, copy?: WorkCopy }</pre>
+<p>For a first revision whose Markdown starts with <code>Hi</code>, this JSON request to <code>canvas.source.edit</code> replaces those two bytes. It assumes the named session owns a live Canvas with that ID. Agent publication through <code>artifact.update</code> captures the files from the agent's work copy.</p>
+<pre id="source-edit-example">{
+  "log_id": "session-demo",
+  "artifact_id": "canvas-demo",
+  "base": 1,
+  "request_id": "e8592a88-0a6c-4003-b8bc-ca6e05108d5e",
+  "patches": [{"file": "artifact.md", "start_byte": 0, "end_byte": 2, "text": "Hello"}]
+}</pre>
 <p>The registry routes by artifact schema. New callers use <code>paths</code>, revision and base. Historical IDs retain <code>path</code>, <code>html</code>, scoped edits, resend and legacy state meanings on their own path. Inventory old create callers before freezing a transition. A single legacy HTML pathname and three independent canonical files cannot both be the same writable draft. Clients requiring a single HTML draft request <code>format="legacy_html"</code>. Verify the served MCP schema, shell aliases and linked routing. Scope cross-agent checkout/update to existing session authority and the explicit owner/artifact address. Knowing an ID is insufficient.</p>
 </section>
 <section id="modes"><h2>02 · Interact, Edit and Source</h2>
