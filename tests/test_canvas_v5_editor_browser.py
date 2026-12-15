@@ -3024,14 +3024,30 @@ def test_resolve_overlapping_editor_publications(server, browser, mobile):  # no
 
 
 @pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
-def test_same_profile_recovers_independent_canvas_drafts(server, browser, mobile):  # noqa: F811
+@pytest.mark.parametrize("gesture", ["caret", "fill", "paste", "changed"])
+def test_same_profile_recovers_independent_canvas_drafts(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    mobile,
+    gesture,
+    request,
+):
     origin = f"http://127.0.0.1:{server.port}/"
-    name = "phone" if mobile else "desktop"
+    name = f"{'phone' if mobile else 'desktop'}-{gesture}"
+    changed = gesture == "changed"
+    title = "DDD" if changed else "AAA"
+    replacement = f"# {title}\n\nTail Ω later\n"
     context = browser.new_context(
         viewport={"width": 390 if mobile else 1280, "height": 844},
         has_touch=mobile,
         is_mobile=mobile,
     )
+    request.addfinalizer(context.close)
+    if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
+        context.tracing.start(screenshots=True, snapshots=True)
+        request.addfinalizer(
+            lambda: context.tracing.stop(path=Path(folder) / f"{name}.zip")
+        )
     context.route(
         "http**/*",
         lambda route: (
@@ -3213,10 +3229,24 @@ def test_same_profile_recovers_independent_canvas_drafts(server, browser, mobile
     offline(a, b)
     later = source(a)
     later.focus()
-    later.evaluate(
-        "el => el.setSelectionRange(el.value.length - 1, el.value.length - 1)"
-    )
-    a.keyboard.insert_text(" later")
+    if changed:
+        later.fill("# DDD\n\nTail Ω\n")
+    if gesture == "caret" or changed:
+        later.evaluate(
+            "el => el.setSelectionRange(el.value.length - 1, el.value.length - 1)"
+        )
+        a.keyboard.insert_text(" later")
+    elif gesture == "paste":
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=origin)
+        a.evaluate("text => navigator.clipboard.writeText(text)", replacement)
+        later.press("ControlOrMeta+a")
+        assert later.evaluate(
+            "el => el.selectionStart === 0 && el.selectionEnd === el.value.length"
+        )
+        later.press("ControlOrMeta+v")
+    else:
+        later.fill(replacement)
+    expect(later).to_have_value(replacement)
     source(b, "artifact.js").fill("// later input 中文")
     expect(status(a)).to_contain_text("Base revision 1")
     expect(status(b)).to_contain_text("Pending")
@@ -3225,7 +3255,7 @@ def test_same_profile_recovers_independent_canvas_drafts(server, browser, mobile
     a.reload(wait_until="domcontentloaded")
     pending(a, "live-tab-reload")
     control(a, "Source")
-    expect(source(a)).to_have_value("# AAA\n\nTail Ω later\n")
+    expect(source(a)).to_have_value(replacement)
     expect(source(b, "artifact.js")).to_have_value("// later input 中文")
     a.close()
     b.close()
@@ -3240,7 +3270,7 @@ def test_same_profile_recovers_independent_canvas_drafts(server, browser, mobile
     a.goto(address, wait_until="domcontentloaded")
     pending(a, "second-recovery")
     control(a, "Source")
-    expect(source(a)).to_have_value("# AAA\n\nTail Ω later\n")
+    expect(source(a)).to_have_value(replacement)
     context.set_offline(False)
     expect(status(b)).to_contain_text("Saved", timeout=20000)
     css_writes = [p for p in writes if p["patches"][0]["file"] == "artifact.css"]
@@ -3248,8 +3278,13 @@ def test_same_profile_recovers_independent_canvas_drafts(server, browser, mobile
 
     control(a, "Compare edits")
     dialog = a.get_by_role("dialog", name="Compare edits")
-    expect(dialog.get_by_role("textbox")).to_have_value("Joined 🐈")
     capture(a, f"concurrent-{name}-recovered-comparison")
+    expect(dialog.locator("pre")).to_have_text(["OOO", title, "BBB"])
+    combination = dialog.get_by_role("textbox")
+    expect(combination).to_have_value("" if changed else "Joined 🐈")
+    if changed:
+        expect(dialog.get_by_role("button", name="Apply resolution")).to_be_disabled()
+        combination.fill("Joined 🐈")
     control(a, "Apply resolution")
     expect(stage(a).get_by_role("button", name="Compare edits")).to_be_visible(
         timeout=20000
@@ -3266,6 +3301,8 @@ def test_same_profile_recovers_independent_canvas_drafts(server, browser, mobile
         "artifact.css": "/* second tab café */",
         "artifact.js": "// later input 中文",
     }
+    assert [write["base"] for write in writes] == [3, 3, 4, 2, 5]
+    assert [write["base"] for write in writes if write.get("require_current")] == [2, 5]
     assert final["revision"] == 6
     assert [r["id"] for r in final["history"]] == list(range(1, 7))
     assert [r["author"]["kind"] for r in final["history"][1:]] == ["person"] * 5
@@ -3276,4 +3313,3 @@ def test_same_profile_recovers_independent_canvas_drafts(server, browser, mobile
             ensure_ascii=False,
         )
     )
-    context.close()

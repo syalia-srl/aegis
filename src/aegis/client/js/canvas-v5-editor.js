@@ -1007,16 +1007,20 @@ export class CanvasV5Editor {
     });
     textarea.addEventListener("beforeinput", (event) => {
       if (this.composing || event.isComposing) return;
-      edge = textarea.selectionStart;
-      if (event.inputType === "deleteContentBackward" && edge === textarea.selectionEnd) {
+      const { selectionStart, selectionEnd, value } = textarea;
+      // Select-all gives no useful edit location. Keep identical visible
+      // edges anchored to the draft, including their original line endings.
+      edge = selectionStart === 0 && selectionEnd === value.length ? Infinity : selectionStart;
+      if (event.inputType === "deleteContentBackward" && edge === selectionEnd) {
         edge = Math.max(0, edge - 1);
       }
     });
     const sync = () => {
+      const limit = edge;
+      edge = Infinity;
       const old = this.draft[this.file];
       if (lf(old) === textarea.value) return;
-      this.change(this.file, difference(old, textarea.value, edge));
-      edge = Infinity;
+      this.change(this.file, difference(old, textarea.value, limit));
     };
     textarea.addEventListener("input", (event) => {
       if (!this.composing && !event.isComposing) sync();
