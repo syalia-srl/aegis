@@ -391,6 +391,12 @@ export class CanvasV5Editor {
         saveError: draft.error, visibleSaved: draft.visibleSaved,
         guarded: draft.guarded, needsComparison: draft.needsComparison, comparisonInput: draft.comparisonInput,
       });
+      const target = draft.comparisonTarget;
+      if (target) {
+        this.latest = Math.max(this.latest, target.published_revision);
+        if (target.saved) this.savedSnapshot = target;
+        else this.publication = target;
+      }
       this.recovered = true;
     }
     this.render();
@@ -576,12 +582,20 @@ export class CanvasV5Editor {
 
   // Pending ranges use the frozen files while a proposal is outstanding.
   pendingSnapshot() {
+    // Combination fields identify ranges in a particular published snapshot.
+    // Rebuild that comparison after reload, even if the owner has moved on.
+    const target = this.comparisonInput && (this.savedSnapshot ?? this.publication);
+    const comparisonTarget = target ? {
+      revision: target.revision, published_revision: target.published_revision,
+      files: target.files, presentation: target.presentation, saved: !!this.savedSnapshot,
+    } : undefined;
     return structuredClone({
       base: this.base, original: this.original, presentation: this.presentation,
       draft: this.draft, pieces: this.pieces,
       version: this.editVersion, frozen: this.frozen, acknowledged: this.acknowledged,
       blocked: this.blocked, error: this.saveError, visibleSaved: this.visibleSaved,
-      guarded: this.guarded, needsComparison: this.needsComparison, comparisonInput: this.comparisonInput,
+      guarded: this.guarded, needsComparison: this.needsComparison,
+      comparisonInput: this.comparisonInput, comparisonTarget,
     });
   }
 
@@ -730,7 +744,7 @@ export class CanvasV5Editor {
   }
 
   retryPublication() {
-    if (this.composing || this.reading || this.blocked || this.comparison) return;
+    if (this.recovered || this.composing || this.reading || this.blocked || this.comparison) return;
     const saved = this.savedSnapshot;
     const result = saved ?? this.publication;
     if (!result || !saved && (this.active === "interact" || this.frozen || this.saving)) return;

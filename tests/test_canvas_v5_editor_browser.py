@@ -3021,3 +3021,254 @@ def test_resolve_overlapping_editor_publications(server, browser, mobile):  # no
     )
     page.close()
     agent.close()
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
+def test_same_profile_recovers_independent_canvas_drafts(server, browser, mobile):  # noqa: F811
+    origin = f"http://127.0.0.1:{server.port}/"
+    name = "phone" if mobile else "desktop"
+    context = browser.new_context(
+        viewport={"width": 390 if mobile else 1280, "height": 844},
+        has_touch=mobile,
+        is_mobile=mobile,
+    )
+    context.route(
+        "http**/*",
+        lambda route: (
+            route.continue_() if route.request.url.startswith(origin) else route.abort()
+        ),
+    )
+    context.add_init_script("""(() => {
+      const Native = WebSocket;
+      window.WebSocket = class extends Native {
+        constructor(url, ...args) {
+          const address = new URL(url, location.href);
+          // Let Chromium reject the offline connection itself.
+          if (!navigator.onLine) address.searchParams.set("offline-test", "1");
+          super(address.href, ...args);
+        }
+      };
+    })()""")
+    writes, dropped, sockets = [], [], []
+    drop_next_css = True
+
+    def proxy(ws):
+        nonlocal drop_next_css
+        sockets.append(ws)
+        upstream = ws.connect_to_server()
+        suppressed = set()
+
+        def send(raw):
+            nonlocal drop_next_css
+            message = json.loads(raw)
+            if message.get("op") == "canvas.source_edit":
+                params = message["params"]
+                writes.append(params)
+                if drop_next_css and params["patches"][0]["file"] == "artifact.css":
+                    drop_next_css = False
+                    suppressed.add(message["id"])
+            upstream.send(raw)
+
+        def reply(raw):
+            message = json.loads(raw)
+            if message.get("t") == "reply" and message["id"] in suppressed:
+                dropped.append(message)
+            else:
+                ws.send(raw)
+
+        ws.on_message(send)
+        upstream.on_message(reply)
+
+    context.route_web_socket("**/ws", proxy)
+    a = context.new_page()
+    a.goto(server.url)
+    a.wait_for_selector("#a2[data-view=fleet]")
+    wait_for_device_copy(a)
+    lid = spawn(a)
+
+    def mcp(turn, operation, args):
+        a.locator("#input").fill(f"/mcp {operation} {json.dumps(args)}")
+        a.locator("#send").click()
+        turns_done(a, turn)
+        return json.loads(
+            a.locator(".row.prose .md")
+            .last.text_content()
+            .strip()
+            .removeprefix("mcp ok: ")
+        )
+
+    created = mcp(1, "artifact_create", {"title": "Two pending drafts"})
+    aid = created["id"]
+    owner = {"log_id": lid, "artifact_id": aid}
+    original = "# OOO\r\n\r\nTail Ω\r\n"
+    Path(created["paths"]["artifact.md"]).write_bytes(original.encode())
+    mcp(2, "artifact_send", {"id": aid})
+    address = a.url
+    replies = a.locator(".row.prose .md").count()
+
+    def stage(page):
+        return page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+
+    def control(page, label):
+        button = stage(page).get_by_role("button", name=label, exact=True)
+        button.evaluate("el => el.scrollIntoView({block: 'center'})")
+        button.tap() if mobile else button.click()
+
+    def status(page):
+        return stage(page).locator(".canvas-v5-editor [aria-live]")
+
+    def badge(page):
+        return stage(page).locator(".canvas-v5-toolbar > [role=status]")
+
+    def source(page, file="artifact.md"):
+        stage(page).get_by_role("combobox", name="Source file").select_option(file)
+        return stage(page).get_by_role("textbox", name=file)
+
+    def read():
+        return host_call(server, "canvas.source_read", owner)
+
+    def publish_title(base, title):
+        result = host_call(
+            server,
+            "canvas.source_edit",
+            {
+                **owner,
+                "base": base,
+                "request_id": str(uuid4()),
+                "patches": [
+                    {
+                        "file": "artifact.md",
+                        "start_byte": 2,
+                        "end_byte": 5,
+                        "text": title,
+                    }
+                ],
+            },
+        )
+        assert (result["status"], result["revision"]) == ("ok", base + 1)
+
+    def offline(*pages):
+        context.set_offline(True)
+        for ws in sockets:
+            ws.close()
+        sockets.clear()
+        for page in pages:
+            expect(page.locator("#a2")).to_have_attribute(
+                "data-offline", "", timeout=12000
+            )
+
+    def pending(page, shot):
+        expect(stage(page)).to_have_attribute("data-mode", "interact")
+        expect(badge(page)).to_have_text("Pending")
+        badge(page).evaluate("el => el.scrollIntoView({block: 'center'})")
+        expect(badge(page)).to_be_in_viewport()
+        assert page.evaluate(
+            "!navigator.onLine && !!navigator.serviceWorker.controller"
+        )
+        capture(page, f"concurrent-{name}-{shot}")
+
+    a.wait_for_function(
+        """id => new Promise(resolve => {
+          const open = indexedDB.open('aegis');
+          open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction('transcripts');
+            const req = tx.objectStore('transcripts').getAll();
+            req.onsuccess = () => resolve(req.result.some(row =>
+              JSON.stringify(row.entries).includes(id)));
+            tx.oncomplete = () => db.close();
+          };
+        })""",
+        arg=aid,
+    )
+    control(a, "Source")
+    offline(a)
+    expect(source(a)).to_have_value(original.replace("\r\n", "\n"))
+    source(a).fill("# AAA\n\nTail Ω\n")
+    expect(status(a)).to_contain_text("Pending")
+    publish_title(1, "BBB")
+    context.set_offline(False)
+    expect(stage(a).get_by_role("button", name="Compare edits")).to_be_visible(
+        timeout=20000
+    )
+    control(a, "Compare edits")
+    dialog = a.get_by_role("dialog", name="Compare edits")
+    combination = dialog.get_by_role("textbox")
+    combination.fill("Joined 🐈")
+    control(a, "Cancel")
+    expect(dialog).to_be_hidden()
+
+    b = context.new_page()
+    b.goto(address)
+    expect(stage(b)).to_have_attribute("data-mode", "interact")
+    expect(badge(b)).to_be_hidden()
+    control(b, "Source")
+    expect(source(b)).to_have_value("# BBB\n\nTail Ω\n")
+    publish_title(2, "CCC")
+    source(b, "artifact.css").fill("/* second tab café */")
+    expect(status(b)).to_contain_text("New revision available", timeout=20000)
+    expect(status(b)).to_contain_text("Save unconfirmed", timeout=20000)
+    assert len(dropped) == 1
+    assert read()["revision"] == 4
+    offline(a, b)
+    source(a).fill("# AAA\n\nTail Ω later\n")
+    source(b, "artifact.js").fill("// later input 中文")
+    expect(status(a)).to_contain_text("Base revision 1")
+    expect(status(b)).to_contain_text("Pending")
+
+    # Reload A while B still holds its newer record. A must recover its own.
+    a.reload(wait_until="domcontentloaded")
+    pending(a, "live-tab-reload")
+    control(a, "Source")
+    expect(source(a)).to_have_value("# AAA\n\nTail Ω later\n")
+    expect(source(b, "artifact.js")).to_have_value("// later input 中文")
+    a.close()
+    b.close()
+
+    # With both records abandoned, two fresh tabs can claim and recover each.
+    b = context.new_page()
+    b.goto(address, wait_until="domcontentloaded")
+    pending(b, "first-recovery")
+    control(b, "Source")
+    expect(source(b, "artifact.js")).to_have_value("// later input 中文")
+    a = context.new_page()
+    a.goto(address, wait_until="domcontentloaded")
+    pending(a, "second-recovery")
+    control(a, "Source")
+    expect(source(a)).to_have_value("# AAA\n\nTail Ω later\n")
+    context.set_offline(False)
+    expect(status(b)).to_contain_text("Saved", timeout=20000)
+    css_writes = [p for p in writes if p["patches"][0]["file"] == "artifact.css"]
+    assert len(css_writes) == 2 and css_writes[0] == css_writes[1]
+
+    control(a, "Compare edits")
+    dialog = a.get_by_role("dialog", name="Compare edits")
+    expect(dialog.get_by_role("textbox")).to_have_value("Joined 🐈")
+    capture(a, f"concurrent-{name}-recovered-comparison")
+    control(a, "Apply resolution")
+    expect(stage(a).get_by_role("button", name="Compare edits")).to_be_visible(
+        timeout=20000
+    )
+    control(a, "Compare edits")
+    dialog = a.get_by_role("dialog", name="Compare edits")
+    expect(dialog.get_by_text("Joined 🐈", exact=True)).to_be_visible()
+    control(a, "Keep my edit")
+    control(a, "Apply resolution")
+    expect(status(a)).to_contain_text("Saved", timeout=20000)
+    final = read()
+    assert final["files"] == {
+        "artifact.md": "# Joined 🐈\r\n\r\nTail Ω later\r\n",
+        "artifact.css": "/* second tab café */",
+        "artifact.js": "// later input 中文",
+    }
+    assert final["revision"] == 6
+    assert [r["id"] for r in final["history"]] == list(range(1, 7))
+    assert [r["author"]["kind"] for r in final["history"][1:]] == ["person"] * 5
+    assert a.locator(".row.prose .md").count() == replies
+    print(
+        json.dumps(
+            {"writes": writes, "history": final["history"], "files": final["files"]},
+            ensure_ascii=False,
+        )
+    )
+    context.close()
