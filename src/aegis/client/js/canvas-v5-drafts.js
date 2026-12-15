@@ -19,34 +19,69 @@ export class CanvasDraft {
   constructor(scope, id) {
     this.prefix = namespace + JSON.stringify(scope) + ":";
     this.key = this.prefix + id;
+    this.destinationKey = this.prefix + "destination";
+  }
+
+  destination(value) {
+    try {
+      const generation = localStorage.getItem(generationKey);
+      if (value) {
+        sessionStorage.setItem(this.destinationKey, JSON.stringify({ generation, value }));
+        return;
+      }
+      const cached = JSON.parse(sessionStorage.getItem(this.destinationKey));
+      if (cached?.generation === generation) return cached.value;
+    } catch {
+      // The visible settings can still be fetched online.
+    }
   }
 
   async open() {
     try {
       if (!navigator.locks) return;
       this.generation = localStorage.getItem(generationKey);
+      const preferred = this.preferredKey();
       const candidates = Object.keys(localStorage)
         .filter((key) => key.startsWith(this.prefix))
         .map((key) => [key, this.read(key)])
         .filter(([, record]) => record)
-        .sort((a, b) => b[1].time - a[1].time);
+        .sort((a, b) => Number(b[0] === preferred) - Number(a[0] === preferred) ||
+          b[1].time - a[1].time);
       for (const [key] of candidates) {
         const claim = await this.claim(key, true);
         if (!claim) continue;
         this.key = key;
         this.stored = true;
+        this.rememberKey();
         return claim.snapshot;
       }
       await this.claim(this.key, false);
+      this.rememberKey();
     } catch {
       // The editor can still publish online and offer a copy on failure.
+    }
+  }
+
+  preferredKey() {
+    try {
+      return sessionStorage.getItem(this.prefix);
+    } catch {
+      // The record may still be recoverable through local storage.
+    }
+  }
+
+  rememberKey() {
+    try {
+      sessionStorage.setItem(this.prefix, this.key);
+    } catch {
+      // Record locking still isolates active tabs.
     }
   }
 
   read(key) {
     try {
       const record = JSON.parse(localStorage.getItem(key));
-      return record?.generation === this.generation && record.snapshot?.base > 0 ? record : null;
+      return record?.generation === this.generation && (record.snapshot?.base > 0 || record.snapshot?.notices?.length) ? record : null;
     } catch {
       return null;
     }

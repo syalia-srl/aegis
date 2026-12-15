@@ -140,7 +140,11 @@ export function canvasV5Connection(server, connected) {
     if (server !== null && view.server !== server) continue;
     const available = !offline.has(null) && !offline.has(view.server);
     view.editor.connection(available);
-    if (available) view.deliverNotices();
+    if (available && !view.available) {
+      view.checkedNotices.clear();
+      view.deliverNotices();
+    }
+    view.available = available;
     if (!available) view.disconnect();
     else if (view.stage && !view.run && view.mode === "interact") view.start();
   }
@@ -157,12 +161,15 @@ function viewId() {
 class View {
   slots = new Set();
   mode = "interact";
-  notices = [];
+  checkedNotices = new Set();
+
+  get notices() { return this.editor.notices; }
 
   constructor(entry, owner, server) {
     this.server = server;
     this.address = { log_id: owner, artifact_id: entry.id };
     this.title = entry.title;
+    this.available = !offline.has(null) && !offline.has(this.server);
     this.status = document.createElement("div");
     this.status.setAttribute("role", "status");
     this.status.className = "canvas-v5-runtime-status";
@@ -175,6 +182,7 @@ class View {
     this.messages = messageControls(host.label, async (params) => {
       const result = await this.call("message_settings", params);
       this.messageRefresh = (this.messageRefresh ?? 0) + 1;
+      this.rememberDestination(result);
       return result;
     });
     this.noticeStatus = document.createElement("div");
@@ -195,7 +203,16 @@ class View {
       shortcut: (event) => reserveShortcut(event, this.stage),
       settled: () => { if (!this.stage) queueMicrotask(reconcile); },
     });
-    this.editor.connection(!offline.has(null) && !offline.has(this.server));
+    this.editor.noticeContext = this.editor.storage.destination();
+    this.editor.noticesChanged = () => {
+      this.messages.showCached(this.editor.noticeContext);
+      if (this.notices.length) this.showNotices();
+      queueMicrotask(() => this.deliverNotices());
+    };
+    this.editor.noticeStorageChanged = () => {
+      if (this.notices.length) this.showNotices();
+    };
+    this.editor.connection(this.available);
   }
 
   call(op, params) {
@@ -210,7 +227,7 @@ class View {
       const result = await this.call("messages", {});
       if (version === this.messageRefresh) {
         this.messages.show(result);
-        for (const intent of this.notices) intent.recipient ??= result.recipient;
+        this.rememberDestination(result);
         this.deliverNotices();
       }
     } catch {
@@ -218,66 +235,114 @@ class View {
     } finally { this.readingMessages = false; }
   }
 
+  rememberDestination(settings) {
+    const recipient = settings.recipient;
+    const label = settings.recipients.find(({ id }) => id === recipient)?.label ?? recipient;
+    this.editor.noticeContext = { recipient, label };
+    this.editor.storage.destination(this.editor.noticeContext);
+  }
+
   registerNotice() {
-    const intent = {
+    // The toolbar may be restored before authoritative settings arrive. Its
+    // cached destination is only for human notices, never guest permissions.
+    const recipient = this.messages.current()?.recipient ?? this.messages.cachedRecipient();
+    this.editor.noticeCut({
       request_id: crypto.randomUUID?.() ?? viewId(),
-      recipient: this.messages.current()?.recipient,
-    };
-    this.notices.push(intent);
-    window.addEventListener("beforeunload", this.warnNotices);
-    this.showNotices();
-    this.editor.noticeCut(this.published, (cutoff, local_unpublished) => {
-      intent.cutoff = cutoff;
-      intent.local_unpublished = local_unpublished;
-      this.deliverNotices();
-    });
+      recipient: recipient ?? null,
+      attempts: 0,
+    }, this.published);
   }
 
   showNotices() {
-    const head = this.notices.find((intent) => !intent.status) ?? this.notices[0];
-    const state = head ? head.status ?? "pending" : "accepted";
+    const head = this.notices.find((intent) => !intent.status && intent.recipient) ?? this.notices[0];
+    const state = !head ? "accepted" : this.editor.storageFailed ? "unsaved" :
+      !head.recipient ? "unknown" : head.status ?? "pending";
     this.noticeStatus.dataset.status = state;
     this.noticeStatus.hidden = false;
     this.noticeStatus.textContent = host.label("canvas.notice." + state, {
       count: this.notices.length,
     });
+    if (head && this.editor.storageFailed) window.addEventListener("beforeunload", this.warnNotices);
+    else window.removeEventListener("beforeunload", this.warnNotices);
+  }
+
+  async noticeCall(op, params) {
+    let timer;
+    try {
+      return await Promise.race([
+        this.call(op, params),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Notice reply timed out")), 10000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async deliverNotices() {
-    const head = this.notices.find((intent) => !intent.status);
-    if (this.deliveringNotices || !head?.recipient || !head.cutoff ||
+    const head = this.notices.find((intent) => intent.recipient &&
+      (!intent.status || intent.status === "uncertain" && !this.checkedNotices.has(intent.request_id)));
+    if (this.deliveringNotices || this.editor.restoring || !head?.cutoff ||
         offline.has(null) || offline.has(this.server)) return;
     this.deliveringNotices = true;
+    const { request_id, recipient, cutoff, local_unpublished } = head;
+    const submit = async () => {
+      head.attempts++;
+      head.status = "uncertain";
+      this.editor.persist();
+      if (this.editor.storageFailed) {
+        head.attempts--;
+        head.status = head.attempts ? "uncertain" : undefined;
+        return;
+      }
+      return this.noticeCall("notice_send", { request_id, recipient, cutoff, local_unpublished });
+    };
+    const lookup = () => this.noticeCall("notice_receipt", { request_id, recipient });
     try {
       let result;
-      try {
-        result = await this.call("notice_send", head);
-      } catch {
-        // Acceptance may have happened even though the reply was lost.
+      if (!head.attempts) {
+        try {
+          result = await submit();
+        } catch {
+          // A lost reply leaves the original submission potentially accepted.
+        }
+        if (!head.attempts) return;
       }
+      this.checkedNotices.add(request_id);
       if (!result || result.status === "uncertain") {
-        const { request_id, recipient } = head;
-        result = await this.call("notice_receipt", { request_id, recipient });
+        if (result?.receipt) {
+          head.receipt = result.receipt;
+          this.editor.persist();
+        }
+        result = await lookup();
+        // Definitive absence allows one exact replay. Another lost reply can
+        // still be reconciled, but cannot create an automatic retry loop.
+        if (result.status === "rejected" && result.reason === "no_receipt" && head.attempts === 1) {
+          result = await submit();
+        }
       }
-      if (result.status === "accepted") {
-        this.notices.splice(this.notices.indexOf(head), 1);
-      } else {
-        head.receipt = result.receipt;
-        head.status = result.status === "undelivered" ||
-          result.status === "rejected" && result.reason !== "no_receipt"
-          ? "undelivered" : "uncertain";
+      if (result) {
+        head.receipt = result.receipt ?? head.receipt;
+        head.reason = result.reason;
+        if (result.status === "accepted") {
+          this.lastNoticeReceipt = result.receipt;
+          this.notices.splice(this.notices.indexOf(head), 1);
+          this.checkedNotices.delete(request_id);
+        } else if (result.status === "undelivered" ||
+            result.status === "rejected" && result.reason !== "no_receipt") {
+          head.status = "undelivered";
+        }
       }
     } catch {
-      head.status = "uncertain";
+      // Retain the uncertain attempt and reconcile on reopening or reconnect.
     } finally {
       this.deliveringNotices = false;
+      this.editor.persist();
       this.showNotices();
-      if (!this.notices.length) {
-        window.removeEventListener("beforeunload", this.warnNotices);
-        if (!this.stage) queueMicrotask(reconcile);
-      }
+      if (!this.notices.length && !this.stage) queueMicrotask(reconcile);
     }
-    this.deliverNotices();
+    if (!this.editor.storageFailed) this.deliverNotices();
   }
 
   async sendMessage(run, data, gesture) {

@@ -9,7 +9,13 @@ from playwright.sync_api import expect
 
 from .test_agents import mcp, turn
 from .test_artifacts_e2e import world  # noqa: F401
-from .test_browser import browser, server, spawn, turns_done  # noqa: F401
+from .test_browser import (  # noqa: F401
+    browser,
+    server,
+    spawn,
+    turns_done,
+    wait_for_device_copy,
+)
 from .test_canvas_document_browser import capture, host_call
 from .test_canvas_v5_runtime import Browser, browser_node, call, publish, request, value
 
@@ -494,3 +500,272 @@ def test_trusted_human_shortcut(server, browser, width):  # noqa: F811
         [item["request_id"] for item in saves],
     )
     capture(page, f"trusted-shortcut-{width}")
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_notice_outbox_survives_offline_reload(server, browser, width):  # noqa: F811
+    mobile = width == 390
+    context = browser.new_context(
+        viewport={"width": width, "height": 844}, has_touch=mobile, is_mobile=mobile
+    )
+    context.add_init_script("""(() => {
+      const Native = WebSocket;
+      window.WebSocket = class extends Native {
+        constructor(url, ...args) {
+          const address = new URL(url, location.href);
+          // Let Chromium reject offline handshakes outside the test proxy.
+          if (!navigator.onLine) address.searchParams.set("offline-test", "1");
+          super(address.href, ...args);
+        }
+      };
+    })()""")
+    page = context.new_page()
+    sockets, attempts, receipts, dropped = [], [], [], []
+    drop_reply = False
+    drop_request = False
+
+    def proxy(ws):
+        sockets.append(ws)
+        upstream = ws.connect_to_server()
+        withheld = set()
+
+        def send(raw):
+            message = json.loads(raw)
+            if message.get("op") == "canvas.runtime_notice_send":
+                attempts.append(message["params"])
+                if drop_request:
+                    return
+                if drop_reply:
+                    withheld.add(message["id"])
+            if message.get("op") == "canvas.runtime_notice_receipt":
+                receipts.append(message["params"])
+            upstream.send(raw)
+
+        def reply(raw):
+            message = json.loads(raw)
+            if message.get("t") == "reply" and message["id"] in withheld:
+                dropped.append(message)
+            else:
+                ws.send(raw)
+
+        ws.on_message(send)
+        upstream.on_message(reply)
+
+    origin = f"http://127.0.0.1:{server.port}/"
+
+    def loopback(route):
+        if route.request.url.startswith(origin):
+            route.continue_()
+        else:
+            route.abort()
+
+    context.route_web_socket("**/ws", proxy)
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    wait_for_device_copy(page)
+    context.route("http**/*", loopback)
+    owner = spawn(page)
+    other = browser.new_page()
+    other.route("http**/*", loopback)
+    other.goto(server.url)
+    other.wait_for_selector("#a2[data-view=fleet]")
+    destination = spawn(other)
+
+    def mcp_command(number, op, args):
+        page.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+        page.locator("#send").click()
+        turns_done(page, number)
+        return page.locator(".row.prose .md").last.text_content().strip()
+
+    draft = json.loads(
+        mcp_command(
+            1, "artifact_create", {"title": "Offline notice order"}
+        ).removeprefix("mcp ok: ")
+    )
+    initial = "Synthetic café."
+    Path(draft["paths"]["artifact.md"]).write_bytes(initial.encode())
+    aid = draft["id"]
+    mcp_command(2, "artifact_send", {"id": aid})
+    address = {"log_id": owner, "artifact_id": aid}
+
+    def settings(**changes):
+        policy = host_call(server, "canvas.runtime_messages", address)
+        if changes:
+            host_call(
+                server,
+                "canvas.runtime_message_settings",
+                address | {"version": policy["version"]} | changes,
+            )
+        return policy
+
+    def read(revision=None):
+        params = {"revision": revision} if revision else {}
+        return host_call(server, "canvas.source_read", address | params)
+
+    def pending():
+        return page.evaluate(
+            """aid => Object.keys(localStorage)
+              .filter(key => key.startsWith("aegis.canvas-draft.v1:") && key.includes(aid))
+              .flatMap(key => JSON.parse(localStorage.getItem(key)).snapshot.notices ?? [])""",
+            aid,
+        )
+
+    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    summary = stage.locator(".canvas-messages summary")
+    status = stage.locator(".canvas-v5-notice-status")
+    textarea = stage.get_by_role("textbox", name="artifact.md", exact=True)
+
+    def source():
+        stage.get_by_role("button", name="Source", exact=True).click()
+
+    def append(text):
+        textarea.press("Control+End")
+        page.keyboard.insert_text(text)
+
+    settings(permission="disabled")
+    expect(summary).to_contain_text("Disabled")
+    page.wait_for_function(
+        """id => new Promise(resolve => {
+          const open = indexedDB.open('aegis');
+          open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction('transcripts');
+            const req = tx.objectStore('transcripts').getAll();
+            req.onsuccess = () => resolve(req.result.some(row =>
+              JSON.stringify(row.entries).includes(id)));
+            tx.oncomplete = () => db.close();
+          };
+        })""",
+        arg=aid,
+    )
+    source()
+    expect(textarea).to_have_value(initial)
+    print(f"{width}: disconnect with source loaded", flush=True)
+    context.set_offline(True)
+    page.wait_for_function("!navigator.onLine")
+    sockets[-1].close()
+    expect(page.locator("#a2")).to_have_attribute("data-offline", "")
+    textarea.press("Alt+Enter")
+    textarea.press("Alt+Enter")
+    append(" α")
+    textarea.press("Alt+Enter")
+    append(" β")
+    textarea.press("Alt+Enter")
+    append(" γ")
+    expect(status).to_have_text("Notice pending (4)")
+    assert read()["revision"] == 1
+
+    settings(recipient=destination)
+    print(
+        f"{width}: reload the cached app offline after changing the remote recipient",
+        flush=True,
+    )
+    page.reload(wait_until="domcontentloaded")
+    expect(stage).to_have_attribute("data-mode", "interact")
+    expect(page.locator("#a2")).to_have_attribute("data-offline", "")
+    expect(status).to_have_text("Notice pending (4)")
+    expect(summary).to_contain_text("Last visible destination")
+    before = pending()
+    assert [item["recipient"] for item in before] == [owner] * 4
+    capture(page, f"notice-outbox-offline-{width}")
+
+    context.set_offline(False)
+    expect(page.locator("#a2")).not_to_have_attribute("data-offline", "")
+    new_label = next(
+        choice["label"]
+        for choice in settings()["recipients"]
+        if choice["id"] == destination
+    )
+    expect(summary).to_contain_text(new_label)
+    expect(status).to_have_text("Notice pending (2)")
+    assert read()["revision"] == 1
+    source()
+    expect(textarea).to_have_value(initial + " α β γ")
+    expect(status).to_have_attribute("data-status", "accepted")
+    expect(stage).to_have_attribute("data-published-revision", "4")
+    assert [item["request_id"] for item in attempts] == [
+        item["request_id"] for item in before
+    ]
+    assert [item["recipient"] for item in attempts] == [owner] * 4
+    assert [item["cutoff"] for item in attempts] == [1, 1, 2, 3]
+    assert not any(item["local_unpublished"] for item in attempts)
+    for revision, text in enumerate(
+        [initial, initial + " α", initial + " α β", initial + " α β γ"], 1
+    ):
+        assert read(revision)["files"]["artifact.md"].encode() == text.encode()
+
+    drop_reply = True
+    textarea.press("Alt+Enter")
+    expect(other.locator(".row.inbox").filter(has_text="canvas-human:")).to_have_count(
+        1
+    )
+    assert len(attempts) == 5
+    lost = attempts[-1]
+    assert lost["recipient"] == destination and lost["cutoff"] == 4
+    assert pending()[0]["request_id"] == lost["request_id"]
+    assert pending()[0]["attempts"] == 1
+    print(f"{width}: reload after acceptance with the reply withheld", flush=True)
+    page.reload(wait_until="domcontentloaded")
+    expect(stage).to_have_attribute("data-mode", "interact")
+    expect(status).to_have_attribute("data-status", "accepted")
+    assert dropped
+    assert [item["request_id"] for item in receipts] == [lost["request_id"]]
+    assert len(attempts) == 5
+    assert not pending()
+
+    drop_reply = False
+    drop_request = True
+    source()
+    expect(textarea).to_have_value(initial + " α β γ")
+    textarea.press("Alt+Enter")
+    page.wait_for_function(
+        """aid => Object.keys(localStorage).some(key =>
+          key.startsWith("aegis.canvas-draft.v1:") && key.includes(aid) &&
+          JSON.parse(localStorage.getItem(key)).snapshot.notices?.[0]?.attempts === 1)""",
+        arg=aid,
+    )
+    expect(status).to_have_attribute("data-status", "pending")
+    assert len(attempts) == 6
+    absent = attempts[-1]
+    result = host_call(
+        server,
+        "canvas.runtime_notice_receipt",
+        address | {key: absent[key] for key in ("request_id", "recipient")},
+    )
+    assert result == {"status": "rejected", "reason": "no_receipt"}
+    drop_request = False
+    print(f"{width}: reopen and replay only after definitive absence", flush=True)
+    page.reload(wait_until="domcontentloaded")
+    expect(status).to_have_attribute("data-status", "accepted")
+    assert [item["request_id"] for item in receipts] == [
+        lost["request_id"],
+        absent["request_id"],
+    ]
+    assert len(attempts) == 7 and attempts[-1] == absent
+    assert not pending()
+
+    state = server.root / ".aegis" / "state"
+    for target, expected in ((owner, attempts[:4]), (destination, [lost, absent])):
+        transcript = state / "transcripts" / (target + ".jsonl")
+        records = [json.loads(line) for line in transcript.read_text().splitlines()]
+        headers = [
+            message["header"]
+            for record in records
+            for message in record.get("inbox", [])
+            if "canvas-human:" in message["header"]
+        ]
+        assert len(headers) == len(expected)
+        assert all(
+            item["request_id"] in header
+            for item, header in zip(expected, headers, strict=True)
+        )
+        assert sum(
+            record.get("kind") == "send" and not record.get("inbox")
+            for record in records
+        ) == (2 if target == owner else 0)
+    print(
+        "Offline notice attempts", attempts, "recovered receipts", receipts, flush=True
+    )
+    capture(page, f"notice-outbox-reconciled-{width}")
+    context.close()
+    other.close()

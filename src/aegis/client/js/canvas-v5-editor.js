@@ -318,6 +318,7 @@ const sameFiles = (a, b) => files.every((file) => a[file] === b[file]);
 export class CanvasV5Editor {
   publicationRanges = new WeakMap();
   noticeCuts = [];
+  notices = [];
 
   constructor({ label, call, mode, requestId, theme, shortcut, settled, storage }) {
     Object.assign(this, { label, call, mode, requestId, theme, shortcut, settled, storage });
@@ -381,7 +382,7 @@ export class CanvasV5Editor {
   async restore() {
     const draft = await this.storage.open();
     this.restoring = false;
-    if (draft) {
+    if (draft?.base) {
       this.adopt({
         revision: draft.base, files: draft.original,
         published_revision: draft.base, presentation: draft.presentation,
@@ -399,7 +400,17 @@ export class CanvasV5Editor {
         else this.publication = target;
       }
       this.recovered = true;
+      this.noticeCuts = (draft.noticeCuts ?? []).map((cut) => ({
+        ...cut, baseFiles: this.frozen?.files ?? this.original,
+      }));
     }
+    this.notices = draft?.notices ?? [];
+    this.noticeContext ??= draft?.noticeContext;
+    for (const [intent, revision] of this.openingNotices ?? []) {
+      this.noticeCut(intent, revision);
+    }
+    this.openingNotices = null;
+    this.noticesChanged?.();
     this.render();
     if (this.active !== "interact") this.openEditor();
     if (!this.pending) this.settled();
@@ -430,12 +441,17 @@ export class CanvasV5Editor {
   }
 
   persist() {
-    this.storageFailed = this.pending
-      ? !this.storage.write(this.pendingSnapshot())
-      : false;
-    if (!this.pending) this.storage.remove();
+    const failed = this.storageFailed;
+    const pending = this.pending || this.noticeCuts.length;
+    this.storageFailed = pending || this.notices.length
+      ? !this.storage.write({
+        ...(pending ? this.pendingSnapshot() : {}),
+        notices: this.notices, noticeContext: this.noticeContext,
+      })
+      : !this.storage.remove();
     if (this.storageFailed) window.addEventListener("beforeunload", this.warnExit);
     else window.removeEventListener("beforeunload", this.warnExit);
+    if (failed !== this.storageFailed) this.noticeStorageChanged?.();
   }
 
   button(parent, name, action) {
@@ -597,25 +613,46 @@ export class CanvasV5Editor {
       blocked: this.blocked, error: this.saveError, visibleSaved: this.visibleSaved,
       guarded: this.guarded, needsComparison: this.needsComparison,
       comparisonInput: this.comparisonInput, comparisonTarget,
+      // Every unresolved cut is anchored to the current frozen batch or base.
+      noticeCuts: this.noticeCuts.map(({ baseFiles, ...cut }) => cut),
     });
   }
 
-  noticeCut(published, resolve) {
-    if (!this.pending && !this.noticeCuts.length) {
-      resolve(Math.max(published ?? 0, this.base ?? 0), false);
+  noticeCut(intent, published) {
+    if (this.restoring) {
+      (this.openingNotices ??= []).push([intent, published]);
       return;
     }
-    this.noticeCuts.push({
-      version: this.editVersion, files: { ...this.draft }, pieces: { ...this.pieces },
-      baseFiles: this.frozen?.files ?? this.original, resolve,
-    });
-    this.flush();
+    intent.edit_version = this.editVersion;
+    this.notices.push(intent);
+    if (!this.pending && !this.noticeCuts.length) {
+      intent.cutoff = Math.max(published ?? 0, this.base ?? 0);
+      intent.local_unpublished = false;
+    } else {
+      this.noticeCuts.push({
+        request_id: intent.request_id,
+        version: this.editVersion, files: { ...this.draft }, pieces: { ...this.pieces },
+        baseFiles: this.frozen?.files ?? this.original,
+      });
+    }
+    this.persist();
+    this.noticesChanged();
+    if (this.noticeCuts.length) this.flush();
+  }
+
+  settleNoticeCut(cut, revision, unpublished) {
+    const intent = this.notices.find(({ request_id }) => request_id === cut.request_id);
+    intent.cutoff = revision;
+    intent.local_unpublished = unpublished;
   }
 
   settleNoticeCuts(revision, version, unpublished) {
+    if (!(this.noticeCuts[0]?.version <= version)) return;
     while (this.noticeCuts[0]?.version <= version) {
-      this.noticeCuts.shift().resolve(revision, unpublished);
+      this.settleNoticeCut(this.noticeCuts.shift(), revision, unpublished);
     }
+    this.persist();
+    this.noticesChanged();
   }
 
   rebaseNoticeCuts(original, published, ranges) {
@@ -659,17 +696,18 @@ export class CanvasV5Editor {
     clearTimeout(this.timer);
     this.timer = null;
     if (this.saving) return this.saving;
+    if (this.recovered) return;
     if (this.noticeCuts.length && (this.blocked || this.comparison || this.needsComparison)) {
       this.settleNoticeCuts(this.savedSnapshot?.revision ?? this.base, Infinity, true);
     }
-    if ((!this.pending && !this.noticeCuts.length) || this.recovered || this.reading || this.syncing ||
+    if ((!this.pending && !this.noticeCuts.length) || this.reading || this.syncing ||
         this.savedSnapshot || this.composing || !this.connected || this.blocked || this.comparison ||
         this.needsComparison) return;
     if (!this.frozen) {
       while (this.noticeCuts.length) {
         const cut = this.noticeCuts[0];
         if (!cut.conflict && (this.guarded || !sameFiles(cut.files, this.original))) break;
-        this.noticeCuts.shift().resolve(this.base, !!cut.conflict);
+        this.settleNoticeCuts(this.base, cut.version, !!cut.conflict);
       }
       if (!this.pending && !this.noticeCuts.length) return;
       const cut = this.noticeCuts[0];
@@ -702,7 +740,7 @@ export class CanvasV5Editor {
     this.persist();
     // If writing the frozen identity fails, remove the older snapshot before
     // sending. Otherwise it could be recovered and sent with a different ID.
-    if (this.storageFailed && !this.storage.remove()) {
+    if (this.storageFailed && (this.notices.length || !this.storage.remove())) {
       this.describe();
       return;
     }

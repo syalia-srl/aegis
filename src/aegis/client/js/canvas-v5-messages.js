@@ -33,6 +33,7 @@ export function messageControls(t, change) {
   panel.append(form, result, prompt);
   root.append(summary, panel);
   let current;
+  let cached;
   let saving = false;
   let executing;
 
@@ -116,6 +117,12 @@ export function messageControls(t, change) {
   container.append(root, stop);
   return {
     root: container, show, confirm, current: () => current,
+    cachedRecipient: () => cached?.recipient,
+    showCached(destination) {
+      if (current || !destination?.recipient) return;
+      cached = destination;
+      summary.textContent = t(prefix + "lastDestination", { recipient: destination.label });
+    },
     revision(value) { executing = value; show(current); },
   };
 }
