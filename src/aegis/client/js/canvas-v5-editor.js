@@ -1,3 +1,4 @@
+import "./pick.js";
 import { originBlocks } from "./canvas-v5-origins.js";
 import { completedMarkup, moveBlocks, projectSource } from "./canvas-v5-spans.js";
 import { inertDocument, inertMarkdown, shell, themeDocument } from "./canvas-v5-dom.js";
@@ -1074,21 +1075,21 @@ export class CanvasV5Editor {
   }
 
   renderSource() {
-    const select = document.createElement("select");
+    const select = document.createElement("pick-chip");
     select.setAttribute("aria-label", this.label("canvas.editor.file"));
-    for (const file of files) select.add(new Option(file, file));
+    select.options = files;
     select.value = this.file;
     const textarea = this.textarea = document.createElement("textarea");
     textarea.setAttribute("aria-label", this.file);
     textarea.spellcheck = false;
     textarea.value = this.draft[this.file];
-    select.addEventListener("change", () => {
+    select.onPick = (_event, file) => {
       this.capturePosition();
-      this.file = select.value;
+      this.file = file;
       textarea.value = this.draft[this.file];
       textarea.setAttribute("aria-label", this.file);
       this.restorePosition();
-    });
+    };
     let edge = Infinity;
     textarea.addEventListener("compositionstart", () => {
       edge = textarea.selectionStart;

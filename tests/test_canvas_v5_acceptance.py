@@ -25,7 +25,12 @@ from .test_browser import (  # noqa: F401
     spawn,
     turns_done,
 )
-from .test_canvas_document_browser import assert_plot_paint, composed_pixels, host_call
+from .test_canvas_document_browser import (
+    assert_plot_paint,
+    composed_pixels,
+    host_call,
+    pick,
+)
 from .test_canvas_v5_editor_browser import (
     contrast,
     exercise_canvas_draft_recovers_after_offline_reload,
@@ -417,7 +422,7 @@ def test_style_precedence(server, browser, touch, theme, request):  # noqa: F811
             picker = stage.get_by_role("combobox", name="Source file")
             picker.scroll_into_view_if_needed()
             expect(picker).to_be_in_viewport()
-            picker.select_option("artifact.css")
+            pick(picker, "artifact.css", touch=touch)
             source = stage.get_by_role("textbox", name="artifact.css")
             source.scroll_into_view_if_needed()
             expect(source).to_be_in_viewport()

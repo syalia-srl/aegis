@@ -18,7 +18,7 @@ from .test_browser import (  # noqa: F401
     turns_done,
     wait_for_device_copy,
 )
-from .test_canvas_document_browser import capture, host_call
+from .test_canvas_document_browser import capture, host_call, pick, picker_label
 from .test_canvas_v5_runtime import Browser, browser_node, call, publish, request, value
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
@@ -932,7 +932,7 @@ def exercise_failed_notice_controls(
     stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
     messages = stage.locator(".canvas-messages")
     summary = messages.locator("summary")
-    select = messages.get_by_label("Recipient")
+    select = messages.get_by_role("combobox", name="Recipient")
     details = stage.locator(".canvas-notice-details")
     status = stage.locator(".canvas-v5-notice-status")
     source = stage.get_by_role("button", name="Source", exact=True)
@@ -954,17 +954,17 @@ def exercise_failed_notice_controls(
         capture(page, f"{name}-{width}")
 
     activate(summary)
-    expect(select).to_have_value(a)
-    label_a = select.locator(f'option[value="{a}"]').inner_text()
-    label_b = select.locator(f'option[value="{b}"]').inner_text()
+    expect(select).to_have_value(picker_label(select, a))
+    label_a = picker_label(select, a)
+    label_b = picker_label(select, b)
     activate(source)
     expect(textarea).to_be_visible()
     context.set_offline(True)
     sockets[-1].close()
     expect(page.locator("#a2")).to_have_attribute("data-offline", "")
     human()
-    select.press("End")
-    expect(select).to_have_value(b)
+    pick(select, label_b, touch=mobile)
+    expect(select).to_have_value(label_b)
     expect(details).to_contain_text(label_a)
     expect(summary).to_contain_text(f"Recipient change pending · {label_b}")
     expect(summary).to_be_in_viewport()
@@ -993,7 +993,7 @@ def exercise_failed_notice_controls(
     context.set_offline(True)
     sockets[-1].close()
     expect(page.locator("#a2")).to_have_attribute("data-offline", "")
-    select.press("Home")
+    pick(select, label_a, touch=mobile)
     expect(summary).to_contain_text(f"Recipient change pending · {label_a}")
     policy = host("messages")
     host("message.settings", version=policy["version"], permission="disabled")
@@ -1023,10 +1023,10 @@ def exercise_failed_notice_controls(
     activate(retry)
     expect(retry).to_be_enabled()
     assert len(actions) == 1
-    destination = details.get_by_label("Redirect to")
+    destination = details.get_by_role("combobox", name="Redirect to")
     redirect = details.get_by_role("button", name="Redirect notice")
-    destination.press("End")
-    expect(destination).to_have_value(a)
+    pick(destination, label_a, touch=mobile)
+    expect(destination).to_have_value(label_a)
 
     if refresh:
         original = destination.element_handle()
@@ -1036,37 +1036,30 @@ def exercise_failed_notice_controls(
         third.wait_for_selector("#a2[data-view=fleet]")
         c = spawn(third)
         third.close()
-        expect(destination.locator(f'option[value="{c}"]')).to_have_count(1)
         assert original.evaluate(
             "(node) => node.isConnected && node === document.activeElement"
         )
-        expect(destination).to_have_value(a)
+        expect(destination).to_have_value(label_a)
         expect(redirect).to_be_enabled()
 
-        # Use the real select's keyboard navigation at both viewport widths.
-        index = destination.locator(f'option[value="{c}"]').evaluate(
-            "(option) => option.index"
-        )
-        destination.press("Home")
-        for _ in range(index):
-            destination.press("ArrowDown")
-        expect(destination).to_have_value(c)
+        label_c = picker_label(destination, c)
+        pick(destination, label_c, touch=mobile)
+        expect(destination).to_have_value(label_c)
         assert host_call(server, "session.close", {"log_id": c}) is None
-        expect(destination.locator(f'option[value="{c}"]')).to_have_count(0)
-        expect(destination).to_have_value("")
+        expect(destination).to_have_value(picker_label(destination, ""))
+        activate(destination)
+        expect(details.get_by_role("option", name=label_c, exact=True)).to_have_count(0)
+        destination.press("Escape")
         expect(redirect).to_be_disabled()
         assert len(actions) == 1
         shot(destination, "notice-redirect-choice-invalidated")
 
-        destination.press("End")
-        expect(destination).to_have_value(a)
+        pick(destination, label_a, touch=mobile)
+        expect(destination).to_have_value(label_a)
         host_call(
             server, "session.rename", {"log_id": a, "handle": "renamed-recipient"}
         )
-        expect(destination.locator(f'option[value="{a}"]')).to_have_text(
-            "renamed-recipient"
-        )
-        expect(destination).to_have_value(a)
+        expect(destination).to_have_value("renamed-recipient")
         expect(destination).to_be_focused()
         expect(redirect).to_be_enabled()
         shot(redirect, "notice-redirect-choice-retained")
@@ -1086,14 +1079,8 @@ def exercise_failed_notice_controls(
     ).to_have_count(1)
     page.reload(wait_until="domcontentloaded")
     expect(status).to_have_attribute("data-status", "accepted")
-    if check_feeds:
-        # Capture the status itself after the chat restores its scroll position.
-        if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
-            status.screenshot(
-                path=Path(folder) / f"notice-resolved-after-reload-{width}.png"
-            )
-    else:
-        shot(status, "notice-resolved-after-reload")
+    # Capture the acknowledged status after the chat restores its scroll position.
+    capture(status, f"notice-resolved-after-reload-{width}")
 
     assert withheld and len(actions) == 2 and len(submissions) == 3
     assert actions[0][1]["attempt"] == actions[1][1]["attempt"] == 0

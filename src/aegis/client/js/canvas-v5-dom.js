@@ -30,6 +30,12 @@ function allowed(ns, tag) {
   return ns === svgNS ? svg.has(tag) : ns === "http://www.w3.org/1999/xhtml" && html.has(tag);
 }
 
+// Only the projected document can contain authored HTML and SVG.
+function createDocumentElement(doc, ns, tag) {
+  if (doc === document || !allowed(ns, tag)) throw Error("Unsupported Canvas element");
+  return doc.createElementNS(ns, tag);
+}
+
 function resourceAttribute(node, name) {
   if (name === "style") return true;
   if (node.namespaceURI === svgNS) {
@@ -87,7 +93,7 @@ function fragment(doc, source, resources, authored, identifyText) {
           tag === "link" ? child.getAttribute("href") : child.textContent);
         target.append(style);
       } else if (allowed(ns, tag)) {
-        const node = doc.createElementNS(ns, tag);
+        const node = createDocumentElement(doc, ns, tag);
         for (const attr of child.attributes) attribute(node, attr.name, attr.value, resources);
         append(child.childNodes, node, depth + 1);
         target.append(node);
@@ -287,10 +293,7 @@ export function domBridge(doc, dispatch, signal, resources, generated) {
       case "matches": return node.matches(a);
       case "children": return many(node[b ? "childNodes" : "children"] ?? []);
       case "relative": return lookup(node[a === "parent" ? "parentNode" : a === "first" ? "firstChild" : "nextSibling"]);
-      case "create": {
-        if (!allowed(a, b)) throw Error("Unsupported Canvas element");
-        return identify(doc.createElementNS(a, b));
-      }
+      case "create": return identify(createDocumentElement(doc, a, b));
       case "textNode": return identify(doc.createTextNode(a));
       case "append":
       case "insert": {

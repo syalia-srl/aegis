@@ -392,13 +392,13 @@ class View {
     if (state === "undelivered" && intent.receipt) {
       const label = document.createElement("label");
       label.textContent = host.label("canvas.notice.redirectTo");
-      const select = document.createElement("select");
+      const select = document.createElement("pick-chip");
+      select.setAttribute("aria-label", label.textContent);
       let selected = "";
       let choicesKey;
       const redirect = button("redirect", () => selected);
-      select.onchange = (event) => {
-        if (!event.isTrusted) return;
-        selected = select.value;
+      select.onPick = (_event, value) => {
+        selected = value;
         redirect.disabled = !selected || !this.available || Boolean(this.deliveringNotices);
       };
       label.append(select);
@@ -411,8 +411,8 @@ class View {
         if (key !== choicesKey) {
           choicesKey = key;
           if (!alternatives.some(({ id }) => id === selected)) selected = "";
-          select.replaceChildren(new Option(host.label("canvas.notice.choose"), ""),
-            ...alternatives.map(({ id, label }) => new Option(label, id)));
+          select.options = [{ value: "", label: host.label("canvas.notice.choose") },
+            ...alternatives.map(({ id, label }) => ({ value: id, label }))];
           select.value = selected;
         }
         form.hidden = !alternatives.length;
@@ -577,7 +577,7 @@ class View {
     try {
       const result = await this.call("message.send", params);
       if (result.status !== "confirmation_required") return result;
-      const allow = await this.messages.confirm(data, params.recipient, run.abort.signal);
+      const allow = await this.messages.requestSendApproval(data, params.recipient, run.abort.signal);
       return await this.call("message.confirm", { ...run.ref, request_id, allow });
     } catch {
       try {

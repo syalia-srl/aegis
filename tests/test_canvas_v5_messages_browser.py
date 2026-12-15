@@ -9,7 +9,7 @@ import pytest
 from playwright.sync_api import expect
 
 from .test_browser import browser, linked, spawn, turns_done  # noqa: F401
-from .test_canvas_document_browser import capture, host_call
+from .test_canvas_document_browser import capture, host_call, pick, picker_label
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
@@ -95,10 +95,10 @@ def exercise_permissions(linked, browser):  # noqa: F811
         ).to_have_count(0)
     expect(inbox.locator(".row.inbox")).to_have_count(0)
     messages(desktop).locator("summary").click()
-    recipient_select = messages(desktop).get_by_label("Recipient")
-    recipient_select.press("End")
-    expect(recipient_select).to_have_value(destination)
-    expected_recipient = recipient_select.locator("option:checked").inner_text()
+    recipient_select = messages(desktop).get_by_role("combobox", name="Recipient")
+    pick(recipient_select, picker_label(recipient_select, destination))
+    expect(recipient_select).to_have_value(picker_label(recipient_select, destination))
+    expected_recipient = picker_label(recipient_select, destination)
     expect(messages(phone).locator("summary")).to_contain_text(expected_recipient)
 
     frame(desktop).locator("#send").click()
@@ -134,7 +134,14 @@ def exercise_permissions(linked, browser):  # noqa: F811
     confirm.click()
     expect(inbox.locator(".row.inbox")).to_have_count(2)
 
-    messages(desktop).get_by_label("Script messaging").press("ArrowDown")
+    permission = messages(desktop).get_by_role("combobox", name="Script messaging")
+    permission.click()
+    automatic = messages(desktop).get_by_role("option", name="Automatic", exact=True)
+    automatic.dispatch_event("mousedown")
+    expect(permission).to_have_attribute("aria-expanded", "true")
+    expect(messages(desktop).locator("summary")).to_contain_text("Manual")
+    capture(permission.locator(".."), "canvas-permission-picker")
+    pick(permission, "Automatic")
     expect(messages(phone).locator("summary")).to_contain_text("Automatic")
     stop = stage(phone).get_by_role("button", name="Stop automatic messages")
     stop.scroll_into_view_if_needed()
@@ -146,7 +153,7 @@ def exercise_permissions(linked, browser):  # noqa: F811
     expect(result(desktop)).to_contain_text("rate_limited")
     stop.tap()
     expect(messages(desktop).locator("summary")).to_contain_text("Manual")
-    messages(desktop).get_by_label("Script messaging").press("End")
+    pick(messages(desktop).get_by_role("combobox", name="Script messaging"), "Disabled")
     expect(messages(phone).locator("summary")).to_contain_text("Disabled")
     frame(desktop).locator("#send").press("Alt+Enter")
     assert "rate_limited" in result(desktop).inner_text()
@@ -257,11 +264,11 @@ def exercise_automatic_renewal(linked, browser):  # noqa: F811
         expect(settings(window).locator("summary")).to_contain_text(text)
 
     def permission(value):
-        control = settings(desktop).get_by_label("Script messaging")
+        control = settings(desktop).get_by_role("combobox", name="Script messaging")
         # A proposed recipient is displayed while the owner confirms the change.
         expect(control).to_be_enabled()
-        control.press({"automatic": "ArrowDown", "disabled": "End"}[value])
-        expect(control).to_have_value(value)
+        pick(control, value.title())
+        expect(control).to_have_value(value.title())
         mode(desktop, value.title())
 
     def identity(window, running, published):
@@ -308,9 +315,9 @@ def exercise_automatic_renewal(linked, browser):  # noqa: F811
         mode(window, "Manual")
 
     settings(desktop).locator("summary").click()
-    recipient = settings(desktop).get_by_label("Recipient")
-    recipient.press("End")
-    expect(recipient).to_have_value(destination)
+    recipient = settings(desktop).get_by_role("combobox", name="Recipient")
+    pick(recipient, picker_label(recipient, destination))
+    expect(recipient).to_have_value(picker_label(recipient, destination))
     permission("automatic")
     mode(phone, "Automatic")
 
@@ -377,10 +384,11 @@ def exercise_automatic_renewal(linked, browser):  # noqa: F811
         mode(window, "Manual")
         click_send(window, "timer", "gesture_required")
     permission("automatic")
-    recipient.press("Home")
-    expect(recipient).to_have_value(publisher)
+    publisher_label = picker_label(recipient, publisher)
+    pick(recipient, publisher_label)
+    expect(recipient).to_have_value(publisher_label)
     for window in (desktop, phone):
-        expect(settings(window).get_by_label("Recipient")).to_have_value(publisher)
+        expect(settings(window).locator("summary")).to_contain_text(publisher_label)
         mode(window, "Manual")
         click_send(window, "timer", "gesture_required")
     assert receipt(old["receipt"], destination) == original
@@ -508,11 +516,11 @@ document.getElementById("send").onclick = async () => {
     summary = controls.locator("summary")
     expect(summary).to_contain_text("Manual", timeout=15000)
     summary.click()
-    target = controls.get_by_label("Recipient")
-    expect(target).to_have_value(a)
-    target.press("End")
-    expect(target).to_have_value(b)
-    target_name = target.locator("option:checked").inner_text()
+    target = controls.get_by_role("combobox", name="Recipient")
+    expect(target).to_have_value(picker_label(target, a))
+    pick(target, picker_label(target, b), touch=width == 390)
+    expect(target).to_have_value(picker_label(target, b))
+    target_name = picker_label(target, b)
     expect(summary).to_contain_text(target_name)
     guest = stage.frame_locator("[data-canvas-frame]")
 
@@ -591,8 +599,8 @@ document.getElementById("send").onclick = async () => {
 
     if not controls.evaluate("node => node.open"):
         summary.click()
-    permission = controls.get_by_label("Script messaging")
-    permission.press("End")
+    permission = controls.get_by_role("combobox", name="Script messaging")
+    pick(permission, "Disabled", touch=width == 390)
     expect(summary).to_contain_text("Disabled")
     permission.scroll_into_view_if_needed()
     expect(permission).to_be_in_viewport()

@@ -17,7 +17,7 @@ import pytest
 from playwright.sync_api import expect
 
 from .test_browser import Linked, browser, spawn, turns_done  # noqa: F401
-from .test_canvas_document_browser import capture, host_call
+from .test_canvas_document_browser import capture, host_call, pick
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
@@ -260,6 +260,7 @@ def exercise_network_grants(network, browser, theme):  # noqa: F811
         if page == desktop:
             control.click(timeout=10000)
         else:
+            control.evaluate("node => node.scrollIntoView({block: 'center'})")
             control.tap(timeout=10000)
 
     def result(page, text, artifact=aid):
@@ -326,7 +327,7 @@ def exercise_network_grants(network, browser, theme):  # noqa: F811
 
     other_controls = stage(desktop, other).locator(".canvas-messages")
     other_controls.locator("summary").click()
-    other_controls.get_by_label("Script messaging").press("End")
+    pick(other_controls.get_by_role("combobox", name="Script messaging"), "Disabled")
     expect(other_controls.locator("summary")).to_contain_text("Disabled")
     assert_independent_permissions()
     assert not counts()

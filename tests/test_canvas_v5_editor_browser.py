@@ -9,8 +9,14 @@ from uuid import uuid4
 import pytest
 from playwright.sync_api import expect
 
-from .test_browser import browser, server, spawn, turns_done, wait_for_device_copy  # noqa: F401
-from .test_canvas_document_browser import capture, host_call
+from .test_browser import (  # noqa: F401
+    browser,
+    server,
+    spawn,
+    turns_done,
+    wait_for_device_copy,
+)
+from .test_canvas_document_browser import capture, host_call, pick
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
@@ -316,7 +322,7 @@ def test_person_edits_exact_sources_and_reopens(
     click(control("Open Source"))
     picker = stage.get_by_role("combobox", name="Source file")
     for file in expected:
-        picker.select_option(file)
+        pick(picker, file, touch=mobile)
         textarea = stage.get_by_role("textbox", name=file, exact=True)
         textarea.press("Control+Home")
         page.keyboard.insert_text(
@@ -330,9 +336,9 @@ def test_person_edits_exact_sources_and_reopens(
     shot("source")
     # Use the actual picker and the textarea's keyboard selection, including
     # a final line beyond the initially visible portion of the source.
-    click(picker)
-    page.keyboard.press("Home")
-    page.keyboard.press("Enter")
+    picker.press("ArrowDown")
+    picker.press("ArrowDown")
+    picker.press("Enter")
     expect(picker).to_have_value("artifact.md")
     textarea = stage.get_by_role("textbox", name="artifact.md", exact=True)
     click(textarea)
@@ -374,7 +380,7 @@ def test_person_edits_exact_sources_and_reopens(
     assert_bytes(read()["files"], expected)
     assert "Generated" not in read()["files"]["artifact.md"]
     click(control("Source"))
-    picker.select_option("artifact.css")
+    pick(picker, "artifact.css")
     css = stage.get_by_role("textbox", name="artifact.css", exact=True)
     status = stage.locator(".canvas-v5-editor [aria-live]")
     base = read()["revision"]
@@ -433,7 +439,7 @@ def test_person_edits_exact_sources_and_reopens(
         page.reload()
         expect(control("Interact")).to_have_attribute("aria-pressed", "true")
         click(control("Source"))
-        picker.select_option("artifact.css")
+        pick(picker, "artifact.css")
         expect(css).to_have_value(local["artifact.css"].replace("\r\n", "\n"))
         assert_bytes(read()["files"], local)
     else:
@@ -1869,7 +1875,7 @@ def test_autosave_acknowledges_frozen_changes(server, browser, mobile):  # noqa:
 
     mode("Source")
     select = stage.get_by_role("combobox", name="Source file")
-    select.select_option("artifact.css")
+    pick(select, "artifact.css")
     css = stage.get_by_role("textbox", name="artifact.css")
     css.press("Control+Home")
     page.keyboard.insert_text("/* first */ ")
@@ -1885,7 +1891,7 @@ def test_autosave_acknowledges_frozen_changes(server, browser, mobile):  # noqa:
     page.keyboard.insert_text("/* second */ ")
     expect(css).to_be_focused()
     expect(status).not_to_contain_text("Saved")
-    select.select_option("artifact.js")
+    pick(select, "artifact.js")
     stage.get_by_role("textbox", name="artifact.js").fill("// still typing")
     capture(page, f"autosave-{name}-source-pending")
     release()
@@ -2146,7 +2152,7 @@ def exercise_canvas_draft_recovers_after_offline_reload(server, browser, mobile)
     print(f"Owner acknowledged revision 2: {expected!r}")
 
     click("Source")
-    select.select_option("artifact.css")
+    pick(select, "artifact.css")
     css = stage.get_by_role("textbox", name="artifact.css")
     css.press("Control+Home")
     page.keyboard.insert_text("/* offline proof */ ")
@@ -2154,12 +2160,12 @@ def exercise_canvas_draft_recovers_after_offline_reload(server, browser, mobile)
     assert len(dropped) == 1
     assert read()["revision"] == 3
     offline()
-    select.select_option("artifact.js")
+    pick(select, "artifact.js")
     stage.get_by_role("textbox", name="artifact.js").fill("// later 🐈")
     expect(status).to_contain_text("Pending")
     reopen_offline()
     click("Source")
-    select.select_option("artifact.js")
+    pick(select, "artifact.js")
     expect(stage.get_by_role("textbox", name="artifact.js")).to_have_value(
         "// later 🐈"
     )
@@ -2227,7 +2233,7 @@ def exercise_canvas_draft_recovers_after_offline_reload(server, browser, mobile)
     assert external["status"] == "ok" and external["revision"] == 6
     reopen_offline()
     click("Source")
-    select.select_option("artifact.js")
+    pick(select, "artifact.js")
     script = stage.get_by_role("textbox", name="artifact.js")
     expect(script).to_have_value("// stale local 🐈")
     reconnect()
@@ -2417,7 +2423,7 @@ def test_mode_switch_keeps_authored_position(server, browser, mobile, request): 
     source.evaluate("el => el.scrollIntoView({block: 'center'})")
     capture(page, f"position-{name}-source")
     file = stage.get_by_role("combobox", name="Source file")
-    file.select_option("artifact.css")
+    pick(file, "artifact.css")
     css = stage.get_by_role("textbox", name="artifact.css")
     css.evaluate("el => el.setSelectionRange(4, 10, 'backward')")
     mode("Interact")
@@ -2510,7 +2516,7 @@ def test_mode_switch_keeps_authored_position(server, browser, mobile, request): 
     expect(status).to_contain_text("Pending")
     measure(rich, selected=False)
     mode("Source")
-    file.select_option("artifact.md")
+    pick(file, "artifact.md")
     expect(source).to_have_value(re.compile("retained"))
     publish_in("Source", 5)
     expect(source).to_have_value(re.compile("retained"))
@@ -3311,7 +3317,7 @@ def test_same_profile_recovers_independent_canvas_drafts(
         return stage(page).locator(".canvas-v5-toolbar > [role=status]")
 
     def source(page, file="artifact.md"):
-        stage(page).get_by_role("combobox", name="Source file").select_option(file)
+        pick(stage(page).get_by_role("combobox", name="Source file"), file)
         return stage(page).get_by_role("textbox", name=file)
 
     def read():

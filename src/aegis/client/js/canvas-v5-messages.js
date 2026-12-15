@@ -1,3 +1,5 @@
+import "./pick.js";
+
 const prefix = "canvas.messages.";
 
 export function messageControls(t, change, choose) {
@@ -13,17 +15,18 @@ export function messageControls(t, change, choose) {
   stop.className = "btn";
   stop.hidden = true;
   const panel = element("div");
-  const recipientLabel = element("label", "recipient");
-  const recipients = element("select");
-  recipientLabel.append(recipients);
-  const permissionLabel = element("label", "permission");
-  const permissions = element("select");
-  permissionLabel.append(permissions);
-  for (const permission of ["manual", "automatic", "disabled"]) {
-    const option = element("option", permission);
-    option.value = permission;
-    permissions.append(option);
+  function picker(key) {
+    const label = element("label", key);
+    const chip = element("pick-chip");
+    chip.setAttribute("aria-label", t(prefix + key));
+    label.append(chip);
+    return [label, chip];
   }
+  const [recipientLabel, recipients] = picker("recipient");
+  const [permissionLabel, permissions] = picker("permission");
+  permissions.options = ["manual", "automatic", "disabled"].map((value) => ({
+    value, label: t(prefix + value),
+  }));
   const result = element("p");
   result.setAttribute("role", "status");
   const prompt = element("div");
@@ -50,12 +53,7 @@ export function messageControls(t, change, choose) {
     const label = choices.find(({ id }) => id === visible)?.label;
     if (JSON.stringify(choices) !== recipients.dataset.choices) {
       recipients.dataset.choices = JSON.stringify(choices);
-      recipients.replaceChildren(...choices.map(({ id, label }) => {
-        const option = element("option");
-        option.value = id;
-        option.textContent = label;
-        return option;
-      }));
+      recipients.options = choices.map(({ id, label }) => ({ value: id, label }));
     }
     const stale = current?.permission === "automatic" && executing && executing < current.behavior;
     summary.textContent = proposed ? t(prefix + "destinationPending", { recipient: label }) :
@@ -86,18 +84,18 @@ export function messageControls(t, change, choose) {
     }
   }
 
-  recipients.onchange = (event) => {
-    if (event.isTrusted && !recipients.disabled) choose(recipients.value);
+  recipients.onPick = (_event, value) => {
+    if (!recipients.disabled) choose(value);
     show(current);
   };
-  permissions.onchange = (event) => save(event, "permission", permissions.value);
+  permissions.onPick = (event, value) => save(event, "permission", value);
   stop.onclick = (event) => save(event, "permission", "manual");
 
-  function confirm(data, recipient, signal) {
+  function requestSendApproval(data, recipient, signal) {
     if (signal.aborted) return Promise.resolve(false);
     root.open = true;
     const description = element("p");
-    const label = Array.from(recipients.options).find(({ value }) => value === recipient)?.textContent;
+    const label = recipients.label(recipient);
     description.textContent = t("canvas.messages.confirm", { recipient: label ?? recipient });
     const payload = element("p");
     payload.textContent = JSON.stringify(data);
@@ -122,7 +120,7 @@ export function messageControls(t, change, choose) {
   container.className = "canvas-message-controls";
   container.append(root, stop);
   return {
-    root: container, show, confirm, current: () => current,
+    root: container, show, requestSendApproval, current: () => current,
     visibleRecipient: () => proposed?.recipient ?? current?.recipient ?? cached?.recipient,
     destination(destination, pending, connected) {
       cached = destination;

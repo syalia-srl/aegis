@@ -28,6 +28,22 @@ from .test_browser import (  # noqa: F401
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
 
+def picker_label(control, value):
+    """Read the display label for a known session ID or file."""
+    return control.page.wait_for_function(
+        "({input, value}) => input.closest('pick-chip')?.options.find(o => o.value === value)?.label",
+        arg={"input": control.element_handle(), "value": value},
+    ).json_value()
+
+
+def pick(control, label, *, touch=False):
+    """Choose a visible option using the actual host control."""
+    if control.get_attribute("aria-expanded") != "true":
+        control.tap() if touch else control.click()
+    label = control.locator("..").get_by_role("option", name=label, exact=True)
+    label.tap() if touch else label.click()
+
+
 def capture(pg, name):
     if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
         pg.screenshot(path=Path(folder) / f"{name}.png")
