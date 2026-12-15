@@ -2780,21 +2780,36 @@ def test_resolve_overlapping_editor_publications(server, browser, mobile):  # no
         )
     held, writes = [], []
     hold = [True]
+    delay_ack = [False]
+    held_replies = []
 
     def proxy(ws):
         upstream = ws.connect_to_server()
+        requests = set()
 
         def send(raw):
             message = json.loads(raw)
             if message.get("op") == "canvas.source_edit":
                 writes.append(message["params"])
+                requests.add(message["id"])
                 if hold[0]:
                     held.append((upstream, raw))
                     return
             upstream.send(raw)
 
+        def reply(raw):
+            message = json.loads(raw)
+            if (
+                delay_ack[0]
+                and message.get("t") == "reply"
+                and message["id"] in requests
+            ):
+                held_replies.append((ws, raw))
+            else:
+                ws.send(raw)
+
         ws.on_message(send)
-        upstream.on_message(ws.send)
+        upstream.on_message(reply)
 
     def release():
         upstream, raw = held.pop(0)
@@ -2947,6 +2962,62 @@ def test_resolve_overlapping_editor_publications(server, browser, mobile):  # no
     expect(source).to_have_value(final.replace("\r\n", "\n"))
     print(
         f"Owner revisions 1–4, guarded requests based on 2 and 3, final {final.encode()!r}"
+    )
+
+    # An agent changes the footer before the frozen human title publishes.
+    # After the owner accepts the title, a later local footer edit competes
+    # with the footer already included in that accepted revision.
+    hold[0] = True
+    source.press("Control+Home")
+    source.press("ArrowRight")
+    source.press("ArrowRight")
+    source.press("Shift+End")
+    page.keyboard.insert_text("Human title")
+    expect(source).to_have_value(re.compile("^# Human title"))
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    assert len(held) == 1
+    agent_footer = remote.replace("Ω", "AGENT")
+    update(5, agent_footer, css)
+    assert published["revision"] == 5
+    delay_ack[0] = True
+    release()
+    expect(stage).to_have_attribute("data-published-revision", "6")
+    current = host_call(server, "canvas.source_read", owner)
+    assert (
+        current["revision"] == 6 and "# Human title" in current["files"]["artifact.md"]
+    )
+    assert current["files"]["artifact.md"].endswith("AGENT\r\n日本")
+
+    source.evaluate("""el => {
+        const at = el.value.indexOf('Ω');
+        el.focus();
+        el.setSelectionRange(at, at + 1);
+    }""")
+    page.keyboard.insert_text("LOCAL")
+    expect(source).to_have_value(re.compile("Published footer LOCAL"))
+    expect(status).to_have_attribute("data-save-state", "pending")
+    expect(stage.get_by_role("button", name="Compare edits")).to_be_hidden()
+    assert len(held_replies) == 1
+    delay_ack[0] = hold[0] = False
+    ws, raw = held_replies.pop()
+    ws.send(raw)
+    click(stage, "Compare edits")
+    expect(dialog.locator("pre")).to_have_text(["Ω", "LOCAL", "AGENT"])
+    capture(page, f"conflict-{'phone' if mobile else 'desktop'}-r6")
+    click(dialog, "Keep my edit")
+    click(dialog, "Apply resolution")
+    expect(status).to_have_attribute("data-save-state", "saved")
+    resolved = host_call(server, "canvas.source_read", owner)
+    expected = "# Human title" + final[final.index("\r\n") :].replace("Ω", "LOCAL")
+    assert resolved["revision"] == 7
+    assert resolved["files"] == {
+        "artifact.md": expected,
+        "artifact.css": css,
+        "artifact.js": "",
+    }
+    assert [write["base"] for write in writes] == [1, 2, 3, 4, 6]
+    print(
+        f"Accepted r6 reconciled into r7 with later local input {expected.encode()!r}"
     )
     page.close()
     agent.close()
