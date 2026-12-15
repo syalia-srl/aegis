@@ -44,12 +44,15 @@ from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
-from . import launch, notice_sources
+from . import canvas_feed, launch, notice_sources
 from .monitors import iso_now, run_bash
 from .notice_sources import Item
+from .ops import OpError
 
 if TYPE_CHECKING:
+    from .app import App
     from .registry import Registry
     from .session import Session
 
@@ -123,17 +126,22 @@ class Feed:
 
     @property
     def kind(self) -> str:
+        if "canvas" in self.source:
+            return "canvas"
         return "file" if "file" in self.source else "command"
 
     @property
     def interval_s(self) -> float:
         return float(
-            self.source.get("interval_s") or (5 if self.kind == "file" else 30)
+            self.source.get("interval_s") or (30 if self.kind == "command" else 5)
         )
 
     def where(self) -> str:
         if self.kind == "file":
             return f"{self.source['file']} ({self.source.get('format', 'lines')})"
+        if self.kind == "canvas":
+            ref = self.source["canvas"]
+            return f"Canvas {ref['id']} in {ref['owner']}"
         return f"command {self.source['command']}"
 
     def state(self, session: Session | None) -> str:
@@ -329,8 +337,11 @@ class SourceError(Exception):
 
 
 class Feeds:
-    def __init__(self, registry: Registry, path: Path) -> None:
+    def __init__(
+        self, registry: Registry, path: Path, *, app: App | None = None
+    ) -> None:
         self._registry = registry
+        self._app = app
         self._path = path
         self.items: dict[tuple[str, str], Feed] = {}  # (owner, name) -> feed
         self._tasks: dict[tuple[str, str], asyncio.Task] = {}
@@ -405,11 +416,17 @@ class Feeds:
                 f.pos = {"inode": inode, "offset": offset, "line": skip}
                 if skip == len(lines):
                     f.pos["offset"] = used
+        if f.kind == "canvas":
+            _, doc = self._canvas_document(f)
+            f.pos = {
+                "start_revision": len(doc["revisions"]),
+                "revision": len(doc["revisions"]),
+            }
         self.items[(owner, name)] = f
         try:
             await self._poll(f)
         except SourceError as e:
-            if f.kind == "file":
+            if f.kind != "command":
                 del self.items[(owner, name)]
                 raise
             f.errors, f.last_error = 1, str(e)
@@ -467,6 +484,9 @@ class Feeds:
             self._kick.pop((old, f.name), None)
             del self.items[(old, f.name)]
             f.owner = new
+            if f.kind == "canvas":
+                f.pos["start_revision"] = f.pos["revision"]
+                f.pending = []
             self.items[(new, f.name)] = f
             self._arm(f)
         self._save()
@@ -503,6 +523,14 @@ class Feeds:
         return self._registry.refuse_hold(s) is not None
 
     def _deliver(self, f: Feed, s: Session) -> None:
+        if f.kind == "canvas":
+            # Turn-end calls this synchronously, before the held flush. If
+            # this attempt fails, leave the source pending for the next poll.
+            try:
+                self._deliver_canvas(f, s)
+            except (OSError, SourceError):
+                log.exception("Could not accept Canvas feed %s", f.name)
+            return
         items = take(f.pending, f.max_items)
         if not items:
             return
@@ -512,11 +540,30 @@ class Feeds:
         f.batch += 1
         f.pending = f.pending[len(items) :]
         header, body = batch_text(f, items, time.time(), again)
+        self._record_batch(f, s, items)
+        t = time.time()
+        if s.held or s.in_turn:
+            quota = next((m["held_for"] for m in s.held if "held_for" in m), None)
+            msg = {"header": header, "body": body, "ts": t}
+            s._hold(msg | ({"held_for": quota} if quota else {}))
+        else:
+            task = asyncio.get_running_loop().create_task(
+                s.deliver(header, body, through_lock=True)
+            )
+            task.add_done_callback(_log_failure(f))
+        f.sending = None
+        self._save()
+        self._changed(f)
+
+    def _record_batch(
+        self, f: Feed, s: Session, items: list[dict], *, shared: bool | None = None
+    ) -> None:
         f.notes = []
         t = time.time()
         f.account(s, t)
         f.delivered += len(items)
-        shared = bool(s.held or s.in_turn)
+        if shared is None:
+            shared = bool(s.held or s.in_turn)
         f.waits = [w for w in f.waits if w[0] > t - WEEK_S][
             -(WAITS_KEPT - len(items)) :
         ]
@@ -534,18 +581,73 @@ class Feeds:
                "batch": f.batch} for i in reversed(items)),
             *f.recent,
         ][:RECENT_KEPT]  # fmt: skip
-        if s.held or s.in_turn:
-            # A flush is pending (the turn just ended with messages held) or
-            # a turn runs: hold it with them.
-            quota = next((m["held_for"] for m in s.held if "held_for" in m), None)
-            msg = {"header": header, "body": body, "ts": t}
-            s._hold(msg | ({"held_for": quota} if quota else {}))
-        else:
-            task = asyncio.get_running_loop().create_task(
-                s.deliver(header, body, through_lock=True)
+
+    def _canvas_document(self, f: Feed):
+        assert self._app is not None
+        try:
+            return canvas_feed.document(self._app, f.owner, f.source)
+        except OpError as error:
+            raise SourceError(str(error)) from error
+
+    def _sync_canvas(self, f: Feed):
+        assert self._app is not None
+        path, doc = self._canvas_document(f)
+        seen = canvas_feed.covered(self._app, path, doc, f.owner)
+        old = {item["revision"]: item for item in f.pending}
+        now = time.time()
+        pending = []
+        for revision in doc["revisions"][f.pos["start_revision"] :]:
+            number = revision["id"]
+            if number in seen or not canvas_feed.eligible(f, revision):
+                continue
+            pending.append(
+                old.get(number)
+                or {
+                    "revision": number,
+                    "seen": now,
+                    "text": canvas_feed.item_text(revision),
+                }
             )
+            if len(pending) == PENDING_ITEMS:
+                break
+        f.pos["revision"] = (
+            pending[0]["revision"] - 1 if pending else len(doc["revisions"])
+        )
+        f.pending = pending
+        if arrivals := [item for item in pending if item["revision"] not in old]:
+            self._arrivals(f, now, len(arrivals))
+        return path, doc
+
+    def _deliver_canvas(self, f: Feed, s: Session) -> None:
+        assert self._app is not None
+        path, doc = self._sync_canvas(f)
+        items = take(f.pending, f.max_items)
+        if items:
+            stamp = uuid4()
+            header = f"> from feed:{f.name} · batch#{f.batch + 1} · {stamp} · canvas"
+            body = "\n".join(
+                [f"Revisions from {f.where()}.", *(i["text"] for i in items)]
+            )
+            shared = bool(s.held or s.in_turn)
+            try:
+                canvas_feed.accept(
+                    self._app,
+                    path,
+                    doc,
+                    s,
+                    header,
+                    body,
+                    [i["revision"] for i in items],
+                )
+            except OSError:
+                if not s.durable_inbox_receipt(header):
+                    raise
+                log.exception("Recovered an accepted Canvas feed batch %s", header)
+            f.batch += 1
+            self._record_batch(f, s, items, shared=shared)
+            task = asyncio.get_running_loop().create_task(s.flush_durable_inbox())
             task.add_done_callback(_log_failure(f))
-        f.sending = None
+            self._sync_canvas(f)
         self._save()
         self._changed(f)
 
@@ -590,7 +692,7 @@ class Feeds:
 
     async def _tick(self, f: Feed) -> None:
         f.account(self._registry.sessions.get(f.owner), time.time())
-        before = (len(f.pending), f.errors, f.paused)
+        before = (len(f.pending), f.errors, f.paused, f.pos.get("revision"))
         try:
             await self._poll(f)
         except SourceError as e:
@@ -610,12 +712,15 @@ class Feeds:
             and not self._refused(s)
         ):
             self._deliver(f, s)
-        elif (len(f.pending), f.errors, f.paused) != before:
+        elif (len(f.pending), f.errors, f.paused, f.pos.get("revision")) != before:
             self._save()
             self._changed(f)
 
     async def _poll(self, f: Feed) -> None:
         f.polled_at = time.time()
+        if f.kind == "canvas":
+            self._sync_canvas(f)
+            return
         texts = await (
             self._poll_file(f) if f.kind == "file" else self._poll_command(f)
         )
@@ -625,14 +730,7 @@ class Feeds:
         s = self._registry.sessions.get(f.owner)
         f.account(s, now)
         f.pending += [{"text": t, "seen": now} for t in texts]
-        f.last_new = now
-        hour = str(int(now // 3600))
-        f.hours[hour] = f.hours.get(hour, 0) + len(texts)
-        if len(f.hours) > HOURS_KEPT:
-            oldest: list[str] = sorted(f.hours, key=lambda k: int(k))
-            for k in oldest[: len(f.hours) - HOURS_KEPT]:
-                del f.hours[k]
-        f.arrivals = [a for a in f.arrivals if a > now - 3600] + [now] * len(texts)
+        self._arrivals(f, now, len(texts))
         over = len(f.pending) - PENDING_ITEMS
         size = sum(len(i["text"]) for i in f.pending)
         while f.pending and (over > 0 or size > PENDING_BYTES):
@@ -642,6 +740,16 @@ class Feeds:
             f.notes = [
                 f"{f.dropped} older items were dropped: more waited than a feed keeps."
             ]
+
+    def _arrivals(self, f: Feed, now: float, count: int) -> None:
+        f.last_new = now
+        hour = str(int(now // 3600))
+        f.hours[hour] = f.hours.get(hour, 0) + count
+        if len(f.hours) > HOURS_KEPT:
+            oldest: list[str] = sorted(f.hours, key=lambda k: int(k))
+            for k in oldest[: len(f.hours) - HOURS_KEPT]:
+                del f.hours[k]
+        f.arrivals = [a for a in f.arrivals if a > now - 3600] + [now] * count
 
     async def _poll_file(self, f: Feed) -> list[str]:
         pos = f.pos

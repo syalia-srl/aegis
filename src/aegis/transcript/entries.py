@@ -650,6 +650,9 @@ class Fold:
                     md=message["header"] + "\n" + message["body"],
                     detail={"durable_human": True}
                     if message.get("durable") and message.get("by_person")
+                    else {"durable_canvas_feed": True}
+                    if message.get("durable")
+                    and message["header"].endswith(" · canvas")
                     else None,
                 )
             ids.append(row["id"])

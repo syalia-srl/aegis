@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import Field
 
-from . import canvas_v5, canvas_v5_ops
+from . import canvas_feed, canvas_v5, canvas_v5_ops
 from .canvas_messages import ReceiptRef, inbox_accepted, recipient_session, rejected
 from .canvas_runtime import OWNER
 from .host_connection import RUNTIME_PREFIX
@@ -48,13 +48,14 @@ def outcome(app, record: dict) -> dict:
     return {
         "status": "undelivered",
         "reason": record.get("reason", "not_accepted"),
-        "receipt": receipt,
+        "receipt": {k: v for k, v in receipt.items() if k != "revision_ids"},
     }
 
 
 def route(record: dict, recipient: str, attempt: int) -> None:
     receipt = record["receipt"]
     # Namespace the stable header so a script UUID cannot alias a human notice.
+    receipt.pop("revision_ids", None)
     receipt.update(
         recipient=recipient,
         attempt=attempt,
@@ -65,12 +66,7 @@ def route(record: dict, recipient: str, attempt: int) -> None:
 
 
 def accept(app, path, doc, record, caller):
-    """Synchronous read/check/write boundary shared with future feed coverage.
-
-    Read coverage and choose uncovered revisions here, before accepting.
-    Commit coverage with the receipt checkpoint, using the accepted inbox
-    payload to reconcile if that checkpoint was interrupted.
-    """
+    """Accept the human intent even when its revision coverage is empty."""
     receipt = record["receipt"]
     try:
         recipient = recipient_session(app, receipt["recipient"], caller)
@@ -85,7 +81,27 @@ def accept(app, path, doc, record, caller):
     )
     if receipt["local_unpublished"]:
         text += " An unpublished local edit remains."
-    recipient.accept_durable_inbox(receipt["inbox_id"], text, by_person=True)
+    items = canvas_feed.human_items(app, path, doc, recipient.log_id, receipt["cutoff"])
+    previous_ids = receipt.pop("revision_ids", None)
+    if items:
+        receipt["revision_ids"] = [item["id"] for item in items]
+        text += "\n\nCanvas revision feed items:\n" + "\n".join(
+            canvas_feed.item_text(item) for item in items
+        )
+    elif previous_ids:
+        # A previous attempt staged a different payload. Clear it durably
+        # before accepting this empty retry, in case acknowledgement is lost.
+        canvas_v5.save(path, doc)
+    canvas_feed.accept(
+        app,
+        path,
+        doc,
+        recipient,
+        receipt["inbox_id"],
+        text,
+        receipt.get("revision_ids", []),
+        by_person=True,
+    )
     record["status"] = "accepted"
     try:
         canvas_v5.save(path, doc)

@@ -986,3 +986,298 @@ def test_offline_recipient_choice_and_failed_notice_controls(server, browser, wi
             target == b
         )
     print("Human receipts", receipts, "owner actions", actions, "script", script)
+
+
+def test_canvas_revision_feeds_share_only_recipient_coverage(server, browser):  # noqa: F811
+    desktop = browser.new_page(viewport={"width": 1280, "height": 900})
+    phone = browser.new_page(
+        viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True
+    )
+    for page in (desktop, phone):
+        page.goto(server.url)
+        page.wait_for_selector("#a2[data-view=fleet]")
+    a, b = spawn(desktop), spawn(phone)
+
+    def tool(page, op, **args):
+        reply = page.locator(".row.prose .md").filter(has_text="mcp ")
+        before = reply.count()
+        page.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+        if page is phone:
+            page.locator("#send").tap()
+        else:
+            page.locator("#input").press("Enter")
+        expect(reply).to_have_count(before + 1, timeout=10000)
+        result = reply.last.text_content().strip()
+        assert result.startswith("mcp ok: "), result
+        return json.loads(result.removeprefix("mcp ok: "))
+
+    draft = tool(desktop, "artifact_create", title="Revision coverage")
+    source = Path(draft["paths"]["artifact.md"])
+    source.write_text("# Feed document")
+    tool(desktop, "artifact_send", id=draft["id"])
+    address = {"log_id": a, "artifact_id": draft["id"]}
+    state = server.root / ".aegis" / "state"
+
+    def host(op, **params):
+        return host_call(server, "canvas.runtime_" + op, address | params)
+
+    def edit(base, label):
+        result = host_call(
+            server,
+            "canvas.source_edit",
+            address
+            | {
+                "base": base,
+                "request_id": str(uuid4()),
+                "patches": [
+                    {
+                        "file": "artifact.md",
+                        "start_byte": 0,
+                        "end_byte": 0,
+                        "text": label + "\n\n",
+                    }
+                ],
+            },
+        )
+        assert result["revision"] == base + 1
+
+    def human(recipient, cutoff):
+        result = host(
+            "notice_send",
+            request_id=str(uuid4()),
+            recipient=recipient,
+            cutoff=cutoff,
+            local_unpublished=False,
+        )
+        assert result["status"] == "accepted"
+        return result["receipt"]
+
+    def sent(recipient):
+        transcript = state / "transcripts" / (recipient + ".jsonl")
+        return [
+            message
+            for record in map(json.loads, transcript.read_text().splitlines())
+            for message in record.get("inbox", [])
+        ]
+
+    def revisions(messages):
+        return [
+            json.loads(line)
+            for msg in messages
+            for line in msg["body"].splitlines()
+            if line.startswith('{"revision":')
+        ]
+
+    edit(1, "Saved without a feed")
+    assert sent(a) == sent(b) == []
+    ref = {"id": draft["id"], "owner": a}
+    started = tool(
+        desktop,
+        "feed_start",
+        name="edits",
+        debounce_s=2,
+        source={"canvas": ref, "interval_s": 1},
+    )
+    assert started["feed"]["cursor"] == 2
+    assert started["feed"]["canvas"]["authors"] == ["person"]
+    explicit = tool(
+        phone,
+        "feed_start",
+        name="agent-edits",
+        debounce_s=0,
+        source={"canvas": ref | {"authors": [a]}, "interval_s": 1},
+    )
+    assert explicit["feed"]["cursor"] == 2
+
+    policy = host("messages")
+    host("message_settings", version=policy["version"], recipient=b)
+    edit(2, "Human wins")
+    first = human(a, 3)
+    assert first["revision_ids"] == [3]
+    assert human(a, 3).get("revision_ids", []) == []
+
+    desktop.locator("#input").fill("/busy 5")
+    desktop.locator("#input").press("Enter")
+    expect(desktop.locator(".row.tool.running")).to_be_visible()
+    edit(3, "Busy one")
+    edit(4, "Busy two")
+    expect(desktop.locator(".row.inbox").filter(has_text="feed:edits")).to_have_count(0)
+    expect(desktop.locator(".row.inbox").filter(has_text="feed:edits")).to_have_count(
+        1,
+        timeout=10000,
+    )
+    assert [r["revision"] for r in revisions(sent(a))] == [3, 4, 5]
+    assert human(a, 5).get("revision_ids", []) == []
+    assert host("messages")["recipient"] == b
+
+    copy = tool(desktop, "artifact_read", id=draft["id"])
+    Path(copy["copy"]["paths"]["artifact.md"]).write_text("# Agent correction")
+    assert (
+        tool(
+            desktop, "artifact_update", id=draft["id"], base=5, request_id=str(uuid4())
+        )["revision"]
+        == 6
+    )
+    expect(
+        phone.locator(".row.inbox").filter(has_text="feed:agent-edits")
+    ).to_have_count(
+        1,
+        timeout=10000,
+    )
+    assert [r["revision"] for r in revisions(sent(a))] == [3, 4, 5]
+    assert revisions(sent(b)) == [
+        {
+            "revision": 6,
+            "author": {
+                "kind": "agent",
+                "session": a,
+                "handle": copy["history"][0]["author"]["handle"],
+            },
+        }
+    ]
+    capture(desktop, "revision-feed-desktop")
+    capture(phone, "revision-feed-phone")
+    server.stop()
+    server.start()
+    desktop.goto(f"{server.url}#s={a}")
+    phone.goto(f"{server.url}#s={b}")
+    for page in (desktop, phone):
+        page.wait_for_selector("#conn-dot.ready", state="attached")
+    assert tool(desktop, "feed_list")[0]["cursor"] == 6
+    assert tool(phone, "feed_list")[0]["cursor"] == 6
+    edit(6, "After restart")
+    expect(desktop.locator(".row.inbox").filter(has_text="feed:edits")).to_have_count(
+        2,
+        timeout=10000,
+    )
+    assert [r["revision"] for r in revisions(sent(a))] == [3, 4, 5, 7]
+    assert [r["revision"] for r in revisions(sent(b))] == [6]
+    print("Canvas revision receipts A", sent(a))
+    print("Canvas revision receipts B", sent(b))
+    assert tool(desktop, "feed_cancel", name="edits") is not None
+    assert tool(phone, "feed_cancel", name="agent-edits") is not None
+    assert tool(desktop, "feed_list") == tool(phone, "feed_list") == []
+    edit(7, "Saved after cancel")
+    assert [r["revision"] for r in revisions(sent(a))] == [3, 4, 5, 7]
+
+
+async def test_canvas_feed_recovers_accepted_batch_before_human_retry(
+    world,  # noqa: F811
+    monkeypatch,
+):
+    from .conftest import until
+    from .test_agents import inbox
+
+    a, b = await world.spawn(), await world.spawn()
+    address, _ = await publish(a, "Revision receipt recovery")
+    for session in (a, b):
+        reply = await turn(
+            session,
+            mcp(
+                "feed_start",
+                name="edits",
+                debounce_s=0,
+                source={
+                    "canvas": {"id": address["artifact_id"], "owner": a.log_id},
+                    "interval_s": 1,
+                },
+            ),
+        )
+        assert reply.startswith("mcp ok: "), reply
+
+    accept = a.accept_durable_inbox
+    fail_human = True
+    lost_feed = []
+
+    def interrupted(header, body, **kwargs):
+        if kwargs.get("by_person") and fail_human:
+            raise OSError("synthetic inbox rejection")
+        result = accept(header, body, **kwargs)
+        if header.startswith("> from feed:") and not lost_feed:
+            lost_feed.append(header)
+            raise OSError("synthetic loss after durable acceptance")
+        return result
+
+    monkeypatch.setattr(a, "accept_durable_inbox", interrupted)
+    async with Browser(browser_node(world)) as host:
+        params = dict(
+            request_id=request(),
+            recipient=a.log_id,
+            cutoff=2,
+            local_unpublished=False,
+        )
+
+        async def edit(base):
+            result = value(
+                await host.call(
+                    "canvas.source_edit",
+                    **address,
+                    base=base,
+                    request_id=request(),
+                    patches=[
+                        {
+                            "file": "artifact.md",
+                            "start_byte": 0,
+                            "end_byte": 0,
+                            "text": f"Person edit {base}\n\n",
+                        }
+                    ],
+                )
+            )
+            assert result["revision"] == base + 1
+
+        await edit(1)
+        result = value(await call(host, "notice_send", address, **params))
+        assert result["status"] == "uncertain"
+        key = dict(request_id=params["request_id"], recipient=a.log_id)
+        refused = value(await call(host, "notice_receipt", address, **key))
+        assert refused["status"] == "undelivered"
+        assert "revision_ids" not in refused["receipt"]
+        await until(
+            lambda: lost_feed and inbox(b), timeout=8, what="both batch acceptances"
+        )
+
+        # A's accepted batch remains in its durable inbox after the injected
+        # lost acknowledgement. The retry must reconcile it before selecting.
+        fail_human = False
+        retried = value(await call(host, "notice_retry", address, **key, attempt=0))
+        assert retried["status"] == "accepted"
+        assert retried["receipt"]["id"] == params["request_id"]
+        assert retried["receipt"]["cutoff"] == 2
+        assert "revision_ids" not in retried["receipt"]
+        await until(lambda: len(inbox(a)) == 2, timeout=8, what="A's accepted notices")
+        assert sum('"revision": 2' in item["md"] for item in inbox(a)) == 1
+        assert sum('"revision": 2' in item["md"] for item in inbox(b)) == 1
+
+        fail_human = True
+        second = params | {"request_id": request()}
+        assert (
+            value(await call(host, "notice_send", address, **second))["status"]
+            == "uncertain"
+        )
+        redirected = value(
+            await call(
+                host,
+                "notice_redirect",
+                address,
+                request_id=second["request_id"],
+                recipient=a.log_id,
+                attempt=0,
+                new_recipient=b.log_id,
+            )
+        )
+        assert redirected["status"] == "accepted"
+        assert redirected["receipt"]["id"] == second["request_id"]
+        assert redirected["receipt"]["original_recipient"] == a.log_id
+        assert redirected["receipt"]["recipient"] == b.log_id
+        assert "revision_ids" not in redirected["receipt"]
+        await edit(2)
+        await until(
+            lambda: len(inbox(a)) == len(inbox(b)) == 3,
+            timeout=8,
+            what="independent delivery after redirect",
+        )
+        for session in (a, b):
+            assert sum('"revision": 2' in item["md"] for item in inbox(session)) == 1
+            assert sum('"revision": 3' in item["md"] for item in inbox(session)) == 1
+        print("Recovered retry and redirect", refused, lost_feed, retried, redirected)

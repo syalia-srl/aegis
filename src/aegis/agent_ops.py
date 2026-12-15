@@ -117,8 +117,21 @@ class FeedFromLine(_Strict):
     line: int = Field(ge=0, description="Start after this many lines.")
 
 
+class CanvasFeedSource(_Strict):
+    id: str = Field(description="Canvas v5 artifact ID.")
+    owner: str | None = Field(
+        None, description="Publishing session's log ID. Defaults to your session."
+    )
+    authors: list[str] = Field(
+        default_factory=lambda: ["person"],
+        min_length=1,
+        max_length=50,
+        description="Include person, agent, or specific author session log IDs.",
+    )
+
+
 class FeedSource(_Strict):
-    """A file that grows, or a command with a cursor: exactly one of the two."""
+    """Exactly one of a growing file, a command with a cursor, or a Canvas."""
 
     model_config = {"extra": "forbid", "populate_by_name": True}
     file: str | None = Field(
@@ -145,18 +158,21 @@ class FeedSource(_Strict):
         "cursor to the file $AEGIS_FEED_NEXT, and exits 0 (items), 1 (nothing "
         "new) or anything else (an error).",
     )
+    canvas: CanvasFeedSource | None = Field(
+        None, description="Follow revisions published after this feed starts."
+    )
     interval_s: float | None = Field(
         None,
         ge=1,
         le=3600,
-        description="How often it is read: 5 s for a file, 30 s for a command by default.",
+        description="How often it is read: 5 s for a file or Canvas, 30 s for a command by default.",
     )
 
     @model_validator(mode="after")
     def _one(self):
-        if (self.file is None) == (self.command is None):
-            raise ValueError("give exactly one of file and command")
-        if self.command is not None and (
+        if sum(x is not None for x in (self.file, self.command, self.canvas)) != 1:
+            raise ValueError("give exactly one of file, command and canvas")
+        if self.file is None and (
             self.filter or self.format != "lines" or self.start != "end"
         ):
             raise ValueError("format, filter and from apply to a file source only")
@@ -983,12 +999,20 @@ def register_agent_ops(app: App) -> None:
             "batches": f.batch,
             "last_item_at": f.last_new,
             "last_error": f.last_error or None,
+            **(
+                {"canvas": f.source["canvas"], "cursor": f.pos["revision"]}
+                if f.kind == "canvas"
+                else {}
+            ),
         }
 
     @r.op("feed.start", FeedStart, agent=True, work=True)
     async def feed_start(p: FeedStart, caller):
-        """Start a feed: a file that grows, or a command with a cursor, read
-        every interval_s. Each batch of new items wakes you as one message
+        """Start a feed for a file, command, or Canvas v5 document, read
+        every interval_s. Canvas feeds follow new person edits by default.
+        Set source.canvas to {"id": artifact_id, "owner": publisher_log_id},
+        and optionally set authors to person, agent or exact author log IDs.
+        Each batch of new items wakes you as one message
         `> from feed:<name> · batch#<n> · …`, after debounce_s with no new
         item, or when your turn ends if you are working. aegis keeps the
         cursor; the feed stays until feed_cancel or your session closes. Use it
@@ -1013,6 +1037,11 @@ def register_agent_ops(app: App) -> None:
         else:
             for k in ("format", "from", "filter"):
                 src.pop(k, None)
+        if p.source.canvas is not None:
+            owner = p.source.canvas.owner or s.log_id
+            if not app.sees(app.who(caller), owner, "read"):
+                raise OpError("forbidden", "The session may not read this Canvas")
+            src["canvas"]["owner"] = owner
         if p.source.filter and (why := await check_jq(p.source.filter)):
             raise OpError("bad_filter", why)
         try:

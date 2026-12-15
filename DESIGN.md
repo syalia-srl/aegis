@@ -789,6 +789,21 @@ crash in between sends that batch again marked `again` rather than losing it.
 A live feed counts in `Registry.wakers`, so `turn_end` refuses done; a local
 handoff moves the feeds to the successor instead of refusing.
 
+**Canvas v5 revision feeds** poll the Canvas v5 owner's attributed source ledger. Each
+subscription records a start revision and filters authors. Its pending display
+is rebuilt from uncovered source revisions, so a display or batch limit leaves
+the remainder in the ledger. The toolbar destination only routes human and
+script messages.
+
+Human notices and revision batches select recipient-specific coverage in the
+same synchronous owner event-loop boundary. Before inbox acceptance, the
+document journals the inbox header and exact revision IDs. The next selection
+resolves that identity against the held or transcript inbox before checkpointing
+coverage. The inbox body carries the same revision IDs and their authors. A
+human retry preserves the notice identity and cutoff and selects coverage for
+the route that is actually tried. Script messages and shared state writes do
+not participate in revision coverage.
+
 **aegis nudges an agent that drifts, once.** A live, idle session that is
 not a queue worker, whose card says done or review, gets an inbox message
 headed `> from aegis:nudge · plan|idle · …` when its plan has gone

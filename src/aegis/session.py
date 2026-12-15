@@ -2154,7 +2154,13 @@ def inbox_received(entries: list[dict], header: str, *, accepted: bool = False) 
         row["kind"] == "inbox"
         and (
             row["status"] == "ok"
-            or (accepted and (row.get("detail") or {}).get("durable_human"))
+            or (
+                accepted
+                and any(
+                    (row.get("detail") or {}).get(key)
+                    for key in ("durable_human", "durable_canvas_feed")
+                )
+            )
         )
         and row["title"].rsplit(" · ", 1)[0] == key
         for row in entries

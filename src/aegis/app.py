@@ -587,7 +587,7 @@ class App:
         )
         self.tokens = Tokens()
         self.monitors = Monitors(self.sessions, roots.state_root / "monitors.json")
-        self.feeds = Feeds(self.sessions, roots.state_root / "feeds.json")
+        self.feeds = Feeds(self.sessions, roots.state_root / "feeds.json", app=self)
         self.sessions.feeds = self.feeds
         self.config = Config(roots.config_root, self._on_config, server_name)
         self._config_task: asyncio.Task | None = None
