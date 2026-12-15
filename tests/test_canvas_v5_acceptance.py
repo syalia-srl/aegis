@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import time
 from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
@@ -769,7 +770,10 @@ Session.accept_durable_inbox = fail_first
     page.route_web_socket("**/ws", proxy)
     page.goto(f"{instance.url}#s={agent.log_id}")
     stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
-    activate(page, control(stage, "Source"))
+    expect(stage).to_have_attribute("data-published-revision", "17")
+    expect(stage.locator(".canvas-messages summary")).to_contain_text("Manual")
+    control(stage, "Source").press("Enter")
+    assert_mode(stage, "Source")
     field = stage.get_by_role("textbox", name="artifact.md", exact=True)
     page.evaluate("""() => window.addEventListener('keydown', event => {
         if (event.altKey && event.key === 'Enter')
@@ -777,7 +781,6 @@ Session.accept_durable_inbox = fail_first
                 event.target.matches('textarea[aria-label="artifact.md"]') &&
                 event.target === document.activeElement;
     }, {capture: true})""")
-    expect(stage).to_have_attribute("data-published-revision", "17")
 
     def edit(revision):
         field.press("Control+End")
@@ -790,7 +793,6 @@ Session.accept_durable_inbox = fail_first
 
     rows = page.locator(".row.inbox")
     humans = rows.filter(has_text=f"canvas-human:{aid}")
-    scheduled = rows.filter(has_text="feed:edits")
     status = stage.locator(".canvas-v5-notice-status")
     edit(18)
     assert cursor() == 17
@@ -819,7 +821,9 @@ Session.accept_durable_inbox = fail_first
 
     def run_feed():
         enable.touch()
-        expect(scheduled).to_have_count(1 if lost_ack or not feed_first else 2)
+        deadline = time.monotonic() + 8
+        while cursor() != 19 and time.monotonic() < deadline:
+            time.sleep(0.05)
         assert cursor() == 19
         print("scheduled delivery complete", cursor())
 
@@ -886,6 +890,15 @@ Session.accept_durable_inbox = fail_first
     assert (
         len(headers) == len(set(headers)) == (4 if feed_first and not lost_ack else 3)
     )
+    expected_order = (
+        ["feed", "feed", "human", "human"]
+        if feed_first and not lost_ack
+        else ["human", "feed", "human"]
+    )
+    assert [
+        "feed" if header.startswith("> from feed:edits ") else "human"
+        for header in headers
+    ] == expected_order
     assert [h for h in headers if h.startswith("> from canvas-human:")] == [
         first["inbox_id"],
         second["inbox_id"],

@@ -1086,7 +1086,14 @@ def exercise_failed_notice_controls(
     ).to_have_count(1)
     page.reload(wait_until="domcontentloaded")
     expect(status).to_have_attribute("data-status", "accepted")
-    shot(status, "notice-resolved-after-reload")
+    if check_feeds:
+        # Capture the status itself after the chat restores its scroll position.
+        if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
+            status.screenshot(
+                path=Path(folder) / f"notice-resolved-after-reload-{width}.png"
+            )
+    else:
+        shot(status, "notice-resolved-after-reload")
 
     assert withheld and len(actions) == 2 and len(submissions) == 3
     assert actions[0][1]["attempt"] == actions[1][1]["attempt"] == 0
