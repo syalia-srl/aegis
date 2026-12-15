@@ -13,7 +13,15 @@ from playwright.sync_api import expect
 
 from .test_browser import browser, server, spawn, turns_done  # noqa: F401
 from .test_canvas_document_browser import assert_plot_paint, composed_pixels, host_call
-from .test_canvas_v5_editor_browser import contrast
+from .test_canvas_v5_editor_browser import (
+    contrast,
+    exercise_canvas_draft_recovers_after_offline_reload,
+    exercise_drag_authored_selection,
+    exercise_generated_locations_and_source_navigation,
+    exercise_resolve_overlapping_editor_publications,
+    exercise_selection_formatting_and_clipboard,
+    exercise_typed_completion_and_literal_undo,
+)
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
@@ -102,8 +110,9 @@ def open_page(browser, server, mobile=False, theme="ink"):  # noqa: F811
 class Publisher:
     """Agent tool calls go through the fake harness's actual MCP transport."""
 
-    def __init__(self, page):
+    def __init__(self, page, server):  # noqa: F811
         self.page = page
+        self.server = server
         self.log_id = spawn(page)
         self.turn = 0
 
@@ -117,7 +126,12 @@ class Publisher:
         self.turn += 1
         turns_done(self.page, self.turn)
         expect(replies).to_have_count(before + 1, timeout=10000)
-        response = replies.last.text_content().strip()
+        # Rendered Markdown can decode entities and remove punctuation from JSON.
+        entry_id = replies.last.evaluate("el => el.closest('.row').dataset.id")
+        (entry,) = host_call(
+            self.server, "transcript.detail", {"log_id": self.log_id, "ids": [entry_id]}
+        )
+        response = entry["md"].strip()
         assert response.startswith("mcp ok: "), response
         return response.removeprefix("mcp ok: ")
 
@@ -203,7 +217,7 @@ def fresh_graph(server, browser, touch, request):  # noqa: F811
         closing(open_page(browser, server)) as agent,
         closing(open_page(browser, server, touch)) as person,
     ):
-        publisher = Publisher(agent)
+        publisher = Publisher(agent, server)
         aid, paths = publisher.publish(files, dock=mount == "dock")
         stage = observe(person, publisher.log_id, aid, mount)
         address = {"log_id": publisher.log_id, "artifact_id": aid}
@@ -326,7 +340,7 @@ def test_style_precedence(server, browser, touch, theme, request):  # noqa: F811
         closing(open_page(browser, server)) as agent,
         closing(open_page(browser, server, touch, theme)) as person,
     ):
-        publisher = Publisher(agent)
+        publisher = Publisher(agent, server)
         observed = {}
         authored = (
             "html,body { color: rgb(25, 45, 70); background: rgb(236, 223, 194) }\n"
@@ -395,3 +409,186 @@ def test_style_precedence(server, browser, touch, theme, request):  # noqa: F811
         assert observed["replace"][:2] == observed["extend"][:2]
         assert observed["replace"][2:] != observed["extend"][2:]
         assert observed["replace"][3:] == ["16px", "normal"]
+
+
+def test_direct_editing(server, browser, touch, request):  # noqa: F811
+    exercise_drag_authored_selection(server, browser, touch, request)
+
+
+@pytest.mark.parametrize("input_kind", ["typing", "clipboard", "generated"])
+def test_input_and_undo(server, browser, touch, input_kind, request):  # noqa: F811
+    save_server_log(request, server)
+    if input_kind == "typing":
+        exercise_typed_completion_and_literal_undo(server, browser, touch)
+    elif input_kind == "clipboard":
+        exercise_selection_formatting_and_clipboard(server, browser, touch)
+    else:
+        exercise_generated_locations_and_source_navigation(
+            server, browser, touch, request
+        )
+
+
+def test_decision_d1(server, browser, touch, request):  # noqa: F811
+    save_server_log(request, server)
+    exercise_typed_completion_and_literal_undo(server, browser, touch, html_only=True)
+
+
+def test_offline_reopen(server, browser, touch, request):  # noqa: F811
+    save_server_log(request, server)
+    exercise_canvas_draft_recovers_after_offline_reload(server, browser, touch)
+
+
+def test_concurrent_edits_agent_first(server, browser, touch, request):  # noqa: F811
+    save_server_log(request, server)
+    exercise_resolve_overlapping_editor_publications(server, browser, touch)
+
+
+def test_concurrent_edits(server, browser, touch, request):  # noqa: F811
+    """Play the two-agent r12 example with an IME edit confirmed by the owner."""
+    save_server_log(request, server)
+    files = {
+        "artifact.md": "# Original\r\n\r\nCafé 🐈 &amp;\r\n<!-- keep  -->\r\n",
+        "artifact.css": "p { color: gray; }\r\n\r\nh1 { margin: 0; }\r\n/* Seed 12 */\r\n",
+        "artifact.js": "",
+    }
+    with (
+        closing(open_page(browser, server)) as a_page,
+        closing(open_page(browser, server)) as b_page,
+        closing(open_page(browser, server, touch)) as person,
+    ):
+        a, b = Publisher(a_page, server), Publisher(b_page, server)
+        aid, paths = a.publish(
+            {
+                **files,
+                "artifact.css": files["artifact.css"].replace("Seed 12", "Seed 1"),
+            },
+            title="Shared draft",
+        )
+        address = {"owner": a.log_id, "id": aid}
+        host = {"log_id": a.log_id, "artifact_id": aid}
+        for revision in range(2, 13):
+            paths = a.revise(
+                aid,
+                paths,
+                revision - 1,
+                {
+                    "artifact.css": files["artifact.css"].replace(
+                        "Seed 12", f"Seed {revision}"
+                    )
+                },
+            )
+        checkout = json.loads(
+            b.call("artifact_checkout", {**address, "request_id": str(uuid4())})
+        )["copy"]
+        assert checkout["base"] == 12 and checkout["paths"] != paths
+        assert_source(server, host, 12, files)
+        stage = observe(person, a.log_id, aid, "chat")
+        activate(person, control(stage, "Source"))
+        source = stage.get_by_role("textbox", name="artifact.md", exact=True)
+        status = stage.locator(".canvas-v5-editor [aria-live]")
+        source.press("Control+Home")
+        source.press("ArrowRight")
+        source.press("ArrowRight")
+        source.press("Shift+End")
+        assert (
+            source.evaluate("el => el.value.slice(el.selectionStart, el.selectionEnd)")
+            == "Original"
+        )
+        person.bring_to_front()
+        cdp = person.context.new_cdp_session(person)
+        cdp.send(
+            "Input.imeSetComposition",
+            {"text": "日", "selectionStart": 1, "selectionEnd": 1},
+        )
+        expect(source).to_have_value(re.compile("^# 日\n"))
+        assert_source(server, host, 12, files)
+        cdp.send("Input.insertText", {"text": "日本"})
+        cdp.detach()
+        expect(status).to_have_attribute("data-save-state", "saved")
+        human = {
+            **files,
+            "artifact.md": files["artifact.md"].replace("Original", "日本"),
+        }
+        assert_source(server, host, 13, human)
+        expect(a_page.locator(".row.user")).to_have_count(a.turn)
+        expect(b_page.locator(".row.user")).to_have_count(b.turn)
+        shot(stage, f"concurrent-r13-{'phone' if touch else 'desktop'}")
+
+        css = files["artifact.css"].replace("gray", "teal")
+        Path(paths["artifact.css"]).write_bytes(css.encode())
+        merged = json.loads(
+            a.call(
+                "artifact_update", {"id": aid, "base": 12, "request_id": str(uuid4())}
+            )
+        )
+        assert merged["revision"] == 14 and merged["copy_sync"] == "synced"
+        expected = {**human, "artifact.css": css}
+        assert_source(server, host, 14, expected)
+        assert {
+            name: Path(path).read_bytes()
+            for name, path in merged["copy"]["paths"].items()
+        } == {name: value.encode() for name, value in expected.items()}
+
+        proposal = {
+            "artifact.md": files["artifact.md"].replace("Original", "Agent"),
+            "artifact.css": files["artifact.css"].replace("margin: 0", "margin: 1em"),
+            "artifact.js": "// B retains this too\r\n",
+        }
+        for name, value in proposal.items():
+            Path(checkout["paths"][name]).write_bytes(value.encode())
+        update = {**address, "base": 12, "request_id": str(uuid4())}
+        rejected = json.loads(b.call("artifact_update", update))
+        assert (rejected["status"], rejected["base"], rejected["current"]) == (
+            "conflict",
+            12,
+            14,
+        )
+        assert rejected["proposal"] == proposal
+        assert {item["file"] for item in rejected["conflicts"]} == {"artifact.md"}
+        assert_source(server, host, 14, expected)
+        assert (
+            json.loads(
+                b.call("artifact_refresh", {**address, "request_id": str(uuid4())})
+            )["status"]
+            == "conflict"
+        )
+        assert json.loads(b.call("artifact_update", update)) == rejected
+        assert {
+            name: Path(path).read_bytes() for name, path in checkout["paths"].items()
+        } == {name: value.encode() for name, value in proposal.items()}
+
+        # Refresh a clean copy, then reapply the explicitly combined proposal.
+        for name, value in files.items():
+            Path(checkout["paths"][name]).write_bytes(value.encode())
+        refreshed = json.loads(
+            b.call("artifact_refresh", {**address, "request_id": str(uuid4())})
+        )
+        assert refreshed["copy"]["base"] == 14 and refreshed["copy_sync"] == "synced"
+        resolved = {
+            **expected,
+            "artifact.md": human["artifact.md"].replace("日本", "日本 + Agent"),
+            "artifact.css": proposal["artifact.css"].replace("gray", "teal"),
+            "artifact.js": proposal["artifact.js"],
+        }
+        for name, value in resolved.items():
+            Path(refreshed["copy"]["paths"][name]).write_bytes(value.encode())
+        retry = json.loads(
+            b.call(
+                "artifact_update", {**address, "base": 14, "request_id": str(uuid4())}
+            )
+        )
+        assert retry["status"] == "ok" and retry["revision"] == 15
+        assert_source(server, host, 15, resolved)
+        history = json.loads(b.call("artifact_read", address))["history"]
+        assert [row["id"] for row in history] == list(range(1, 16))
+        assert history[12]["author"]["kind"] == "person"
+        assert history[13]["author"]["session"] == a.log_id
+        assert history[14]["author"]["session"] == b.log_id
+        expect(a_page.locator(".row.user")).to_have_count(a.turn)
+        expect(b_page.locator(".row.user")).to_have_count(b.turn)
+        print(
+            f"IME preview stayed at r12. Owner r13–r15: {human!r}, {expected!r}, {resolved!r}"
+        )
+        print(
+            f"Public conflict r12 at r14: {rejected['conflicts']!r}; all three proposal files retained."
+        )

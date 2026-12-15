@@ -552,8 +552,13 @@ def test_continuous_authored_writing(server, browser, mobile):  # noqa: F811
         assert not outside
 
 
-@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
-def test_typed_completion_and_literal_undo(server, browser, mobile):  # noqa: F811
+def exercise_typed_completion_and_literal_undo(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    mobile,
+    *,
+    html_only=False,  # noqa: F811
+):
     def profile():
         page = browser.new_page(
             viewport={"width": 390 if mobile else 1280, "height": 844},
@@ -663,6 +668,8 @@ def test_typed_completion_and_literal_undo(server, browser, mobile):  # noqa: F8
             ),
         ]
     ):
+        if html_only and index != 1:
+            continue
         paragraph = body(page).locator("p").first
         gesture(paragraph)
         page.keyboard.press("End")
@@ -691,11 +698,16 @@ def test_typed_completion_and_literal_undo(server, browser, mobile):  # noqa: F8
         literal = save("start" + escaped)
         reopen(escaped, formatted=False, literal=typed)
         print(
-            f"{name} case {index}: independently reopened revisions {formatted} and {literal}"
+            f"{name} case {index}: independently reopened revisions {formatted} and {literal}; "
+            f"owner Markdown {before + 'start' + typed + after!r} and "
+            f"{before + 'start' + escaped + after!r}"
         )
         page.reload()
         gesture(control(page, "Edit"))
         expect(body(page).locator("p").first).to_have_text("Repeat 🐈: start" + typed)
+        if html_only:
+            assert not outside
+            return
         if index < 2:
             # Remove the literal fragment with ordinary keystrokes to repeat at the same offset.
             paragraph = body(page).locator("p").first
@@ -965,8 +977,7 @@ def test_standalone_typed_completion(server, browser, mobile, case):  # noqa: F8
     assert not outside
 
 
-@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
-def test_selection_formatting_and_clipboard(server, browser, mobile):  # noqa: F811
+def exercise_selection_formatting_and_clipboard(server, browser, mobile):  # noqa: F811
     page = browser.new_page(
         viewport={"width": 390 if mobile else 1280, "height": 844},
         has_touch=mobile,
@@ -1154,8 +1165,12 @@ def test_selection_formatting_and_clipboard(server, browser, mobile):  # noqa: F
     assert not outside
 
 
-@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
-def test_generated_locations_and_source_navigation(server, browser, mobile, request):  # noqa: F811
+def exercise_generated_locations_and_source_navigation(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    mobile,
+    request,
+):
     if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
         request.addfinalizer(
             lambda: (Path(folder) / f"generated-{mobile}.serve.log").write_text(
@@ -1201,7 +1216,7 @@ def test_generated_locations_and_source_navigation(server, browser, mobile, requ
             "Another paragraph.\n"
         ),
         "artifact.js": """document.querySelector('#run').onclick = () => {
-  document.querySelector('#value').textContent = 'Runtime value';
+  document.querySelector('#value').textContent = '73129';
   const extra = document.createElement('span');
   extra.textContent = 'Runtime insertion';
   document.querySelector('#panel').appendChild(extra);
@@ -1236,17 +1251,19 @@ def test_generated_locations_and_source_navigation(server, browser, mobile, requ
     live = stage.frame_locator("[data-canvas-frame]")
     live.locator("#person").fill("Private input", timeout=10_000)
     activate(live.locator("#run"))
-    expect(live.locator("#value")).to_have_text("Runtime value")
+    expect(live.locator("#value")).to_have_text("73129")
     expect(live.locator("#panel")).to_contain_text("Runtime insertion")
     expect(live.locator("body")).to_contain_text("Unanchored runtime text")
     expect(live.locator("#drawing")).to_have_attribute(
         "style", re.compile(r"content: url")
     )
+    capture(page, f"generated-{mobile}-interact")
     activate(control("Edit"))
     edit = stage.frame_locator("[data-canvas-editor]")
     expect(edit.locator("#value")).to_have_text("Authored value")
     expect(edit.locator("#run")).to_have_attribute("inert", "")
     expect(edit.locator("body")).not_to_contain_text("Runtime")
+    expect(edit.locator("body")).not_to_contain_text("73129")
     expect(edit.locator("#person")).to_have_value("")
     known = edit.get_by_role("button", name="Generated · Open artifact.js", exact=True)
     unknown = edit.get_by_role(
@@ -1302,6 +1319,9 @@ def test_generated_locations_and_source_navigation(server, browser, mobile, requ
     expect(known).to_have_count(0)
     expect(unknown).to_have_count(1)
     verify_bytes()
+    print(
+        f"Guest displayed 73129; owner Markdown after authored edit: {expected['artifact.md']!r}"
+    )
 
     page.reload()
     stage.wait_for()
@@ -1312,8 +1332,7 @@ def test_generated_locations_and_source_navigation(server, browser, mobile, requ
     verify_bytes()
 
 
-@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
-def test_drag_authored_selection(server, browser, mobile, request):  # noqa: F811
+def exercise_drag_authored_selection(server, browser, mobile, request):  # noqa: F811
     name = "phone" if mobile else "desktop"
     if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
         request.addfinalizer(
@@ -1573,6 +1592,7 @@ def test_drag_authored_selection(server, browser, mobile, request):  # noqa: F81
         "Move café & 🐈"
     )
     assert read() == wanted
+    print(f"Unsafe move retained selection {selected!r}; owner reopened {wanted!r}")
 
     # The same Markdown-to-HTML selection can travel when it encloses the
     # whole figure and the two boundary paragraphs.
@@ -1793,8 +1813,7 @@ def test_autosave_acknowledges_frozen_changes(server, browser, mobile):  # noqa:
     }
 
 
-@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
-def test_canvas_draft_recovers_after_offline_reload(server, browser, mobile):  # noqa: F811
+def exercise_canvas_draft_recovers_after_offline_reload(server, browser, mobile):  # noqa: F811
     name = "phone" if mobile else "desktop"
     context = browser.new_context(
         viewport={"width": 390 if mobile else 1280, "height": 844},
@@ -1989,6 +2008,9 @@ def test_canvas_draft_recovers_after_offline_reload(server, browser, mobile):  #
     expected = {**initial, "artifact.md": "Start 🐈 recovered\r\n"}
     assert read()["files"] == expected
     assert read()["revision"] == 2
+    status.evaluate("el => el.scrollIntoView({block: 'center'})")
+    capture(page, f"recovery-{name}-saved")
+    print(f"Owner acknowledged revision 2: {expected!r}")
 
     click("Source")
     select.select_option("artifact.css")
@@ -2019,6 +2041,7 @@ def test_canvas_draft_recovers_after_offline_reload(server, browser, mobile):  #
     )
     assert read()["files"] == expected
     assert read()["revision"] == 4
+    print(f"Lost acknowledgement replayed an identical payload; owner r4: {expected!r}")
 
     offline()
     page.evaluate("""() => {
@@ -2761,8 +2784,7 @@ def test_separated_editor_publications(server, browser, mobile, request):  # noq
     agent.close()
 
 
-@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
-def test_resolve_overlapping_editor_publications(server, browser, mobile):  # noqa: F811
+def exercise_resolve_overlapping_editor_publications(server, browser, mobile):  # noqa: F811
     agent = browser.new_page()
     page = browser.new_page(
         viewport={"width": 390 if mobile else 1280, "height": 844},
@@ -2876,36 +2898,55 @@ def test_resolve_overlapping_editor_publications(server, browser, mobile):  # no
             heading.evaluate("el => el.ownerDocument.getSelection().toString()")
             == "OOO"
         )
-    page.keyboard.insert_text("LLL")
-    if mobile:
-        expect(source).to_have_value(re.compile("^# LLL"))
-    else:
-        expect(edit.get_by_role("heading", name="LLL")).to_be_visible()
-    expect(status).to_have_attribute("data-save-state", "pending")
-    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
-    assert len(held) == 1
-    if not mobile:
-        click(stage, "Source")
-    source.press("Control+End")
     page.bring_to_front()
     cdp = page.context.new_cdp_session(page)
     cdp.send(
         "Input.imeSetComposition",
         {"text": "日", "selectionStart": 1, "selectionEnd": 1},
     )
+    if mobile:
+        expect(source).to_have_value(re.compile("^# 日"))
+    else:
+        expect(edit.get_by_role("heading", name="日")).to_be_visible()
+    assert not held
     css = "/* agent café */\r\n"
     remote = original.replace("OOO", "PPP").replace("Footer", "Published footer")
     update(3, remote, css)
-    release()
+    assert (
+        host_call(server, "canvas.source_read", owner)["files"]["artifact.md"] == remote
+    )
+    if mobile:
+        expect(source).to_have_value(re.compile("^# 日"))
+    else:
+        expect(edit.get_by_role("heading", name="日")).to_be_visible()
+    cdp.send("Input.insertText", {"text": "LLL"})
+    if mobile:
+        expect(source).to_have_value(re.compile("^# LLL"))
+    else:
+        expect(edit.get_by_role("heading", name="LLL")).to_be_visible()
+    expect(status).to_have_attribute("data-save-state", "pending")
+    expect(stage.get_by_role("button", name="Compare edits")).to_be_visible()
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    assert not held
+    if not mobile:
+        click(stage, "Source")
+    source.press("Control+End")
+    cdp.send(
+        "Input.imeSetComposition",
+        {"text": "日", "selectionStart": 1, "selectionEnd": 1},
+    )
     expect(source).to_have_value(re.compile("日$"))
-    expect(stage.get_by_role("button", name="Compare edits")).to_be_hidden()
     cdp.send("Input.insertText", {"text": "日本"})
+    cdp.detach()
     expect(status).to_have_attribute("data-save-state", "pending")
     if not mobile:
         click(stage, "Edit")
     click(stage, "Compare edits")
     dialog = page.get_by_role("dialog", name="Compare edits")
     expect(dialog.locator("pre")).to_have_text(["OOO", "LLL", "PPP"])
+    print(
+        "Agent published the selected title at r2 during IME; comparison retained OOO, LLL and PPP."
+    )
     expect(dialog.get_by_role("button", name="Apply resolution")).to_be_disabled()
     for locator in [
         *dialog.locator("pre").all(),
@@ -2946,7 +2987,7 @@ def test_resolve_overlapping_editor_publications(server, browser, mobile):  # no
         "artifact.css": css,
         "artifact.js": "",
     }
-    assert [write["base"] for write in writes] == [1, 2, 3]
+    assert [write["base"] for write in writes] == [2, 3]
     assert agent.locator(".row.prose .md").count() == 4
     expect(stage).to_have_attribute("data-mode", "source" if mobile else "edit")
     page.reload()
@@ -3015,7 +3056,7 @@ def test_resolve_overlapping_editor_publications(server, browser, mobile):  # no
         "artifact.css": css,
         "artifact.js": "",
     }
-    assert [write["base"] for write in writes] == [1, 2, 3, 4, 6]
+    assert [write["base"] for write in writes] == [2, 3, 4, 6]
     print(
         f"Accepted r6 reconciled into r7 with later local input {expected.encode()!r}"
     )
