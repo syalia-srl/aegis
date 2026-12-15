@@ -83,7 +83,7 @@ function slices(pieces, from, to) {
   return result;
 }
 
-function sourcePatches(original, pieces) {
+function sourcePatches(file, original, pieces) {
   const patches = [];
   let at = 0, text = "";
   for (const piece of [...pieces, { start: original.length, end: original.length }]) {
@@ -94,7 +94,7 @@ function sourcePatches(original, pieces) {
     const previous = original.slice(at, piece.start);
     if (previous !== text) {
       const delta = difference(previous, text, Infinity, true);
-      patches.push(patch(markdown, original, at + delta.start, at + delta.end, delta.text));
+      patches.push(patch(file, original, at + delta.start, at + delta.end, delta.text));
     }
     at = piece.end;
     text = "";
@@ -104,10 +104,20 @@ function sourcePatches(original, pieces) {
 
 const modes = ["interact", "edit", "source"];
 const files = [markdown, "artifact.css", "artifact.js"];
+const saveInterval = 350;
+const saveDeadline = 15000;
+const rejectedEdits = new Set([
+  "bad_params", "bad_revision", "forbidden", "invalid_encoding", "invalid_range",
+  "not_live", "person_only", "refused", "request_reused", "too_large",
+]);
+const anchors = (snapshot) => Object.fromEntries(
+  files.map((file) => [file, [{ start: 0, end: snapshot[file].length }]]),
+);
+const sameFiles = (a, b) => files.every((file) => a[file] === b[file]);
 
 export class CanvasV5Editor {
-  constructor({ label, call, mode, requestId, theme, shortcut }) {
-    Object.assign(this, { label, call, mode, requestId, theme, shortcut });
+  constructor({ label, call, mode, requestId, theme, shortcut, settled }) {
+    Object.assign(this, { label, call, mode, requestId, theme, shortcut, settled });
     this.marker = "data-span-" + requestId();
     this.toolbar = document.createElement("div");
     this.toolbar.className = "canvas-v5-toolbar";
@@ -121,7 +131,7 @@ export class CanvasV5Editor {
     this.status = document.createElement("span");
     this.status.setAttribute("aria-live", "polite");
     this.controls.append(this.status);
-    this.saveButton = this.button(this.controls, "save", () => this.save());
+    this.saveButton = this.button(this.controls, "save", () => this.flush());
     this.refreshButton = this.button(this.controls, "refresh", () => this.read());
     this.undoButton = this.button(this.controls, "undoInterpretation", () => {
       const doc = this.frame?.contentDocument;
@@ -143,6 +153,8 @@ export class CanvasV5Editor {
     this.surface = document.createElement("div");
     this.root.append(this.controls, this.commands, this.surface);
     this.file = markdown;
+    this.connected = true;
+    this.editVersion = 0;
     this.show("interact");
   }
 
@@ -183,50 +195,60 @@ export class CanvasV5Editor {
     if (message !== undefined) this.message = message;
     const base = this.base ? this.label("canvas.editor.base", { revision: this.base }) : "";
     const update = this.latest > this.base ? this.label("canvas.editor.newer") : "";
-    this.status.textContent = [base, this.message && this.label("canvas.editor." + this.message), update]
-      .filter(Boolean).join(" · ");
-    this.saveButton.disabled = !this.dirty || this.saving || this.reading || this.composing;
-    this.refreshButton.disabled = this.dirty || this.saving || this.reading || this.composing;
+    const saving = this.pending || this.composing ? "pending" : this.acknowledged ? "saved" : "";
+    this.status.dataset.saveState = saving;
+    this.status.textContent = [base, saving && this.label("canvas.editor." + saving),
+      this.saveError && this.label("canvas.editor." + this.saveError),
+      this.message && this.label("canvas.editor." + this.message), update].filter(Boolean).join(" · ");
+    this.saveButton.disabled = !this.pending || this.saving || this.reading || this.composing ||
+      !this.connected || this.blocked;
+    this.refreshButton.disabled = this.pending || this.reading || this.composing;
     this.undoButton.hidden = this.active !== "edit" || !this.conversion;
     this.undoButton.disabled = !this.canUndo();
     this.pasteButton.setAttribute("aria-pressed", String(this.literalPaste));
     for (const button of this.commands.children) {
-      button.disabled = !this.original || this.saving || this.reading || this.composing;
+      button.disabled = !this.original || this.composing;
     }
     this.sourceButton.hidden = this.active !== "edit" || this.message !== "refused";
   }
 
-  async read(revision) {
-    if (this.reading || this.dirty || this.composing) return;
+  adopt(result) {
+    this.base = result.revision;
+    this.latest = Math.max(this.latest ?? 0, result.published_revision);
+    this.original = result.files;
+    const header = encoder.encode(result.files[markdown]).subarray(0, result.presentation.start_byte);
+    this.prefix = new TextDecoder("utf-8", { ignoreBOM: true }).decode(header).length;
+    this.replace = result.presentation.styles === "replace";
+  }
+
+  async read() {
+    if (this.reading || this.pending || this.composing) return;
     this.reading = true;
-    const selection = this.textarea && [this.textarea.selectionStart, this.textarea.selectionEnd];
+    const version = this.editVersion;
     this.describe("loading");
     try {
-      const result = await this.call("source_read", revision ? { revision } : {});
-      const merged = files.some((file) => result.files[file] !== this.draft?.[file]);
-      if (!revision || merged) {
-        this.conversion = null;
-        this.blockCaret = undefined;
-      }
+      const result = await this.call("source_read", {});
+      // A person can start typing while an explicit refresh is in flight.
+      if (version !== this.editVersion || this.composing) return;
+      this.conversion = null;
+      this.blockCaret = undefined;
       this.typing = null;
-      this.base = result.revision;
-      this.latest = Math.max(this.latest ?? 0, result.published_revision);
-      this.original = result.files;
-      this.pieces = [{ start: 0, end: result.files[markdown].length }];
+      this.acknowledged = null;
+      this.visibleSaved = null;
+      this.blocked = false;
+      this.saveError = null;
+      this.adopt(result);
       this.draft = { ...result.files };
-      const header = encoder.encode(result.files[markdown]).subarray(0, result.presentation.start_byte);
-      this.prefix = new TextDecoder("utf-8", { ignoreBOM: true }).decode(header).length;
-      this.replace = result.presentation.styles === "replace";
-      this.describe(revision ? "saved" : "");
-      if (!revision || merged || this.active === "edit" && !this.frame?.isConnected) this.render();
-      else if (this.active === "edit" && this.frame?.contentDocument?.body && this.rich) {
-        this.showGenerated(this.frame.contentDocument, this.draft[markdown]);
-      } else if (this.active === "source" && selection && this.textarea) {
-        this.textarea.value = this.draft[this.file];
-        this.textarea.setSelectionRange(...selection);
-      }
-    } catch { this.describe("readError"); }
-    finally { this.reading = false; this.describe(); }
+      this.pieces = anchors(result.files);
+      this.render();
+    } catch {
+      if (version === this.editVersion && !this.composing) this.describe("readError");
+    } finally {
+      this.reading = false;
+      if (this.message === "loading") this.message = "";
+      this.describe();
+      this.schedule();
+    }
   }
 
   change(file, { start, end, text }) {
@@ -239,59 +261,126 @@ export class CanvasV5Editor {
     this.blockCaret = undefined;
     for (const { start, end, text } of edits) {
       const source = this.draft[file];
-      if (file === markdown) {
-        this.pieces = [...slices(this.pieces, 0, start), text, ...slices(this.pieces, end, source.length)];
-      }
+      const pieces = this.pieces[file];
+      this.pieces[file] = [...slices(pieces, 0, start), text, ...slices(pieces, end, source.length)];
       this.draft[file] = source.slice(0, start) + text + source.slice(end);
     }
-    this.dirty = files.some((name) => this.draft[name] !== this.original[name]);
-    this.proposal = null;
-    this.describe(this.dirty ? "pending" : "");
+    this.editVersion += 1;
+    this.describe("");
+    this.schedule();
   }
 
-  async save() {
-    if (this.saveButton.disabled) return;
-    const patches = [];
-    for (const file of files) {
-      const old = this.original[file], next = this.draft[file];
-      if (old === next) continue;
-      if (file === markdown) {
-        patches.push(...sourcePatches(old, this.pieces));
-      } else {
-        const { start, end, text } = difference(old, next, Infinity, true);
-        patches.push(patch(file, old, start, end, text));
-      }
+  get dirty() {
+    return !!this.original && !sameFiles(this.draft, this.frozen?.files ?? this.visibleSaved ?? this.original);
+  }
+
+  get pending() {
+    return !!this.frozen || this.dirty;
+  }
+
+  // Pending ranges use the frozen files while a proposal is outstanding.
+  pendingSnapshot() {
+    return structuredClone({
+      base: this.base, original: this.original, draft: this.draft, pieces: this.pieces,
+      version: this.editVersion, frozen: this.frozen, acknowledged: this.acknowledged,
+      blocked: this.blocked, error: this.saveError, visibleSaved: this.visibleSaved,
+    });
+  }
+
+  schedule() {
+    if (this.timer || this.composing || !this.connected ||
+        this.blocked || this.saveError === "unconfirmed" || !this.pending) return;
+    this.timer = setTimeout(() => this.flush(), saveInterval);
+  }
+
+  connection(connected) {
+    const reconnected = connected && !this.connected;
+    this.connected = connected;
+    if (reconnected && this.frozen && this.saveError === "unconfirmed" && !this.frozen.retried) {
+      this.frozen.retried = true;
+      this.saveError = null;
     }
-    const proposal = this.proposal ??= { base: this.base, request_id: this.requestId(), patches };
-    this.saving = true;
-    this.lockInput(true);
-    this.describe("pending");
+    this.describe();
+    this.schedule();
+  }
+
+  // Freeze one cut synchronously. Success covers that version only.
+  flush() {
+    clearTimeout(this.timer);
+    this.timer = null;
+    if (this.saving) return this.saving;
+    if (!this.pending || this.reading || this.composing || !this.connected || this.blocked) return;
+    if (!this.frozen) {
+      const patches = files.flatMap((file) => sourcePatches(file, this.original[file], this.pieces[file]));
+      this.frozen = {
+        proposal: { base: this.base, request_id: this.requestId(), patches },
+        files: { ...this.draft }, version: this.editVersion,
+      };
+      this.pieces = anchors(this.frozen.files);
+    }
+    this.saveError = null;
+    this.saving = this.publish(this.frozen);
+    this.describe();
+    return this.saving;
+  }
+
+  async saveCall(op, params) {
+    let timer;
     try {
-      const result = await this.call("source_edit", proposal);
-      if (result.status !== "ok") {
-        this.latest = Math.max(this.latest ?? 0, result.current ?? 0);
-        this.describe("rejected");
+      return await Promise.race([
+        this.call(op, params),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Save response timed out")), saveDeadline);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async publish(frozen) {
+    try {
+      if (!frozen.revision) {
+        const result = await this.saveCall("source_edit", frozen.proposal);
+        if (result.status !== "ok") {
+          this.latest = Math.max(this.latest ?? 0, result.current ?? 0);
+          this.blocked = true;
+          this.saveError = "rejected";
+          return;
+        }
+        frozen.revision = result.revision;
+      }
+      const result = await this.saveCall("source_read", { revision: frozen.revision });
+      if (result.revision !== frozen.revision) throw new Error("Unexpected saved revision");
+      this.acknowledged = { revision: result.revision, version: frozen.version };
+      if (!sameFiles(result.files, frozen.files)) {
+        // Until concurrent changes can be mapped into the visible draft,
+        // keep its coordinates and suspend writes.
+        this.latest = Math.max(this.latest ?? 0, result.published_revision);
+        this.blocked = true;
+        this.saveError = "merged";
+        if (!this.dirty) {
+          this.frozen = null;
+          this.visibleSaved = frozen.files;
+          this.pieces = anchors(this.draft);
+        }
         return;
       }
-      this.dirty = false;
-      this.proposal = null;
-      await this.read(result.revision);
-      // Source-read can fail after commit; the acknowledged revision remains
-      // visible as pending refresh until its exact snapshot is available.
-      if (this.base !== result.revision) {
-        this.original = null;
-        this.surface.replaceChildren();
+      this.adopt(result);
+      this.frozen = null;
+    } catch (error) {
+      if (!frozen.revision && rejectedEdits.has(error.code)) {
+        this.blocked = true;
+        this.saveError = "rejected";
+      } else {
+        this.saveError = "unconfirmed";
       }
-    } catch { this.describe("unconfirmed"); }
-    finally {
-      this.saving = false;
-      this.lockInput(!this.original);
+    } finally {
+      this.saving = null;
       this.describe();
+      this.schedule();
+      if (!this.pending) this.settled();
     }
-  }
-
-  lockInput(locked) {
-    if (this.textarea) this.textarea.readOnly = locked;
   }
 
   render() {
@@ -316,13 +405,14 @@ export class CanvasV5Editor {
     textarea.setAttribute("aria-label", this.file);
     textarea.spellcheck = false;
     textarea.value = this.draft[this.file];
-    this.lockInput(this.saving);
     select.addEventListener("change", () => {
       this.file = select.value;
       textarea.value = this.draft[this.file];
       textarea.setAttribute("aria-label", this.file);
     });
+    let edge = Infinity;
     textarea.addEventListener("compositionstart", () => {
+      edge = textarea.selectionStart;
       this.composing = true;
       select.disabled = true;
       this.describe();
@@ -330,20 +420,25 @@ export class CanvasV5Editor {
     textarea.addEventListener("compositionend", () => {
       this.composing = false;
       select.disabled = false;
+      sync();
       this.describe();
+      this.schedule();
     });
-    let edge = Infinity;
     textarea.addEventListener("beforeinput", (event) => {
+      if (this.composing || event.isComposing) return;
       edge = textarea.selectionStart;
       if (event.inputType === "deleteContentBackward" && edge === textarea.selectionEnd) {
         edge = Math.max(0, edge - 1);
       }
     });
-    textarea.addEventListener("input", () => {
+    const sync = () => {
       const old = this.draft[this.file];
       if (lf(old) === textarea.value) return;
       this.change(this.file, difference(old, textarea.value, edge));
       edge = Infinity;
+    };
+    textarea.addEventListener("input", (event) => {
+      if (!this.composing && !event.isComposing) sync();
     });
     this.surface.append(select, textarea);
     if (this.focusSource) {
@@ -451,7 +546,6 @@ export class CanvasV5Editor {
       });
       let composition;
       doc.addEventListener("compositionstart", () => {
-        if (this.saving || this.reading) return;
         this.typing = null;
         const selection = doc.getSelection();
         if (!selection.rangeCount) return;
@@ -476,6 +570,7 @@ export class CanvasV5Editor {
             this.point(range.startContainer, range.startOffset),
             this.point(range.endContainer, range.endOffset));
         } else this.describe(event.data ? "refused" : undefined);
+        this.schedule();
       });
       doc.addEventListener("beforeinput", (event) => {
         if (event.inputType === "insertFromDrop" || event.inputType === "deleteByDrag") event.preventDefault();
@@ -502,7 +597,7 @@ export class CanvasV5Editor {
     const touch = win.matchMedia("(pointer: coarse)");
     let gesture;
     const available = () => this.active === "edit" && this.frame?.isConnected &&
-      this.frame.contentDocument === doc && !this.saving && !this.reading && !this.composing;
+      this.frame.contentDocument === doc && !this.composing;
     const positionHandle = () => {
       const range = this.selected(doc);
       const rect = range && !range.collapsed && range.getClientRects()[0];
@@ -812,7 +907,7 @@ export class CanvasV5Editor {
   }
 
   actionRange(doc) {
-    if (this.active !== "edit" || this.saving || this.reading || this.composing) return;
+    if (this.active !== "edit" || this.composing) return;
     const range = this.selected(doc) ?? this.selection;
     if (!range || !doc.body.contains(range.commonAncestorContainer)) return;
     const start = this.point(range.startContainer, range.startOffset);
@@ -969,7 +1064,6 @@ export class CanvasV5Editor {
       return;
     }
     event.preventDefault();
-    if (this.saving || this.reading) return;
     const selection = doc.getSelection();
     if (!selection.rangeCount) return;
     const live = selection.getRangeAt(0);
@@ -994,7 +1088,7 @@ export class CanvasV5Editor {
     const run = this.typing;
     this.typing = null;
     const refuse = () => this.describe("refused");
-    if (!start || !end || this.saving || this.reading) return refuse();
+    if (!start || !end) return refuse();
     const source = this.draft[markdown];
     const span = start.span;
     const paragraph = span.paragraph;
@@ -1135,8 +1229,8 @@ export class CanvasV5Editor {
   }
 
   canUndo() {
-    return !!this.conversion && !this.saving && !this.reading && !this.composing &&
-      this.latest <= this.base;
+    return !!this.conversion && !this.composing &&
+      (this.latest <= this.base || !!this.frozen && !this.blocked);
   }
 
   undo(doc, prefix = this.conversion?.prefix) {

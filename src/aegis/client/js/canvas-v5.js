@@ -21,9 +21,13 @@ function reconcile() {
       view.stop();
       view.shortcut?.abort();
       clearInterval(view.messagePoll);
+      view.messagePoll = null;
       view.frame?.remove();
+      view.frame = null;
+      view.stage = null;
       view.editor.root.remove();
-      controllers.delete(key);
+      view.slots.clear();
+      if (!view.editor.pending) controllers.delete(key);
       continue;
     }
     for (const slot of view.slots) if (!slot.isConnected) view.slots.delete(slot);
@@ -118,8 +122,10 @@ export function canvasV5Connection(server, connected) {
   else offline.add(server);
   for (const view of controllers.values()) {
     if (server !== null && view.server !== server) continue;
-    if (offline.has(null) || offline.has(view.server)) view.disconnect();
-    else if (!view.run && view.mode === "interact") view.start();
+    const available = !offline.has(null) && !offline.has(view.server);
+    view.editor.connection(available);
+    if (!available) view.disconnect();
+    else if (view.stage && !view.run && view.mode === "interact") view.start();
   }
 }
 
@@ -159,9 +165,9 @@ class View {
       requestId: () => crypto.randomUUID?.() ?? viewId(),
       theme: host.theme,
       shortcut: (event) => reserveShortcut(event, this.stage),
+      settled: () => { if (!this.stage) queueMicrotask(reconcile); },
     });
-    this.refreshMessages();
-    this.messagePoll = setInterval(() => this.refreshMessages(), 750);
+    this.editor.connection(!offline.has(null) && !offline.has(this.server));
   }
 
   call(op, params) {
@@ -207,6 +213,10 @@ class View {
   }
 
   attach(stage) {
+    if (!this.messagePoll) {
+      this.refreshMessages();
+      this.messagePoll = setInterval(() => this.refreshMessages(), 750);
+    }
     if (this.stage === stage && this.status.parentNode === stage &&
         this.editor.root.parentNode === stage && (!this.frame || this.frame.parentNode === stage)) return;
     let needsMount = !this.stage;
@@ -221,6 +231,7 @@ class View {
     stage.prepend(this.editor.toolbar, this.messages.root, this.network.root);
     if (this.editor.root.isConnected && stage.moveBefore) stage.moveBefore(this.editor.root, null);
     else stage.append(this.editor.root);
+    if (needsMount && this.mode !== "interact" && this.editor.original) this.editor.render();
     stage.append(this.status);
     if (this.frame && this.frame.parentNode !== stage) {
       if (this.frame.isConnected && stage.moveBefore) stage.moveBefore(this.frame, this.status);

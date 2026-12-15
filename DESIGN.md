@@ -1919,9 +1919,12 @@ completion reprojects the authored fragment and
 checks that the surrounding projection is unchanged. Undo records the latest
 interpretation in the view and writes literal escaping to the same source span.
 Source keeps the exact strings beside the textarea so that its
-line-ending conversion cannot rewrite untouched bytes. Both publish against
-the displayed base with a request ID. Rejected proposals stay local to the
-view. Canvas v5 renders Markdown and an
+line-ending conversion cannot rewrite untouched bytes. The trusted editor
+coalesces source edits and freezes one byte-range proposal at a time against
+the visible base. Later edits stay anchored to the frozen files until the host
+acknowledges and reads the exact revision. An uncertain delivery reuses the
+request ID. A rejection or a merge that would change the visible source
+retains the local draft and pauses publication. Canvas v5 renders Markdown and an
 inert HTML/SVG projection in a sandboxed iframe. The fixed shell's CSP
 blocks native scripts and inline handlers while the iframe supports native
 Canvas 2D bitmap rendering. It loads the default

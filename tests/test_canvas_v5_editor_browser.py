@@ -163,7 +163,6 @@ def test_person_edits_exact_sources_and_reopens(
         capture(page, f"editor-{name}-{suffix}")
 
     def save():
-        click(control("Save edits"))
         expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
 
     expect(control("Interact")).to_have_attribute("aria-pressed", "true")
@@ -321,9 +320,6 @@ def test_person_edits_exact_sources_and_reopens(
         click(control("Source"))
         stage.get_by_role("combobox", name="Source file").select_option("artifact.css")
         css = stage.get_by_role("textbox", name="artifact.css", exact=True)
-        css.press("Control+Home")
-        page.keyboard.press("Delete")
-        page.keyboard.insert_text("L")
         base = read()["revision"]
         external = host_call(
             server,
@@ -345,7 +341,9 @@ def test_person_edits_exact_sources_and_reopens(
         )
         assert external["status"] == "ok"
         expect(control("Source")).to_have_attribute("aria-pressed", "true")
-        click(control("Save edits"))
+        css.press("Control+Home")
+        page.keyboard.press("Delete")
+        page.keyboard.insert_text("L")
         expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
             "Edit rejected"
         )
@@ -524,7 +522,6 @@ def test_continuous_authored_writing(server, browser, mobile):  # noqa: F811
                 + "\r\n\r\nAfter\n\n<!-- keep -->\r\n"
             )
         capture(page, f"writing-{'phone' if mobile else 'desktop'}-{index}")
-        gesture(control("Save edits"))
         expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
         assert read()["files"] == expected
         if index == 2:
@@ -533,7 +530,6 @@ def test_continuous_authored_writing(server, browser, mobile):  # noqa: F811
             page.keyboard.press("End")
             page.keyboard.type(" again")
             expect(before).to_have_text("Before again")
-            gesture(control("Save edits"))
             expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
                 "Saved"
             )
@@ -630,7 +626,6 @@ def test_typed_completion_and_literal_undo(server, browser, mobile):  # noqa: F8
         return result["revision"]
 
     def save(wanted):
-        gesture(control(page, "Save edits"))
         expect(stage(page).locator(".canvas-v5-editor [aria-live]")).to_contain_text(
             "Saved"
         )
@@ -736,7 +731,9 @@ def test_typed_completion_and_literal_undo(server, browser, mobile):  # noqa: F8
     expect(code.locator("strong, em")).to_have_count(0)
     for _ in literal_code:
         page.keyboard.press("Backspace")
-    expect(control(page, "Save edits")).to_be_disabled()
+    expect(stage(page).locator(".canvas-v5-editor [aria-live]")).not_to_contain_text(
+        "Pending"
+    )
 
     paragraph.evaluate("""el => {
         el.ownerDocument.body.focus();
@@ -843,7 +840,6 @@ def test_standalone_typed_completion(server, browser, mobile, case):  # noqa: F8
         return result["revision"]
 
     def save(text):
-        gesture(control(page, "Save edits"))
         expect(stage(page).locator(".canvas-v5-editor [aria-live]")).to_contain_text(
             "Saved"
         )
@@ -1056,8 +1052,7 @@ def test_selection_formatting_and_clipboard(server, browser, mobile):  # noqa: F
         + "Start &#42;&#42;literal&#42;&#42; &#60;em&#62;text&#60;&#47;em&#62;! tail"
         + after
     )
-    gesture(control("Save edits"))
-    expect(control("Save edits")).to_be_disabled()
+    expect(page.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
     assert (
         host_call(server, "canvas.source_read", owner)["files"]["artifact.md"] == wanted
     )
@@ -1095,8 +1090,7 @@ def test_selection_formatting_and_clipboard(server, browser, mobile):  # noqa: F
     page.keyboard.type("?")
     expect(body.locator("p").nth(1)).to_contain_text("Next?")
     capture(page, f"clipboard-{'phone' if mobile else 'desktop'}")
-    gesture(control("Save edits"))
-    expect(control("Save edits")).to_be_disabled()
+    expect(page.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
     wanted = wanted.replace("Start", "<strong>Rich</strong>\n\n<em>Next</em>?").replace(
         "figcaption>Café", "figcaption><em>Café</em>"
     )
@@ -1121,7 +1115,7 @@ def test_selection_formatting_and_clipboard(server, browser, mobile):  # noqa: F
     )
     gesture(control("Bold"))
     expect(control("Open Source")).to_be_visible()
-    expect(control("Save edits")).to_be_disabled()
+    expect(page.locator(".canvas-v5-editor [aria-live]")).not_to_contain_text("Pending")
     assert body.evaluate("el => el.ownerDocument.getSelection().toString()") == mixed
     assert (
         host_call(server, "canvas.source_read", owner)["files"]["artifact.md"] == wanted
@@ -1145,8 +1139,7 @@ def test_selection_formatting_and_clipboard(server, browser, mobile):  # noqa: F
     page.keyboard.press("Control+v")
     expect(next_paragraph).to_contain_text("tail one")
     expect(body.locator("p").nth(2)).to_have_text("two")
-    gesture(control("Save edits"))
-    expect(control("Save edits")).to_be_disabled()
+    expect(page.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
     wanted = wanted.replace("<em>Next</em>?", "<em>`**x** <b>`</em>?").replace(
         "&#62;! tail", "&#62;! tail one\n\ntwo"
     )
@@ -1299,7 +1292,6 @@ def test_generated_locations_and_source_navigation(server, browser, mobile, requ
     expect(selector).to_have_value("artifact.js")
     activate(control("Edit"))
     expect(edit.get_by_text("Neighboring prose. Updated", exact=True)).to_be_visible()
-    activate(control("Save edits"))
     expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
     expect(known).to_have_count(0)
     expect(unknown).to_have_count(1)
@@ -1520,13 +1512,22 @@ def test_drag_authored_selection(server, browser, mobile, request):  # noqa: F81
     gesture(after, "stale", stale=True)
     expect(after.locator("xpath=preceding-sibling::figure[1]")).to_have_count(1)
     expect(moved.locator("xpath=following-sibling::p[1]")).to_have_text("New Before.")
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
+    edited = {
+        **initial,
+        "artifact.md": initial["artifact.md"]
+        .replace("Before.", "New Before.")
+        .replace("Title here", "New Title here")
+        .replace("After.", "After new."),
+    }
+    assert read() == edited
+    sent.clear()
     select(moved, moved)
     gesture(after, "move")
     expect(after.locator("xpath=following-sibling::p[1]")).to_have_text(
         "Move café & 🐈"
     )
     capture(page, f"drag-{name}-after")
-    activate(control("Save edits"))
     expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
     assert read() == wanted
     requests = [
@@ -1542,10 +1543,7 @@ def test_drag_authored_selection(server, browser, mobile, request):  # noqa: F81
         (p["file"], p["start_byte"], p["end_byte"], p["text"]) for p in patches
     ] == [
         ("artifact.md", 0, 29, ""),
-        ("artifact.md", 52, 52, "New "),
-        ("artifact.md", 101, 101, "New "),
-        ("artifact.md", 142, 142, " new"),
-        ("artifact.md", 143, 143, "\r\n\r\nMove **café** &amp; 🐈"),
+        ("artifact.md", 155, 155, "\r\n\r\nMove **café** &amp; 🐈"),
     ]
 
     select(before, caption)
@@ -1556,7 +1554,9 @@ def test_drag_authored_selection(server, browser, mobile, request):  # noqa: F81
     assert (
         frame.evaluate("el => el.contentDocument.getSelection().toString()") == selected
     )
-    expect(control("Save edits")).to_be_disabled()
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).not_to_contain_text(
+        "Pending"
+    )
     assert read() == wanted
     capture(page, f"drag-{name}-refusal")
 
@@ -1574,7 +1574,6 @@ def test_drag_authored_selection(server, browser, mobile, request):  # noqa: F81
     select(before, after)
     gesture(tail, "mixed-down")
     expect(tail.locator("xpath=following-sibling::p[1]")).to_have_text("New Before.")
-    activate(control("Save edits"))
     expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
     assert read() == {
         **initial,
@@ -1591,7 +1590,6 @@ def test_drag_authored_selection(server, browser, mobile, request):  # noqa: F81
     expect(after.locator("xpath=following-sibling::p[1]")).to_have_text(
         "Move café & 🐈"
     )
-    activate(control("Save edits"))
     expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
     assert read() == wanted
 
@@ -1601,10 +1599,189 @@ def test_drag_authored_selection(server, browser, mobile, request):  # noqa: F81
     )
     gesture(tail, "inline", offset=10)
     expect(edit.get_by_text("Tail. café", exact=True)).to_be_visible()
-    activate(control("Save edits"))
     expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
     assert read() == {
         **wanted,
         "artifact.md": wanted["artifact.md"].removesuffix("Tail café.\r\n")
         + "Tail. café\r\n",
+    }
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
+def test_autosave_acknowledges_frozen_changes(server, browser, mobile):  # noqa: F811
+    name = "phone" if mobile else "desktop"
+    page = browser.new_page(
+        viewport={"width": 390 if mobile else 1280, "height": 844},
+        has_touch=mobile,
+        is_mobile=mobile,
+    )
+    page.route(
+        "http**/*",
+        lambda route: (
+            route.continue_()
+            if route.request.url.startswith(f"http://127.0.0.1:{server.port}/")
+            else route.abort()
+        ),
+    )
+    requests = []
+    held = []
+
+    def proxy(ws):
+        upstream = ws.connect_to_server()
+        writes = set()
+
+        def send(raw):
+            message = json.loads(raw)
+            if message.get("op") == "canvas.source_edit":
+                writes.add(message["id"])
+                requests.append(message["params"])
+            upstream.send(raw)
+
+        def reply(raw):
+            message = json.loads(raw)
+            if (
+                message.get("t") == "reply"
+                and message["id"] in writes
+                and len(requests) <= 3
+            ):
+                held.append((ws, raw))
+            else:
+                ws.send(raw)
+
+        ws.on_message(send)
+        upstream.on_message(reply)
+
+    page.route_web_socket("**/ws", proxy)
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(page)
+
+    def mcp(turn, operation, args):
+        page.locator("#input").fill(f"/mcp {operation} {json.dumps(args)}")
+        page.locator("#send").click()
+        turns_done(page, turn)
+        return page.locator(".row.prose .md").last.text_content().strip()
+
+    draft = json.loads(
+        mcp(1, "artifact_create", {"title": "Acknowledged writing"}).removeprefix(
+            "mcp ok: "
+        )
+    )
+    initial = {
+        "artifact.md": "Start\r\n",
+        "artifact.css": "/* a */\r\n",
+        "artifact.js": "",
+    }
+    for file, value in initial.items():
+        Path(draft["paths"][file]).write_bytes(value.encode())
+    aid = draft["id"]
+    mcp(2, "artifact_send", {"id": aid})
+    reply_count = page.locator(".row.prose .md").count()
+    owner = {"log_id": lid, "artifact_id": aid}
+    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+
+    def read():
+        return host_call(server, "canvas.source_read", owner)
+
+    def mode(label):
+        control = stage.get_by_role("button", name=label, exact=True)
+        control.evaluate("element => element.scrollIntoView({block: 'center'})")
+        control.tap() if mobile else control.click()
+
+    def release():
+        ws, raw = held.pop(0)
+        ws.send(raw)
+
+    mode("Edit")
+    rich = stage.frame_locator("[data-canvas-editor]").locator("p")
+    rich.evaluate("""el => {
+        el.ownerDocument.body.focus();
+        el.ownerDocument.getSelection().collapse(el.firstChild, el.firstChild.length);
+    }""")
+    page.keyboard.type(" **one**")
+    expect(status).to_contain_text("Pending")
+    expect(status).to_contain_text("New revision available")
+    assert read()["files"] == {**initial, "artifact.md": "Start **one**\r\n"}
+    capture(page, f"autosave-{name}-rich-pending")
+    page.keyboard.type(" two")
+    expect(rich).to_have_text("Start one two")
+    expect(status).not_to_contain_text("Saved")
+
+    mode("Source")
+    select = stage.get_by_role("combobox", name="Source file")
+    select.select_option("artifact.css")
+    css = stage.get_by_role("textbox", name="artifact.css")
+    css.press("Control+Home")
+    page.keyboard.insert_text("/* first */ ")
+    release()
+    expect(status).to_contain_text("revision 2")
+    expect(status).to_contain_text("New revision available")
+    assert read()["files"] == {
+        **initial,
+        "artifact.md": "Start **one**&#32;two\r\n",
+        "artifact.css": "/* first */ /* a */\r\n",
+    }
+    css.press("Control+Home")
+    page.keyboard.insert_text("/* second */ ")
+    expect(css).to_be_focused()
+    expect(status).not_to_contain_text("Saved")
+    select.select_option("artifact.js")
+    stage.get_by_role("textbox", name="artifact.js").fill("// still typing")
+    capture(page, f"autosave-{name}-source-pending")
+    release()
+    expect(status).to_contain_text("revision 3")
+    expect(status).to_contain_text("New revision available")
+    published = read()
+    assert published["files"] == {
+        "artifact.md": "Start **one**&#32;two\r\n",
+        "artifact.css": "/* second */ /* first */ /* a */\r\n",
+        "artifact.js": "// still typing",
+    }
+    assert len(requests) == 3
+    socket, _ = held.pop(0)
+    socket.close()
+    expect(status).to_contain_text("Save unconfirmed")
+    expect(status).to_contain_text("Saved")
+    assert len(requests) == 4
+    assert requests[3] == requests[2]
+    assert read()["revision"] == published["revision"]
+    assert page.locator(".row.prose .md").count() == reply_count
+    capture(page, f"autosave-{name}-saved")
+
+    # Chromium sends real composition events. Holding the intermediate text
+    # beyond the coalescing interval must leave the published revision alone.
+    script = stage.get_by_role("textbox", name="artifact.js")
+    script.press("End")
+    cdp = page.context.new_cdp_session(page)
+    cdp.send(
+        "Input.imeSetComposition",
+        {
+            "text": "中",
+            "selectionStart": 1,
+            "selectionEnd": 1,
+        },
+    )
+    expect(script).to_have_value("// still typing中")
+    expect(status).to_contain_text("Pending")
+    page.wait_for_timeout(500)
+    assert len(requests) == 4
+    assert read()["revision"] == published["revision"]
+    cdp.send("Input.insertText", {"text": "中文"})
+    expect(script).to_have_value("// still typing中文")
+    expect(status).to_contain_text("Saved")
+    assert read()["files"] == {
+        **published["files"],
+        "artifact.js": "// still typing中文",
+    }
+    assert page.locator(".row.prose .md").count() == reply_count
+
+    page.reload()
+    mode("Source")
+    expect(stage.get_by_role("textbox", name="artifact.md")).to_have_value(
+        "Start **one**&#32;two\n"
+    )
+    assert read()["files"] == {
+        **published["files"],
+        "artifact.js": "// still typing中文",
     }

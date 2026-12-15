@@ -455,10 +455,13 @@ file, or **Generated · Choose source file** when the location or source
 association is uncertain.
 
 Choose **Source** to edit `artifact.md`, `artifact.css`, or `artifact.js`.
-**Save edits** submits your changes against the base revision displayed in
-the toolbar. Pending changes stay in this view if the server rejects the
-save. With no pending edits, **Read latest** opens the current published
-revision in your selected mode. Choose **Interact** to resume the application.
+Edit and Source save automatically against the visible base revision.
+You can keep typing while the toolbar shows **Pending**. **Saved** appears
+after Aegis confirms the changes. Saving starts no agent turn. **Save edits**
+can submit immediately or retry an unconfirmed save. If Aegis rejects a
+save, the draft stays in this view. **Read latest** opens the current
+published revision in your selected mode when you have no pending edits.
+Choose **Interact** to resume the application.
 
 ## Canvas v5 script messages
 

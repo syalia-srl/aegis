@@ -31,6 +31,7 @@ export default {
   "canvas.editor.readError": "Could not read source",
   "canvas.editor.pending": "Pending",
   "canvas.editor.rejected": "Edit rejected. Your draft is still here.",
+  "canvas.editor.merged": "Saved with another revision. Read latest before making more edits.",
   "canvas.editor.unconfirmed": "Save unconfirmed. Your draft is still here.",
   "canvas.editor.drag": "Drag selection",
   "canvas.editor.move": "Move",

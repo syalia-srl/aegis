@@ -32,6 +32,7 @@ export default {
   "canvas.editor.readError": "No se pudo leer la fuente",
   "canvas.editor.pending": "Pendiente",
   "canvas.editor.rejected": "Edición rechazada. Tu borrador sigue aquí.",
+  "canvas.editor.merged": "Se guardó junto con otra revisión. Lee la última versión antes de seguir editando.",
   "canvas.editor.unconfirmed": "Guardado sin confirmar. Tu borrador sigue aquí.",
   "canvas.editor.drag": "Arrastrar selección",
   "canvas.editor.move": "Mover",
