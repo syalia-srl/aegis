@@ -1,0 +1,397 @@
+"""Canvas acceptance through public MCP and the installed browser client."""
+
+import hashlib
+import json
+import os
+import re
+from contextlib import closing
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from playwright.sync_api import expect
+
+from .test_browser import browser, server, spawn, turns_done  # noqa: F401
+from .test_canvas_document_browser import assert_plot_paint, composed_pixels, host_call
+from .test_canvas_v5_editor_browser import contrast
+
+pytestmark = [pytest.mark.browser, pytest.mark.slow]
+
+GRAPH = """# Solar output
+
+Adjust the cloud cover to see the effect on the daily output curve.
+
+<label for="cover">Cloud cover</label>
+<input id="cover" type="range" min="0" max="9" value="2">
+<canvas id="plot" height="96" aria-label="Daily output curve"></canvas>
+<output id="reading" aria-live="polite"></output>
+"""
+GRAPH_CSS = "#plot { display: block; width: 100%; height: 96px; }"
+GRAPH_JS = """
+const cover = document.querySelector('#cover');
+const plot = document.querySelector('#plot');
+const reading = document.querySelector('#reading');
+const pen = plot.getContext('2d');
+let inputs = 0;
+function draw() {
+  const value = cover.valueAsNumber;
+  const width = Math.round(plot.getBoundingClientRect().width);
+  plot.width = width;
+  pen.strokeStyle = '#527fb0';
+  pen.beginPath();
+  pen.moveTo(6, 82);
+  pen.lineTo(width - 6, 82);
+  pen.stroke();
+  pen.strokeStyle = value % 2 ? '#008060' : '#972260';
+  pen.lineWidth = 3;
+  pen.beginPath();
+  for (let hour = 0; hour <= 24; hour++) {
+    const x = 6 + (width - 12) * hour / 24;
+    const y = 81 - Math.max(0, Math.sin(Math.PI * (hour - 5) / 14)) * (75 - value * 5);
+    if (hour === 0) pen.moveTo(x, y);
+    else pen.lineTo(x, y);
+  }
+  pen.stroke();
+  pen.fillStyle = pen.strokeStyle;
+  pen.fillRect(Math.floor(width / 2) - 6, 42, 12, 12);
+  plot.setAttribute('data-painted', width + ':' + value);
+  reading.textContent = 'Cloud cover: ' + value + ' / 9';
+  reading.setAttribute('data-inputs', String(inputs));
+}
+cover.addEventListener('input', event => {
+  reading.setAttribute('data-trusted-input', String(event.isTrusted));
+  inputs++;
+  draw();
+});
+window.addEventListener('resize', draw);
+aegis.ready((data, theme, version) => {
+  reading.setAttribute('data-state-version', String(version));
+  draw();
+});
+"""
+
+
+def activate(page, locator):
+    if page.evaluate("navigator.maxTouchPoints"):
+        locator.tap()
+    else:
+        locator.click()
+
+
+def open_page(browser, server, mobile=False, theme="ink"):  # noqa: F811
+    page = browser.new_page(
+        viewport={"width": 390 if mobile else 1280, "height": 844},
+        has_touch=mobile,
+        is_mobile=mobile,
+        color_scheme="dark" if theme == "ink" else "light",
+    )
+    page.route(
+        "http**/*",
+        lambda route: (
+            route.continue_()
+            if route.request.url.startswith(f"http://127.0.0.1:{server.port}/")
+            else route.abort()
+        ),
+    )
+    page.add_init_script(f"localStorage.setItem('aegis.theme', {json.dumps(theme)})")
+    page.goto(server.url)
+    expect(page.locator("html")).to_have_attribute("data-theme", theme)
+    return page
+
+
+class Publisher:
+    """Agent tool calls go through the fake harness's actual MCP transport."""
+
+    def __init__(self, page):
+        self.page = page
+        self.log_id = spawn(page)
+        self.turn = 0
+
+    def call(self, operation, args):
+        replies = self.page.locator(".row.prose .md").filter(
+            has_text=re.compile(r"^mcp (ok|error):")
+        )
+        before = replies.count()
+        self.page.locator("#input").fill(f"/mcp {operation} {json.dumps(args)}")
+        self.page.locator("#send").click()
+        self.turn += 1
+        turns_done(self.page, self.turn)
+        expect(replies).to_have_count(before + 1, timeout=10000)
+        response = replies.last.text_content().strip()
+        assert response.startswith("mcp ok: "), response
+        return response.removeprefix("mcp ok: ")
+
+    def publish(self, files, *, dock=False, title="Solar output"):
+        draft = json.loads(self.call("artifact_create", {"title": title}))
+        assert set(draft["paths"]) == set(files)
+        for file, text in files.items():
+            Path(draft["paths"][file]).write_bytes(text.encode())
+        params = {"id": draft["id"]}
+        if dock:
+            params["dock"] = "right"
+        self.call("artifact_send", params)
+        return draft["id"], draft["paths"]
+
+    def revise(self, aid, paths, base, files):
+        for file, text in files.items():
+            Path(paths[file]).write_bytes(text.encode())
+        result = json.loads(
+            self.call(
+                "artifact_update",
+                {"id": aid, "base": base, "request_id": str(uuid4())},
+            )
+        )
+        assert result["status"] == "ok" and result["revision"] == base + 1
+        assert result["copy"]["base"] == base + 1
+        return result["copy"]["paths"]
+
+
+def observe(page, log_id, aid, mount):
+    activate(page, page.locator(f'#tablist .tab[data-id="{log_id}"]'))
+    if mount == "dock":
+        tabs = page.locator(f'.ptabs button[data-pane="{aid}"]')
+        if page.evaluate("navigator.maxTouchPoints"):
+            activate(page, tabs)
+        parent = page.locator(f'.pane[data-pane="{aid}"]')
+    else:
+        parent = page.locator(f'.row[data-id="{aid}"]')
+    return parent.locator(".canvas-v5")
+
+
+def control(stage, name):
+    return stage.get_by_role("button", name=name, exact=True)
+
+
+def assert_mode(stage, mode):
+    expect(stage).to_have_attribute("data-mode", mode.lower())
+    expect(control(stage, mode)).to_have_attribute("aria-pressed", "true")
+
+
+def shot(locator, name):
+    if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
+        locator.screenshot(path=Path(folder) / f"{name}.png")
+
+
+def save_server_log(request, instance):
+    if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
+        destination = Path(folder).parent / f"{request.node.name}.serve.log"
+        request.addfinalizer(lambda: destination.write_text("".join(instance.lines)))
+
+
+def assert_source(server, address, revision, files):  # noqa: F811
+    source = host_call(server, "canvas.source_read", address)
+    expected = {
+        file: hashlib.sha256(text.encode()).hexdigest() for file, text in files.items()
+    }
+    assert source["files"] == files
+    assert source["digests"] == expected
+    assert source["revision"] == revision
+    print(f"Published revision {revision} SHA256: {expected}")
+
+
+@pytest.fixture(params=[False, True], ids=["desktop", "phone"])
+def touch(request):
+    return request.param
+
+
+@pytest.fixture(params=["chat", "dock"])
+def fresh_graph(server, browser, touch, request):  # noqa: F811
+    files = {"artifact.md": GRAPH, "artifact.css": GRAPH_CSS, "artifact.js": GRAPH_JS}
+    mount = request.param
+    save_server_log(request, server)
+    with (
+        closing(open_page(browser, server)) as agent,
+        closing(open_page(browser, server, touch)) as person,
+    ):
+        publisher = Publisher(agent)
+        aid, paths = publisher.publish(files, dock=mount == "dock")
+        stage = observe(person, publisher.log_id, aid, mount)
+        address = {"log_id": publisher.log_id, "artifact_id": aid}
+        yield person, publisher, aid, paths, stage, address, files, mount
+
+
+def first_slider_gesture(person, stage):
+    assert_mode(stage, "Interact")
+    guest = stage.frame_locator("[data-canvas-frame]")
+    reading = guest.locator("#reading")
+    expect(reading).to_have_attribute("data-state-version", "0")
+    expect(reading).to_have_attribute("data-inputs", "0")
+    expect(reading).to_have_text("Cloud cover: 2 / 9")
+    assert_plot_paint(person, guest, 2)
+    slider = guest.get_by_role("slider", name="Cloud cover")
+    expect(slider).to_have_value("2")
+    slider.scroll_into_view_if_needed()
+    width = slider.evaluate("element => element.clientWidth")
+    # Count the curve outside its 12x12 marker in the actual page screenshot.
+    plot_box = guest.locator("#plot").bounding_box()
+    assert plot_box is not None
+    _, curve_pixels = composed_pixels(person, plot_box, [151, 34, 96])
+    assert curve_pixels > 200
+    print(f"Startup curve: {curve_pixels} colored pixels including 144 marker pixels")
+    position = {"x": round(width * 0.77), "y": 8}
+    if person.evaluate("navigator.maxTouchPoints"):
+        slider.tap(position=position)
+    else:
+        slider.click(position=position)
+    expect(reading).to_have_attribute("data-inputs", "1")
+    value = int(slider.input_value())
+    assert value == 7
+    expect(reading).to_have_attribute("data-trusted-input", "true")
+    print(f"First trusted input: 2 -> {value}")
+    expect(reading).to_have_text(f"Cloud cover: {value} / 9")
+    assert_plot_paint(person, guest, value)
+    assert_mode(stage, "Interact")
+    expect(
+        stage.locator("[data-canvas-editor]:visible, textarea:visible")
+    ).to_have_count(0)
+    return guest, value
+
+
+def test_first_interaction(server, fresh_graph, touch):  # noqa: F811
+    person, publisher, aid, paths, stage, address, files, mount = fresh_graph
+    guest, value = first_slider_gesture(person, stage)
+    shot(guest.owner, f"solar-output-{mount}-{'phone' if touch else 'desktop'}")
+    assert_source(server, address, 1, files)
+    turns = publisher.turn
+
+    for number, mode in enumerate(("Interact", "Edit", "Source"), start=2):
+        activate(person, control(stage, mode))
+        assert_mode(stage, mode)
+        files["artifact.md"] = GRAPH.replace(
+            "# Solar output", f"# Solar output {number}"
+        )
+        paths = publisher.revise(aid, paths, number - 1, files)
+        if mode == "Interact":
+            expect(
+                guest.get_by_role("heading", name=f"Solar output {number}")
+            ).to_be_visible()
+            expect(guest.get_by_role("slider")).to_have_value(str(value))
+        else:
+            expect(guest.owner).to_have_count(0)
+            if mode == "Edit":
+                editor = stage.frame_locator("[data-canvas-editor]")
+                expect(
+                    editor.get_by_role("heading", name=f"Solar output {number}")
+                ).to_be_visible()
+                expect(editor.locator("#reading")).to_be_empty()
+            else:
+                expect(stage.get_by_role("textbox", name="artifact.md")).to_have_value(
+                    files["artifact.md"]
+                )
+        assert_mode(stage, mode)
+        assert_source(server, address, number, files)
+        print(f"Mode {mode} retained at published revision {number}")
+
+    assert (
+        publisher.page.locator(".row.sys .body")
+        .filter(has_text=re.compile(r"^done in"))
+        .count()
+        == turns + 3
+    )
+
+
+def test_decision_d4(server, fresh_graph):  # noqa: F811
+    person, publisher, _, _, stage, address, files, _ = fresh_graph
+
+    def assert_permissions():
+        assert host_call(server, "canvas.runtime_grants", address) == {"origins": []}
+        assert (
+            host_call(server, "canvas.runtime_messages", address)["permission"]
+            == "manual"
+        )
+
+    assert_permissions()
+    first_slider_gesture(person, stage)
+    assert_permissions()
+    print("Default and post-input permissions: Manual messaging; zero network origins")
+    assert_source(server, address, 1, files)
+    for mode in ("Edit", "Source", "Interact"):
+        activate(person, control(stage, mode))
+        assert_mode(stage, mode)
+    expect(
+        stage.frame_locator("[data-canvas-frame]").locator("#reading")
+    ).to_have_attribute("data-state-version", "0")
+    assert (
+        publisher.page.locator(".row.sys .body")
+        .filter(has_text=re.compile(r"^done in"))
+        .count()
+        == 2
+    )
+
+
+@pytest.mark.parametrize("theme", ["ink", "logbook"])
+def test_style_precedence(server, browser, touch, theme, request):  # noqa: F811
+    save_server_log(request, server)
+    with (
+        closing(open_page(browser, server)) as agent,
+        closing(open_page(browser, server, touch, theme)) as person,
+    ):
+        publisher = Publisher(agent)
+        observed = {}
+        authored = (
+            "html,body { color: rgb(25, 45, 70); background: rgb(236, 223, 194) }\n"
+            "textarea, select, .canvas-v5-toolbar { display: none !important }"
+        )
+        for variant in ("baseline", "default", "extend", "replace"):
+            header = (
+                f"---\nstyles: {variant}\n---\n"
+                if variant in ("extend", "replace")
+                else ""
+            )
+            files = {
+                "artifact.md": header + "# Solar output\n\nDaily forecast.\n",
+                "artifact.css": "" if variant == "baseline" else authored,
+                "artifact.js": "",
+            }
+            aid, _ = publisher.publish(files)
+            stage = observe(person, publisher.log_id, aid, "chat")
+            guest = stage.frame_locator("[data-canvas-frame]")
+            body = guest.locator("body")
+            expect(guest.get_by_role("heading", name="Solar output")).to_be_visible()
+            if variant != "baseline":
+                expect(body).to_have_css("color", "rgb(25, 45, 70)")
+                expect(body).to_have_css("background-color", "rgb(236, 223, 194)")
+            observed[variant] = body.evaluate("""node => {
+                const s = getComputedStyle(node);
+                return [s.color, s.backgroundColor, s.fontFamily, s.fontSize, s.lineHeight];
+            }""")
+
+            if variant in ("extend", "replace"):
+                shot(
+                    guest.owner,
+                    f"guest-style-{theme}-{variant}-{'phone' if touch else 'desktop'}",
+                )
+            activate(person, control(stage, "Edit"))
+            assert_mode(stage, "Edit")
+            editor = stage.frame_locator("[data-canvas-editor]")
+            heading = editor.get_by_role("heading", name="Solar output")
+            heading.scroll_into_view_if_needed()
+            expect(heading).to_be_in_viewport()
+            activate(person, heading)
+            activate(person, control(stage, "Source"))
+            assert_mode(stage, "Source")
+            picker = stage.get_by_role("combobox", name="Source file")
+            picker.scroll_into_view_if_needed()
+            expect(picker).to_be_in_viewport()
+            picker.select_option("artifact.css")
+            source = stage.get_by_role("textbox", name="artifact.css")
+            source.scroll_into_view_if_needed()
+            expect(source).to_be_in_viewport()
+            expect(source).to_have_value(files["artifact.css"])
+            activate(person, source)
+            expect(source).to_be_focused()
+            assert contrast(source) >= 4.5
+            assert contrast(picker) >= 4.5
+            shot(source, f"style-{theme}-{variant}-{'phone' if touch else 'desktop'}")
+            assert_source(
+                server, {"log_id": publisher.log_id, "artifact_id": aid}, 1, files
+            )
+
+        print(f"Computed guest styles for {theme}: {observed}")
+        assert observed["baseline"][0] != observed["default"][0]
+        assert observed["baseline"][1] != observed["default"][1]
+        assert observed["baseline"][2:] == observed["default"][2:]
+        assert observed["default"] == observed["extend"]
+        assert observed["replace"][:2] == observed["extend"][:2]
+        assert observed["replace"][2:] != observed["extend"][2:]
+        assert observed["replace"][3:] == ["16px", "normal"]
