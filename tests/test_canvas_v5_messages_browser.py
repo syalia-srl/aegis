@@ -288,7 +288,9 @@ def exercise_automatic_renewal(linked, browser):  # noqa: F811
         result = frame(window).locator("#result")
         # Clear the last response so repeated rejections must come from a new call.
         result.evaluate("(node) => { node.textContent = ''; }")
-        frame(window).locator("#" + button).click()
+        control = frame(window).locator("#" + button)
+        control.evaluate("node => node.scrollIntoView({block: 'center'})")
+        control.tap() if window == phone else control.click()
         expect(result).to_contain_text(expected)
         return json.loads(result.inner_text())
 
