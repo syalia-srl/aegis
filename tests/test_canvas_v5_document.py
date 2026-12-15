@@ -10,8 +10,9 @@ from uuid import uuid4
 import pytest
 
 from aegis import canvas_v5
+from aegis.ops import Caller
 
-from .test_agents import mcp, turn
+from .test_agents import World, mcp, turn
 from .test_artifacts_e2e import ok, world  # noqa: F401
 from .test_call import AEGIS, sh
 from .test_links import Browser, pair  # noqa: F401
@@ -233,7 +234,11 @@ async def test_two_agents_human_edits_atomic_conflicts_and_restart(world):
 async def test_cli_migration_and_rejected_sources(world, tmp_path):
     a = await world.spawn()
     rc, out, err = await sh(a, tmp_path, f"{AEGIS} tools artifact_create")
-    assert rc == 0 and not err and '"default": "canvas_v5"' in out
+    assert rc == 0 and not err
+    schema = json.loads(out[out.index("\n{") :])
+    assert schema["required"] == ["title"]
+    assert schema["properties"]["format"]["default"] == "canvas_v5"
+    assert schema["properties"]["format"]["enum"] == ["canvas_v5", "legacy_html"]
     rc, out, err = await sh(a, tmp_path, f"{AEGIS} call artifact_create title=CLI")
     assert rc == 0 and not err
     draft = json.loads(out)
@@ -251,6 +256,20 @@ async def test_cli_migration_and_rejected_sources(world, tmp_path):
     md.write_bytes(b"abcd")
     rc, out, err = await sh(a, tmp_path, command)
     assert rc == 0 and not err and json.loads(out)["revision"] == 1
+    address = {"id": draft["id"]}
+    first = await tool(a, "read", **address)
+    assert first["files"]["artifact.md"] == "abcd"
+    md.write_bytes(b"# Updated")
+    update_id = request()
+    update = (
+        f"{AEGIS} call artifact_update id={draft['id']} base=1 request_id={update_id}"
+    )
+    updated_rc, updated, updated_err = await sh(a, tmp_path, update)
+    assert updated_rc == 0 and not updated_err and json.loads(updated)["revision"] == 2
+    latest = await tool(a, "read", **address)
+    assert latest["files"]["artifact.md"] == "# Updated"
+    assert latest["history"][-1]["author"]["session"] == a.log_id
+    assert latest["history"][-1]["request_id"] == update_id
     print(
         json.dumps(
             {
@@ -260,6 +279,41 @@ async def test_cli_migration_and_rejected_sources(world, tmp_path):
             }
         )
     )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("harness", ["claude-code", "codex", "opencode"])
+async def test_default_canvas_through_each_harness_mcp(
+    harness, tmp_path, fake_claude, fake_codex, fake_opencode
+):
+    models = {"claude-code": "opus", "codex": "openai/fake-pro", "opencode": "fake/m1"}
+    (tmp_path / ".aegis.yaml").write_text(
+        f"agents:\n  opus: {{harness: {harness}, model: {models[harness]}, "
+        "effort: high, permission: full}\n"
+    )
+    world = await World(
+        tmp_path, fake_claude, codex=fake_codex, opencode=fake_opencode
+    ).start()
+    try:
+        agent = await world.spawn()
+        await turn(agent, mcp("artifact_create", title="Samples"))
+        (artifact_id,) = agent.artifacts.items
+        await turn(agent, mcp("artifact_send", id=artifact_id))
+        snapshot = await world.app.registry.call(
+            "artifact.read", {"id": artifact_id}, Caller("agent", agent.log_id)
+        )
+        assert snapshot["format"] == "canvas_v5"
+        assert snapshot["revision"] == 1
+        assert snapshot["files"] == {
+            "artifact.md": "---\nstyles: extend\n---\n\n# Samples\n",
+            "artifact.css": "",
+            "artifact.js": "",
+        }
+        assert snapshot["history"][0]["author"]["session"] == agent.log_id
+        (card,) = [row for row in agent.entries() if row["kind"] == "artifact"]
+        assert card["id"] == artifact_id
+    finally:
+        await world.stop()
 
 
 @pytest.mark.slow
