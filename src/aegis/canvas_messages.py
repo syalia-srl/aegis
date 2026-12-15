@@ -63,18 +63,22 @@ def receipt_lookup(app, record: dict) -> dict | None:
     receipt = record["receipt"]
     if record.get("accepted"):
         return receipt
-    recipient_id = receipt["recipient"]
-    header = inbox_header(receipt)
+    if inbox_accepted(app, receipt["recipient"], inbox_header(receipt)):
+        return receipt
+    return None
+
+
+def inbox_accepted(app, recipient_id: str, header: str) -> bool:
     recipient = app.sessions.sessions.get(recipient_id)
     if recipient and recipient.durable_inbox_receipt(header):
-        return receipt
+        return True
     if meta := app.sessions.archived.get(recipient_id):
         snapshot = app.sessions.transcript(recipient_id)
-        if any(m["header"] == header for m in meta.get("held", [])) or (
-            snapshot is not None and inbox_received(snapshot()["entries"], header)
-        ):
-            return receipt
-    return None
+        return any(m["header"] == header for m in meta.get("held", [])) or (
+            snapshot is not None
+            and inbox_received(snapshot()["entries"], header, accepted=True)
+        )
+    return False
 
 
 def recipient_session(app, recipient: str, caller):

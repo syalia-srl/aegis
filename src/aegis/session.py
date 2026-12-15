@@ -1254,30 +1254,61 @@ class Session:
 
     def durable_inbox_receipt(self, header: str) -> Literal["sent", "held"] | None:
         """Look up acceptance by stable producer header, including during flush."""
-        if inbox_received(self.entries(), header):
+        if inbox_received(self.entries(), header, accepted=True):
             return "sent"
         if any(m["header"] == header for m in self._flushing_durable + self.held):
             return "held"
         return None
 
-    def accept_durable_inbox(self, header: str, body: str) -> Literal["sent", "held"]:
+    def accept_durable_inbox(
+        self, header: str, body: str, *, by_person: bool = False
+    ) -> Literal["sent", "held"]:
         """Synchronously accept into the session's persistent inbox."""
         if self.archived:
             raise Archived(self.log_id)
         if result := self.durable_inbox_receipt(header):
             return result
-        self._hold({"header": header, "body": body, "ts": time.time(), "durable": True})
+        msg = {"header": header, "body": body, "ts": time.time(), "durable": True}
+        if by_person:
+            msg["by_person"] = True
+        self._hold(msg)
         return "held"
 
-    async def flush_durable_inbox(self) -> Literal["sent", "held"]:
-        if (
-            self.in_turn
-            or self._flushing
-            or self._host.quota_hold(self) is not None
-            or self._host.refuse_hold(self) is not None
-        ):
+    async def flush_durable_inbox(
+        self, *, human_header: str | None = None
+    ) -> Literal["sent", "held"]:
+        if self._flushing:
             return "held"
-        await self._flush_held()
+        if self.in_turn:
+            if (
+                human_header
+                and self.status == "working"
+                and self.harness.steers_mid_turn
+            ):
+                human = [
+                    m
+                    for m in self.held
+                    if m.get("by_person") and m["header"] == human_header
+                ]
+                if human:
+                    rest = [m for m in self.held if m not in human]
+                    self.held = human
+                    await self._flush_held(keep=rest, steered=True)
+                    return "sent"
+            return "held"
+        if self._host.quota_hold(self) is not None:
+            return "held"
+        if self._host.refuse_hold(self) is not None:
+            if human_header is None:
+                return "held"
+            person = [m for m in self.held if m.get("by_person")]
+            if not person:
+                return "held"
+            rest = [m for m in self.held if not m.get("by_person")]
+            self.held = person
+            await self._flush_held(keep=rest)
+        else:
+            await self._flush_held()
         return "sent"
 
     def _hold(self, msg: dict) -> None:
@@ -1308,7 +1339,9 @@ class Session:
             return msg | {"header": "> continue"}
         return None
 
-    async def _flush_held(self, keep: list[dict] | None = None) -> None:
+    async def _flush_held(
+        self, keep: list[dict] | None = None, *, steered: bool = False
+    ) -> None:
         """Send what is held in one turn; ``keep``, the messages that stay
         held (a refusing guard's wakes, when a person's message goes)."""
         self._flushing = True
@@ -1325,7 +1358,9 @@ class Session:
                 # Before the send gathers notices: the "held" warning ends here.
                 self._host.status_changed(self)
                 await self._send_inbox(
-                    batch, by_person=any(m.get("by_person") for m in batch)
+                    batch,
+                    steered=steered,
+                    by_person=any(m.get("by_person") for m in batch),
                 )
         except BaseException:
             self.held[:0] = self._flushing_durable
@@ -2112,12 +2147,15 @@ AEGIS_HEADER = "> from aegis:"
 CONTINUED = ("> from aegis:restart", "> from aegis:crash")
 
 
-def inbox_received(entries: list[dict], header: str) -> bool:
+def inbox_received(entries: list[dict], header: str, *, accepted: bool = False) -> bool:
     # Older queue attempts used the time of each attempt in the header.
     key = header.removeprefix("> from ").rsplit(" · ", 1)[0]
     return any(
         row["kind"] == "inbox"
-        and row["status"] == "ok"
+        and (
+            row["status"] == "ok"
+            or (accepted and (row.get("detail") or {}).get("durable_human"))
+        )
         and row["title"].rsplit(" · ", 1)[0] == key
         for row in entries
     )

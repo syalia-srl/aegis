@@ -153,9 +153,10 @@ class CanvasRuntime:
         self.windows: dict[HostConnection, dict[UUID, Mount]] = {}
         self.in_flight = 0
         self.register()
-        from . import canvas_messages
+        from . import canvas_messages, canvas_notices
 
         canvas_messages.register(self)
+        canvas_notices.register(self)
 
     def exclude_hosts(self, hosts) -> None:
         for entry in hosts:

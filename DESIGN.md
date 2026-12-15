@@ -483,6 +483,16 @@ confirmation never moves shared state back from a newer active revision.
 The trusted source comparison for messaging permission is separate from the
 browser's ability to update a particular live view.
 
+The trusted host submits human notice intents to the publishing server with
+a stable request ID, the recipient visible at the gesture, and the confirmed
+source cutoff. This operation is independent of the Interact mount and its
+script messaging permission. The owner journals the intent before accepting
+it into the recipient's durable inbox. Inbox acceptance survives the loss of
+the owner's confirmation and identifies a human message for turn handling.
+Retry and explicit redirect reconcile the current recipient's original receipt
+first. A redirect advances the route version while preserving the original
+intent and cutoff.
+
 HTTPS grants persist on the owner server by artifact and exact HTTPS
 origin. The HTTPS operation requires a live mount and rechecks the
 current grant at each redirect and after DNS resolution. It dials the

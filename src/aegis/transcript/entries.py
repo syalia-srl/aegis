@@ -648,6 +648,9 @@ class Fold:
                     d.COMMS_GLYPH,
                     title=message["header"].removeprefix("> from "),
                     md=message["header"] + "\n" + message["body"],
+                    detail={"durable_human": True}
+                    if message.get("durable") and message.get("by_person")
+                    else None,
                 )
             ids.append(row["id"])
             ops += self._upsert(row)
