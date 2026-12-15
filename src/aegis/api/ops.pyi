@@ -436,11 +436,11 @@ class _canvas:
         request_id: str,
         allow: bool,
     ) -> Any:
-        """canvas.runtime_message_confirm"""
+        """canvas.runtime.message.confirm"""
     async def runtime_message_receipt(
         self, *, log_id: str, artifact_id: str, request_id: str, recipient: str
     ) -> Any:
-        """canvas.runtime_message_receipt"""
+        """canvas.runtime.message.receipt"""
     async def runtime_message_send(
         self,
         *,
@@ -454,7 +454,7 @@ class _canvas:
         gesture: Literal["verified", "uncertain", "none"],
         data: Any,
     ) -> Any:
-        """canvas.runtime_message_send"""
+        """canvas.runtime.message.send"""
     async def runtime_message_settings(
         self,
         *,
@@ -464,9 +464,9 @@ class _canvas:
         recipient: str | None = ...,
         permission: Literal["manual", "automatic", "disabled"] | None = ...,
     ) -> Any:
-        """canvas.runtime_message_settings"""
+        """canvas.runtime.message.settings"""
     async def runtime_messages(self, *, log_id: str, artifact_id: str) -> Any:
-        """canvas.runtime_messages"""
+        """canvas.runtime.messages"""
     async def runtime_mount(
         self, *, log_id: str, artifact_id: str, view_id: str
     ) -> Any:
@@ -474,7 +474,7 @@ class _canvas:
     async def runtime_notice_receipt(
         self, *, log_id: str, artifact_id: str, request_id: str, recipient: str
     ) -> Any:
-        """canvas.runtime_notice_receipt"""
+        """canvas.runtime.notice.receipt"""
     async def runtime_notice_redirect(
         self,
         *,
@@ -485,7 +485,7 @@ class _canvas:
         attempt: int,
         new_recipient: str,
     ) -> Any:
-        """canvas.runtime_notice_redirect"""
+        """canvas.runtime.notice.redirect"""
     async def runtime_notice_retry(
         self,
         *,
@@ -495,7 +495,7 @@ class _canvas:
         recipient: str,
         attempt: int,
     ) -> Any:
-        """canvas.runtime_notice_retry"""
+        """canvas.runtime.notice.retry"""
     async def runtime_notice_send(
         self,
         *,
@@ -506,7 +506,7 @@ class _canvas:
         cutoff: int,
         local_unpublished: bool,
     ) -> Any:
-        """canvas.runtime_notice_send"""
+        """canvas.runtime.notice.send"""
     async def runtime_recover(
         self,
         *,

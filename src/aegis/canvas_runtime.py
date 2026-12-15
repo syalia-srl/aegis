@@ -342,7 +342,7 @@ class CanvasRuntime:
             """Read the executing and currently published revision identities."""
             return self.identities(self.resolve(p, caller))
 
-        @r.op(RUNTIME_PREFIX + "state_status", StateStatus, names=OWNER, access="read")
+        @r.op(RUNTIME_PREFIX + "state.status", StateStatus, names=OWNER, access="read")
         async def state_status(p: StateStatus, caller):
             """Read identities, pending state events and the trusted recovery status."""
             item = self.resolve(p, caller)

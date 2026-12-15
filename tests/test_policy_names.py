@@ -97,15 +97,15 @@ NOT_AN_ID: dict[tuple[str, str], str] = {
             "canvas.read",
             "canvas.edit",
             "canvas.send",
-            "canvas.source_read",
-            "canvas.source_edit",
-            "canvas.source_restore",
-            "canvas.runtime_mount",
-            "canvas.runtime_status",
-            "canvas.runtime_unmount",
-            "canvas.runtime_grants",
-            "canvas.runtime_grant",
-            "canvas.runtime_https",
+            "canvas.source.read",
+            "canvas.source.edit",
+            "canvas.source.restore",
+            "canvas.runtime.mount",
+            "canvas.runtime.status",
+            "canvas.runtime.unmount",
+            "canvas.runtime.grants",
+            "canvas.runtime.grant",
+            "canvas.runtime.https",
         )
     },
 }
@@ -174,18 +174,18 @@ HAND: dict[str, dict] = {
         "nonce": "00000000-0000-0000-0000-000000000001",
         "edit": {"kind": "text", "block": "intro", "text": "Example"},
     },
-    "canvas.source_edit": {
+    "canvas.source.edit": {
         "patches": [
             {"file": "artifact.md", "start_byte": 0, "end_byte": 0, "text": "x"}
         ]
     },
-    "canvas.runtime_mount": {"view_id": "00000000-0000-0000-0000-000000000003"},
-    **{f"canvas.runtime_{op}": {"mount_id": "0" * 32} for op in ("status", "unmount")},
-    "canvas.runtime_https": {
+    "canvas.runtime.mount": {"view_id": "00000000-0000-0000-0000-000000000003"},
+    **{f"canvas.runtime.{op}": {"mount_id": "0" * 32} for op in ("status", "unmount")},
+    "canvas.runtime.https": {
         "mount_id": "0" * 32,
         "request": {"url": "https://example.invalid"},
     },
-    "canvas.runtime_grant": {"origin": "https://example.invalid", "enabled": True},
+    "canvas.runtime.grant": {"origin": "https://example.invalid", "enabled": True},
     "canvas.send": {"nonce": "00000000-0000-0000-0000-000000000002"},
     "transcript.detail": {"ids": ["e1"]},
     "peer.deliver": {"sender": SENDER},

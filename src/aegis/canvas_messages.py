@@ -113,7 +113,7 @@ def register(runtime: CanvasRuntime) -> None:
         _, doc = canvas_v5_ops.document(app.sessions.open(p.log_id), p.artifact_id)
         return settings(doc, caller)
 
-    @r.op(RUNTIME_PREFIX + "message_settings", Settings, names=OWNER)
+    @r.op(RUNTIME_PREFIX + "message.settings", Settings, names=OWNER)
     async def change(p: Settings, caller):
         runtime.check_live(p.log_id, p.artifact_id, caller, write=True)
         session = app.sessions.open(p.log_id)
@@ -139,7 +139,7 @@ def register(runtime: CanvasRuntime) -> None:
         canvas_v5.save(path, doc)
         return settings(doc, caller)
 
-    @r.op(RUNTIME_PREFIX + "message_receipt", ReceiptRef, names=OWNER, access="read")
+    @r.op(RUNTIME_PREFIX + "message.receipt", ReceiptRef, names=OWNER, access="read")
     async def lookup(p: ReceiptRef, caller):
         runtime.check_live(p.log_id, p.artifact_id, caller)
         _, doc = canvas_v5_ops.document(app.sessions.open(p.log_id), p.artifact_id)
@@ -251,11 +251,11 @@ def register(runtime: CanvasRuntime) -> None:
         except OSError:
             return rejected("inbox_unavailable")
 
-    @r.op(RUNTIME_PREFIX + "message_send", Send, names=OWNER)
+    @r.op(RUNTIME_PREFIX + "message.send", Send, names=OWNER)
     async def send(p: Send, caller):
         return await accept(p, caller)
 
-    @r.op(RUNTIME_PREFIX + "message_confirm", Confirm, names=OWNER)
+    @r.op(RUNTIME_PREFIX + "message.confirm", Confirm, names=OWNER)
     async def confirm(p: Confirm, caller):
         try:
             mount = runtime.resolve(p, caller)

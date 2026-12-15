@@ -316,7 +316,7 @@ def exercise_network_grants(network, browser, theme):  # noqa: F811
     def messaging(artifact):
         return host_call(
             pair.beta,
-            "canvas.runtime_messages",
+            "canvas.runtime.messages",
             {"log_id": lid, "artifact_id": artifact},
         )
 

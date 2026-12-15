@@ -182,7 +182,7 @@ class View {
       this.channel?.postMessage(null);
     }, () => this.refreshGrants(this.run));
     this.messages = messageControls(host.label, async (params) => {
-      const result = await this.call("message_settings", params);
+      const result = await this.call("message.settings", params);
       this.messageRefresh = (this.messageRefresh ?? 0) + 1;
       this.rememberDestination(result);
       return result;
@@ -228,7 +228,7 @@ class View {
   }
 
   call(op, params) {
-    return host.call("canvas.runtime_" + op, { ...this.address, ...params }, this.server);
+    return host.call("canvas.runtime." + op, { ...this.address, ...params }, this.server);
   }
 
   async refreshMessages() {
@@ -283,7 +283,7 @@ class View {
         error = "destinationConflict";
       } else {
         try {
-          settings = await this.noticeCall("message_settings", proposed);
+          settings = await this.noticeCall("message.settings", proposed);
           this.messages.show(settings);
         } catch (failure) {
           if (failure.code === "recipient_unavailable" || failure.code === "recipient_forbidden") {
@@ -470,7 +470,7 @@ class View {
     this.deliveringNotices = true;
     this.showNotices();
     const { request_id, recipient, cutoff, local_unpublished } = intent;
-    const lookup = () => this.noticeCall("notice_receipt", { request_id, recipient });
+    const lookup = () => this.noticeCall("notice.receipt", { request_id, recipient });
     const expected = intent.receipt;
     delete intent.actionUnavailable;
     try {
@@ -487,11 +487,11 @@ class View {
           intent.attempts++;
           this.editor.persist();
           if (this.editor.storageFailed) return;
-          result = await this.noticeCall("notice_send", { request_id, recipient, cutoff, local_unpublished });
+          result = await this.noticeCall("notice.send", { request_id, recipient, cutoff, local_unpublished });
         } else {
           const params = { request_id, recipient: route.recipient, attempt: route.attempt };
-          result = action === "retry" ? await this.noticeCall("notice_retry", params) :
-            await this.noticeCall("notice_redirect", { ...params, new_recipient: action });
+          result = action === "retry" ? await this.noticeCall("notice.retry", params) :
+            await this.noticeCall("notice.redirect", { ...params, new_recipient: action });
         }
         if (result.status === "rejected") {
           intent.actionUnavailable = ["recipient_unavailable", "recipient_forbidden"].includes(result.reason);
@@ -526,9 +526,9 @@ class View {
         head.status = head.attempts ? "uncertain" : undefined;
         return;
       }
-      return this.noticeCall("notice_send", { request_id, recipient, cutoff, local_unpublished });
+      return this.noticeCall("notice.send", { request_id, recipient, cutoff, local_unpublished });
     };
-    const lookup = () => this.noticeCall("notice_receipt", { request_id, recipient });
+    const lookup = () => this.noticeCall("notice.receipt", { request_id, recipient });
     try {
       let result;
       if (!head.attempts) {
@@ -575,13 +575,13 @@ class View {
       version: settings.version, revision: run.revision,
     };
     try {
-      const result = await this.call("message_send", params);
+      const result = await this.call("message.send", params);
       if (result.status !== "confirmation_required") return result;
       const allow = await this.messages.confirm(data, params.recipient, run.abort.signal);
-      return await this.call("message_confirm", { ...run.ref, request_id, allow });
+      return await this.call("message.confirm", { ...run.ref, request_id, allow });
     } catch {
       try {
-        const { status } = await this.call("message_receipt", { request_id, recipient: params.recipient });
+        const { status } = await this.call("message.receipt", { request_id, recipient: params.recipient });
         if (status === "accepted") return { status, receipt: request_id };
       } catch {
         // A transport failure can leave acceptance unknown until reconnect.
@@ -726,7 +726,7 @@ class View {
     try {
       if (run.adoption) await this.settleAdoption(run);
       if (this.run !== run) return;
-      const result = await this.call("state_status", { ...run.ref, after: run.version });
+      const result = await this.call("state.status", { ...run.ref, after: run.version });
       if (this.run !== run) return;
       this.published = Math.max(this.published ?? 0, result.published_revision);
       this.stage.dataset.publishedRevision = String(this.published);

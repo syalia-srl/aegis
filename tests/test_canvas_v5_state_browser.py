@@ -106,7 +106,7 @@ def test_shared_state_deferred_reload_and_recovery(linked, browser):  # noqa: F8
 
     def edit(base, suffix, old, new):
         return host(
-            "canvas.source_edit",
+            "canvas.source.edit",
             base=base,
             request_id=str(uuid4()),
             patches=[
@@ -184,7 +184,7 @@ def test_shared_state_deferred_reload_and_recovery(linked, browser):  # noqa: F8
     for window in (desktop, phone):
         current(window, 7, "desktop+phone")
     assert turns() == 2
-    assert len(host("canvas.source_read")["history"]) == 2
+    assert len(host("canvas.source.read")["history"]) == 2
     print(
         "Both windows reached v7 after linked draft conflict at base 5 and reconciliation at v6"
     )
@@ -220,7 +220,7 @@ def test_shared_state_deferred_reload_and_recovery(linked, browser):  # noqa: F8
     )
 
     restored_source = host(
-        "canvas.source_restore", base=21, revision=1, request_id=str(uuid4())
+        "canvas.source.restore", base=21, revision=1, request_id=str(uuid4())
     )
     assert restored_source["revision"] == 22
     expect(stage(desktop)).to_have_attribute("data-published-revision", "22")
@@ -240,7 +240,7 @@ def test_shared_state_deferred_reload_and_recovery(linked, browser):  # noqa: F8
     capture(phone, "incompatible-phone-after-restart")
     click(phone, restore, trusted=True)
     current(phone, 8, "desktop+phone", "NEW")
-    history = host("canvas.source_read")["history"]
+    history = host("canvas.source.read")["history"]
     assert history[-1]["id"] == 23 and history[-1]["restored_from"] == 21
     assert history[-1]["author"]["kind"] == "person" and history[-1]["author"]["link"]
     assert [row["id"] for row in history] == list(range(1, 24))
@@ -368,7 +368,7 @@ def test_canvas_adopts_prose_without_reload(linked, browser, interactive):  # no
             )
         result = host_call(
             linked.beta,
-            "canvas.source_edit",
+            "canvas.source.edit",
             {
                 "log_id": lid,
                 "artifact_id": aid,

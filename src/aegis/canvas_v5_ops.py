@@ -364,7 +364,7 @@ def register(app):
         return transact(session, p, agent(actor), "restore")
 
     @r.op(
-        "canvas.source_read", HostSource, names=(("log_id", "session"),), access="read"
+        "canvas.source.read", HostSource, names=(("log_id", "session"),), access="read"
     )
     async def source_read(p: HostSource, caller):
         """Read a Canvas v5 source snapshot and its attributed history."""
@@ -385,7 +385,7 @@ def register(app):
             }
         return snapshot
 
-    @r.op("canvas.source_edit", HostEdit, names=(("log_id", "session"),))
+    @r.op("canvas.source.edit", HostEdit, names=(("log_id", "session"),))
     async def source_edit(p: HostEdit, caller):
         """Publish UTF-8 byte ranges against the visible Canvas v5 revision.
         Resolve a conflict with new patches against the displayed current revision.
@@ -396,7 +396,7 @@ def register(app):
         session.check_lock()
         return transact(session, p, person(caller), "edit")
 
-    @r.op("canvas.source_restore", HostRestore, names=(("log_id", "session"),))
+    @r.op("canvas.source.restore", HostRestore, names=(("log_id", "session"),))
     async def source_restore(p: HostRestore, caller):
         """Restore a Canvas v5 source revision as a new snapshot."""
         if caller.is_agent:

@@ -107,7 +107,7 @@ def exercise_permissions(linked, browser):  # noqa: F811
     assert delivered["status"] == "accepted" and denied["reason"] == "gesture_required"
     receipt = host_call(
         linked.beta,
-        "canvas.runtime_message_receipt",
+        "canvas.runtime.message.receipt",
         {
             "log_id": publisher,
             "artifact_id": aid,
@@ -175,7 +175,7 @@ def exercise_permissions(linked, browser):  # noqa: F811
     assert (
         host_call(
             linked.beta,
-            "canvas.runtime_message_receipt",
+            "canvas.runtime.message.receipt",
             {
                 "log_id": publisher,
                 "artifact_id": aid,
@@ -229,7 +229,7 @@ def exercise_automatic_renewal(linked, browser):  # noqa: F811
     def edit(base, suffix, old, new):
         assert (
             host(
-                "canvas.source_edit",
+                "canvas.source.edit",
                 base=base,
                 request_id=str(uuid4()),
                 patches=[
@@ -289,7 +289,7 @@ def exercise_automatic_renewal(linked, browser):  # noqa: F811
 
     def receipt(key, recipient):
         return host(
-            "canvas.runtime_message_receipt", request_id=key, recipient=recipient
+            "canvas.runtime.message.receipt", request_id=key, recipient=recipient
         )["receipt"]
 
     for base in range(1, 20):
@@ -313,7 +313,7 @@ def exercise_automatic_renewal(linked, browser):  # noqa: F811
     mode(phone, "Automatic")
 
     script21 = SCRIPT.replace('source: "timer"', 'source: "r21 timer"')
-    initial_source = host("canvas.source_read", revision=20)
+    initial_source = host("canvas.source.read", revision=20)
     edit(20, "js", SCRIPT, script21)
     for window in (desktop, phone):
         identity(window, 20, 21)
@@ -384,7 +384,7 @@ def exercise_automatic_renewal(linked, browser):  # noqa: F811
     assert receipt(old["receipt"], destination) == original
     assert (
         host(
-            "canvas.runtime_message_receipt",
+            "canvas.runtime.message.receipt",
             request_id=old["receipt"],
             recipient=publisher,
         )["reason"]
@@ -405,9 +405,9 @@ def exercise_automatic_renewal(linked, browser):  # noqa: F811
     linked.beta.start()
     assert receipt(old["receipt"], destination) == original
     assert receipt(current["receipt"], destination) == renewed
-    restored = host("canvas.runtime_messages")
+    restored = host("canvas.runtime.messages")
     assert (restored["recipient"], restored["permission"]) == (publisher, "disabled")
-    historical = host("canvas.source_read", revision=20)
+    historical = host("canvas.source.read", revision=20)
     assert historical == {**initial_source, "published_revision": 25}
     for window in (desktop, phone):
         window.goto(f"{linked.beta.url}#s={publisher}", wait_until="commit")
@@ -446,7 +446,7 @@ def exercise_joined_notices(linked, browser, width):  # noqa: F811
 
         def forward(raw):
             message = json.loads(raw)
-            if message.get("op") == "canvas.runtime_notice_send" and not pending:
+            if message.get("op") == "canvas.runtime.notice.send" and not pending:
                 pending.append((upstream, raw, message["params"]))
             else:
                 upstream.send(raw)
@@ -612,7 +612,7 @@ document.getElementById("send").onclick = async () => {
     expect(status).to_have_attribute("data-status", "accepted")
     first = host_call(
         linked.beta,
-        "canvas.runtime_notice_receipt",
+        "canvas.runtime.notice.receipt",
         address | {"request_id": submitted["request_id"], "recipient": b},
     )["receipt"]
     assert first["revision_ids"] == [3]
@@ -696,7 +696,7 @@ document.getElementById("send").onclick = async () => {
         header = message["header"]
         receipt = host_call(
             linked.beta,
-            "canvas.runtime_notice_receipt",
+            "canvas.runtime.notice.receipt",
             address | {"request_id": header.split(" · ")[1], "recipient": b},
         )["receipt"]
         assert (receipt["cutoff"], receipt["inbox_id"]) == (cutoff, header)

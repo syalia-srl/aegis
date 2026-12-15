@@ -68,7 +68,7 @@ async def test_two_agents_human_edits_atomic_conflicts_and_restart(world):
             start = original.encode().index(b"Title")
             return value(
                 await browser.call(
-                    "canvas.source_edit",
+                    "canvas.source.edit",
                     **host,
                     base=base,
                     request_id=request_id or request(),
@@ -130,7 +130,7 @@ async def test_two_agents_human_edits_atomic_conflicts_and_restart(world):
         restore_id = request()
         restored = value(
             await browser.call(
-                "canvas.source_restore",
+                "canvas.source.restore",
                 **host,
                 base=6,
                 revision=1,
@@ -143,7 +143,7 @@ async def test_two_agents_human_edits_atomic_conflicts_and_restart(world):
     await world.restart()
     a, b = (world.session(log_id) for log_id in ids)
     async with Browser(browser_node(world)) as browser:
-        latest = value(await browser.call("canvas.source_read", **host))
+        latest = value(await browser.call("canvas.source.read", **host))
         assert latest["files"] == first["files"]
         assert (
             latest["digests"]["artifact.md"]
@@ -157,7 +157,7 @@ async def test_two_agents_human_edits_atomic_conflicts_and_restart(world):
         assert (
             value(
                 await browser.call(
-                    "canvas.source_restore",
+                    "canvas.source.restore",
                     **host,
                     base=6,
                     revision=1,
@@ -166,7 +166,7 @@ async def test_two_agents_human_edits_atomic_conflicts_and_restart(world):
             )
             == restored
         )
-        r4 = value(await browser.call("canvas.source_read", **host, revision=4))
+        r4 = value(await browser.call("canvas.source.read", **host, revision=4))
         assert "First" in r4["files"]["artifact.md"] and r4["published_revision"] == 7
     assert await tool(a, "send", **called) == first
     assert await tool(a, "update", **args_a) == merged
@@ -192,7 +192,7 @@ async def test_two_agents_human_edits_atomic_conflicts_and_restart(world):
         start = original.encode().index(b"Title")
         advanced = value(
             await browser.call(
-                "canvas.source_edit",
+                "canvas.source.edit",
                 **host,
                 base=7,
                 request_id=request(),
@@ -325,11 +325,11 @@ async def test_linked_source_authority_and_attribution(pair):
     await tool(s, "send", id=draft["id"])
     args = {"log_id": s.log_id, "artifact_id": draft["id"]}
     async with Browser(alpha) as browser:
-        got = value(await browser.call("canvas.source_read", server="beta", **args))
+        got = value(await browser.call("canvas.source.read", server="beta", **args))
         assert got["owner"] == s.log_id and got["files"]["artifact.md"] == "é"
         patch = {"file": "artifact.md", "start_byte": 0, "end_byte": 1, "text": "a"}
         bad = await browser.call(
-            "canvas.source_edit",
+            "canvas.source.edit",
             server="beta",
             **args,
             base=1,
@@ -340,7 +340,7 @@ async def test_linked_source_authority_and_attribution(pair):
         patch["end_byte"] = 2
         result = value(
             await browser.call(
-                "canvas.source_edit",
+                "canvas.source.edit",
                 server="beta",
                 **args,
                 base=1,
@@ -506,7 +506,7 @@ async def test_long_line_merges_disjoint_source_edits(world, agent_first, repeat
         async def edit():
             return value(
                 await browser.call(
-                    "canvas.source_edit",
+                    "canvas.source.edit",
                     **host,
                     base=1,
                     request_id=request(),
@@ -539,7 +539,7 @@ async def test_long_line_merges_disjoint_source_edits(world, agent_first, repeat
             Path(agent["copy"]["paths"]["artifact.md"]).read_bytes()
             == expected_copy.encode()
         )
-        latest = value(await browser.call("canvas.source_read", **host))
+        latest = value(await browser.call("canvas.source.read", **host))
         assert latest["files"] == {
             "artifact.md": expected,
             "artifact.css": "",
@@ -568,7 +568,7 @@ async def test_guarded_human_resolution_rechecks_head_and_replays(world):
     async with Browser(browser_node(world)) as browser:
 
         async def edit(**params):
-            return value(await browser.call("canvas.source_edit", **host, **params))
+            return value(await browser.call("canvas.source.edit", **host, **params))
 
         pending = {
             "base": 1,
@@ -601,7 +601,7 @@ async def test_guarded_human_resolution_rechecks_head_and_replays(world):
         assert (await edit(**{**accepted, "base": 3, "request_id": request()}))[
             "revision"
         ] == 3
-        snapshot = value(await browser.call("canvas.source_read", **host))
+        snapshot = value(await browser.call("canvas.source.read", **host))
         assert snapshot["files"] == {
             "artifact.md": "Human 🐈\r\n",
             "artifact.css": "/* Ω */\r\n",

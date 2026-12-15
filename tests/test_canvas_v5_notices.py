@@ -48,7 +48,7 @@ def test_human_notice_recipient_and_restart(server, browser):  # noqa: F811
     address = {"log_id": a, "artifact_id": draft["id"]}
 
     def host(op, **params):
-        return host_call(server, "canvas.runtime_" + op, address | params)
+        return host_call(server, "canvas.runtime." + op, address | params)
 
     def intent(recipient, unpublished=False):
         return dict(
@@ -61,25 +61,25 @@ def test_human_notice_recipient_and_restart(server, browser):  # noqa: F811
     old = intent(a)
     policy = host("messages")
     host(
-        "message_settings",
+        "message.settings",
         version=policy["version"],
         recipient=b,
         permission="disabled",
     )
-    original = host("notice_send", **old)
+    original = host("notice.send", **old)
     assert original["status"] == "accepted"
     assert original["receipt"]["recipient"] == a
-    assert host("notice_send", **old) == original
+    assert host("notice.send", **old) == original
     for changes in ({"recipient": b}, {"cutoff": 2}, {"local_unpublished": True}):
-        assert host("notice_send", **(old | changes))["reason"] == "request_reused"
+        assert host("notice.send", **(old | changes))["reason"] == "request_reused"
 
     phone.locator("#input").fill("/busy 3")
     phone.locator("#send").tap()
     expect(phone.locator(".row.tool.running")).to_be_visible()
     pending = intent(b, unpublished=True)
-    delivered = host("notice_send", **pending)
+    delivered = host("notice.send", **pending)
     assert delivered["status"] == "accepted"
-    second = host("notice_send", **intent(b))
+    second = host("notice.send", **intent(b))
     assert second["status"] == "accepted"
     assert second["receipt"]["id"] != delivered["receipt"]["id"]
     for result in (delivered, second):
@@ -106,10 +106,10 @@ def test_human_notice_recipient_and_restart(server, browser):  # noqa: F811
     ledger.write_text(json.dumps(stored))
     server.start()
     assert (
-        host("notice_receipt", request_id=pending["request_id"], recipient=b)
+        host("notice.receipt", request_id=pending["request_id"], recipient=b)
         == delivered
     )
-    assert host("notice_send", **pending) == delivered
+    assert host("notice.send", **pending) == delivered
     phone.goto(f"{server.url}#s={b}")
     expect(
         phone.locator(".row.inbox").filter(has_text=pending["request_id"])
@@ -117,23 +117,23 @@ def test_human_notice_recipient_and_restart(server, browser):  # noqa: F811
 
     assert host_call(server, "session.close", {"log_id": b}) is None
     failed = intent(b)
-    refused = host("notice_send", **failed)
+    refused = host("notice.send", **failed)
     assert (refused["status"], refused["reason"]) == (
         "undelivered",
         "recipient_unavailable",
     )
     route = dict(request_id=failed["request_id"], recipient=b, attempt=0)
-    assert host("notice_retry", **route) == refused
-    assert host("notice_redirect", **route, new_recipient="missing") == {
+    assert host("notice.retry", **route) == refused
+    assert host("notice.redirect", **route, new_recipient="missing") == {
         "status": "rejected",
         "reason": "recipient_unavailable",
     }
     assert (
-        host("notice_receipt", request_id=failed["request_id"], recipient=b) == refused
+        host("notice.receipt", request_id=failed["request_id"], recipient=b) == refused
     )
     assert (
         host(
-            "notice_redirect",
+            "notice.redirect",
             request_id=pending["request_id"],
             recipient=b,
             attempt=0,
@@ -141,13 +141,13 @@ def test_human_notice_recipient_and_restart(server, browser):  # noqa: F811
         )
         == delivered
     )
-    redirected = host("notice_redirect", **route, new_recipient=a)
+    redirected = host("notice.redirect", **route, new_recipient=a)
     assert redirected["status"] == "accepted"
     assert redirected["receipt"] == refused["receipt"] | {"recipient": a, "attempt": 1}
     assert (
-        host("notice_redirect", **route, new_recipient=a)["reason"] == "route_changed"
+        host("notice.redirect", **route, new_recipient=a)["reason"] == "route_changed"
     )
-    assert host("notice_send", **failed) == redirected
+    assert host("notice.send", **failed) == redirected
     desktop.goto(f"{server.url}#s={a}")
     expect(desktop.locator(".row.inbox")).to_have_count(2)
     expect(
@@ -202,20 +202,20 @@ async def test_uncertain_notice_resolves_original_inbox_before_redirect(
 
     monkeypatch.setattr(recipient, "accept_durable_inbox", lose_acknowledgement)
     async with Browser(browser_node(world)) as host:
-        uncertain = value(await call(host, "notice_send", address, **params))
+        uncertain = value(await call(host, "notice.send", address, **params))
         assert uncertain["status"] == "uncertain"
         key = dict(request_id=params["request_id"], recipient=recipient.log_id)
-        receipt = value(await call(host, "notice_receipt", address, **key))
+        receipt = value(await call(host, "notice.receipt", address, **key))
         assert receipt == uncertain | {"status": "accepted"}
         assert (
-            value(await call(host, "notice_retry", address, **key, attempt=0))
+            value(await call(host, "notice.retry", address, **key, attempt=0))
             == receipt
         )
         assert (
             value(
                 await call(
                     host,
-                    "notice_redirect",
+                    "notice.redirect",
                     address,
                     **key,
                     attempt=0,
@@ -254,9 +254,9 @@ def test_trusted_human_shortcut(server, browser, width):  # noqa: F811
 
         def send(raw):
             message = json.loads(raw)
-            if message.get("op") == "canvas.runtime_notice_send":
+            if message.get("op") == "canvas.runtime.notice.send":
                 submitted.append(message["params"])
-            if message.get("op") == "canvas.source_edit":
+            if message.get("op") == "canvas.source.edit":
                 saves.append(message["params"])
                 if gate["reply"]:
                     reply_ids.add(message["id"])
@@ -302,10 +302,10 @@ def test_trusted_human_shortcut(server, browser, width):  # noqa: F811
     Path(draft["paths"]["artifact.md"]).write_text(source, encoding="utf-8")
     mcp_command(2, "artifact_send", {"id": draft["id"]})
     address = {"log_id": owner, "artifact_id": draft["id"]}
-    policy = host_call(server, "canvas.runtime_messages", address)
+    policy = host_call(server, "canvas.runtime.messages", address)
     host_call(
         server,
-        "canvas.runtime_message_settings",
+        "canvas.runtime.message.settings",
         address
         | {
             "version": policy["version"],
@@ -353,7 +353,7 @@ def test_trusted_human_shortcut(server, browser, width):  # noqa: F811
     for request_id in notices:
         result = host_call(
             server,
-            "canvas.runtime_notice_receipt",
+            "canvas.runtime.notice.receipt",
             address
             | {
                 "request_id": request_id,
@@ -363,7 +363,7 @@ def test_trusted_human_shortcut(server, browser, width):  # noqa: F811
         assert result["status"] == "accepted"
         assert result["receipt"]["cutoff"] == 1
         assert not result["receipt"]["local_unpublished"]
-    saved = host_call(server, "canvas.source_read", address)
+    saved = host_call(server, "canvas.source.read", address)
     assert saved["revision"] == 1
     assert saved["files"]["artifact.md"].encode("utf-8") == source.encode("utf-8")
     card = page.locator(f'.row[data-id="{draft["id"]}"] .acard')
@@ -393,7 +393,7 @@ def test_trusted_human_shortcut(server, browser, width):  # noqa: F811
 
     def read(revision=None):
         params = {"revision": revision} if revision else {}
-        return host_call(server, "canvas.source_read", address | params)
+        return host_call(server, "canvas.source.read", address | params)
 
     gate["reply"] = True
     append(" α")
@@ -403,10 +403,10 @@ def test_trusted_human_shortcut(server, browser, width):  # noqa: F811
     textarea.press("Alt+Enter")
     expect(status).to_have_attribute("data-status", "pending")
     append(" γ")
-    policy = host_call(server, "canvas.runtime_messages", address)
+    policy = host_call(server, "canvas.runtime.messages", address)
     host_call(
         server,
-        "canvas.runtime_message_settings",
+        "canvas.runtime.message.settings",
         address
         | {
             "version": policy["version"],
@@ -442,7 +442,7 @@ def test_trusted_human_shortcut(server, browser, width):  # noqa: F811
     end = len((source + " α β γ").encode())
     result = host_call(
         server,
-        "canvas.source_edit",
+        "canvas.source.edit",
         address
         | {
             "base": 4,
@@ -540,13 +540,13 @@ def test_notice_outbox_survives_offline_reload(server, browser, width):  # noqa:
 
         def send(raw):
             message = json.loads(raw)
-            if message.get("op") == "canvas.runtime_notice_send":
+            if message.get("op") == "canvas.runtime.notice.send":
                 attempts.append(message["params"])
                 if drop_request:
                     return
                 if drop_reply:
                     withheld.add(message["id"])
-            if message.get("op") == "canvas.runtime_notice_receipt":
+            if message.get("op") == "canvas.runtime.notice.receipt":
                 receipts.append(message["params"])
             upstream.send(raw)
 
@@ -598,18 +598,18 @@ def test_notice_outbox_survives_offline_reload(server, browser, width):  # noqa:
     address = {"log_id": owner, "artifact_id": aid}
 
     def settings(**changes):
-        policy = host_call(server, "canvas.runtime_messages", address)
+        policy = host_call(server, "canvas.runtime.messages", address)
         if changes:
             host_call(
                 server,
-                "canvas.runtime_message_settings",
+                "canvas.runtime.message.settings",
                 address | {"version": policy["version"]} | changes,
             )
         return policy
 
     def read(revision=None):
         params = {"revision": revision} if revision else {}
-        return host_call(server, "canvas.source_read", address | params)
+        return host_call(server, "canvas.source.read", address | params)
 
     def pending():
         return page.evaluate(
@@ -738,7 +738,7 @@ def test_notice_outbox_survives_offline_reload(server, browser, width):  # noqa:
     absent = attempts[-1]
     result = host_call(
         server,
-        "canvas.runtime_notice_receipt",
+        "canvas.runtime.notice.receipt",
         address | {key: absent[key] for key in ("request_id", "recipient")},
     )
     assert result == {"status": "rejected", "reason": "no_receipt"}
@@ -812,11 +812,11 @@ def exercise_failed_notice_controls(
         def send(raw):
             message = json.loads(raw)
             op = message.get("op")
-            if op == "canvas.runtime_notice_send":
+            if op == "canvas.runtime.notice.send":
                 submissions.append(message["params"])
-            if op in ("canvas.runtime_notice_retry", "canvas.runtime_notice_redirect"):
+            if op in ("canvas.runtime.notice.retry", "canvas.runtime.notice.redirect"):
                 actions.append((op, message["params"]))
-            if op == "canvas.runtime_notice_redirect":
+            if op == "canvas.runtime.notice.redirect":
                 redirects.add(message["id"])
             upstream.send(raw)
 
@@ -871,7 +871,7 @@ def exercise_failed_notice_controls(
     address = {"log_id": a, "artifact_id": aid}
 
     def host(op, **params):
-        return host_call(server, "canvas.runtime_" + op, address | params)
+        return host_call(server, "canvas.runtime." + op, address | params)
 
     state = server.root / ".aegis" / "state"
 
@@ -889,7 +889,7 @@ def exercise_failed_notice_controls(
         assert (
             host_call(
                 server,
-                "canvas.source_edit",
+                "canvas.source.edit",
                 address
                 | dict(
                     base=base,
@@ -996,7 +996,7 @@ def exercise_failed_notice_controls(
     select.press("Home")
     expect(summary).to_contain_text(f"Recipient change pending · {label_a}")
     policy = host("messages")
-    host("message_settings", version=policy["version"], permission="disabled")
+    host("message.settings", version=policy["version"], permission="disabled")
     context.set_offline(False)
     expect(summary).to_contain_text(f"{label_b} · Disabled")
     expect(messages.get_by_role("status")).to_contain_text("changed elsewhere")
@@ -1099,7 +1099,7 @@ def exercise_failed_notice_controls(
     assert actions[0][1]["attempt"] == actions[1][1]["attempt"] == 0
     receipts = [
         host(
-            "notice_receipt", request_id=item["request_id"], recipient=item["recipient"]
+            "notice.receipt", request_id=item["request_id"], recipient=item["recipient"]
         )
         for item in submissions
     ]
@@ -1184,12 +1184,12 @@ def test_canvas_revision_feeds_share_only_recipient_coverage(server, browser):  
     state = server.root / ".aegis" / "state"
 
     def host(op, **params):
-        return host_call(server, "canvas.runtime_" + op, address | params)
+        return host_call(server, "canvas.runtime." + op, address | params)
 
     def edit(base, label):
         result = host_call(
             server,
-            "canvas.source_edit",
+            "canvas.source.edit",
             address
             | {
                 "base": base,
@@ -1208,7 +1208,7 @@ def test_canvas_revision_feeds_share_only_recipient_coverage(server, browser):  
 
     def human(recipient, cutoff):
         result = host(
-            "notice_send",
+            "notice.send",
             request_id=str(uuid4()),
             recipient=recipient,
             cutoff=cutoff,
@@ -1255,7 +1255,7 @@ def test_canvas_revision_feeds_share_only_recipient_coverage(server, browser):  
     assert explicit["feed"]["cursor"] == 2
 
     policy = host("messages")
-    host("message_settings", version=policy["version"], recipient=b)
+    host("message.settings", version=policy["version"], recipient=b)
     edit(2, "Human wins")
     first = human(a, 3)
     assert first["revision_ids"] == [3]
@@ -1380,7 +1380,7 @@ async def test_canvas_feed_recovers_accepted_batch_before_human_retry(
         async def edit(base):
             result = value(
                 await host.call(
-                    "canvas.source_edit",
+                    "canvas.source.edit",
                     **address,
                     base=base,
                     request_id=request(),
@@ -1397,10 +1397,10 @@ async def test_canvas_feed_recovers_accepted_batch_before_human_retry(
             assert result["revision"] == base + 1
 
         await edit(1)
-        result = value(await call(host, "notice_send", address, **params))
+        result = value(await call(host, "notice.send", address, **params))
         assert result["status"] == "uncertain"
         key = dict(request_id=params["request_id"], recipient=a.log_id)
-        refused = value(await call(host, "notice_receipt", address, **key))
+        refused = value(await call(host, "notice.receipt", address, **key))
         assert refused["status"] == "undelivered"
         assert "revision_ids" not in refused["receipt"]
         await until(
@@ -1410,7 +1410,7 @@ async def test_canvas_feed_recovers_accepted_batch_before_human_retry(
         # A's accepted batch remains in its durable inbox after the injected
         # lost acknowledgement. The retry must reconcile it before selecting.
         fail_human = False
-        retried = value(await call(host, "notice_retry", address, **key, attempt=0))
+        retried = value(await call(host, "notice.retry", address, **key, attempt=0))
         assert retried["status"] == "accepted"
         assert retried["receipt"]["id"] == params["request_id"]
         assert retried["receipt"]["cutoff"] == 2
@@ -1422,13 +1422,13 @@ async def test_canvas_feed_recovers_accepted_batch_before_human_retry(
         fail_human = True
         second = params | {"request_id": request()}
         assert (
-            value(await call(host, "notice_send", address, **second))["status"]
+            value(await call(host, "notice.send", address, **second))["status"]
             == "uncertain"
         )
         redirected = value(
             await call(
                 host,
-                "notice_redirect",
+                "notice.redirect",
                 address,
                 request_id=second["request_id"],
                 recipient=a.log_id,
@@ -1465,7 +1465,7 @@ def revision_ids(bodies):
 async def edit_notice_source(host, address, revision):
     result = value(
         await host.call(
-            "canvas.source_edit",
+            "canvas.source.edit",
             **address,
             base=revision - 1,
             request_id=request(),
@@ -1548,7 +1548,7 @@ async def exercise_notice_retry(world, monkeypatch, feed_first, lost_ack):  # no
 
             with monkeypatch.context() as fault:
                 fault.setattr(a, "accept_durable_inbox", accept_without_ack)
-                uncertain = value(await call(host, "notice_send", address, **intent))
+                uncertain = value(await call(host, "notice.send", address, **intent))
             assert uncertain["status"] == "uncertain"
             header = uncertain["receipt"]["inbox_id"]
             assert a.durable_inbox_receipt(header) == "held"
@@ -1558,11 +1558,11 @@ async def exercise_notice_retry(world, monkeypatch, feed_first, lost_ack):  # no
             with monkeypatch.context() as fault:
                 fault.setattr(a, "accept_durable_inbox", reject)
                 assert (
-                    value(await call(host, "notice_send", address, **intent))["status"]
+                    value(await call(host, "notice.send", address, **intent))["status"]
                     == "uncertain"
                 )
             assert not a.held and revisions(a) == revisions(b) == []
-            before = value(await call(host, "notice_receipt", address, **key))
+            before = value(await call(host, "notice.receipt", address, **key))
             assert before["status"] == "undelivered"
             assert "revision_ids" not in before["receipt"]
         assert a.accept_durable_inbox == accept
@@ -1584,15 +1584,15 @@ async def exercise_notice_retry(world, monkeypatch, feed_first, lost_ack):  # no
         if feed_first:
             await run_feeds()
         if lost_ack:
-            actual = value(await call(host, "notice_receipt", address, **key))
+            actual = value(await call(host, "notice.receipt", address, **key))
             assert actual["status"] == "accepted"
             assert (
-                value(await call(host, "notice_retry", address, **key, attempt=0))
+                value(await call(host, "notice.retry", address, **key, attempt=0))
                 == actual
             )
-            assert value(await call(host, "notice_send", address, **intent)) == actual
+            assert value(await call(host, "notice.send", address, **intent)) == actual
         else:
-            actual = value(await call(host, "notice_retry", address, **key, attempt=0))
+            actual = value(await call(host, "notice.retry", address, **key, attempt=0))
         assert actual["status"] == "accepted"
         receipt = actual["receipt"]
         assert receipt["id"] == key["request_id"]
@@ -1612,7 +1612,7 @@ async def exercise_notice_retry(world, monkeypatch, feed_first, lost_ack):  # no
         fresh = value(
             await call(
                 host,
-                "notice_send",
+                "notice.send",
                 address,
                 **(intent | dict(request_id=request(), cutoff=19)),
             )
@@ -1744,7 +1744,7 @@ Session.accept_durable_inbox = interrupted
             assert (
                 host_call(
                     server,
-                    "canvas.source_edit",
+                    "canvas.source.edit",
                     address
                     | dict(
                         base=base,
@@ -1763,7 +1763,7 @@ Session.accept_durable_inbox = interrupted
             )
 
         def notice(op, **params):
-            return host_call(server, "canvas.runtime_notice_" + op, address | params)
+            return host_call(server, "canvas.runtime.notice." + op, address | params)
 
         state = server.root / ".aegis" / "state"
         document = state / "canvas-v5" / owner / (draft["id"] + ".json")
@@ -1909,7 +1909,7 @@ async def test_canvas_notice_redirect_reselects_other_live_feed(
         first = value(
             await call(
                 host,
-                "notice_send",
+                "notice.send",
                 address,
                 request_id=request(),
                 recipient=a.log_id,
@@ -1942,7 +1942,7 @@ async def test_canvas_notice_redirect_reselects_other_live_feed(
             failed = value(
                 await call(
                     host,
-                    "notice_send",
+                    "notice.send",
                     address,
                     **key,
                     cutoff=4,
@@ -1960,7 +1960,7 @@ async def test_canvas_notice_redirect_reselects_other_live_feed(
         redirected = value(
             await call(
                 host,
-                "notice_redirect",
+                "notice.redirect",
                 address,
                 **key,
                 attempt=0,
@@ -1975,7 +1975,7 @@ async def test_canvas_notice_redirect_reselects_other_live_feed(
         assert receipt["recipient"] == a.log_id
         assert receipt["cutoff"] == 4 and receipt["attempt"] == 1
         assert receipt["revision_ids"] == [4]
-        assert value(await call(host, "notice_receipt", address, **key)) == redirected
+        assert value(await call(host, "notice.receipt", address, **key)) == redirected
         assert await cursor(b) == 1
         assert not batches(b)
         _, staged = document(a, address["artifact_id"])

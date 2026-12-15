@@ -3,7 +3,7 @@
 import re
 from collections.abc import Callable
 
-RUNTIME_PREFIX = "canvas.runtime_"
+RUNTIME_PREFIX = "canvas.runtime."
 DROP = RUNTIME_PREFIX + "disconnect"
 
 

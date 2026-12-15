@@ -539,7 +539,7 @@ export class CanvasV5Editor {
     const version = this.editVersion;
     this.describe("loading");
     try {
-      const result = await this.call("source_read", {});
+      const result = await this.call("source.read", {});
       // A person can start typing while an explicit refresh is in flight.
       if (version !== this.editVersion || this.composing) return;
       this.capturePosition();
@@ -766,7 +766,7 @@ export class CanvasV5Editor {
   async publish(frozen) {
     try {
       if (!frozen.revision) {
-        const result = await this.saveCall("source_edit", frozen.proposal);
+        const result = await this.saveCall("source.edit", frozen.proposal);
         if (result.status === "conflict") {
           this.latest = Math.max(this.latest ?? 0, result.current);
           // Later typing is anchored to the rejected batch. Translate those
@@ -792,7 +792,7 @@ export class CanvasV5Editor {
         frozen.revision = result.revision;
         this.persist();
       }
-      const result = await this.saveCall("source_read", { revision: frozen.revision });
+      const result = await this.saveCall("source.read", { revision: frozen.revision });
       if (result.revision !== frozen.revision) throw new Error("Unexpected saved revision");
       this.latest = Math.max(this.latest ?? 0, result.published_revision);
       this.savedSnapshot = result;
@@ -824,7 +824,7 @@ export class CanvasV5Editor {
     const target = this.latest;
     this.syncing = true;
     try {
-      const result = await this.saveCall("source_read", {});
+      const result = await this.saveCall("source.read", {});
       if (this.base === base && result.revision > base) {
         this.latest = Math.max(this.latest, result.published_revision);
         this.publication = result;

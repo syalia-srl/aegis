@@ -185,17 +185,17 @@ def test_v5_card_and_manifest_survive_a_serve_process_restart(server, page):  # 
 
     origin = "https://synthetic.invalid"
     view = {**address, "view_id": str(uuid4())}
-    running = host_call(server, "canvas.runtime_mount", view)
+    running = host_call(server, "canvas.runtime.mount", view)
     assert running["executing_revision"] == 1
     assert running["network_origins"] == []
     assert (
-        host_call(server, "canvas.runtime_messages", address)["permission"] == "manual"
+        host_call(server, "canvas.runtime.messages", address)["permission"] == "manual"
     )
     assert running["files"] == before_files
     assert host_call(
-        server, "canvas.runtime_grant", {**address, "origin": origin, "enabled": True}
+        server, "canvas.runtime.grant", {**address, "origin": origin, "enabled": True}
     ) == {"origins": [origin]}
-    assert host_call(server, "canvas.source_edit", patch)["revision"] == 2
+    assert host_call(server, "canvas.source.edit", patch)["revision"] == 2
     expect(viewer_stage.get_by_role("status")).to_contain_text("New version available")
     expect(viewer.locator("h1")).to_have_text("Before")
     expect(viewer.locator("#amp")).to_have_value("4")
@@ -210,18 +210,18 @@ def test_v5_card_and_manifest_survive_a_serve_process_restart(server, page):  # 
     server.stop()
     server.start()
     assert server.proc.pid != old_pid
-    current_mount = host_call(server, "canvas.runtime_mount", view)
+    current_mount = host_call(server, "canvas.runtime.mount", view)
     assert (
         current_mount["executing_revision"] == current_mount["published_revision"] == 2
     )
     assert current_mount["mount_id"] != running["mount_id"]
     assert current_mount["network_origins"] == [origin]
-    latest = host_call(server, "canvas.source_read", address)
+    latest = host_call(server, "canvas.source.read", address)
     assert latest["files"] == after_files
     assert (
         latest["revision"] == 2 and latest["history"][-1]["author"]["kind"] == "person"
     )
-    assert host_call(server, "canvas.source_edit", patch)["revision"] == 2
+    assert host_call(server, "canvas.source.edit", patch)["revision"] == 2
     print(
         json.dumps(
             {
@@ -369,9 +369,9 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
             request = json.loads(payload)
             op = request.get("op")
             if op in {
-                "canvas.runtime_mount",
-                "canvas.runtime_activate",
-                "canvas.runtime_unmount",
+                "canvas.runtime.mount",
+                "canvas.runtime.activate",
+                "canvas.runtime.unmount",
             }:
                 lifecycle.append((op, request["params"].get("mount_id")))
 
@@ -616,13 +616,13 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
     capture(graph, f"v5-viewer-resized-{variant}")
     print(f"SVG and Canvas backing width {before} -> {width}")
     current = host_call(
-        server, "canvas.source_read", {"log_id": lid, "artifact_id": aid}
+        server, "canvas.source.read", {"log_id": lid, "artifact_id": aid}
     )
     assert current["files"] == files
     assert current["revision"] == 1
     assert [op for op, _ in lifecycle] == [
-        "canvas.runtime_mount",
-        "canvas.runtime_activate",
+        "canvas.runtime.mount",
+        "canvas.runtime.activate",
     ]
     assert (
         graph.locator(".row.sys .body").filter(has_text=re.compile(r"^done in")).count()
@@ -630,9 +630,9 @@ def test_v5_first_phone_tap_and_replace_styles(server, browser, mobile, theme, s
     )
     print(f"Transfer lifecycle: {lifecycle}")
     address = {"log_id": lid, "artifact_id": aid}
-    assert host_call(server, "canvas.runtime_grants", address) == {"origins": []}
+    assert host_call(server, "canvas.runtime.grants", address) == {"origins": []}
     assert (
-        host_call(server, "canvas.runtime_messages", address)["permission"] == "manual"
+        host_call(server, "canvas.runtime.messages", address)["permission"] == "manual"
     )
     print(
         json.dumps(

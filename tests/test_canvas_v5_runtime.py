@@ -23,7 +23,7 @@ from .test_canvas_v5_document import browser_node, request, tool, value, write
 from .test_links import Browser, pair  # noqa: F401
 
 pytestmark = pytest.mark.slow
-PREFIX = "canvas.runtime_"
+PREFIX = "canvas.runtime."
 
 
 @pytest.fixture
@@ -472,7 +472,7 @@ async def test_state_cas_order_and_stale_activation(world):
             "status": "ok",
             "version": 2,
         }
-        events = value(await call(left, "state_status", a, after=0))["events"]
+        events = value(await call(left, "state.status", a, after=0))["events"]
         assert events == [
             {"data": expected, "version": 1, "external": winner == 1},
             {"data": None, "version": 2, "external": True},
@@ -601,7 +601,7 @@ async def test_exact_adoption_preserves_owner_identity_across_publications(world
             3,
         )
         assert await adopt(left, a, 1, 2, "confirm") == confirmed
-        status = value(await call(left, "state_status", a, after=0))
+        status = value(await call(left, "state.status", a, after=0))
         assert status["active_revision"] == 3 and status["compatible"]
         assert (await adopt(left, a, 2, 3, "prepare"))["markdown"] == "Third text."
         assert await adopt(left, a, 2, 3, "cancel") == {"status": "ok"}
@@ -627,7 +627,7 @@ async def exercise_script_message_fencing(world, *, clock=None):
         async def edit(base, file, text, end=0):
             return value(
                 await left.call(
-                    "canvas.source_edit",
+                    "canvas.source.edit",
                     **address,
                     base=base,
                     request_id=request(),
@@ -658,7 +658,7 @@ async def exercise_script_message_fencing(world, *, clock=None):
             return value(
                 await call(
                     left,
-                    "message_settings",
+                    "message.settings",
                     address,
                     version=(await settings())["version"],
                     **options,
@@ -675,7 +675,7 @@ async def exercise_script_message_fencing(world, *, clock=None):
                 "revision": revision,
                 **options,
             }
-            return value(await call(browser, "message_send", mount, **params))
+            return value(await call(browser, "message.send", mount, **params))
 
         initial = await settings()
         assert initial["recipient"] == publisher.log_id
@@ -693,7 +693,7 @@ async def exercise_script_message_fencing(world, *, clock=None):
         actual = value(
             await call(
                 left,
-                "message_receipt",
+                "message.receipt",
                 address,
                 request_id=delayed["receipt"],
                 recipient=selected["recipient"],
@@ -716,7 +716,7 @@ async def exercise_script_message_fencing(world, *, clock=None):
         current_receipt = value(
             await call(
                 right,
-                "message_receipt",
+                "message.receipt",
                 address,
                 request_id=key,
                 recipient=destination.log_id,
@@ -809,7 +809,7 @@ async def exercise_script_message_fencing(world, *, clock=None):
         await change(permission="automatic")
         restored = value(
             await left.call(
-                "canvas.source_restore",
+                "canvas.source.restore",
                 **address,
                 base=25,
                 revision=20,
@@ -836,7 +836,7 @@ async def exercise_script_message_fencing(world, *, clock=None):
             value(
                 await call(
                     left,
-                    "message_receipt",
+                    "message.receipt",
                     address,
                     request_id=delayed["receipt"],
                     recipient=destination.log_id,
@@ -874,7 +874,7 @@ async def test_source_manifest_excludes_current_host_policy(world, origins):
         changed = value(
             await call(
                 host,
-                "message_settings",
+                "message.settings",
                 address,
                 version=initial["version"],
                 recipient=destination.log_id,
@@ -891,7 +891,7 @@ async def test_source_manifest_excludes_current_host_policy(world, origins):
             request_id=request(),
         )
         assert restored["revision"] == 2
-        old = value(await host.call("canvas.source_read", **address, revision=1))
+        old = value(await host.call("canvas.source.read", **address, revision=1))
         peer = await tool(destination, "read", **agent_address)
         _, mounted = await start(host, address)
         assert value(await call(host, "messages", address)) == changed

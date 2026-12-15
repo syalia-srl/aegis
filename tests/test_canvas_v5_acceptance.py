@@ -223,7 +223,7 @@ def save_server_log(request, instance, suffix=""):
 
 
 def assert_source(server, address, revision, files):  # noqa: F811
-    source = host_call(server, "canvas.source_read", address)
+    source = host_call(server, "canvas.source.read", address)
     expected = {
         file: hashlib.sha256(text.encode()).hexdigest() for file, text in files.items()
     }
@@ -338,9 +338,9 @@ def test_decision_d4(server, fresh_graph):  # noqa: F811
     person, publisher, _, _, stage, address, files, _ = fresh_graph
 
     def assert_permissions():
-        assert host_call(server, "canvas.runtime_grants", address) == {"origins": []}
+        assert host_call(server, "canvas.runtime.grants", address) == {"origins": []}
         assert (
-            host_call(server, "canvas.runtime_messages", address)["permission"]
+            host_call(server, "canvas.runtime.messages", address)["permission"]
             == "manual"
         )
 
@@ -701,7 +701,7 @@ Session.accept_durable_inbox = fail_first
 
     for base in range(1, 17):
         result = host(
-            "source_edit",
+            "source.edit",
             base=base,
             request_id=str(uuid4()),
             patches=[
@@ -733,13 +733,13 @@ Session.accept_durable_inbox = fail_first
             nonlocal drop_reply
             message = json.loads(raw)
             op = message.get("op")
-            if op == "canvas.runtime_notice_send":
+            if op == "canvas.runtime.notice.send":
                 if lost_ack and not submissions:
                     drop_reply = message["id"]
                 submissions.append(message["params"])
-            if op == "canvas.runtime_notice_retry":
+            if op == "canvas.runtime.notice.retry":
                 retries.append(message["params"])
-            if op == "canvas.runtime_notice_receipt" and gate_lookup:
+            if op == "canvas.runtime.notice.receipt" and gate_lookup:
                 held.append((upstream, raw))
             else:
                 upstream.send(raw)
@@ -1198,7 +1198,7 @@ def test_deferred_reload(state_windows):
         assert message["receipt"] != prior_receipt
         record = host_call(
             publisher.server,
-            "canvas.runtime_message_receipt",
+            "canvas.runtime.message.receipt",
             {**addr, "request_id": message["receipt"], "recipient": publisher.log_id},
         )["receipt"]
         assert (record["executing_revision"], record["published_revision"]) == expected
@@ -1329,7 +1329,7 @@ def test_restore_history(linked, state_windows):  # noqa: F811
         for item in ledger["runtime"]["recovery"]
     )
     assert ledger["runtime"]["data"] is False
-    history = host_call(publisher.server, "canvas.source_read", addr)["history"]
+    history = host_call(publisher.server, "canvas.source.read", addr)["history"]
     assert [row["id"] for row in history] == [1, 2, 3, 4, 5]
     assert [history[i].get("restored_from") for i in (2, 3, 4)] == [1, 2, 1]
     assert history[2]["author"]["kind"] == history[4]["author"]["kind"] == "agent"
@@ -1339,7 +1339,7 @@ def test_restore_history(linked, state_windows):  # noqa: F811
         history, (old_files, current_files, old_files, current_files, old_files)
     ):
         version = host_call(
-            publisher.server, "canvas.source_read", {**addr, "revision": row["id"]}
+            publisher.server, "canvas.source.read", {**addr, "revision": row["id"]}
         )
         assert version["files"] == files
         assert version["digests"] == row["digests"]

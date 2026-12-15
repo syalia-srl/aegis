@@ -131,7 +131,7 @@ def test_person_edits_exact_sources_and_reopens(
 
     def read():
         return host_call(
-            server, "canvas.source_read", {"log_id": lid, "artifact_id": aid}
+            server, "canvas.source.read", {"log_id": lid, "artifact_id": aid}
         )
 
     def assert_bytes(actual, wanted):
@@ -323,7 +323,7 @@ def test_person_edits_exact_sources_and_reopens(
         base = read()["revision"]
         external = host_call(
             server,
-            "canvas.source_edit",
+            "canvas.source.edit",
             {
                 "log_id": lid,
                 "artifact_id": aid,
@@ -428,7 +428,7 @@ def test_continuous_authored_writing(server, browser, mobile):  # noqa: F811
 
         def read():
             return host_call(
-                server, "canvas.source_read", {"log_id": lid, "artifact_id": aid}
+                server, "canvas.source.read", {"log_id": lid, "artifact_id": aid}
             )
 
         turns = page.locator(".row.prose .md").count()
@@ -626,7 +626,7 @@ def exercise_typed_completion_and_literal_undo(
         return stage(p).frame_locator("iframe[data-canvas-editor]").locator("body")
 
     def read(wanted):
-        result = host_call(server, "canvas.source_read", owner)
+        result = host_call(server, "canvas.source.read", owner)
         assert result["files"] == {**expected, "artifact.md": before + wanted + after}
         return result["revision"]
 
@@ -757,7 +757,7 @@ def exercise_typed_completion_and_literal_undo(
     base = save("start" + escaped + ". _tail_, next! **stale**")
     result = host_call(
         server,
-        "canvas.source_edit",
+        "canvas.source.edit",
         {
             **owner,
             "base": base,
@@ -779,7 +779,7 @@ def exercise_typed_completion_and_literal_undo(
     expect(control(page, "Undo interpretation")).to_be_hidden()
     page.keyboard.press("Control+z")
     expect(paragraph.locator("strong")).to_have_text("stale")
-    assert host_call(server, "canvas.source_read", owner)["files"][
+    assert host_call(server, "canvas.source.read", owner)["files"][
         "artifact.css"
     ].startswith("/* newer */")
     assert not outside
@@ -841,7 +841,7 @@ def test_standalone_typed_completion(server, browser, mobile, case):  # noqa: F8
     after = "\r\n\r<!-- untouched -->\n\nAfter" if before else ""
     Path(draft["paths"]["artifact.md"]).write_bytes((before + after).encode())
     mcp(2, "artifact_send", {"id": aid})
-    original = host_call(server, "canvas.source_read", owner)["files"]
+    original = host_call(server, "canvas.source.read", owner)["files"]
 
     def stage(p):
         return p.locator(f'.row[data-id="{aid}"] .canvas-v5')
@@ -853,7 +853,7 @@ def test_standalone_typed_completion(server, browser, mobile, case):  # noqa: F8
         return stage(p).frame_locator("iframe[data-canvas-editor]").locator("body")
 
     def read(text):
-        result = host_call(server, "canvas.source_read", owner)
+        result = host_call(server, "canvas.source.read", owner)
         assert result["files"] == {**original, "artifact.md": before + text + after}
         return result["revision"]
 
@@ -1071,7 +1071,7 @@ def exercise_selection_formatting_and_clipboard(server, browser, mobile):  # noq
     )
     expect(page.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
     assert (
-        host_call(server, "canvas.source_read", owner)["files"]["artifact.md"] == wanted
+        host_call(server, "canvas.source.read", owner)["files"]["artifact.md"] == wanted
     )
     page.goto(session_url)
     gesture(control("Edit"))
@@ -1111,7 +1111,7 @@ def exercise_selection_formatting_and_clipboard(server, browser, mobile):  # noq
     wanted = wanted.replace("Start", "<strong>Rich</strong>\n\n<em>Next</em>?").replace(
         "figcaption>Café", "figcaption><em>Café</em>"
     )
-    actual = host_call(server, "canvas.source_read", owner)["files"]["artifact.md"]
+    actual = host_call(server, "canvas.source.read", owner)["files"]["artifact.md"]
     assert actual == wanted, (repr(actual), repr(wanted))
     page.goto(session_url)
     gesture(control("Edit"))
@@ -1135,7 +1135,7 @@ def exercise_selection_formatting_and_clipboard(server, browser, mobile):  # noq
     expect(page.locator(".canvas-v5-editor [aria-live]")).not_to_contain_text("Pending")
     assert body.evaluate("el => el.ownerDocument.getSelection().toString()") == mixed
     assert (
-        host_call(server, "canvas.source_read", owner)["files"]["artifact.md"] == wanted
+        host_call(server, "canvas.source.read", owner)["files"]["artifact.md"] == wanted
     )
     next_paragraph = body.locator("p").nth(1)
     select(next_paragraph.locator("em"), 0, 4)
@@ -1160,7 +1160,7 @@ def exercise_selection_formatting_and_clipboard(server, browser, mobile):  # noq
     wanted = wanted.replace("<em>Next</em>?", "<em>`**x** <b>`</em>?").replace(
         "&#62;! tail", "&#62;! tail one\n\ntwo"
     )
-    actual = host_call(server, "canvas.source_read", owner)["files"]["artifact.md"]
+    actual = host_call(server, "canvas.source.read", owner)["files"]["artifact.md"]
     assert actual == wanted, (repr(actual), repr(wanted))
     assert not outside
 
@@ -1240,7 +1240,7 @@ def exercise_generated_locations_and_source_navigation(
 
     def verify_bytes():
         result = host_call(
-            server, "canvas.source_read", {"log_id": lid, "artifact_id": aid}
+            server, "canvas.source.read", {"log_id": lid, "artifact_id": aid}
         )
         assert {k: v.encode() for k, v in result["files"].items()} == {
             k: v.encode() for k, v in expected.items()
@@ -1398,7 +1398,7 @@ def exercise_drag_authored_selection(server, browser, mobile, request):  # noqa:
 
     def read():
         return host_call(
-            server, "canvas.source_read", {"log_id": lid, "artifact_id": aid}
+            server, "canvas.source.read", {"log_id": lid, "artifact_id": aid}
         )["files"]
 
     stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
@@ -1558,7 +1558,7 @@ def exercise_drag_authored_selection(server, browser, mobile, request):  # noqa:
     requests = [
         json.loads(data)
         for data in sent
-        if isinstance(data, str) and "canvas.source_edit" in data
+        if isinstance(data, str) and "canvas.source.edit" in data
     ]
     assert len(requests) == 1
     print("Outgoing owner operation:", requests[0])
@@ -1658,7 +1658,7 @@ def test_autosave_acknowledges_frozen_changes(server, browser, mobile):  # noqa:
 
         def send(raw):
             message = json.loads(raw)
-            if message.get("op") == "canvas.source_edit":
+            if message.get("op") == "canvas.source.edit":
                 writes.add(message["id"])
                 requests.append(message["params"])
             upstream.send(raw)
@@ -1708,7 +1708,7 @@ def test_autosave_acknowledges_frozen_changes(server, browser, mobile):  # noqa:
     status = stage.locator(".canvas-v5-editor [aria-live]")
 
     def read():
-        return host_call(server, "canvas.source_read", owner)
+        return host_call(server, "canvas.source.read", owner)
 
     def mode(label):
         control = stage.get_by_role("button", name=label, exact=True)
@@ -1847,7 +1847,7 @@ def exercise_canvas_draft_recovers_after_offline_reload(server, browser, mobile)
 
         def send(raw):
             message = json.loads(raw)
-            if message.get("op") == "canvas.source_edit":
+            if message.get("op") == "canvas.source.edit":
                 requests.append(message["params"])
                 if len(requests) == 2:
                     writes.add(message["id"])
@@ -1924,7 +1924,7 @@ def exercise_canvas_draft_recovers_after_offline_reload(server, browser, mobile)
     select = stage.get_by_role("combobox", name="Source file")
 
     def read():
-        return host_call(server, "canvas.source_read", owner)
+        return host_call(server, "canvas.source.read", owner)
 
     def click(label):
         control = stage.get_by_role("button", name=label, exact=True)
@@ -2076,7 +2076,7 @@ def exercise_canvas_draft_recovers_after_offline_reload(server, browser, mobile)
     expect(status).to_contain_text("Pending")
     external = host_call(
         server,
-        "canvas.source_edit",
+        "canvas.source.edit",
         {
             **owner,
             "base": 5,
@@ -2134,7 +2134,7 @@ def test_mode_switch_keeps_authored_position(server, browser, mobile, request): 
         upstream = ws.connect_to_server()
 
         def send(raw):
-            if json.loads(raw).get("op") == "canvas.source_edit":
+            if json.loads(raw).get("op") == "canvas.source.edit":
                 held.append(raw)
             else:
                 upstream.send(raw)
@@ -2226,8 +2226,8 @@ def test_mode_switch_keeps_authored_position(server, browser, mobile, request): 
     print(f"{name} first-gesture hit: {hit}", flush=True)
     assert hit["outerHit"] == "IFRAME"
     owner = {"log_id": lid, "artifact_id": aid}
-    assert host_call(server, "canvas.runtime_messages", owner)["permission"] == "manual"
-    assert host_call(server, "canvas.runtime_grants", owner)["origins"] == []
+    assert host_call(server, "canvas.runtime.messages", owner)["permission"] == "manual"
+    assert host_call(server, "canvas.runtime.grants", owner)["origins"] == []
     click(guest)
     expect(interact.locator("#result")).to_have_text("1")
     anchor = 67
@@ -2300,7 +2300,7 @@ def test_mode_switch_keeps_authored_position(server, browser, mobile, request): 
         "el => [el.selectionStart, el.selectionEnd, el.selectionDirection]"
     ) == [4, 10, "backward"]
     assert (
-        host_call(server, "canvas.source_read", {"log_id": lid, "artifact_id": aid})[
+        host_call(server, "canvas.source.read", {"log_id": lid, "artifact_id": aid})[
             "files"
         ]["artifact.md"]
         == markup
@@ -2352,7 +2352,7 @@ def test_mode_switch_keeps_authored_position(server, browser, mobile, request): 
         expect(stage).to_have_attribute("data-mode", label.lower())
         assert (
             host_call(
-                server, "canvas.source_read", {"log_id": lid, "artifact_id": aid}
+                server, "canvas.source.read", {"log_id": lid, "artifact_id": aid}
             )["revision"]
             == turn - 1
         )
@@ -2385,7 +2385,7 @@ def test_mode_switch_keeps_authored_position(server, browser, mobile, request): 
     assert held
     assert page.locator(".row.prose .md").count() == 5
     assert (
-        host_call(server, "canvas.source_read", {"log_id": lid, "artifact_id": aid})[
+        host_call(server, "canvas.source.read", {"log_id": lid, "artifact_id": aid})[
             "files"
         ]["artifact.md"]
         == markup
@@ -2423,7 +2423,7 @@ def test_editor_adopts_compatible_publications(server, browser, mobile, request)
 
         def send(raw):
             message = json.loads(raw)
-            if message.get("op") == "canvas.source_edit":
+            if message.get("op") == "canvas.source.edit":
                 writes.append(message["params"])
                 if delay[0]:
                     held.append((upstream, raw))
@@ -2457,7 +2457,7 @@ def test_editor_adopts_compatible_publications(server, browser, mobile, request)
     owner = {"log_id": lid, "artifact_id": aid}
 
     def read():
-        return host_call(server, "canvas.source_read", owner)
+        return host_call(server, "canvas.source.read", owner)
 
     def update(turn, file, value):
         nonlocal published
@@ -2597,7 +2597,7 @@ def test_separated_editor_publications(server, browser, mobile, request):  # noq
 
         def send(raw):
             message = json.loads(raw)
-            if message.get("op") == "canvas.source_edit":
+            if message.get("op") == "canvas.source.edit":
                 writes.append(message)
                 if len(writes) == 1:
                     held.append((upstream, raw))
@@ -2642,7 +2642,7 @@ def test_separated_editor_publications(server, browser, mobile, request):  # noq
 
     def read():
         return host_call(
-            server, "canvas.source_read", {"log_id": lid, "artifact_id": aid}
+            server, "canvas.source.read", {"log_id": lid, "artifact_id": aid}
         )
 
     def update(turn, value):
@@ -2811,7 +2811,7 @@ def exercise_resolve_overlapping_editor_publications(server, browser, mobile):  
 
         def send(raw):
             message = json.loads(raw)
-            if message.get("op") == "canvas.source_edit":
+            if message.get("op") == "canvas.source.edit":
                 writes.append(message["params"])
                 requests.add(message["id"])
                 if hold[0]:
@@ -2913,7 +2913,7 @@ def exercise_resolve_overlapping_editor_publications(server, browser, mobile):  
     remote = original.replace("OOO", "PPP").replace("Footer", "Published footer")
     update(3, remote, css)
     assert (
-        host_call(server, "canvas.source_read", owner)["files"]["artifact.md"] == remote
+        host_call(server, "canvas.source.read", owner)["files"]["artifact.md"] == remote
     )
     if mobile:
         expect(source).to_have_value(re.compile("^# 日"))
@@ -2960,7 +2960,7 @@ def exercise_resolve_overlapping_editor_publications(server, browser, mobile):  
     combination.fill("XXX 🐈")
     click(dialog, "Cancel")
     expect(dialog).to_be_hidden()
-    assert host_call(server, "canvas.source_read", owner)["revision"] == 2
+    assert host_call(server, "canvas.source.read", owner)["revision"] == 2
     click(stage, "Compare edits")
     expect(combination).to_have_value("XXX 🐈")
     click(dialog, "Apply resolution")
@@ -2980,7 +2980,7 @@ def exercise_resolve_overlapping_editor_publications(server, browser, mobile):  
     hold[0] = False
     click(dialog, "Apply resolution")
     expect(status).to_have_attribute("data-save-state", "saved")
-    result = host_call(server, "canvas.source_read", owner)
+    result = host_call(server, "canvas.source.read", owner)
     assert result["revision"] == 4
     assert result["files"] == {
         "artifact.md": final,
@@ -3023,7 +3023,7 @@ def exercise_resolve_overlapping_editor_publications(server, browser, mobile):  
     delay_ack[0] = True
     release()
     expect(stage).to_have_attribute("data-published-revision", "6")
-    current = host_call(server, "canvas.source_read", owner)
+    current = host_call(server, "canvas.source.read", owner)
     assert (
         current["revision"] == 6 and "# Human title" in current["files"]["artifact.md"]
     )
@@ -3048,7 +3048,7 @@ def exercise_resolve_overlapping_editor_publications(server, browser, mobile):  
     click(dialog, "Keep my edit")
     click(dialog, "Apply resolution")
     expect(status).to_have_attribute("data-save-state", "saved")
-    resolved = host_call(server, "canvas.source_read", owner)
+    resolved = host_call(server, "canvas.source.read", owner)
     expected = "# Human title" + final[final.index("\r\n") :].replace("Ω", "LOCAL")
     assert resolved["revision"] == 7
     assert resolved["files"] == {
@@ -3118,7 +3118,7 @@ def test_same_profile_recovers_independent_canvas_drafts(
         def send(raw):
             nonlocal drop_next_css
             message = json.loads(raw)
-            if message.get("op") == "canvas.source_edit":
+            if message.get("op") == "canvas.source.edit":
                 params = message["params"]
                 writes.append(params)
                 if drop_next_css and params["patches"][0]["file"] == "artifact.css":
@@ -3182,12 +3182,12 @@ def test_same_profile_recovers_independent_canvas_drafts(
         return stage(page).get_by_role("textbox", name=file)
 
     def read():
-        return host_call(server, "canvas.source_read", owner)
+        return host_call(server, "canvas.source.read", owner)
 
     def publish_title(base, title):
         result = host_call(
             server,
-            "canvas.source_edit",
+            "canvas.source.edit",
             {
                 **owner,
                 "base": base,

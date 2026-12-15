@@ -138,7 +138,7 @@ def register(runtime: CanvasRuntime) -> None:
                 log.exception("Could not flush accepted Canvas human notice")
         return result
 
-    @r.op(RUNTIME_PREFIX + "notice_send", Notice, names=OWNER)
+    @r.op(RUNTIME_PREFIX + "notice.send", Notice, names=OWNER)
     async def send(p: Notice, caller):
         path, doc = load(p, caller, write=True)
         if record := record_for(doc, p):
@@ -171,7 +171,7 @@ def register(runtime: CanvasRuntime) -> None:
             return {"status": "uncertain", "receipt": record["receipt"]}
         return await dispatch(path, doc, record, caller)
 
-    @r.op(RUNTIME_PREFIX + "notice_receipt", ReceiptRef, names=OWNER, access="read")
+    @r.op(RUNTIME_PREFIX + "notice.receipt", ReceiptRef, names=OWNER, access="read")
     async def lookup(p: ReceiptRef, caller):
         _, doc = load(p, caller)
         if record := record_for(doc, p):
@@ -207,10 +207,10 @@ def register(runtime: CanvasRuntime) -> None:
                 return {"status": "uncertain", "receipt": saved}
         return await dispatch(path, doc, record, caller)
 
-    @r.op(RUNTIME_PREFIX + "notice_retry", Attempt, names=OWNER)
+    @r.op(RUNTIME_PREFIX + "notice.retry", Attempt, names=OWNER)
     async def retry(p: Attempt, caller):
         return await resume(p, caller)
 
-    @r.op(RUNTIME_PREFIX + "notice_redirect", Redirect, names=OWNER)
+    @r.op(RUNTIME_PREFIX + "notice.redirect", Redirect, names=OWNER)
     async def redirect(p: Redirect, caller):
         return await resume(p, caller, p.new_recipient)
