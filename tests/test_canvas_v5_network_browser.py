@@ -4,9 +4,11 @@ import base64
 import json
 import os
 import re
+import socket
 import ssl
 import subprocess
 import threading
+import time
 from collections import Counter
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -68,14 +70,22 @@ def network(tmp_path, fake_claude, fake_opencode):
                 )
             )
             if self.path == "/waiting":
-                waiting.set()
-                self.connection.settimeout(8)
+                # Observe TCP teardown without asking OpenSSL to write while
+                # reading a TLS alert from a peer that is already closing.
+                transport = socket.socket(fileno=self.connection.fileno())
                 try:
-                    ended = self.connection.recv(1) == b""
-                except (ConnectionResetError, ssl.SSLEOFError):
-                    ended = True
-                if ended:
+                    transport.settimeout(8)
+                    waiting.set()
+                    while transport.recv(4096):
+                        pass
+                except ConnectionResetError:
+                    print("Waiting TLS transport reset by peer", flush=True)
                     cancelled.set()
+                else:
+                    print("Waiting TLS transport reached TCP EOF", flush=True)
+                    cancelled.set()
+                finally:
+                    transport.detach()
                 return
             status, mime, body_out = 200, "application/json", b'{"value":"caf\xc3\xa9"}'
             if self.path in {"/redirect", "/theme"}:
@@ -261,6 +271,32 @@ def exercise_network_grants(network, browser, theme):  # noqa: F811
             control.click(timeout=10000)
         else:
             control.evaluate("node => node.scrollIntoView({block: 'center'})")
+            # The floating transcript navigator is outside the scrollport.
+            # Center in the unobstructed part with a regular transcript scroll.
+            frame_selector = f'.row[data-id="{artifact}"] iframe[data-canvas-frame]'
+            geometry = page.wait_for_function(
+                """([selector, id]) => {
+                    const frame = document.querySelector(selector);
+                    const button = frame?.contentDocument?.getElementById(id);
+                    if (!button) return false;
+                    const transcript = document.querySelector('#tr');
+                    const nav = document.querySelector('#nav');
+                    const bounds = transcript.getBoundingClientRect();
+                    const navTop = nav.hidden ? bounds.bottom : nav.getBoundingClientRect().top;
+                    const outer = frame.getBoundingClientRect();
+                    const inner = button.getBoundingClientRect();
+                    const x = outer.left + inner.left + inner.width / 2;
+                    const y = outer.top + inner.top + inner.height / 2;
+                    const bottom = Math.min(bounds.bottom, navTop);
+                    if (y < bounds.top + 24 || y > bottom - 48) {
+                        transcript.scrollBy(0, y - (bounds.top + bottom) / 2);
+                        return false;
+                    }
+                    return document.elementFromPoint(x, y) === frame && {y, bottom};
+                }""",
+                arg=[frame_selector, control.get_attribute("id")],
+            ).json_value()
+            print(f"Phone {button} hit target above navigation: {geometry}", flush=True)
             control.tap(timeout=10000)
 
     def result(page, text, artifact=aid):
@@ -426,25 +462,35 @@ def exercise_network_grants(network, browser, theme):  # noqa: F811
     click(phone, "Wait")
     result(phone, "Pending")
     assert waiting.wait(5)
+    assert not cancelled.is_set()
+    closed_at = time.monotonic()
     phone.close()
     assert cancelled.wait(5), [
         line.strip()
         for line in pair.beta.lines
         if "runtime_https done" in line or "connection closed" in line
     ][-15:]
+    assert time.monotonic() - closed_at < 5
+    print("Linked phone close released the waiting TCP connection", flush=True)
 
     row = desktop.locator(f'.row[data-id="{aid}"] .acard')
+    guest_result = frame(desktop).locator("#result").element_handle()
     row.locator(".dock").click()
     pane = desktop.locator(f'.pane[data-pane="{aid}"]')
-    expect(pane.frame_locator("iframe").locator("#result")).to_contain_text("Denied:")
+    dock_result = pane.frame_locator("iframe").locator("#result")
+    expect(dock_result).to_contain_text("Denied:")
+    assert dock_result.evaluate("(node, original) => node === original", guest_result)
     if not pane.locator(".canvas-network").evaluate("panel => panel.open"):
         pane.locator(".canvas-network summary").click()
     expect(pane.locator(".canvas-network code")).to_have_text(second)
     capture(desktop, f"d2-{theme}-dock")
     pane.locator(".undock").click()
+    expect(pane).to_have_count(0)
     row.locator(".view").click()
     viewer = desktop.locator("#viewer .canvas-v5")
-    expect(viewer.frame_locator("iframe").locator("#result")).to_contain_text("Denied:")
+    viewer_result = viewer.frame_locator("iframe").locator("#result")
+    expect(viewer_result).to_contain_text("Denied:")
+    assert viewer_result.evaluate("(node, original) => node === original", guest_result)
     if not viewer.locator(".canvas-network").evaluate("panel => panel.open"):
         viewer.locator(".canvas-network summary").click()
     expect(viewer.locator(".canvas-network code")).to_have_text(second)
