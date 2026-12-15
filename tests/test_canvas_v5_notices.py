@@ -1380,6 +1380,10 @@ async def edit_notice_source(host, address, revision):
 @pytest.mark.parametrize("feed_first", [False, True], ids=["retry-first", "feed-first"])
 @pytest.mark.parametrize("lost_ack", [False, True], ids=["rejected", "lost-ack"])
 async def test_canvas_notice_r18_r19(world, monkeypatch, feed_first, lost_ack):  # noqa: F811
+    await exercise_notice_retry(world, monkeypatch, feed_first, lost_ack)
+
+
+async def exercise_notice_retry(world, monkeypatch, feed_first, lost_ack):  # noqa: F811
     from .conftest import until
     from .test_agents import inbox
     from .test_artifacts_e2e import ok
@@ -1432,9 +1436,17 @@ async def test_canvas_notice_r18_r19(world, monkeypatch, feed_first, lost_ack): 
             raise OSError("reject before inbox acceptance")
 
         if lost_ack:
-            # Drop the reply after the operation has accepted into the real inbox.
-            await call(host, "notice_send", address, **intent)
+
+            def accept_without_ack(header, body, **kwargs):
+                accept(header, body, **kwargs)
+                raise OSError("lose acknowledgement after inbox acceptance")
+
+            with monkeypatch.context() as fault:
+                fault.setattr(a, "accept_durable_inbox", accept_without_ack)
+                uncertain = value(await call(host, "notice_send", address, **intent))
+            assert uncertain["status"] == "uncertain"
             await until(lambda: revisions(a) == [18], what="initial human r18")
+            print("Accepted at inbox but uncertain at owner", uncertain)
         else:
             with monkeypatch.context() as fault:
                 fault.setattr(a, "accept_durable_inbox", reject)
@@ -1467,6 +1479,10 @@ async def test_canvas_notice_r18_r19(world, monkeypatch, feed_first, lost_ack): 
         if lost_ack:
             actual = value(await call(host, "notice_receipt", address, **key))
             assert actual["status"] == "accepted"
+            assert (
+                value(await call(host, "notice_retry", address, **key, attempt=0))
+                == actual
+            )
             assert value(await call(host, "notice_send", address, **intent)) == actual
         else:
             actual = value(await call(host, "notice_retry", address, **key, attempt=0))
@@ -1496,6 +1512,9 @@ async def test_canvas_notice_r18_r19(world, monkeypatch, feed_first, lost_ack): 
         )
         assert fresh["status"] == "accepted"
         assert not fresh["receipt"].get("revision_ids")
+        assert fresh["receipt"]["cutoff"] == 19
+        assert fresh["receipt"]["inbox_id"] != receipt["inbox_id"]
+        assert fresh["receipt"]["id"] != receipt["id"]
         await until(lambda: len(human()) == 2, what="fresh human notice")
         assert revisions(a) == revisions(b) == [18, 19]
 
@@ -1504,7 +1523,9 @@ async def test_canvas_notice_r18_r19(world, monkeypatch, feed_first, lost_ack): 
 
         assert len(automatic(a)) == (1 if lost_ack or not feed_first else 2)
         assert len(automatic(b)) == 2
-        print("After retry and feed", [19, 19], revisions(a), revisions(b), receipt)
+        print(
+            "After retry and feed", [19, 19], revisions(a), revisions(b), receipt, fresh
+        )
 
         for s in (a, b):
             ok(await turn(s, mcp("feed_cancel", name="edits")))

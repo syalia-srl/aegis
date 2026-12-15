@@ -17,6 +17,12 @@ SCRIPT = """
 const result = document.getElementById("result");
 const send = document.getElementById("send");
 const timer = document.getElementById("timer");
+const unprompted = document.getElementById("unprompted");
+if (unprompted) window.scheduleUnprompted = () => {
+  setTimeout(async () => {
+    unprompted.textContent = JSON.stringify(await aegis.send({source: "hostless timer"}));
+  }, 30);
+};
 send.onclick = () => Promise.all([
   aegis.send({source: "click", active: false}),
   aegis.send({source: "second"}),
@@ -31,6 +37,10 @@ document.getElementById("synthetic").onclick = () => {
 
 
 def test_script_delivery_and_controls_in_direct_and_linked_chromium(linked, browser):  # noqa: F811
+    exercise_permissions(linked, browser)
+
+
+def exercise_permissions(linked, browser):  # noqa: F811
     desktop = browser.new_page(viewport={"width": 1280, "height": 900})
     phone = browser.new_page(
         viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True
@@ -55,7 +65,8 @@ def test_script_delivery_and_controls_in_direct_and_linked_chromium(linked, brow
     aid = draft["id"]
     Path(draft["paths"]["artifact.md"]).write_text(
         "<button id=send>Send twice</button> <button id=timer>Send later</button> "
-        "<button id=synthetic>Simulate</button> <output id=result></output>"
+        "<button id=synthetic>Simulate</button> <output id=result></output> "
+        "<output id=unprompted></output>"
     )
     Path(draft["paths"]["artifact.js"]).write_text(SCRIPT)
     mcp(2, "artifact_send", {"id": aid})
@@ -78,6 +89,28 @@ def test_script_delivery_and_controls_in_direct_and_linked_chromium(linked, brow
             "Manual", timeout=15000
         )
         expect(stage(window)).to_have_attribute("data-revision", "1")
+    for window in (desktop, phone):
+        frame(window).locator("#unprompted").evaluate(
+            "node => node.ownerDocument.defaultView.scheduleUnprompted()"
+        )
+        expect(frame(window).locator("#unprompted")).to_contain_text("gesture_required")
+        assert (
+            frame(window)
+            .locator("#result")
+            .evaluate("""node => {
+            const guest = node.ownerDocument.defaultView;
+            return guest.origin === "null" &&
+                ["recipient", "permission", "edit", "messageSettings"].every(
+                    name => typeof guest.aegis[name] === "undefined"
+                );
+        }""")
+        )
+        expect(frame(window).get_by_label("Recipient")).to_have_count(0)
+        expect(frame(window).get_by_label("Script messaging")).to_have_count(0)
+        expect(
+            frame(window).get_by_role("button", name="Source", exact=True)
+        ).to_have_count(0)
+    expect(inbox.locator(".row.inbox")).to_have_count(0)
     messages(desktop).locator("summary").click()
     recipient_select = messages(desktop).get_by_label("Recipient")
     recipient_select.press("End")
@@ -104,6 +137,7 @@ def test_script_delivery_and_controls_in_direct_and_linked_chromium(linked, brow
     expect(inbox.locator(".row.inbox .from")).to_contain_text(receipt["id"])
     print("Chromium receipt", receipt)
     for button in ("timer", "synthetic"):
+        result(desktop).evaluate("node => { node.textContent = ''; }")
         frame(desktop).locator("#" + button).click()
         expect(result(desktop)).to_have_text(
             '{"status":"rejected","reason":"gesture_required"}'
@@ -112,6 +146,8 @@ def test_script_delivery_and_controls_in_direct_and_linked_chromium(linked, brow
     frame(desktop).locator("#send").press("Enter")
     confirm = messages(desktop).get_by_role("button", name="Send message", exact=True)
     expect(confirm).to_be_visible()
+    expect(inbox.locator(".row.inbox")).to_have_count(1)
+    capture(confirm, "canvas-confirmation-control")
     confirm.click()
     expect(inbox.locator(".row.inbox")).to_have_count(2)
 
@@ -120,7 +156,7 @@ def test_script_delivery_and_controls_in_direct_and_linked_chromium(linked, brow
     stop = stage(phone).get_by_role("button", name="Stop automatic messages")
     stop.scroll_into_view_if_needed()
     expect(stop).to_be_in_viewport()
-    capture(phone, "canvas-messaging-phone-automatic")
+    capture(stop, "canvas-messaging-phone-automatic-control")
     frame(phone).locator("#timer").tap()
     expect(result(phone)).to_contain_text('"status":"accepted"')
     frame(desktop).locator("#timer").click()
@@ -133,6 +169,11 @@ def test_script_delivery_and_controls_in_direct_and_linked_chromium(linked, brow
     assert "rate_limited" in result(desktop).inner_text()
     frame(desktop).locator("#send").click()
     expect(result(desktop)).to_contain_text("disabled")
+    for window in (desktop, phone):
+        for button in ("send", "timer", "synthetic"):
+            result(window).evaluate("node => { node.textContent = ''; }")
+            frame(window).locator("#" + button).click()
+            expect(result(window)).to_contain_text('"reason":"disabled"')
     human = inbox.locator(".row.inbox").filter(has_text="canvas-human:")
     expect(human).to_have_count(1)
     frame(phone).locator("#send").press("Alt+Enter")
@@ -140,7 +181,11 @@ def test_script_delivery_and_controls_in_direct_and_linked_chromium(linked, brow
     expect(inbox.locator(".row.inbox")).to_have_count(5)
     expect(desktop.locator(".row.inbox")).to_have_count(0)
     print("Human notices through direct and linked views", human.all_text_contents())
-    capture(desktop, "canvas-messaging-desktop-disabled")
+    for window, size in ((desktop, "desktop"), (phone, "phone")):
+        capture(result(window), f"canvas-messaging-{size}-disabled-result")
+    print(
+        "Both windows denied timer/synthetic/duplicate calls while Disabled; 2 human notices, 5 total inbox entries"
+    )
 
     linked.stop()
     linked.beta.start()
@@ -160,6 +205,10 @@ def test_script_delivery_and_controls_in_direct_and_linked_chromium(linked, brow
 
 
 def test_d3_automatic_renewal_follows_executing_behavior(linked, browser):  # noqa: F811
+    exercise_automatic_renewal(linked, browser)
+
+
+def exercise_automatic_renewal(linked, browser):  # noqa: F811
     desktop = browser.new_page(viewport={"width": 1280, "height": 900})
     phone = browser.new_page(
         viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True
@@ -318,6 +367,8 @@ def test_d3_automatic_renewal_follows_executing_behavior(linked, browser):  # no
     print("D3 accepted receipts", original, renewed, "rate rejection", limited)
 
     reload(phone, 21)
+    assert receipt(old["receipt"], destination) == original
+    assert receipt(current["receipt"], destination) == renewed
     mode(phone, "Automatic")
     click_send(phone, "timer", "rate_limited")
     prose = markup.replace("A synthetic document", "A corrected document")
@@ -390,6 +441,10 @@ def test_d3_automatic_renewal_follows_executing_behavior(linked, browser):  # no
 
 @pytest.mark.parametrize("width", [1280, 390])
 def test_joined_canvas_notices(linked, browser, width):  # noqa: F811
+    exercise_joined_notices(linked, browser, width)
+
+
+def exercise_joined_notices(linked, browser, width):  # noqa: F811
     owner = browser.new_page(viewport={"width": 1280, "height": 900})
     recipient = browser.new_page()
     for window in (owner, recipient):
@@ -589,7 +644,7 @@ document.getElementById("send").onclick = async () => {
     expect(field).to_be_focused()
     status.scroll_into_view_if_needed()
     expect(status).to_be_in_viewport()
-    capture(view, f"joined-notice-confirmed-{width}")
+    capture(status, f"joined-notice-confirmed-control-{width}")
 
     checked_out = mcp(
         recipient, "artifact_checkout", owner=a, id=aid, request_id=str(uuid4())

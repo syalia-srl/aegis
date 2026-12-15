@@ -6,12 +6,13 @@ import os
 import re
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from playwright.sync_api import expect
 
-from .test_browser import browser, server, spawn, turns_done  # noqa: F401
+from .test_browser import browser, linked, server, spawn, turns_done  # noqa: F401
 from .test_canvas_document_browser import assert_plot_paint, composed_pixels, host_call
 from .test_canvas_v5_editor_browser import (
     contrast,
@@ -22,6 +23,21 @@ from .test_canvas_v5_editor_browser import (
     exercise_selection_formatting_and_clipboard,
     exercise_typed_completion_and_literal_undo,
 )
+from .test_canvas_v5_messages_browser import (
+    exercise_automatic_renewal,
+    exercise_joined_notices,
+    exercise_permissions,
+)
+from .test_canvas_v5_network_browser import (  # noqa: F401
+    exercise_network_grants,
+    network,
+)
+from .test_canvas_v5_notices import (
+    exercise_failed_notice_controls,
+    exercise_notice_retry,
+    world,  # noqa: F401
+)
+from .test_canvas_v5_runtime import exercise_script_message_fencing
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
@@ -592,3 +608,40 @@ def test_concurrent_edits(server, browser, touch, request):  # noqa: F811
         print(
             f"Public conflict r12 at r14: {rejected['conflicts']!r}; all three proposal files retained."
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("feed_first", [False, True], ids=["retry-first", "feed-first"])
+@pytest.mark.parametrize("lost_ack", [False, True], ids=["rejected", "lost-ack"])
+async def test_notice_retry(world, monkeypatch, feed_first, lost_ack):  # noqa: F811
+    await exercise_notice_retry(world, monkeypatch, feed_first, lost_ack)
+
+
+def test_notice_retry_focused_shortcut(linked, browser, touch):  # noqa: F811
+    exercise_joined_notices(linked, browser, 390 if touch else 1280)
+
+
+def test_recipient_change(server, browser, touch):  # noqa: F811
+    exercise_failed_notice_controls(server, browser, 390 if touch else 1280)
+
+
+def test_permissions(linked, browser):  # noqa: F811
+    exercise_permissions(linked, browser)
+
+
+@pytest.mark.parametrize("theme", ["ink", "logbook"])
+def test_decision_d2(network, browser, theme):  # noqa: F811
+    exercise_network_grants(network, browser, theme)
+
+
+def test_decision_d3(linked, browser):  # noqa: F811
+    exercise_automatic_renewal(linked, browser)
+
+
+@pytest.mark.asyncio
+async def test_decision_d3_rate_interval(world, monkeypatch):  # noqa: F811
+    from aegis import canvas_messages
+
+    clock = [1000.0]
+    monkeypatch.setattr(canvas_messages, "time", SimpleNamespace(time=lambda: clock[0]))
+    await exercise_script_message_fencing(world, clock=clock)

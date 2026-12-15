@@ -17,7 +17,7 @@ import pytest
 from playwright.sync_api import expect
 
 from .test_browser import Linked, browser, spawn, turns_done  # noqa: F401
-from .test_canvas_document_browser import capture
+from .test_canvas_document_browser import capture, host_call
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
@@ -141,8 +141,8 @@ def network(tmp_path, fake_claude, fake_opencode):
 
 
 def fixture_main():
-    from aegis.cli import main
     from aegis.canvas_runtime import CanvasRuntime
+    from aegis.cli import main
 
     cert, addresses = json.loads(os.environ["CANVAS_TEST_TLS"])
     original = CanvasRuntime.__init__
@@ -218,6 +218,10 @@ document.getElementById('waiting').onclick = () => call('/waiting', 'GET', null,
 
 @pytest.mark.parametrize("theme", ["ink", "logbook"])
 def test_decision_d2_owner_grants_across_windows(network, browser, theme):  # noqa: F811
+    exercise_network_grants(network, browser, theme)
+
+
+def exercise_network_grants(network, browser, theme):  # noqa: F811
     pair, first, second, requests, waiting, cancelled = network
     desktop = browser.new_page(viewport={"width": 1280, "height": 900})
     phone = browser.new_page(
@@ -308,6 +312,23 @@ def test_decision_d2_owner_grants_across_windows(network, browser, theme):  # no
     click(desktop, "GET fixture")
     result(desktop, "Edit the lookup")
     query.fill("café")
+
+    def messaging(artifact):
+        return host_call(
+            pair.beta,
+            "canvas.runtime_messages",
+            {"log_id": lid, "artifact_id": artifact},
+        )
+
+    def assert_independent_permissions():
+        assert messaging(aid)["permission"] == "manual"
+        assert messaging(other)["permission"] == "disabled"
+
+    other_controls = stage(desktop, other).locator(".canvas-messages")
+    other_controls.locator("summary").click()
+    other_controls.get_by_label("Script messaging").press("End")
+    expect(other_controls.locator("summary")).to_contain_text("Disabled")
+    assert_independent_permissions()
     assert not counts()
     print("Blocked initially: 0 origin requests, direct and linked")
     toggle(phone)
@@ -340,7 +361,10 @@ def test_decision_d2_owner_grants_across_windows(network, browser, theme):  # no
         assert abs(font_width(page) - fallback[page]) > 10
         print(f"Rendered font width: {fallback[page]} -> {font_width(page)} px")
         frame(page).locator("#font").scroll_into_view_if_needed()
-        capture(page, f"d2-{theme}-font-{'desktop' if page == desktop else 'phone'}")
+        capture(
+            frame(page).locator("#font"),
+            f"d2-{theme}-font-{'desktop' if page == desktop else 'phone'}",
+        )
         click(page, "GET fixture")
         result(page, "200 café")
     click(desktop, "POST fixture")
@@ -424,6 +448,7 @@ def test_decision_d2_owner_grants_across_windows(network, browser, theme):  # no
         viewer.locator(".canvas-network summary").click()
     expect(viewer.locator(".canvas-network code")).to_have_text(second)
     capture(desktop, f"d2-{theme}-viewer")
+    assert_independent_permissions()
     assert not native
     assert not any(route == "/nested" for _, _, route in counts())
     assert any(body == "synthetic café".encode() for *_, body in requests)

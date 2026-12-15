@@ -6,8 +6,8 @@ import base64
 import json
 import ssl
 import subprocess
-from contextlib import suppress
 from collections import Counter
+from contextlib import suppress
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -611,6 +611,10 @@ async def test_exact_adoption_preserves_owner_identity_across_publications(world
 
 
 async def test_script_message_owner_acceptance_and_revision_fencing(world):
+    await exercise_script_message_fencing(world)
+
+
+async def exercise_script_message_fencing(world, *, clock=None):
     publisher = await world.spawn()
     destination = await world.spawn()
     address, _ = await publish(publisher, "Script delivery")
@@ -744,7 +748,27 @@ async def test_script_message_owner_acceptance_and_revision_fencing(world):
             value(await call(right, "adopt", fresh, phase="cancel", **pair))["status"]
             == "ok"
         )
-        assert (await send(right, fresh, automatic, 21))["reason"] == "rate_limited"
+        if clock is not None:
+            clock[0] += 59
+        still_limited = await send(right, fresh, automatic, 21)
+        assert still_limited["reason"] == "rate_limited"
+        if clock is not None:
+            assert still_limited["retryAfter"] == 1
+            clock[0] += 1
+            assert sum(row["kind"] == "inbox" for row in destination.entries()) == 2
+            recovery = await send(right, fresh, automatic, 21)
+            assert recovery["status"] == "accepted"
+            assert recovery["receipt"] != reply["receipt"]
+            await until(
+                lambda: (
+                    sum(row["kind"] == "inbox" for row in destination.entries()) == 3
+                )
+            )
+            print(
+                "Automatic limit at 59 seconds and fresh receipt at 60",
+                still_limited,
+                recovery,
+            )
         assert (
             value(await call(right, "adopt", fresh, phase="prepare", **pair))["status"]
             == "ok"
