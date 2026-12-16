@@ -3628,3 +3628,270 @@ def test_same_profile_recovers_independent_canvas_drafts(
             ensure_ascii=False,
         )
     )
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
+@pytest.mark.parametrize(
+    ("source", "arrows", "keys", "kind", "selection", "caret", "deleted"),
+    [
+        pytest.param(
+            "Café Café Fin",
+            5,
+            ("Control+Backspace",),
+            "deleteWordBackward",
+            (5, 5),
+            0,
+            (0, 5),
+            id="word-first",
+        ),
+        pytest.param(
+            "Café Café Fin",
+            10,
+            ("Control+Backspace",),
+            "deleteWordBackward",
+            (10, 10),
+            5,
+            (5, 10),
+            id="word-second",
+        ),
+        pytest.param(
+            "Café Café Fin",
+            5,
+            ("Shift+ArrowLeft",) * 5 + ("Delete",),
+            "deleteContentForward",
+            (0, 5),
+            0,
+            (0, 5),
+            id="selected-first",
+        ),
+        pytest.param(
+            "Café Café Fin",
+            10,
+            ("Shift+ArrowLeft",) * 5 + ("Delete",),
+            "deleteContentForward",
+            (5, 10),
+            5,
+            (5, 10),
+            id="selected-second",
+        ),
+        pytest.param(
+            "e\u0301e\u0301Fin",
+            1,
+            ("Backspace",),
+            "deleteContentBackward",
+            (2, 2),
+            1,
+            (1, 2),
+            id="combining-mark",
+        ),
+        pytest.param(
+            "👩‍💻👩‍💻Fin",
+            1,
+            ("Backspace",),
+            "deleteContentBackward",
+            (5, 5),
+            0,
+            (0, 3),
+            id="grapheme",
+        ),
+        pytest.param(
+            "X\r\n🐈🐈Fin",
+            3,
+            ("Delete",),
+            "deleteContentForward",
+            (4, 4),
+            4,
+            (4, 5),
+            id="forward",
+        ),
+        pytest.param(
+            "Café Autre Fin",
+            5,
+            ("Control+Backspace",),
+            "deleteWordBackward",
+            (5, 5),
+            0,
+            (0, 5),
+            id="distinct",
+        ),
+    ],
+)
+def test_source_keyboard_delete_ranges(
+    server,
+    browser,
+    mobile,
+    source,
+    arrows,
+    keys,
+    kind,
+    selection,
+    caret,
+    deleted,  # noqa: F811
+):
+    page = browser.new_page(
+        viewport={"width": 390 if mobile else 1280, "height": 844},
+        is_mobile=mobile,
+        has_touch=mobile,
+    )
+    writes = []
+
+    def proxy(ws):
+        upstream = ws.connect_to_server()
+
+        def send(raw):
+            message = json.loads(raw)
+            if message.get("op") == "canvas.source.edit":
+                writes.append(message["params"])
+            upstream.send(raw)
+
+        ws.on_message(send)
+
+    page.route_web_socket("**/ws", proxy)
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(page)
+
+    def mcp(turn, op, args):
+        page.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+        page.locator("#send").click()
+        turns_done(page, turn)
+        return page.locator(".row.prose .md").last.text_content().strip()
+
+    draft = json.loads(
+        mcp(1, "artifact_create", {"title": "Source ranges"}).removeprefix("mcp ok: ")
+    )
+    aid = draft["id"]
+    md, css, js = "artifact.md", "artifact.css", "artifact.js"
+    original = {md: source + "\r\n", css: "/* css */\r\n", js: "// js\r\n"}
+    for file, value in original.items():
+        Path(draft["paths"][file]).write_bytes(value.encode())
+    mcp(2, "artifact_send", {"id": aid})
+
+    address = {"log_id": lid, "artifact_id": aid}
+
+    def read():
+        return host_call(server, "canvas.source.read", address)
+
+    def file_bytes(files):
+        return {file: value.encode() for file, value in files.items()}
+
+    at_base = read()
+    assert at_base["revision"] == 1
+    assert file_bytes(at_base["files"]) == file_bytes(original)
+    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    stage.get_by_role("button", name="Source", exact=True).click()
+    textarea = stage.get_by_role("textbox", name=md, exact=True)
+    textarea.evaluate(
+        """el => {
+          window.deletions = [];
+          for (const type of ["beforeinput", "input"]) {
+            el.addEventListener(type, event => {
+              window.deletions.push([type, event.inputType, event.isTrusted,
+                el.selectionStart, el.selectionEnd, el.value]);
+            });
+          }
+        }"""
+    )
+    textarea.press("Control+Home")
+    for _ in range(arrows):
+        textarea.press("ArrowRight")
+    for key in keys:
+        textarea.press(key)
+
+    start, end = deleted
+    expected = {**original, md: source[:start] + source[end:] + "\r\n"}
+    events = page.evaluate("window.deletions")
+    assert events == [
+        ["beforeinput", kind, True, *selection, original[md].replace("\r\n", "\n")],
+        ["input", kind, True, caret, caret, expected[md].replace("\r\n", "\n")],
+    ]
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
+        "Base revision 2 · Saved"
+    )
+    saved = read()
+    assert saved["revision"] == 2
+    assert file_bytes(saved["files"]) == file_bytes(expected)
+
+    def splice(file, start_byte, end_byte, text):
+        return dict(file=file, start_byte=start_byte, end_byte=end_byte, text=text)
+
+    lo, hi = len(source[:start].encode()), len(source[:end].encode())
+    assert len(writes) == 1
+    assert writes[0]["base"] == 1
+
+    if source == "Café Café Fin":
+        css_prefix = "/* stale */"
+        stale = {
+            **address,
+            "base": 1,
+            "request_id": str(uuid4()),
+            "patches": [
+                splice(md, lo, lo + 5, "Corrected"),
+                splice(css, 0, 0, css_prefix),
+            ],
+        }
+        result = host_call(server, "canvas.source.edit", stale)
+        replay = host_call(server, "canvas.source.edit", stale)
+        after = read()
+        print(events, writes[0]["patches"], result, file_bytes(after["files"]))
+        assert writes[0]["patches"] == [splice(md, lo, hi, "")]
+        assert replay == result
+        assert (result["status"], result["base"], result["current"]) == (
+            "conflict",
+            1,
+            2,
+        )
+        assert result["conflicts"] == [
+            dict(
+                file=md,
+                base_range=[lo, hi],
+                original="Café ",
+                published="",
+                proposed="Corrected ",
+            )
+        ]
+        assert file_bytes(result["proposal"]) == file_bytes(
+            {
+                **original,
+                md: source[:start] + "Corrected" + source[start + 4 :] + "\r\n",
+                css: css_prefix + original[css],
+            }
+        )
+        assert after == saved
+
+        survivor = 6 - lo
+        stale["request_id"] = str(uuid4())
+        stale["patches"][0] = splice(md, survivor, survivor + 5, "Corrected")
+        combined = host_call(server, "canvas.source.edit", stale)
+        assert combined == {"status": "ok", "revision": 3}
+        assert host_call(server, "canvas.source.edit", stale) == combined
+        after = read()
+        print(stale["patches"], combined, file_bytes(after["files"]))
+        assert [revision["id"] for revision in after["history"]] == [1, 2, 3]
+        assert file_bytes(after["files"]) == file_bytes(
+            {
+                **original,
+                md: "Corrected Fin\r\n",
+                css: css_prefix + original[css],
+            }
+        )
+    else:
+        print(events, writes[0]["patches"], file_bytes(saved["files"]))
+        assert writes[0]["patches"] == [splice(md, lo, hi, "")]
+    if source == "Café Autre Fin":
+        # A select-all replacement keeps equal outer text and its exact CRLF.
+        textarea.press("Control+a")
+        page.keyboard.insert_text("Autre HTML Fin\n")
+        expect(stage.locator(".canvas-v5-editor [aria-live]")).to_have_text(
+            "Base revision 3 · Saved"
+        )
+        assert len(writes) == 2
+        assert writes[1]["base"] == 2
+        assert writes[1]["patches"] == [splice(md, 6, 6, "HTML ")]
+        assert file_bytes(read()["files"]) == file_bytes(
+            {
+                **original,
+                md: "Autre HTML Fin\r\n",
+            }
+        )
+    page.close()

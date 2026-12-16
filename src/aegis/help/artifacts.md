@@ -517,6 +517,10 @@ Independent edits are carried forward. If the published revision changes
 while you review, Aegis keeps your proposal and checks it against the new
 revision.
 
+In Source, keyboard deletion applies to the occurrence at your selection or
+caret. An older proposal that overlaps the removed text is rejected together
+with its other file changes.
+
 ## Send a Canvas notice
 
 Press **Alt+Enter** while focused in Canvas to notify the session displayed

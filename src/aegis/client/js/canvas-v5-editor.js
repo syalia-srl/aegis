@@ -131,7 +131,7 @@ function pieceEdits(original, pieces) {
     }
     const previous = original.slice(at, piece.start);
     if (previous !== text) {
-      const delta = difference(previous, text, Infinity, true);
+      const delta = publicationEdit(previous, text);
       patches.push({ start: at + delta.start, end: at + delta.end, text: delta.text });
     }
     at = piece.end;
@@ -1130,8 +1130,9 @@ export class CanvasV5Editor {
       textarea.setAttribute("aria-label", this.file);
       this.restorePosition();
     };
-    let edge = Infinity;
+    let edge = Infinity, deletion;
     textarea.addEventListener("compositionstart", () => {
+      deletion = undefined;
       edge = textarea.selectionStart;
       this.composing = true;
       select.disabled = true;
@@ -1151,19 +1152,46 @@ export class CanvasV5Editor {
       // Select-all gives no useful edit location. Keep identical visible
       // edges anchored to the draft, including their original line endings.
       edge = selectionStart === 0 && selectionEnd === value.length ? Infinity : selectionStart;
-      if (event.inputType === "deleteContentBackward" && edge === selectionEnd) {
-        edge = Math.max(0, edge - 1);
-      }
+      deletion = /^delete.*(?:Backward|Forward)$/.test(event.inputType)
+        ? { type: event.inputType, start: selectionStart, end: selectionEnd, value }
+        : undefined;
     });
-    const sync = () => {
-      const limit = edge;
+    const sync = (event) => {
+      const limit = edge, gesture = deletion;
       edge = Infinity;
-      const old = this.draft[this.file];
-      if (lf(old) === textarea.value) return;
-      this.change(this.file, difference(old, textarea.value, limit));
+      deletion = undefined;
+      const old = this.draft[this.file], visible = lf(old), next = textarea.value;
+      if (visible === next) return;
+      if (gesture && gesture.type === event?.inputType) {
+        const caret = textarea.selectionStart;
+        const backward = gesture.type.endsWith("Backward");
+        const selected = gesture.start !== gesture.end;
+        // A collapsed backward deletion runs from the new to the old caret.
+        // Forward deletion keeps the caret at the start of the removed text.
+        const start = selected || !backward ? gesture.start : caret;
+        const end = selected || backward ? gesture.end : start + visible.length - next.length;
+        if (gesture.value === visible && start === caret && caret === textarea.selectionEnd &&
+            end > start && next === visible.slice(0, start) + visible.slice(end)) {
+          const edit = difference(old, next, start);
+          // Check that translating through whole source units retained the
+          // browser's range, including around surrogate pairs and CRLF.
+          if (!edit.text && lf(old.slice(0, edit.start)).length === start &&
+              lf(old.slice(0, edit.end)).length === end) {
+            this.change(this.file, edit);
+            return;
+          }
+        }
+        // Keep ambiguous occurrences in the changed range if the gesture
+        // does not account for the snapshot.
+        const edit = difference(old, next);
+        const snapshot = old.slice(0, edit.start) + edit.text + old.slice(edit.end);
+        this.change(this.file, publicationEdit(old, snapshot));
+        return;
+      }
+      this.change(this.file, difference(old, next, limit));
     };
     textarea.addEventListener("input", (event) => {
-      if (!this.composing && !event.isComposing) sync();
+      if (!this.composing && !event.isComposing) sync(event);
     });
     textarea.addEventListener("selectionchange", () => this.retryPublication());
     this.surface.append(select, textarea);
