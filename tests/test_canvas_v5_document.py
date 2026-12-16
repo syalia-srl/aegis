@@ -693,3 +693,279 @@ async def test_guarded_human_resolution_rechecks_head_and_replays(world):
             "artifact.js": "",
         }
         assert snapshot["revision"] == 3
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("client", ["source", "agent"])
+@pytest.mark.parametrize(
+    "deleted,edited,scenario",
+    [
+        (deleted, edited, scenario)
+        for scenario in ("repeated", "distinct", "restart")
+        for deleted in range(2)
+        for edited in range(2)
+    ],
+)
+async def test_stale_edit_preserves_occurrence_identity(
+    world, client, deleted, edited, scenario
+):
+    owner = await world.spawn()
+    draft = await tool(owner, "create", title="Repeated source ranges")
+    host = {"log_id": owner.log_id, "artifact_id": draft["id"]}
+    address = {"owner": owner.log_id, "id": draft["id"]}
+    words = ["Café", "Thé" if scenario == "distinct" else "Café"]
+    blocks = [word + "\r\n\r\n" for word in words]
+    starts = [0, len(blocks[0].encode())]
+    original = {
+        "artifact.md": "".join(blocks),
+        "artifact.css": "/* original */\r\n",
+        "artifact.js": "const marker = 'é';\r\n",
+    }
+    for name, content in original.items():
+        write(draft, name, content)
+    assert (await tool(owner, "send", id=draft["id"]))["files"] == original
+
+    async def read(browser):
+        return value(await browser.call("canvas.source.read", **host))
+
+    async def edit(browser, args):
+        return value(await browser.call("canvas.source.edit", **host, **args))
+
+    def patch(file, start, end, text):
+        return {"file": file, "start_byte": start, "end_byte": end, "text": text}
+
+    def args(*patches, base=1):
+        return {"base": base, "request_id": request(), "patches": list(patches)}
+
+    def file_bytes(files):
+        return {name: content.encode() for name, content in files.items()}
+
+    def copy_bytes(copy):
+        return {name: Path(path).read_bytes() for name, path in copy["paths"].items()}
+
+    async with Browser(browser_node(world)) as a, Browser(browser_node(world)) as b:
+        for reader in (a, b):
+            initial = await read(reader)
+            assert initial["revision"] == 1 and initial["files"] == original
+        if client == "agent":
+            agent = await world.spawn()
+            checked = await tool(agent, "checkout", **address, request_id=request())
+            assert checked["revision"] == checked["copy"]["base"] == 1
+            copy = checked["copy"]
+            assert copy_bytes(copy) == file_bytes(original)
+
+        prefix = "Intro é\r\n\r\n" if scenario == "restart" else ""
+        revision = 2
+        if prefix:
+            assert (await edit(a, args(patch("artifact.md", 0, 0, prefix))))[
+                "revision"
+            ] == 2
+            revision += 1
+        start = starts[deleted]
+        remove = args(
+            patch("artifact.md", start, start + len(blocks[deleted].encode()), "")
+        )
+        publication = await edit(a, remove)
+        assert publication["revision"] == revision
+        assert await edit(a, remove) == publication
+        before = original | {"artifact.md": prefix + blocks[1 - deleted]}
+        assert (await read(a))["files"] == before
+
+    if prefix:
+        await world.restart()
+        if client == "agent":
+            agent = world.session(agent.log_id)
+
+    proposed_blocks = blocks.copy()
+    proposed_blocks[edited] = "Changed\r\n\r\n"
+    css = "/* independent */" + original["artifact.css"]
+    proposal = original | {"artifact.md": "".join(proposed_blocks), "artifact.css": css}
+    start = starts[edited]
+    async with Browser(browser_node(world)) as b:
+        if client == "agent":
+            for name, content in proposal.items():
+                write(copy, name, content)
+            update = {**address, "base": 1, "request_id": request()}
+            result = await tool(agent, "update", **update)
+            replayed = await tool(agent, "update", **update)
+        else:
+            update = args(
+                patch(
+                    "artifact.md", start, start + len(words[edited].encode()), "Changed"
+                ),
+                patch("artifact.css", 0, 0, "/* independent */"),
+            )
+            result = await edit(b, update)
+            replayed = await edit(b, update)
+        latest = await read(b)
+        print(
+            json.dumps(
+                {
+                    "original": original,
+                    "published_before": before,
+                    "proposal": proposal,
+                    "result": result,
+                    "replayed": replayed,
+                    "latest": latest,
+                    "latest_hex": {
+                        name: data.hex()
+                        for name, data in file_bytes(latest["files"]).items()
+                    },
+                },
+                ensure_ascii=False,
+            )
+        )
+        assert replayed == result
+        if deleted == edited:
+            assert result["status"] == "conflict"
+            assert (result["base"], result["current"]) == (1, revision)
+            assert result["proposal"] == proposal
+            assert result["conflicts"] == [
+                {
+                    "file": "artifact.md",
+                    "base_range": [start, start + len(blocks[edited].encode())],
+                    "original": blocks[edited],
+                    "published": "",
+                    "proposed": proposed_blocks[edited],
+                }
+            ]
+            expected = before
+            if client == "agent":
+                assert result["copy"]["base"] == 1
+                assert copy_bytes(result["copy"]) == file_bytes(proposal)
+        else:
+            revision += 1
+            assert result["status"] == "ok" and result["revision"] == revision
+            expected = before | {
+                "artifact.md": prefix + proposed_blocks[edited],
+                "artifact.css": css,
+            }
+            if client == "agent":
+                assert result["copy_sync"] == "synced"
+                assert result["copy"]["base"] == revision
+                assert copy_bytes(result["copy"]) == file_bytes(expected)
+        assert latest["revision"] == latest["published_revision"] == revision
+        assert file_bytes(latest["files"]) == file_bytes(expected)
+        assert [item["id"] for item in latest["history"]] == list(
+            range(1, revision + 1)
+        )
+        assert all(
+            set(item)
+            == {
+                "id",
+                "parent",
+                "digests",
+                "author",
+                "committed_at",
+                "request_id",
+                "restored_from",
+            }
+            for item in latest["history"]
+        )
+        if client == "agent":
+            observed = await tool(agent, "read", **address)
+            assert observed["revision"] == revision and observed["files"] == expected
+            assert observed["copy"] == result["copy"]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("published_by", ["agent", "legacy", "restore"])
+async def test_stale_edit_conflicts_with_ambiguous_snapshot(world, published_by):
+    owner = await world.spawn()
+    draft = await tool(owner, "create", title="Ambiguous snapshot")
+    block = "Café\r\n\r\n"
+    anchor = "Anchor\r\n"
+    host = {"log_id": owner.log_id, "artifact_id": draft["id"]}
+    short = block + anchor
+    long = block * 2 + anchor
+    write(draft, "artifact.md", short if published_by == "restore" else long)
+    await tool(owner, "send", id=draft["id"])
+    base = 1
+
+    async with Browser(browser_node(world)) as a:
+        if published_by == "restore":
+            write(draft, "artifact.md", long)
+            await tool(owner, "update", id=draft["id"], base=1, request_id=request())
+            base = 2
+            await tool(
+                owner,
+                "restore",
+                id=draft["id"],
+                base=2,
+                revision=1,
+                request_id=request(),
+            )
+        elif published_by == "agent":
+            write(draft, "artifact.md", short)
+            await tool(owner, "update", id=draft["id"], base=1, request_id=request())
+        else:
+            await a.call(
+                "canvas.source.edit",
+                **host,
+                base=1,
+                request_id=request(),
+                patches=[
+                    {"file": "artifact.md", "start_byte": 0, "end_byte": 9, "text": ""}
+                ],
+            )
+
+    if published_by == "legacy":
+        await world.stop()
+        ledger = (
+            world.root
+            / ".aegis"
+            / "state"
+            / "canvas-v5"
+            / owner.log_id
+            / f"{draft['id']}.json"
+        )
+        data = json.loads(ledger.read_text())
+        data["revisions"][-1].pop("source_changes", None)
+        ledger.write_text(json.dumps(data))
+        await world.restart()
+
+    async with Browser(browser_node(world)) as b:
+        for start in (0, 9):
+            result = value(
+                await b.call(
+                    "canvas.source.edit",
+                    **host,
+                    base=base,
+                    request_id=request(),
+                    patches=[
+                        {
+                            "file": "artifact.md",
+                            "start_byte": start,
+                            "end_byte": start + 5,
+                            "text": "Changed",
+                        }
+                    ],
+                )
+            )
+            print(result)
+            assert result["status"] == "conflict" and result["current"] == base + 1
+            assert result["conflicts"][0]["base_range"] == [0, 18]
+            assert result["conflicts"][0]["published"] == block
+        result = value(
+            await b.call(
+                "canvas.source.edit",
+                **host,
+                base=base,
+                request_id=request(),
+                patches=[
+                    {
+                        "file": "artifact.md",
+                        "start_byte": 18,
+                        "end_byte": 24,
+                        "text": "Kept",
+                    }
+                ],
+            )
+        )
+        assert result["status"] == "ok" and result["revision"] == base + 2
+        latest = value(await b.call("canvas.source.read", **host))
+        assert latest["files"] == {
+            "artifact.md": block + "Kept\r\n",
+            "artifact.css": "",
+            "artifact.js": "",
+        }

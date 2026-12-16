@@ -290,13 +290,11 @@ def transact(session, p, author, operation, *, working=False):
             proposal = source.revision(doc, p.revision)["files"]
         else:
             proposal, proposal_hunks = source.patch_source(base_files, p.patches)
-        merged, conflicts = source.merge(
-            base_files, current["files"], proposal, proposal_hunks
-        )
         if operation == "restore" and base != revision:
             raise OpError(
                 "bad_base", "Use the current published revision as the restore base"
             )
+        merged, conflicts, effective = source.merge(doc, base, proposal, proposal_hunks)
         if conflicts:
             result = conflict(doc, base, conflicts)
             result["proposal"] = proposal
@@ -310,6 +308,7 @@ def transact(session, p, author, operation, *, working=False):
                     author,
                     p.request_id,
                     p.revision if operation == "restore" else None,
+                    source_changes=effective,
                 )
                 revision = item["id"]
             result = {"status": "ok", "revision": revision}

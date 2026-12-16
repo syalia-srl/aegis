@@ -30,6 +30,9 @@ and optional behavior.
 - `artifact_update` with `id, base, request_id, owner?` proposes all three work files.
   Compatible changes merge atomically. An overlap rejects the entire proposal
   and reports the base, current revision, file ranges and competing text.
+  Published source edits retain their location even when two passages have
+  identical text. If a complete snapshot leaves a changed region ambiguous,
+  edits to that region conflict and the working proposal stays available.
 - `artifact_refresh` with `id, request_id, owner?` rebases your copy without
   publishing. If refresh conflicts, the copy and base stay available. Save
   the rejected proposal separately, restore the work files to the recorded

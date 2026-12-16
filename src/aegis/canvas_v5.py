@@ -8,9 +8,11 @@ import os
 import re
 import stat
 import time
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from difflib import SequenceMatcher
 from html.parser import HTMLParser
+from itertools import chain
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -327,12 +329,19 @@ def manifest(doc: dict, item: dict) -> dict:
 
 def history(doc: dict) -> list[dict]:
     return [
-        {k: v for k, v in item.items() if k != "files"} for item in doc["revisions"]
+        {k: v for k, v in item.items() if k not in {"files", "source_changes"}}
+        for item in doc["revisions"]
     ]
 
 
 def append(
-    doc: dict, source: dict[str, str], actor: dict, request_id, restored_from=None
+    doc: dict,
+    source: dict[str, str],
+    actor: dict,
+    request_id,
+    restored_from=None,
+    *,
+    source_changes: dict[str, list[Hunk]] | None = None,
 ) -> dict:
     validate(source)
     parent = len(doc["revisions"])
@@ -346,6 +355,8 @@ def append(
         "request_id": str(request_id) if request_id else None,
         "restored_from": restored_from,
     }
+    if source_changes is not None:
+        item["source_changes"] = source_changes
     policy = messaging(doc)
     if parent and behavior_changed(doc["revisions"][-1]["files"], source):
         policy["behavior"] = item["id"]
@@ -474,39 +485,110 @@ def _trace_hunks(
     return [(x, end_x, right[y:end_y]) for x, y, end_x, end_y in reversed(ranges)]
 
 
+def _stable_matches(
+    left: Sequence[str], right: Sequence[str], budget: int
+) -> Iterator[tuple[int, int]]:
+    """Yield the pairs shared by all shortest insertion/deletion alignments."""
+    n, m = len(left), len(right)
+    width = 2 * budget + 1
+    cells = (n + 1) * width
+    if budget > 128 or cells > 2_000_000 or abs(n - m) > budget:
+        return
+
+    # As in the editor, keep a diagonal band in each direction. A path
+    # within the budget cannot leave that band.
+    outside = budget + 1
+    forward = bytearray([outside]) * cells
+    backward = forward[:]
+
+    def distance(grid, i, j):
+        if 0 <= i <= n and 0 <= j <= m and abs(j - i) <= budget:
+            return grid[i * width + j - i + budget]
+        return outside
+
+    for grid, step in ((forward, 1), (backward, -1)):
+        origin = (0, 0) if step == 1 else (n, m)
+        for i in range(origin[0], n + 1 if step == 1 else -1, step):
+            first, last = max(0, i - budget), min(m, i + budget)
+            columns = (
+                range(first, last + 1) if step == 1 else range(last, first - 1, -1)
+            )
+            for j in columns:
+                index = i * width + j - i + budget
+                if (i, j) == origin:
+                    grid[index] = 0
+                    continue
+                a, b = i - step, j - step
+                best = min(outside, distance(grid, a, j) + 1, distance(grid, i, b) + 1)
+                if 0 <= a <= n and 0 <= b <= m and left[min(i, a)] == right[min(j, b)]:
+                    best = min(best, distance(grid, a, b))
+                grid[index] = best
+
+    cost = distance(forward, n, m)
+    if cost > budget:
+        return
+    matches: list[tuple[int, int] | None] = [None] * ((n + m - cost) // 2)
+    ambiguous = set()
+    for i in range(n):
+        for j in range(max(0, i - budget), min(m, i + budget + 1)):
+            prefix = distance(forward, i, j)
+            if (
+                left[i] == right[j]
+                and prefix + distance(backward, i + 1, j + 1) == cost
+            ):
+                rank = (i + j - prefix) // 2
+                if matches[rank] is not None:
+                    ambiguous.add(rank)
+                matches[rank] = (i, j)
+    for rank, match in enumerate(matches):
+        if match is not None and rank not in ambiguous:
+            yield match
+
+
+def _character_budget(left: str, right: str) -> int:
+    # Equal edges reduce the cost of finding an upper bound. Alignment still
+    # has to consider those edges, since repeated text can slide across them.
+    prefix = len(os.path.commonprefix((left, right)))
+    suffix = len(os.path.commonprefix((left[prefix:][::-1], right[prefix:][::-1])))
+    left = left[prefix : len(left) - suffix]
+    right = right[prefix : len(right) - suffix]
+    sparse = _sparse_diff(left, right) if left and right else None
+    if sparse is None:
+        return len(left) + len(right)
+    return sum(end - start + len(text) for start, end, text in sparse)
+
+
 def diff(base: str, value: str) -> list[Hunk]:
-    """Diff lines first, refining changed regions to character boundaries."""
+    """Infer snapshot changes, leaving ambiguous alignment gaps intact."""
+    if base == value:
+        return []
     old, new = base.splitlines(keepends=True), value.splitlines(keepends=True)
     offsets = [0]
     for line in old:
         offsets.append(offsets[-1] + len(line))
+    budget = sum(
+        j - i + y - x
+        for tag, i, j, x, y in SequenceMatcher(None, old, new).get_opcodes()
+        if tag != "equal"
+    )
     hunks = []
-    for tag, i, j, x, y in SequenceMatcher(None, old, new).get_opcodes():
-        if tag == "equal":
-            continue
-        start, stop = offsets[i], offsets[j]
-        left, right = base[start:stop], "".join(new[x:y])
-        if len(left) * len(right) > 4_000_000:
-            prefix = len(os.path.commonprefix((left, right)))
-            suffix = len(
-                os.path.commonprefix((left[prefix:][::-1], right[prefix:][::-1]))
-            )
-            left = left[prefix : len(left) - suffix]
-            right = right[prefix : len(right) - suffix]
-            refined = _sparse_diff(left, right) if left and right else None
-            if refined is None:
-                refined = [(0, len(left), right)]
-            hunks.extend(
-                (start + prefix + a, start + prefix + b, text) for a, b, text in refined
-            )
-            continue
-        hunks.extend(
-            (start + a, start + b, right[c:d])
-            for kind, a, b, c, d in SequenceMatcher(
-                None, left, right, autojunk=False
-            ).get_opcodes()
-            if kind != "equal"
-        )
+    i = j = 0
+    for a, b in chain(_stable_matches(old, new, budget), [(len(old), len(new))]):
+        start, end = offsets[i], offsets[a]
+        left, right = base[start:end], "".join(new[j:b])
+        if left != right:
+            # Shared lines inside the gap have ambiguous positions. Character
+            # matching there could assign those lines to a guessed occurrence.
+            if not left or not right or not set(old[i:a]).isdisjoint(new[j:b]):
+                hunks.append((start, end, right))
+            else:
+                x = y = 0
+                chars = _stable_matches(left, right, _character_budget(left, right))
+                for u, v in chain(chars, [(len(left), len(right))]):
+                    if left[x:u] != right[y:v]:
+                        hunks.append((start + x, start + u, right[y:v]))
+                    x, y = u + 1, v + 1
+        i, j = a + 1, b + 1
     return hunks
 
 
@@ -520,45 +602,109 @@ def overlaps(a: Hunk, b: Hunk) -> bool:
 
 def apply(base: str, hunks: list[Hunk], start: int, end: int) -> str:
     pieces = []
-    for i, j, text in sorted(hunks):
+    for i, j, text in sorted(hunks, key=lambda h: (h[0], h[1])):
         pieces.extend((base[start:i], text))
         start = j
     pieces.append(base[start:end])
     return "".join(pieces)
 
 
+def _groups(left: list[Hunk], right: list[Hunk]):
+    """Group competing ranges in a shared coordinate space."""
+    group: list[tuple[Hunk, int]] = []
+    for hunk, side in sorted(
+        [(h, 0) for h in left] + [(h, 1) for h in right],
+        key=lambda item: (item[0][0], item[0][1]),
+    ):
+        if group and not any(s != side and overlaps(hunk, h) for h, s in group):
+            yield group
+            group = []
+        group.append((hunk, side))
+    if group:
+        yield group
+
+
+def _shift(hunks: list[Hunk]) -> int:
+    return sum(len(text) - (end - start) for start, end, text in hunks)
+
+
+def _compose(
+    original: str, parent: str, previous: list[Hunk], changes: list[Hunk]
+) -> list[Hunk]:
+    """Express a revision's changes back in the original coordinates."""
+    inverse = []
+    offset = 0
+    for start, end, text in previous:
+        at = start + offset
+        inverse.append((at, at + len(text), original[start:end]))
+        offset += len(text) - (end - start)
+    # Inverse ranges locate previously modified text in the parent. A change
+    # inside that text replaces part of the same original range.
+    result = []
+    offset = 0
+    for group in _groups(inverse, changes):
+        start = min(h[0] for h, _ in group)
+        end = max(h[1] for h, _ in group)
+        next_offset = offset + _shift([h for h, side in group if side == 0])
+        text = apply(parent, [h for h, side in group if side == 1], start, end)
+        result.append((start + offset, end + next_offset, text))
+        offset = next_offset
+    return result
+
+
+def _published_changes(doc: dict, base: int, name: str) -> list[Hunk]:
+    parent = original = revision(doc, base)["files"][name]
+    changes: list[Hunk] = []
+    for item in doc["revisions"][base:]:
+        value = item["files"][name]
+        stored = item.get("source_changes")
+        step = (
+            diff(parent, value) if stored is None else [tuple(h) for h in stored[name]]
+        )
+        if step:
+            changes = _compose(original, parent, changes, step) if changes else step
+        parent = value
+    return changes
+
+
 def merge(
-    base: dict, current: dict, proposed: dict, proposal_hunks: dict | None = None
-) -> tuple[dict, list[dict]]:
-    merged, conflicts = {}, []
+    doc: dict, base: int, proposed: dict, proposal_hunks: dict | None = None
+) -> tuple[dict, list[dict], dict[str, list[Hunk]] | None]:
+    original_files = revision(doc, base)["files"]
+    current = revision(doc)
+    if current["id"] == base:
+        return proposed, [], proposal_hunks
+
+    merged, conflicts, effective = {}, [], {}
     for name in NAMES:
-        original, published, proposal = base[name], current[name], proposed[name]
-        if original == published or published == proposal:
-            merged[name] = proposal
-            continue
-        if original == proposal:
+        original, published, proposal = (
+            original_files[name],
+            current["files"][name],
+            proposed[name],
+        )
+        effective[name] = []
+        if original == proposal and (
+            proposal_hunks is None or not proposal_hunks[name]
+        ):
             merged[name] = published
             continue
-        left = diff(original, published)
+        left = _published_changes(doc, base, name)
         right = (
             diff(original, proposal) if proposal_hunks is None else proposal_hunks[name]
         )
-        accepted: list[Hunk] = []
-        # A sweep groups competing edits, including one change that spans
-        # several hunks on the other side.
-        group: list[tuple[Hunk, int]] = []
-        for hunk, side in sorted(
-            [(h, 0) for h in left] + [(h, 1) for h in right],
-            key=lambda item: (item[0][0], item[0][1]),
-        ):
-            if group and not any(s != side and overlaps(hunk, h) for h, s in group):
-                accepted.extend(_reconcile(conflicts, name, original, group))
-                group = []
-            group.append((hunk, side))
-        accepted.extend(_reconcile(conflicts, name, original, group))
-        if not conflicts:
-            merged[name] = apply(original, accepted, 0, len(original))
-    return merged, conflicts
+        offset = 0
+        for group in _groups(left, right):
+            published_hunks = [h for h, side in group if side == 0]
+            accepted = _reconcile(conflicts, name, original, group)
+            if published_hunks:
+                offset += _shift(published_hunks)
+            else:
+                effective[name].extend(
+                    (start + offset, end + offset, text)
+                    for start, end, text in accepted
+                )
+        merged[name] = apply(published, effective[name], 0, len(published))
+    return merged, conflicts, effective
 
 
 def _reconcile(

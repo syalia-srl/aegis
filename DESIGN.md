@@ -1942,7 +1942,11 @@ work-copy bases and replay result together. The transcript projects the
 published revision and repairs missing projections at fold load. An accepted
 agent update hands back a new work-copy path and retains the old directory
 so a late writer can recover its edits. Human Source edits take UTF-8 byte
-ranges against a visible revision. The source manifest identifies a complete
+ranges against a visible revision. The ledger records the effective ranges
+against each publication's parent, including after a merge. Stale edits compose
+those ranges from their base. For historical revisions and complete work-copy
+snapshots, the merge uses a bounded alignment and treats ambiguous regions
+as changed. The source manifest identifies a complete
 revision independently of runtime state. The trusted mode toolbar stops the
 Interact mount before opening Edit or Source. The view keeps reading and selection
 coordinates against exact authored source, with separate positions for the
