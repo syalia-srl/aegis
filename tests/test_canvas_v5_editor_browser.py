@@ -3895,3 +3895,178 @@ def test_source_keyboard_delete_ranges(
             }
         )
     page.close()
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
+@pytest.mark.parametrize("gesture", ["word", "selection"])
+@pytest.mark.parametrize("copy", [1, 2], ids=["first", "second"])
+@pytest.mark.parametrize(
+    ("replacement", "byte"),
+    [("Corrected", 0), ("Réécritfé", 2)],
+    ids=["prefix", "suffix"],
+)
+def test_source_rewrites_adjacent_repeat(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    mobile,
+    gesture,
+    copy,
+    replacement,
+    byte,
+):
+    page = browser.new_page(
+        viewport={"width": 390 if mobile else 1280, "height": 844},
+        is_mobile=mobile,
+        has_touch=mobile,
+    )
+    writes = []
+
+    def proxy(ws):
+        upstream = ws.connect_to_server()
+
+        def send(raw):
+            message = json.loads(raw)
+            if message.get("op") == "canvas.source.edit":
+                writes.append(message["params"])
+            upstream.send(raw)
+
+        ws.on_message(send)
+
+    page.route_web_socket("**/ws", proxy)
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(page)
+
+    def mcp(turn, op, args):
+        page.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+        page.locator("#send").click()
+        turns_done(page, turn)
+        return page.locator(".row.prose .md").last.text_content().strip()
+
+    draft = json.loads(
+        mcp(1, "artifact_create", {"title": "Adjacent Source edits"}).removeprefix(
+            "mcp ok: "
+        )
+    )
+    aid = draft["id"]
+    md, css, js = "artifact.md", "artifact.css", "artifact.js"
+    original = {md: "Café Café Fin\r\n", css: "/* css */\r\n", js: "// 🐈\r\n"}
+    for file, value in original.items():
+        Path(draft["paths"][file]).write_bytes(value.encode())
+    mcp(2, "artifact_send", {"id": aid})
+    address = {"log_id": lid, "artifact_id": aid}
+
+    def read():
+        return host_call(server, "canvas.source.read", address)
+
+    def splice(file, start_byte, end_byte, text):
+        return dict(file=file, start_byte=start_byte, end_byte=end_byte, text=text)
+
+    def proposal(patches):
+        return {**address, "base": 1, "request_id": str(uuid4()), "patches": patches}
+
+    def check(snapshot, revision, files):
+        assert snapshot["revision"] == revision
+        assert [entry["id"] for entry in snapshot["history"]] == list(
+            range(1, revision + 1)
+        )
+        assert {file: value.encode() for file, value in snapshot["files"].items()} == {
+            file: value.encode() for file, value in files.items()
+        }
+
+    check(read(), 1, original)
+    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    stage.get_by_role("button", name="Source", exact=True).click()
+    textarea = stage.get_by_role("textbox", name=md, exact=True)
+    textarea.evaluate(
+        """el => {
+          window.sourceEvents = [];
+          for (const type of ["beforeinput", "input"]) {
+            el.addEventListener(type, event => {
+              window.sourceEvents.push([type, event.inputType, event.isTrusted,
+                el.selectionStart, el.selectionEnd, el.value]);
+            });
+          }
+        }"""
+    )
+    textarea.press("Control+Home")
+    for _ in range(5 * copy):
+        textarea.press("ArrowRight")
+    if gesture == "selection":
+        for _ in range(5):
+            textarea.press("Shift+ArrowLeft")
+        textarea.press("Delete")
+    else:
+        textarea.press("Control+Backspace")
+    textarea.press("Control+Home")
+    for _ in range(4):
+        textarea.press("Shift+ArrowRight")
+    if replacement == "Corrected":
+        page.keyboard.type(replacement)
+    else:
+        page.keyboard.insert_text(replacement)
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_have_text(
+        "Base revision 2 · Saved"
+    )
+
+    events = page.evaluate("window.sourceEvents")
+    saved = read()
+    expected = {**original, md: f"{replacement} Fin\r\n"}
+    stale = proposal(
+        [splice(md, byte, byte + 1, "Z"), splice(css, 0, 0, "/* stale */")]
+    )
+    result = host_call(server, "canvas.source.edit", stale)
+    replay = host_call(server, "canvas.source.edit", stale)
+    after = read()
+    print(events, writes, saved, stale, result, replay, after)
+    assert len(writes) == 1
+    assert writes[0]["base"] == 1
+    check(saved, 2, expected)
+    kind = "deleteWordBackward" if gesture == "word" else "deleteContentForward"
+    end = 5 * copy
+    start = end - 5
+    assert events[:3] == [
+        [
+            "beforeinput",
+            kind,
+            True,
+            end if gesture == "word" else start,
+            end,
+            "Café Café Fin\n",
+        ],
+        ["input", kind, True, start, start, "Café Fin\n"],
+        ["beforeinput", "insertText", True, 0, 4, "Café Fin\n"],
+    ]
+    assert all(event[2] for event in events)
+    patches = (
+        [splice(md, 0, 11, replacement)]
+        if copy == 1
+        else [splice(md, 0, 5, replacement), splice(md, 6, 12, "")]
+    )
+    assert writes[0]["patches"] == patches
+    assert (result["status"], result["base"], result["current"]) == ("conflict", 1, 2)
+    assert result["conflicts"][0]["base_range"] == [0, patches[0]["end_byte"]]
+    assert replay == result
+    assert after == saved
+
+    disjoint = proposal([splice(md, 12, 15, "End"), splice(css, 0, 0, "/* current */")])
+    accepted = host_call(server, "canvas.source.edit", disjoint)
+    assert accepted == {"status": "ok", "revision": 3}
+    assert host_call(server, "canvas.source.edit", disjoint) == accepted
+    current = read()
+    print(disjoint, accepted, current)
+    check(
+        current,
+        3,
+        {
+            **expected,
+            md: f"{replacement} End\r\n",
+            css: "/* current */" + original[css],
+        },
+    )
+    assert host_call(server, "canvas.source.edit", {**address, **writes[0]}) == {
+        "status": "ok",
+        "revision": 2,
+    }
+    assert read() == current
+    page.close()

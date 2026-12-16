@@ -1964,8 +1964,11 @@ interpretation in the view and writes literal escaping to the same source span.
 Source keeps the exact strings beside the textarea so that its
 line-ending conversion cannot rewrite untouched bytes. Directional deletion uses
 its verified selection and resulting caret to locate the removed source range.
-The trusted editor
-coalesces source edits and freezes one byte-range proposal at a time against
+A verified insertion over a partial selection preserves both replacement
+boundaries. When the editor coalesces changes, only surviving source slices
+anchor the ranges to the base revision. It uses snapshot differences for a
+whole-field replacement.
+The trusted editor coalesces source edits and freezes one byte-range proposal at a time against
 the visible base. Later edits stay anchored to the frozen files until the host
 acknowledges and reads the exact revision. An uncertain delivery reuses the
 request ID. When newer source arrives, the editor maps positions and later typing through

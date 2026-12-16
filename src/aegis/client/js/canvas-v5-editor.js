@@ -90,18 +90,21 @@ function patch(file, source, start, end, text) {
 // LF, so add back the exact original spelling of the untouched prefix/suffix.
 const sourceUnits = (text) => text.match(/\r\n|[\s\S]/gu) ?? [];
 
-function difference(old, next, limit = Infinity, exact = false) {
+function difference(old, next, limit = Infinity, exact = false, tailLimit = Infinity) {
   const comparable = exact ? (text) => text : lf;
   const before = sourceUnits(old), after = sourceUnits(next);
-  let first = 0, last = 0, start = 0, visible = 0, tail = 0;
+  let first = 0, last = 0, start = 0, visible = 0, tail = 0, visibleTail = 0;
   while (first < Math.min(before.length, after.length) &&
          visible + comparable(before[first]).length <= limit &&
          comparable(before[first]) === comparable(after[first])) {
     visible += comparable(before[first]).length;
     start += before[first++].length;
   }
-  while (last < Math.min(before.length, after.length) - first &&
-         comparable(before[before.length - last - 1]) === comparable(after[after.length - last - 1])) {
+  while (last < Math.min(before.length, after.length) - first) {
+    const unit = comparable(before[before.length - last - 1]);
+    if (visibleTail + unit.length > tailLimit ||
+        unit !== comparable(after[after.length - last - 1])) break;
+    visibleTail += unit.length;
     tail += before[before.length - ++last].length;
   }
   return { start, end: old.length - tail, text: after.slice(first, after.length - last).join("") };
@@ -129,10 +132,10 @@ function pieceEdits(original, pieces) {
       text += piece;
       continue;
     }
-    const previous = original.slice(at, piece.start);
-    if (previous !== text) {
-      const delta = publicationEdit(previous, text);
-      patches.push({ start: at + delta.start, end: at + delta.end, text: delta.text });
+    // Only the source slices carry base identity. Matching characters in a
+    // replacement string do not restore an anchor removed by an edit.
+    if (original.slice(at, piece.start) !== text) {
+      patches.push({ start: at, end: piece.start, text });
     }
     at = piece.end;
     text = "";
@@ -1130,9 +1133,9 @@ export class CanvasV5Editor {
       textarea.setAttribute("aria-label", this.file);
       this.restorePosition();
     };
-    let edge = Infinity, deletion;
+    let edge = Infinity, anchor;
     textarea.addEventListener("compositionstart", () => {
-      deletion = undefined;
+      anchor = undefined;
       edge = textarea.selectionStart;
       this.composing = true;
       select.disabled = true;
@@ -1152,17 +1155,15 @@ export class CanvasV5Editor {
       // Select-all gives no useful edit location. Keep identical visible
       // edges anchored to the draft, including their original line endings.
       edge = selectionStart === 0 && selectionEnd === value.length ? Infinity : selectionStart;
-      deletion = /^delete.*(?:Backward|Forward)$/.test(event.inputType)
-        ? { type: event.inputType, start: selectionStart, end: selectionEnd, value }
-        : undefined;
+      anchor = { type: event.inputType, start: selectionStart, end: selectionEnd, value };
     });
     const sync = (event) => {
-      const limit = edge, gesture = deletion;
+      const limit = edge, gesture = anchor;
       edge = Infinity;
-      deletion = undefined;
+      anchor = undefined;
       const old = this.draft[this.file], visible = lf(old), next = textarea.value;
       if (visible === next) return;
-      if (gesture && gesture.type === event?.inputType) {
+      if (gesture && gesture.type === event?.inputType && /^delete.*(?:Backward|Forward)$/.test(gesture.type)) {
         const caret = textarea.selectionStart;
         const backward = gesture.type.endsWith("Backward");
         const selected = gesture.start !== gesture.end;
@@ -1187,6 +1188,23 @@ export class CanvasV5Editor {
         const snapshot = old.slice(0, edit.start) + edit.text + old.slice(edit.end);
         this.change(this.file, publicationEdit(old, snapshot));
         return;
+      }
+      if (limit !== Infinity && gesture && gesture.type === event?.inputType &&
+          gesture.type.startsWith("insert") && gesture.value === visible) {
+        const { start, end } = gesture;
+        const tail = visible.length - end;
+        const caret = next.length - tail;
+        if (caret >= start && caret === textarea.selectionStart && caret === textarea.selectionEnd &&
+            next.slice(0, start) === visible.slice(0, start) &&
+            next.slice(caret) === visible.slice(end)) {
+          // A verified selection owns both boundaries, even when the new
+          // text has the same suffix as the selected text.
+          const edit = difference(old, next, start, false, tail);
+          if (lf(old.slice(0, edit.start)).length === start && lf(old.slice(edit.end)).length === tail) {
+            this.change(this.file, edit);
+            return;
+          }
+        }
       }
       this.change(this.file, difference(old, next, limit));
     };
