@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
+import httpx
 import pytest
 
 from aegis import canvas_v5
@@ -37,6 +38,90 @@ def browser_node(world):
 def value(reply):
     assert "error" not in reply, reply
     return reply["result"]
+
+
+async def test_close_description_and_help_explain_draft_lifetime(world):
+    async with httpx.AsyncClient() as client:
+        reply = await client.post(
+            world.base + "/mcp",
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+            headers={"accept": "application/json, text/event-stream"},
+        )
+    tools = {item["name"]: item for item in reply.json()["result"]["tools"]}
+    description = " ".join(tools["artifact_close"]["description"].split())
+    print(description)
+    assert "removes its ledger and API access" in description
+    assert "keeps the issued work files at their existing paths" in description
+    assert "a server restart" in description
+    assert "removes its draft directory" in description
+
+    session = await world.spawn()
+    help_page = await turn(session, mcp("help_read", page="artifacts"))
+    assert help_page.startswith("mcp ok: "), help_page
+    assert "removes its source ledger and API access" in help_page
+    assert (
+        "remain at their existing paths through close and a server restart" in help_page
+    )
+    assert "removes its draft directory" in help_page
+
+
+async def test_close_unsent_canvas_v5_keeps_work_files_through_restart(world):
+    session = await world.spawn()
+    draft = await tool(session, "create", title="Unsent Canvas")
+    assert draft["format"] == "canvas_v5"
+    assert set(draft["paths"]) == {"artifact.md", "artifact.css", "artifact.js"}
+    paths = {name: Path(path) for name, path in draft["paths"].items()}
+    for name in paths:
+        write(draft, name, f"Synthetic marker for {name}\r\n")
+
+    def snapshot():
+        return {
+            name: (p.resolve(strict=True), p.read_bytes()) for name, p in paths.items()
+        }
+
+    original = snapshot()
+    artifact_id = draft["id"]
+    ledger = world.root / ".aegis" / "state" / "canvas-v5" / session.log_id
+    ledger = ledger / f"{artifact_id}.json"
+    assert ledger.is_file()
+    print(f"{session.log_id} {artifact_id} {original}")
+
+    assert (
+        await turn(session, mcp("artifact_close", id=artifact_id)) == "mcp ok: closed"
+    )
+    for restarted in (False, True):
+        if restarted:
+            log_id = session.log_id
+            await world.restart()
+            session = world.session(log_id)
+        for op in ("read", "checkout", "send"):
+            args = {"request_id": request()} if op == "checkout" else {}
+            result = await turn(session, mcp(f"artifact_{op}", id=artifact_id, **args))
+            assert result.startswith("mcp error: no_artifact:"), result
+        assert not ledger.exists()
+        assert snapshot() == original
+
+
+async def test_close_unsent_legacy_html_removes_draft_directory(world):
+    session = await world.spawn()
+    draft = await tool(session, "create", format="legacy_html", title="Unsent HTML")
+    artifact_id = draft["id"]
+    path = Path(draft["path"])
+    assert (
+        path
+        == world.root / ".aegis" / "state" / "artifacts" / artifact_id / "index.html"
+    )
+    path.write_text("<p>Synthetic legacy draft</p>")
+    assert path.is_file()
+    print(f"{session.log_id} {artifact_id} {path}")
+
+    assert (
+        await turn(session, mcp("artifact_close", id=artifact_id)) == "mcp ok: closed"
+    )
+    assert not path.parent.exists()
+    for op in ("read", "send"):
+        result = await turn(session, mcp(f"artifact_{op}", id=artifact_id))
+        assert result.startswith("mcp error: no_artifact:"), result
 
 
 @pytest.mark.slow

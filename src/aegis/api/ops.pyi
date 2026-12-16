@@ -187,7 +187,7 @@ class _artifact:
     ) -> Any:
         """Get your own three-file work copy of a published Canvas v5 document. Use owner for the publishing session's log ID and request_id for retries. A repeat checkout keeps your existing edits."""
     async def close(self, *, id: str, label: str | None = ...) -> Any:
-        """Withdraw a page; the card collapses to `label`. A draft never sent is simply discarded."""
+        """Withdraw a published page, collapsing its card to `label`. Closing an unsent Canvas v5 draft removes its ledger and API access (read, checkout, and send return no_artifact). It keeps the issued work files at their existing paths through close and a server restart. Closing an unsent legacy_html draft removes its draft directory."""
     async def create(
         self,
         *,

@@ -37,7 +37,10 @@ and optional behavior.
   base and a fresh request ID.
 - `artifact_restore` with `id, base, revision, request_id, owner?` publishes a prior
   snapshot as a new revision. Pass the current head as `base`.
-- `artifact_close` with `id, label?` withdraws your artifact.
+- `artifact_close` with `id, label?` withdraws a published artifact and collapses
+  its card to `label`. Closing an unsent Canvas v5 draft removes its source ledger and API access.
+  Read, checkout and send return `no_artifact`. The issued work files
+  (`artifact.md`, `artifact.css`, and `artifact.js`) remain at their existing paths through close and a server restart.
 
 `markdown` on send and `revision`, `edit`, `state`, `caption` and `resend` on update
 belong to the legacy routes described below.
@@ -293,7 +296,8 @@ you need the state.
   `caption`, or with `resend=true` snapshots the edited draft again and swaps
   the page, keeping its state unless you give a new one.
 - `artifact_close` with `id` withdraws a live page, collapsing its card to
-  `label`. A draft never sent is discarded.
+  `label`. Closing an unsent `legacy_html` draft removes its draft directory,
+  including the returned `index.html` path.
 
 ## What the person can point at
 

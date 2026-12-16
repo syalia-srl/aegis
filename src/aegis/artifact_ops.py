@@ -491,8 +491,11 @@ def register_artifact_ops(app: App) -> None:
 
     @r.op("artifact.close", ArtifactClose, agent=True)
     async def close(p: ArtifactClose, caller):
-        """Withdraw a page; the card collapses to `label`. A draft never sent
-        is simply discarded."""
+        """Withdraw a published page, collapsing its card to `label`.
+        Closing an unsent Canvas v5 draft removes its ledger and API access
+        (read, checkout, and send return no_artifact). It keeps the issued work files
+        at their existing paths through close and a server restart.
+        Closing an unsent legacy_html draft removes its draft directory."""
         s = own(caller)
         try:
             a = s.artifacts.get(p.id)
