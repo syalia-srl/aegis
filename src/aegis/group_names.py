@@ -90,6 +90,26 @@ def clean(value: GroupNameOut) -> tuple[str | None, str]:
     return (name if NAME_RE.match(name) else None), title
 
 
+def from_text(text: str) -> GroupNameOut | None:
+    """A model that ignores the JSON schema and answers in prose (a cheap or
+    free one often does): the first line is the name, the next one the title.
+    A line like ``name: docs-sweep`` or a quoted name reads too. None when the
+    first line is no valid name."""
+    lines = [ln.strip().strip("`\"'*# ") for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        return None
+    name = re.sub(r"^(name|nombre)\s*[:=]\s*", "", lines[0], flags=re.I)
+    name = re.sub(r"[\s_]+", "-", name.strip().strip("`\"'*# ")).lower()
+    if not NAME_RE.match(name):
+        return None
+    title = (
+        re.sub(r"^(title|titulo|título)\s*[:=]\s*", "", lines[1], flags=re.I)
+        if len(lines) > 1
+        else ""
+    )
+    return GroupNameOut(name=name, title=title)
+
+
 def _member(s) -> dict:
     report = s.standing.get("report") or {}
     return {
@@ -185,7 +205,7 @@ class GroupNames:
             ),
         )
         value, _, _ = oneshot.parse(out, GroupNameOut)
-        return value
+        return value or from_text(oneshot.answer_text(out))
 
     async def suggest(self, key: str, owner: str | None) -> dict:
         """The person asked for this group's name now (#1262): one call to the

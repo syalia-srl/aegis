@@ -595,7 +595,9 @@ only its title changes. Without the key a group keeps its random name.
 A group's page has a Name it button (and the group head's menu an entry) that
 asks for the name now, with no wait: the same agent, else `btw:`'s, reads the
 open members and up to ten closed ones, and its name replaces one you chose.
-With neither key it says which line to add.
+With neither key it says which line to add. A cheap model that ignores the
+JSON schema and answers in prose works too: its first line is read as the name
+and its second as the title.
 
 ## Context size and the cache
 

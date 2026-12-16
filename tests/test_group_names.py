@@ -144,3 +144,27 @@ async def test_suggest_refuses_a_group_that_is_not_yours_or_not_there(world):
     with pytest.raises(OpError) as e:
         await world.app.group_names.suggest("grp-nope", world.app.user)
     assert e.value.code == "no_group"
+
+
+def test_a_model_that_answers_in_prose_still_names_the_group():
+    """A cheap model ignores the JSON schema (#1262): line one is the name,
+    line two the title; prose that is no name leaves the group as it was."""
+    out = group_names.from_text("exact-replies\nPracticing exact replies")
+    assert (out.name, out.title) == ("exact-replies", "Practicing exact replies")
+    out = group_names.from_text("**Name:** Docs Sweep\nTitle: Sweep the docs")
+    assert (out.name, out.title) == ("docs-sweep", "Sweep the docs")
+    assert group_names.from_text("I think the group is about docs") is None
+    assert group_names.from_text("") is None
+
+
+def test_answer_text_reads_an_opencode_text_event_and_a_claude_result():
+    from aegis import oneshot
+
+    events = (
+        '{"type":"step_start"}\n'
+        '{"type":"text","part":{"type":"text","text":"docs-sweep\\nSweep"}}\n'
+        '{"type":"step_finish"}'
+    )
+    assert oneshot.answer_text(events) == "docs-sweep\nSweep"
+    assert oneshot.answer_text('{"type":"result","result":"a-b"}') == "a-b"
+    assert oneshot.answer_text("not json") == ""

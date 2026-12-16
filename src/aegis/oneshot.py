@@ -205,6 +205,23 @@ def _answer(c: dict, out: type[T]) -> dict:
     return c
 
 
+def answer_text(stdout: str) -> str:
+    """What the model said, as plain text, from any supported harness: the
+    text of its ``text`` events, else a ``result`` or ``text`` field. For a
+    model that ignores the JSON schema and answers in prose (#1262)."""
+    parts: list[str] = []
+    for value in _json_values(stdout):
+        part = value.get("part")
+        if value.get("type") == "text" and isinstance(part, dict):
+            if isinstance(part.get("text"), str):
+                parts.append(part["text"])
+        elif isinstance(value.get("result"), str):
+            parts.append(value["result"])
+        elif isinstance(value.get("text"), str):
+            parts.append(value["text"])
+    return "\n".join(parts)
+
+
 def parse(stdout: str, out: type[T]) -> tuple[T | None, float, int]:
     """The structured answer, cost and time from any supported harness."""
     values = _json_values(stdout)
