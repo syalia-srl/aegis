@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import secrets
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
@@ -12,7 +11,6 @@ from uuid import UUID
 
 import httpx
 from pydantic import Field, JsonValue
-from ruamel.yaml import YAML, YAMLError
 
 from . import canvas, canvas_https, canvas_v5, canvas_v5_ops
 from .host_connection import RUNTIME_PREFIX, HostConnection
@@ -31,19 +29,10 @@ MAX_STATE_EVENTS = 64
 
 
 def presentation(markdown: str) -> dict:
-    header = re.match(
-        r"\A---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|$)", markdown, re.M | re.S
-    )
-    if header is None:
-        return {"markdown": markdown, "styles": "extend"}
-    try:
-        # The base loader reads scalars as strings and avoids arbitrary tags.
-        fields = YAML(typ="base", pure=True).load(header[1])
-    except YAMLError:
-        return {"markdown": markdown, "styles": "extend"}
-    styles = fields.get("styles") if isinstance(fields, dict) else None
+    header, fields = canvas_v5.markdown_header(markdown)
+    styles = fields.get("styles")
     return {
-        "markdown": markdown[header.end() :],
+        "markdown": markdown[len(header) :],
         "styles": "replace" if styles == "replace" else "extend",
     }
 

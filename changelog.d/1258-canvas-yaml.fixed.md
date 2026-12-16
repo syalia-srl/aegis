@@ -1,0 +1,1 @@
+- Canvas keeps Automatic messaging authorized when a prose correction leaves the Markdown YAML header unchanged.

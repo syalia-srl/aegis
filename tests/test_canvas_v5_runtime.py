@@ -8,6 +8,7 @@ import ssl
 import subprocess
 from collections import Counter
 from contextlib import suppress
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -575,6 +576,31 @@ async def test_reset_fences_an_old_mount_of_the_same_revision(world):
     [
         ("# Old\n\nText.\n", "# New\n\nFixed.\n", "artifact.md", False),
         (
+            "--- \r\nstyles: extend\n---\t\r\n# Old\n",
+            "--- \r\nstyles: extend\n---\t\r\n# New\n",
+            "artifact.md",
+            False,
+        ),
+        (
+            "---\nstyles: extend\n---\n\n# Old",
+            "---\nstyles: extend # same style\n---\n\n# New",
+            "artifact.md",
+            True,
+        ),
+        ("---\nstyles: extend\n---\n# Old", "# New", "artifact.md", True),
+        (
+            "---\nstyles: [\n---\n\n# Old",
+            "---\nstyles: [\n---\n\n# New",
+            "artifact.md",
+            True,
+        ),
+        (
+            "---\nstyles: extend\n---\n\n<button>Old</button>",
+            "---\nstyles: extend\n---\n\n<button>New</button>",
+            "artifact.md",
+            True,
+        ),
+        (
             "<div><input id=x></div>\n\nOld.\n",
             "<div><input id=x></div>\n\nNew.\n",
             "artifact.md",
@@ -646,6 +672,72 @@ async def test_exact_adoption_preserves_owner_identity_across_publications(world
         assert value(await call(left, "status", a))["executing_revision"] == 2
         assert (await adopt(left, a, 2, 3, "prepare"))["status"] == "ok"
         assert (await adopt(left, a, 2, 3, "confirm"))["executing_revision"] == 3
+
+
+@pytest.mark.parametrize("header", ["default", "none", "crlf"])
+async def test_source_heading_edit_preserves_automatic_permission(world, header):
+    publisher = await world.spawn()
+    recipient = await world.spawn()
+    draft = await tool(publisher, "create", title="Original heading")
+    path = Path(draft["paths"]["artifact.md"])
+    original = path.read_bytes()
+    assert original == b"---\nstyles: extend\n---\n\n# Original heading\n"
+    if header == "none":
+        original = b"# Original heading\n"
+        path.write_bytes(original)
+    elif header == "crlf":
+        original = original.replace(b"\n", b"\r\n")
+        path.write_bytes(original)
+    sent = await tool(publisher, "send", id=draft["id"], request_id=request())
+    address = {"log_id": publisher.log_id, "artifact_id": draft["id"]}
+
+    async with Browser(browser_node(world)) as browser:
+        initial = value(await call(browser, "messages", address))
+        selected = value(
+            await call(
+                browser,
+                "message.settings",
+                address,
+                version=initial["version"],
+                recipient=recipient.log_id,
+            )
+        )
+        automatic = value(
+            await call(
+                browser,
+                "message.settings",
+                address,
+                version=selected["version"],
+                permission="automatic",
+            )
+        )
+        assert automatic["permission"] == "automatic"
+        assert automatic["recipient"] == recipient.log_id
+        start = original.index(b"Original")
+        end = start + len(b"Original")
+        edited = value(
+            await browser.call(
+                "canvas.source.edit",
+                **address,
+                base=sent["revision"],
+                request_id=request(),
+                patches=[
+                    {
+                        "file": "artifact.md",
+                        "start_byte": start,
+                        "end_byte": end,
+                        "text": "Changed",
+                    }
+                ],
+            )
+        )
+        assert edited["revision"] == sent["revision"] + 1
+        source = value(await browser.call("canvas.source.read", **address))
+        assert (
+            source["files"]["artifact.md"].encode()
+            == original[:start] + b"Changed" + original[end:]
+        )
+        assert value(await call(browser, "messages", address)) == automatic
 
 
 async def test_script_message_owner_acceptance_and_revision_fencing(world):

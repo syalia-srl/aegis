@@ -16,6 +16,7 @@ from typing import Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
+from ruamel.yaml import YAML, YAMLError
 
 from . import canvas
 from .ops import OpError
@@ -192,10 +193,26 @@ def revision(doc: dict, number: int | None = None) -> dict:
     return doc["revisions"][number - 1]
 
 
+def markdown_header(markdown: str) -> tuple[str, dict[object, object]]:
+    """Return the exact header consumed by presentation and its YAML fields."""
+    header = re.match(
+        r"\A---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|$)", markdown, re.M | re.S
+    )
+    if header is None:
+        return "", {}
+    try:
+        # The base loader reads scalars as strings and avoids arbitrary tags.
+        fields = YAML(typ="base", pure=True).load(header[1])
+    except YAMLError:
+        return "", {}
+    return header[0], fields if isinstance(fields, dict) else {}
+
+
 # A deliberately small proof: same blank-delimited blocks, with corrections
 # confined to standalone plain Markdown headings and paragraphs.
 _PROSE = re.compile(r"(#{1,6} )?([^\W\d_][\w .,!?;:'’“”()–—-]*)")
 _BLOCK_BREAK = re.compile(r"(\r?\n[ \t]*\r?\n)")
+_LEADING_BLANK_LINES = re.compile(r"\A(?:[ \t]*\r?\n)+")
 
 
 class _ClosedMarkup(HTMLParser):
@@ -231,6 +248,18 @@ class _ClosedMarkup(HTMLParser):
 
 def prose_correction(before: str, after: str) -> bool:
     """Prove a text-only Markdown edit from persisted source, or defer."""
+    old_header, _ = markdown_header(before)
+    new_header, _ = markdown_header(after)
+    if old_header != new_header:
+        return False
+    if old_header:
+        before, after = before[len(old_header) :], after[len(new_header) :]
+        # A blank line after the closing fence is a body prefix, not prose.
+        old_blank, new_blank = (
+            _LEADING_BLANK_LINES.match(body) for body in (before, after)
+        )
+        if old_blank and new_blank and old_blank[0] == new_blank[0]:
+            before, after = before[old_blank.end() :], after[new_blank.end() :]
     old, new = (_BLOCK_BREAK.split(source) for source in (before, after))
     if len(old) != len(new):
         return False
