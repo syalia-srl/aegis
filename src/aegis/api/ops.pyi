@@ -517,6 +517,8 @@ class _gc:
         """Read your cleanup proposal, its inventory and the person's outcome. Does not change the selection or approve deletion."""
 
 class _group:
+    async def get(self, *, group: str) -> Any:
+        """A group's mini-Fleet page (#1262): its name and title, closed members that still carry the group, and money plus tokens spent across open and closed members. The open cards come from the sessions channel; this call fills the history and the spend line."""
     async def rename(self, *, group: str, name: str) -> Any:
         """Rename a group: every browser draws its members under the new name. An empty, multi-line or 61-character name is refused."""
     async def set(self, *, log_ids: builtins.list[str], group: str | None = ...) -> Any:

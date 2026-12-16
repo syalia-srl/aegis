@@ -459,8 +459,9 @@ class GroupRenameParams(_Strict):
 
 class GroupGetParams(_Strict):
     # The group's key as the client uses it: ``grp-…@server``, or a bare
-    # ``grp-`` key of this server (#1262).
-    group: str
+    # ``grp-`` key of this server (#1262). An empty or malformed key is
+    # refused, so it cannot answer with a page for a group that cannot exist.
+    group: str = Field(pattern=r"^grp-[^@\s]+(@[^@\s]+)?$")
 
 
 class FileRef(_Strict):

@@ -133,3 +133,16 @@ async def test_group_get_lists_closed_members_and_spend(world):  # noqa: F811
     full = f"{key}@{world.app.server_name}"
     again = reg.group_page(full, world.app.server_name)
     assert again["key"] == full and again["closed"][0]["log_id"] == b.log_id
+
+
+def test_group_get_refuses_an_empty_or_malformed_key():
+    """``group.get`` answers for a group key, never for a blank (#1262)."""
+    from pydantic import ValidationError
+
+    from aegis.app import GroupGetParams
+
+    for ok in ("grp-0e7a2ee3", "grp-0e7a2ee3@daniel-pavilon"):
+        assert GroupGetParams(group=ok).group == ok
+    for bad in ("", "   ", "@daniel-pavilon", "grp-", "nope", "grp-a@", "grp-a@b@c"):
+        with pytest.raises(ValidationError):
+            GroupGetParams(group=bad)
