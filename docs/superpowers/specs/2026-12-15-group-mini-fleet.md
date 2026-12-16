@@ -19,11 +19,20 @@ the task: open cards, closed history, spend, and one-shot actions.
   `usage_parts` for those log ids, on a band above the cards.
 - **Actions** — Rename group on the band (same path as the menu / double-click
   / `session_group`). Ungroup and Archive stay on the group menu.
+- **Name it** — a button on the band, and an entry in the group head's menu,
+  that has a cheap agent name the group from its work now.
 
 ## Ops
 
 `group.get` `{group}` returns `{key, name, title, closed, cost_usd, tokens,
 open}`. The client already has open members from the sessions channel.
+
+`group.autoname` `{group}` returns `{name, title, agent}`. It is
+`GroupNames.suggest`: no debounce; the agent is `group_names:`'s, else
+`btw:`'s (`no_generator` says which line to add); it reads open members as the
+automatic naming does, plus up to ten closed ones by handle and title; the
+name replaces a pinned one and leaves it as pinned as it was. Owner only, this
+server's groups only.
 
 ## Deliberately out of scope
 

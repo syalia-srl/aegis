@@ -257,6 +257,7 @@ const fleet = new FleetPart(app, root, {
   attachCardMenu: (box) => attachCardMenu(box),
   attachMenu: (box, items, opts) => cmenu.attach(box, items, opts),
   startRename: (key) => header.startRename(key),
+  autonameGroup: (key) => autonameGroup(key),
 });
 
 // The state the views share lives on the mount (mount.js's MountState). Quota
@@ -3330,6 +3331,20 @@ async function renameGroup(key, name) {
   }
 }
 
+// The cheap agent names a group from its open and closed members (#1262). The
+// server's answer republishes the members' cards, so the name redraws itself;
+// a missing agent or a failed call says why in a toast.
+async function autonameGroup(key) {
+  const bare = bareGroup(key);
+  if (!bare) return;
+  try {
+    const r = await app.conn.call("group.autoname", { group: bare });
+    toast(app.t("tabs.named", { name: r.name, agent: r.agent }));
+  } catch (e) {
+    toast(e.message, { kind: "error" });
+  }
+}
+
 function ungroupGroup(key) {
   const members = groupMembers(key);
   if (!members.length) return undefined;
@@ -3348,6 +3363,7 @@ function groupMenu(key) {
     groups: [
       [
         { id: "renamegroup", label: app.t("tabs.renameGroup"), icon: "pencil", disabled: why, run: () => header.startRename(key) },
+        { id: "namegroup", label: app.t("tabs.nameGroup"), icon: "pencil", disabled: why, run: () => autonameGroup(key) },
         { id: "ungroup", label: app.t("tabs.ungroup"), icon: "close", disabled: why, run: () => ungroupGroup(key) },
       ],
       [

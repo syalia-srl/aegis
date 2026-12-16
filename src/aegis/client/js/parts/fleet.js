@@ -57,6 +57,7 @@ const FLEET_HTML = `
     <p class="gb-spend" id="group-spend"></p>
   </div>
   <div class="gb-acts">
+    <button type="button" class="btn" id="group-autoname" data-t="tabs.nameGroup" data-t-title="tabs.nameGroupTitle"></button>
     <button type="button" class="btn" id="group-rename" data-t="tabs.renameGroup"></button>
   </div>
 </section>
@@ -150,6 +151,7 @@ export class FleetPart {
     this.groupRename = n("group-rename");
     this.groupHistory = n("group-history");
     this.groupClosed = n("group-closed");
+    this.groupAutoname = n("group-autoname");
     this.orderBox = n("fleet-order");
     this.orderTitle = this.el.querySelector(".order h3");
     this.kindsBox = this.el.querySelector(".kinds");
@@ -168,6 +170,20 @@ export class FleetPart {
 
     n("band-mark").append(gorgoneion());
     n("band-quota-link").addEventListener("click", () => this.act.go?.("#usage"));
+    // The cheap agent names the group from its open and closed members. The
+    // button waits for it: the call can take a while (up to a minute).
+    this.groupAutoname.addEventListener("click", async () => {
+      if (!this.groupKey || this.groupAutoname.disabled) return;
+      this.groupAutoname.disabled = true;
+      const label = this.groupAutoname.textContent;
+      this.groupAutoname.textContent = this.t("tabs.naming");
+      try {
+        await this.act.autonameGroup?.(this.groupKey);
+      } finally {
+        this.groupAutoname.disabled = false;
+        this.groupAutoname.textContent = label;
+      }
+    });
     this.groupRename.addEventListener("click", () => {
       if (this.groupKey) this.act.startRename?.(this.groupKey);
     });

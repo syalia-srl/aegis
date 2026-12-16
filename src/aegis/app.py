@@ -464,6 +464,11 @@ class GroupGetParams(_Strict):
     group: str = Field(pattern=r"^grp-[^@\s]+(@[^@\s]+)?$")
 
 
+class GroupAutonameParams(_Strict):
+    # This server's group, bare or ``grp-…@server`` (#1262).
+    group: str = Field(pattern=r"^grp-[^@\s]+(@[^@\s]+)?$")
+
+
 class FileRef(_Strict):
     file_id: str
     name: str
@@ -3932,6 +3937,17 @@ class App:
             """Rename a group: every browser draws its members under the new
             name. An empty, multi-line or 61-character name is refused."""
             return reg.rename_group(p.group, p.name, self.who(caller).name)
+
+        @r.op("group.autoname", GroupAutonameParams)
+        async def group_autoname(p: GroupAutonameParams, caller):
+            """Name a group from its work, now (#1262): one call to the cheap
+            agent of `group_names:`, else `btw:`, that reads the open members
+            and the closed ones, and sets the group's name and title. A pinned
+            name gives way, since you asked. Your own groups on this server."""
+            bare, _, at = p.group.partition("@")
+            if at and at != self.server_name:
+                raise OpError("far_group", "a linked server's group is named there")
+            return await self.group_names.suggest(bare, self.who(caller).name)
 
         @r.op("group.get", GroupGetParams, access="read")
         async def group_get(p: GroupGetParams, caller):

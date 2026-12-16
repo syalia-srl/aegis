@@ -771,14 +771,18 @@ class Registry(Host):
         finally:
             con.close()
 
-    def retitle_group(self, key: str, name: str | None, title: str) -> bool:
+    def retitle_group(
+        self, key: str, name: str | None, title: str, force: bool = False
+    ) -> bool:
         """The generator's name and title for ``key`` (group_names.py, #1047):
         the name only when nobody pinned one and it is valid, the title always.
+        ``force`` is a person asking for the name from the group's work
+        (#1262): a pinned name gives way, and stays as pinned as it was.
         Republishes every member's card. False when the group is gone."""
         g = self.groups.get(key)
         if g is None:
             return False
-        name = name if name is not None and not g.pinned else g.name
+        name = name if name is not None and (force or not g.pinned) else g.name
         self.groups.rename(key, name, title=title, pinned=False)
         members = [s for s in self.sessions.values() if s.spec.group == key]
         if members:

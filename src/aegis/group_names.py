@@ -8,6 +8,11 @@ change. Nothing happens unless ``.aegis.yaml`` names an agent under
 membership it has already named, and runs through the one-shot path the recap
 and /btw share (oneshot.py). A name a person or an agent chose is pinned
 (group_store.py): the call then writes the title only.
+
+A person can also ask for the name now (``suggest``, #1262): no debounce, and
+the call reads the closed members too, since a finished task still says what
+the group was for. It uses ``group_names:``'s agent, else ``btw:``'s, and may
+replace a pinned name, because the person asked.
 """
 
 from __future__ import annotations
@@ -20,6 +25,7 @@ import re
 from pydantic import BaseModel, Field
 
 from . import oneshot
+from .ops import OpError
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +33,7 @@ DEBOUNCE_S = 15.0
 TIMEOUT_S = 60
 TITLE_MAX = 80
 PLAN_ITEMS = 5
+CLOSED_ITEMS = 10
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+){1,2}$")
 
 
@@ -52,8 +59,9 @@ SYSTEM = (
 )
 
 
-def prompt(members: list[dict]) -> str:
-    """The members as the model reads them: handle, title, plan, last report."""
+def prompt(members: list[dict], closed: list[dict] | None = None) -> str:
+    """The members as the model reads them: handle, title, plan, last report;
+    then the closed ones, newest first, by handle and title."""
     parts = []
     for m in members:
         lines = [f"- {m['handle']}: {m.get('title') or '(no title)'}"]
@@ -64,7 +72,14 @@ def prompt(members: list[dict]) -> str:
         if m.get("report"):
             lines.append(f"  last report: {m['report']}")
         parts.append("\n".join(lines))
-    return "Members of the group:\n" + "\n".join(parts)
+    out = "Members of the group:\n" + "\n".join(parts) if parts else ""
+    if closed:
+        done = "\n".join(
+            f"- {m.get('handle')}: {m.get('title') or '(no title)'}"
+            for m in closed[:CLOSED_ITEMS]
+        )
+        out += ("\n\n" if out else "") + "Closed members, finished work:\n" + done
+    return out
 
 
 def clean(value: GroupNameOut) -> tuple[str | None, str]:
@@ -140,26 +155,80 @@ class GroupNames:
         if cfg is None or "error" in cfg:
             return
         try:
-            out = await oneshot.run(
-                oneshot.argv(
-                    self.app._bin(cfg["harness"]),
-                    cfg["model"],
-                    GroupNameOut,
-                    SYSTEM,
-                    harness=cfg["harness"],
-                ),
-                self.app.roots.state_root / "oneshot",
-                TIMEOUT_S,
-                oneshot.message(
-                    SYSTEM, prompt([_member(s) for s in members]), cfg["harness"]
-                ),
-            )
+            value = await self._generate(cfg, members)
         except (oneshot.OneshotError, PermissionError) as e:
             log.warning("aegis: naming group %s: %s", key, e)
             return
-        value, _, _ = oneshot.parse(out, GroupNameOut)
         if value is None:
             return
         name, title = clean(value)
         if reg.retitle_group(key, name, title):
             self._named[key] = ids
+
+    async def _generate(self, cfg: dict, members: list, closed: list | None = None):
+        """One one-shot call over the members (and the closed ones): the
+        generator's answer, or None when it parsed to nothing."""
+        out = await oneshot.run(
+            oneshot.argv(
+                self.app._bin(cfg["harness"]),
+                cfg["model"],
+                GroupNameOut,
+                SYSTEM,
+                harness=cfg["harness"],
+            ),
+            self.app.roots.state_root / "oneshot",
+            TIMEOUT_S,
+            oneshot.message(
+                SYSTEM,
+                prompt([_member(s) for s in members], closed),
+                cfg["harness"],
+            ),
+        )
+        value, _, _ = oneshot.parse(out, GroupNameOut)
+        return value
+
+    async def suggest(self, key: str, owner: str | None) -> dict:
+        """The person asked for this group's name now (#1262): one call to the
+        ``group_names:`` agent, else the ``btw:`` one, over the open members and
+        the closed ones. The name replaces a pinned one. ``OpError`` says why
+        nothing changed: no group, not yours, no agent named, or the call
+        failed."""
+        reg = self.app.sessions
+        g = reg.groups.get(key)
+        if g is None:
+            raise OpError("no_group", f"no group {key!r}")
+        if (g.owner or owner) != owner:
+            raise OpError("not_yours", f"the group {g.name} is not yours")
+        root = self.app.roots.config_root
+        cfg = next(
+            (
+                c
+                for k in ("group_names", "btw")
+                if (c := oneshot.load_generator(root, k))
+            ),
+            None,
+        )
+        if cfg is None:
+            raise OpError(
+                "no_generator",
+                "no agent names groups: add `group_names: {agent: <name>}` "
+                "(a cheap one) to .aegis.yaml; `btw:`'s agent is used when "
+                "group_names is absent",
+            )
+        if "error" in cfg:
+            raise OpError("bad_generator", cfg["error"])
+        members = [s for s in reg.sessions.values() if s.spec.group == key]
+        closed = reg.group_page(key, self.app.server_name)["closed"]
+        if not members and not closed:
+            raise OpError("empty_group", f"the group {g.name} has no members to read")
+        try:
+            value = await self._generate(cfg, members, closed)
+        except (oneshot.OneshotError, PermissionError) as e:
+            raise OpError("generator_failed", str(e)) from e
+        if value is None:
+            raise OpError("generator_failed", "the agent's answer had no name")
+        name, title = clean(value)
+        reg.retitle_group(key, name, title, force=True)
+        self._named[key] = frozenset(s.log_id for s in members)
+        g = reg.groups.get(key)
+        return {"name": g.name, "title": g.title, "agent": cfg["agent"]}
