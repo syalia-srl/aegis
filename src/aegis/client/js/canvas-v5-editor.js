@@ -312,8 +312,11 @@ function piecesFor(source, value) {
   let at = 0;
   const pieces = [];
   for (const { start, end, text } of publicationEdits(source, value)) {
-    pieces.push({ start: at, end: start }, text);
-    at = end;
+    // These gaps came from snapshots. Refine their shared edges before
+    // building pieces, while no event anchors claim the changed text.
+    const delta = publicationEdit(source.slice(start, end), text);
+    pieces.push({ start: at, end: start + delta.start }, delta.text);
+    at = start + delta.end;
   }
   pieces.push({ start: at, end: source.length });
   return pieces;

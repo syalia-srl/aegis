@@ -3989,6 +3989,9 @@ def test_source_rewrites_adjacent_repeat(
           }
         }"""
     )
+    # Hold the autosave clock so a slow driver cannot split the two gestures.
+    page.clock.install()
+    page.clock.pause_at(page.evaluate("Date.now()") + 1000)
     textarea.press("Control+Home")
     for _ in range(5 * copy):
         textarea.press("ArrowRight")
@@ -4005,6 +4008,8 @@ def test_source_rewrites_adjacent_repeat(
         page.keyboard.type(replacement)
     else:
         page.keyboard.insert_text(replacement)
+    assert not writes
+    page.clock.resume()
     expect(stage.locator(".canvas-v5-editor [aria-live]")).to_have_text(
         "Base revision 2 · Saved"
     )
