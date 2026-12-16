@@ -3717,8 +3717,8 @@ def test_same_profile_recovers_independent_canvas_drafts(
     ],
 )
 def test_source_keyboard_delete_ranges(
-    server,
-    browser,
+    server,  # noqa: F811
+    browser,  # noqa: F811
     mobile,
     source,
     arrows,
@@ -3726,7 +3726,7 @@ def test_source_keyboard_delete_ranges(
     kind,
     selection,
     caret,
-    deleted,  # noqa: F811
+    deleted,
 ):
     page = browser.new_page(
         viewport={"width": 390 if mobile else 1280, "height": 844},
