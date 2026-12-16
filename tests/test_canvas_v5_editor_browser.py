@@ -1964,7 +1964,12 @@ def test_autosave_acknowledges_frozen_changes(server, browser, mobile):  # noqa:
     }
 
 
-def exercise_canvas_draft_recovers_after_offline_reload(server, browser, mobile):  # noqa: F811
+def exercise_canvas_draft_recovers_after_offline_reload(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    mobile,
+    header=None,
+):
     name = "phone" if mobile else "desktop"
     context = browser.new_context(
         viewport={"width": 390 if mobile else 1280, "height": 844},
@@ -2050,7 +2055,9 @@ def exercise_canvas_draft_recovers_after_offline_reload(server, browser, mobile)
         mcp(1, "artifact_create", {"title": "Offline writing"}).removeprefix("mcp ok: ")
     )
     initial = {
-        "artifact.md": "Start 🐈\r\n",
+        "artifact.md": "Start 🐈\r\n"
+        if header is None
+        else header + "# Solar\r\n\r\nFrase original 🐈",
         "artifact.css": "/* a */\r\n",
         "artifact.js": "",
     }
@@ -2117,6 +2124,73 @@ def exercise_canvas_draft_recovers_after_offline_reload(server, browser, mobile)
         arg=[aid, unrelated["id"]],
     )
     print("Artifact cached", flush=True)
+    if header is not None:
+        click("Source")
+        source = stage.get_by_role("textbox", name="artifact.md")
+        expect(source).to_have_value(initial["artifact.md"].replace("\r\n", "\n"))
+        offline()
+        ambiguous = "# ambiguous" in header
+        changed = initial["artifact.md"].replace(
+            "extend", "[" if ambiguous else "replace", 1
+        )
+        display = changed.replace("\r\n", "\n")
+        source.fill(display)
+        expect(status).to_have_attribute("data-save-state", "pending")
+        source.evaluate("""el => {
+            const start = el.value.indexOf('original');
+            el.setSelectionRange(start, start + 'original'.length);
+        }""")
+        click("Edit")
+        if ambiguous:
+            expect(stage.get_by_role("button", name="Open Source")).to_be_visible()
+            assert (
+                not stage.frame_locator("[data-canvas-editor]")
+                .locator('[contenteditable="true"]')
+                .count()
+            )
+            page.keyboard.insert_text("BLIND")
+            click("Open Source")
+            expect(source).to_have_value(display)
+            assert (
+                source.evaluate(
+                    "el => el.value.slice(el.selectionStart, el.selectionEnd)"
+                )
+                == "original"
+            )
+        else:
+            expect(rich).to_have_text("Frase original 🐈")
+            expect(stage.locator("[data-canvas-editor]")).to_have_attribute(
+                "data-canvas-editor", "replace"
+            )
+            assert (
+                rich.evaluate("el => el.ownerDocument.getSelection().toString()")
+                == "original"
+            )
+        reopen_offline()
+        click("Edit")
+        expect(status).to_have_attribute("data-save-state", "pending")
+        if ambiguous:
+            expect(stage.get_by_role("button", name="Open Source")).to_be_visible()
+        else:
+            expect(rich).to_have_text("Frase original 🐈")
+            rich.evaluate("""el => {
+                el.ownerDocument.body.focus();
+                el.ownerDocument.getSelection().collapse(el.firstChild, 'Frase '.length);
+            }""")
+            page.keyboard.insert_text("NUEVO ")
+            expect(rich).to_have_text("Frase NUEVO original 🐈")
+            changed = changed.replace("Frase original", "Frase NUEVO original")
+        capture(page, f"offline-yaml-{name}-{len(header)}")
+        assert read()["files"] == initial
+        reconnect()
+        expect(status).to_have_attribute("data-save-state", "saved", timeout=20000)
+        assert read()["files"] == {**initial, "artifact.md": changed}
+        assert read()["revision"] == 2
+        expect(page.locator(".row.prose .md")).to_have_count(reply_count)
+        expect(unrelated_stage).to_have_attribute("data-mode", "interact")
+        context.close()
+        return
+
     click("Edit")
     expect(rich).to_have_text("Start 🐈")
     offline()

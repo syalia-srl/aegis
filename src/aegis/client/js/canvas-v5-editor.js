@@ -14,6 +14,38 @@ const escape = (string) => string.replace(/[&<>"]/g, (char) =>
 const entity = (char) => `&#${char.charCodeAt(0)};`;
 const lf = (text) => text.replace(/\r\n?/g, "\n");
 
+// Match markdown_header's delimiters without normalizing the source. Only LF
+// starts a delimiter line, and the closing line can also end at EOF.
+const header = /^---[ \t]*\r?\n([\s\S]*?)(?<=\n)---[ \t]*(?:\r?\n|(?![\s\S]))/;
+
+function draftPresentation(source, original, presentation) {
+  const match = header.exec(source);
+  if (!match) return { prefix: 0, replace: false };
+  if (match[0] === header.exec(original)?.[0]) {
+    const bytes = encoder.encode(match[0]).length;
+    return {
+      prefix: presentation.start_byte === bytes ? match[0].length : 0,
+      replace: presentation.styles === "replace",
+    };
+  }
+
+  // The server uses ruamel's base loader. For changed headers, recognize only
+  // a flat mapping of simple scalars and comments whose meaning is unambiguous
+  // offline. Tags, aliases, multiline values and duplicate keys need the
+  // server's result before Edit can decide what belongs to the body.
+  const fields = new Map();
+  for (const line of match[1].split(/\r?\n/)) {
+    if (/[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\ufeff]/.test(line)) return null;
+    if (/^ *(?:#.*)?$/.test(line)) continue;
+    const field = /^(?:([A-Za-z_][\w-]*)|'([A-Za-z_][\w-]*)'|"([A-Za-z_][\w-]*)"): +(?:([A-Za-z0-9_][\w.-]*)|'([A-Za-z0-9_][\w.-]*)'|"([A-Za-z0-9_][\w.-]*)")(?: +#.*| *)$/.exec(line);
+    if (!field) return null;
+    const key = field[1] ?? field[2] ?? field[3];
+    if (fields.has(key)) return null;
+    fields.set(key, field[4] ?? field[5] ?? field[6]);
+  }
+  return { prefix: match[0].length, replace: fields.get("styles") === "replace" };
+}
+
 const literalText = (text) => text.replace(/[!-/:-@[-`{-~]/g, entity);
 const formats = {
   bold: { tag: "strong", aliases: "strong,b", delimiter: "**" },
@@ -356,7 +388,10 @@ export class CanvasV5Editor {
       const doc = this.frame?.contentDocument;
       if (doc && this.undo(doc)) doc.body.focus();
     });
-    this.sourceButton = this.button(this.controls, "openSource", () => mode("source"));
+    this.sourceButton = this.button(this.controls, "openSource", () => {
+      if (this.projectionBlocked) this.file = markdown;
+      mode("source");
+    });
     this.commands = document.createElement("div");
     this.commands.className = "canvas-v5-toolbar canvas-v5-commands";
     for (const name of Object.keys(formats)) {
@@ -509,7 +544,8 @@ export class CanvasV5Editor {
     this.status.dataset.saveState = saving;
     this.status.textContent = [base, status,
       this.saveError && this.label("canvas.editor." + this.saveError),
-      this.message && this.label("canvas.editor." + this.message), update].filter(Boolean).join(" · ");
+      (this.projectionBlocked && this.active === "edit" || this.message) &&
+      this.label("canvas.editor." + (this.projectionBlocked && this.active === "edit" ? "refused" : this.message)), update].filter(Boolean).join(" · ");
     this.compareButton.hidden = !this.comparison && !this.needsComparison;
     this.compareButton.disabled = this.composing || !!this.saving || this.syncing;
     this.saveButton.disabled = !this.pending || this.saving || this.reading || this.composing ||
@@ -519,9 +555,9 @@ export class CanvasV5Editor {
     this.undoButton.disabled = !this.canUndo();
     this.pasteButton.setAttribute("aria-pressed", String(this.literalPaste));
     for (const button of this.commands.children) {
-      button.disabled = !this.original || this.composing;
+      button.disabled = !this.original || this.composing || this.projectionBlocked;
     }
-    this.sourceButton.hidden = this.active !== "edit" || this.message !== "refused";
+    this.sourceButton.hidden = this.active !== "edit" || (!this.projectionBlocked && this.message !== "refused");
   }
 
   adopt(result) {
@@ -531,7 +567,6 @@ export class CanvasV5Editor {
     this.presentation = { start_byte: result.presentation.start_byte, styles: result.presentation.styles };
     const header = encoder.encode(result.files[markdown]).subarray(0, result.presentation.start_byte);
     this.prefix = new TextDecoder("utf-8", { ignoreBOM: true }).decode(header).length;
-    this.replace = result.presentation.styles === "replace";
   }
 
   async read() {
@@ -882,20 +917,18 @@ export class CanvasV5Editor {
     const edits = updates[files.indexOf(file)].edits;
     const doc = this.active === "edit" && this.frame?.contentDocument;
     const markupChanged = draft[markdown] !== this.draft[markdown];
-    const stylesChanged = draft["artifact.css"] !== this.draft["artifact.css"] ||
-      result.presentation.styles !== this.presentation.styles;
-    const position = this.capturePosition();
+    const position = this.capturePosition() ??
+      (this.projectionBlocked ? this.position.get(markdown, this.draft[markdown]) : undefined);
     const mapped = remapPosition(position, edits);
     if (position && !mapped) return;
 
-    const header = encoder.encode(result.files[markdown]).subarray(0, result.presentation.start_byte);
-    const prefix = new TextDecoder("utf-8", { ignoreBOM: true }).decode(header).length;
-    const richPrefix = draft[markdown].slice(0, prefix) === result.files[markdown].slice(0, prefix)
-      ? prefix : draft[markdown].length;
+    const presentation = doc && draftPresentation(draft[markdown], result.files[markdown], result.presentation);
+    const stylesChanged = presentation && (draft["artifact.css"] !== this.draft["artifact.css"] ||
+      presentation.replace !== this.richReplace);
     let rich;
-    if (doc && this.rich && (markupChanged || richPrefix !== this.richPrefix)) {
+    if (presentation && this.rich && (markupChanged || presentation.prefix !== this.richPrefix)) {
       if (this.selected(doc) && !position?.selection) return;
-      rich = this.project(doc, draft[markdown], richPrefix, null);
+      rich = this.project(doc, draft[markdown], presentation.prefix, null);
       const offsets = rich.spans.filter(({ node, text }) => node?.nodeType === 3 && text)
         .map(({ offsets }) => offsets);
       if (mapped?.selection?.some((at) => !offsets.some((range) => range.includes(at)))) return;
@@ -922,13 +955,19 @@ export class CanvasV5Editor {
       this.textarea.value = draft[file];
       this.restorePosition();
     }
+    if (this.active === "edit" && (this.projectionBlocked || doc && !presentation)) {
+      this.render();
+    }
     if (rich) {
       this.blockCaret = undefined;
       this.typing = this.conversion = this.selection = null;
-      this.richPrefix = richPrefix;
+      this.richPrefix = presentation.prefix;
       this.install(doc, rich);
     }
-    if (doc && this.rich && stylesChanged) this.installStyles(doc);
+    if (doc && this.rich && stylesChanged) {
+      this.richReplace = presentation.replace;
+      this.installStyles(doc);
+    }
     if (doc && (rich || stylesChanged)) this.restorePosition(document.activeElement === this.frame);
     this.persist();
     this.describe();
@@ -1061,6 +1100,7 @@ export class CanvasV5Editor {
   }
 
   render() {
+    this.projectionBlocked = false;
     this.surface.replaceChildren();
     this.textarea = null;
     this.frame = null;
@@ -1137,15 +1177,23 @@ export class CanvasV5Editor {
   renderRich() {
     const frame = this.frame = document.createElement("iframe");
     frame.title = this.label("canvas.editor.edit");
-    frame.dataset.canvasEditor = this.replace ? "replace" : "extend";
+    frame.dataset.canvasEditor = "";
     frame.setAttribute("sandbox", "allow-same-origin");
     frame.srcdoc = shell.replace("img-src blob:; font-src blob:;", "img-src 'none'; font-src 'none';");
     frame.addEventListener("load", () => {
       if (this.active !== "edit" || this.frame !== frame || !frame.isConnected) return;
       const doc = frame.contentDocument;
       themeDocument(doc, this.theme());
-      const prefix = this.draft[markdown].slice(0, this.prefix) === this.original[markdown].slice(0, this.prefix)
-        ? this.prefix : this.draft[markdown].length;
+      const presentation = draftPresentation(this.draft[markdown], this.original[markdown], this.presentation);
+      if (!presentation) {
+        this.projectionBlocked = true;
+        this.frame = null;
+        frame.remove();
+        this.describe();
+        return;
+      }
+      const { prefix } = presentation;
+      this.richReplace = presentation.replace;
       const caretStyle = doc.createElement("style");
       caretStyle.textContent = `
         :where([${this.marker}-prose]) { white-space: break-spaces; }
@@ -1489,18 +1537,18 @@ export class CanvasV5Editor {
   installStyles(doc) {
     for (const sheet of this.editorSheets ?? []) sheet.remove();
     const previous = doc.head.lastChild;
-    inertDocument(doc, "", this.draft["artifact.css"], this.replace, undefined, true);
+    inertDocument(doc, "", this.draft["artifact.css"], this.richReplace, undefined, true);
     this.editorSheets = Array.from(doc.head.childNodes).slice(
       Array.from(doc.head.childNodes).indexOf(previous) + 1,
     );
-    this.frame.dataset.canvasEditor = this.replace ? "replace" : "extend";
+    this.frame.dataset.canvasEditor = this.richReplace ? "replace" : "extend";
   }
 
   project(doc, source, prefix, blockCaret = this.blockCaret) {
     const rich = projectSource(source, prefix, this.marker, blockCaret);
     rich.source = source;
     rich.nodes = new WeakMap();
-    rich.body = inertDocument(doc, rich.html, this.draft?.["artifact.css"] ?? "", this.replace, (marker, node) => {
+    rich.body = inertDocument(doc, rich.html, "", false, (marker, node) => {
       if (!marker.startsWith(this.marker + ":")) return;
       const span = rich.spans[Number(marker.slice(this.marker.length + 1))];
       if (!span || span.text !== node.data || node.parentElement?.closest("[inert]")) return;

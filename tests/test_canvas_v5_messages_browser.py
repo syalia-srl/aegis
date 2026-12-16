@@ -226,8 +226,9 @@ def exercise_automatic_renewal(linked, browser):  # noqa: F811
 
     draft = json.loads(mcp(1, "artifact_create", {"title": "Behavior renewal"}))
     aid = draft["id"]
+    header = "---\r\nstyles: extend\r\n---\r\n"
     markup = (
-        "A synthetic document.\n\n"
+        header + "A synthetic document.\n\n"
         "<button id=send>Send twice</button> <button id=timer>Send later</button> "
         "<button id=synthetic>Simulate</button> <output id=result></output>"
     )
@@ -312,7 +313,7 @@ def exercise_automatic_renewal(linked, browser):  # noqa: F811
 
     for base in range(1, 20):
         newer = (
-            f"A synthetic document at revision {base + 1}.\n\n"
+            f"{header}A synthetic document at revision {base + 1}.\n\n"
             + markup.split("\n\n", 1)[1]
         )
         edit(base, "md", markup, newer)

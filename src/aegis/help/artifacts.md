@@ -491,6 +491,8 @@ file, or **Generated · Choose source file** when the location or source
 association is uncertain.
 
 Choose **Source** to edit `artifact.md`, `artifact.css`, or `artifact.js`.
+If Edit cannot determine where the Markdown body starts after a header edit,
+it keeps your draft and offers **Open Source** to continue editing.
 Edit and Source save automatically against the visible base revision.
 You can keep typing while the toolbar shows **Pending**. **Saved** appears
 after Aegis confirms the changes. Saving starts no agent turn. **Save edits**

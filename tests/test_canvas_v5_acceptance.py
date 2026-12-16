@@ -473,6 +473,21 @@ def test_offline_reopen(server, browser, touch, request):  # noqa: F811
     exercise_canvas_draft_recovers_after_offline_reload(server, browser, touch)
 
 
+@pytest.mark.parametrize(
+    "header",
+    [
+        pytest.param("---\r\nstyles: extend\r\n---\r\n", id="crlf"),
+        pytest.param(
+            "--- \t\n# Café 🐈\n'styles': \"extend\" # theme\n--- \t\r\n", id="quoted"
+        ),
+        pytest.param("---\r\nstyles: extend\r\n# ambiguous\r\n---\r\n", id="ambiguous"),
+    ],
+)
+def test_offline_yaml(server, browser, touch, request, header):  # noqa: F811
+    save_server_log(request, server)
+    exercise_canvas_draft_recovers_after_offline_reload(server, browser, touch, header)
+
+
 def test_concurrent_edits_agent_first(server, browser, touch, request):  # noqa: F811
     save_server_log(request, server)
     exercise_resolve_overlapping_editor_publications(server, browser, touch)
