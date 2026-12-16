@@ -337,10 +337,18 @@
 .a2 .canvas>.wempty{display:none}
 .a2[data-view=window] .canvas[data-docked="0"]>.wempty{display:block;margin:48px auto}
 .a2[data-view=fleet] .v-fleet{display:block;overflow:auto}
-/* A group's page (#1039): the Fleet's cards over one group's members, without
-   the band, the order's segments, the linked servers or the archive. */
-.a2 .v-fleet.groupview :is(.install-offer,#band,.order .seg,.chrome-cards,#remotes,.archive){display:none}
-.a2 .v-fleet.groupview .order{padding-top:10px}
+/* A group's page (#1039, #1262): open members as cards, a spend band and
+   closed history, without the Fleet band, order segments, remotes or archive. */
+.a2 .v-fleet.groupview :is(.install-offer,#band,.order,.chrome-cards,#remotes,.archive){display:none}
+.a2 .v-fleet:not(.groupview) :is(.group-band,.group-history){display:none}
+.a2 .v-fleet .group-band{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:14px 0 6px;border-bottom:1px solid var(--rule);margin-bottom:12px}
+.a2 .v-fleet .group-band .gb-text{min-width:0}
+.a2 .v-fleet .group-band h3{margin:0;font-size:20px;line-height:1.25;color:var(--strong)}
+.a2 .v-fleet .group-band .gb-title{margin:4px 0 0;color:var(--muted);font-size:13px;line-height:1.4}
+.a2 .v-fleet .group-band .gb-spend{margin:8px 0 0;color:var(--muted);font-size:13px;line-height:1.4}
+.a2 .v-fleet .group-band .gb-acts{flex:none;display:flex;gap:8px}
+.a2 .v-fleet .group-history{margin-top:28px}
+.a2 .v-fleet .group-history .archive-head{margin-bottom:8px}
 .a2[data-mode=read] .composer,.a2[data-mode=read] .side .live-only{display:none}
 .a2:not([data-mode=read]) .read-only{display:none}
 .a2 .notice{color:var(--muted);font-size:14px;max-width:520px;text-align:center;line-height:1.5}

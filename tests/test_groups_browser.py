@@ -692,7 +692,12 @@ def test_the_group_tab_opens_its_page(server, page):  # noqa: F811
     assert sorted(ids) == sorted([a, b, c])
     assert page.locator(f"#cards .card[data-id='{d}']").count() == 0
     assert page.is_visible(f"#cards .card.quiet[data-id='{c}']")
-    assert page.inner_text(".v-fleet .order h3") == name
+    page.wait_for_selector("#group-band:not([hidden])")
+    assert page.inner_text("#group-name") == name
+    assert page.is_visible("#group-spend")
+    assert page.is_visible("#group-rename")
+    for btn in ("#group-autoname", "#group-ungroup", "#group-archive"):
+        assert page.is_visible(btn)
     assert not page.is_visible("#band")
     assert page.errors == []
 
