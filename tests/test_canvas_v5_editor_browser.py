@@ -16,7 +16,7 @@ from .test_browser import (  # noqa: F401
     turns_done,
     wait_for_device_copy,
 )
-from .test_canvas_document_browser import capture, host_call, pick
+from .test_canvas_document_browser import capture, composed_pixels, host_call, pick
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
@@ -51,9 +51,19 @@ def contrast(locator):
         }"""
     )
 
+    ratio = contrast_ratio(rgb_channels(foreground), rgb_channels(background))
+    print(f"{locator}: {foreground} on {background}, {ratio:.2f}:1")
+    return ratio
+
+
+def rgb_channels(rgb):
+    assert rgb.startswith("rgb("), rgb
+    return tuple(int(value) for value in rgb[4:-1].split(", "))
+
+
+def contrast_ratio(foreground, background):
     def luminance(rgb):
-        assert rgb.startswith("rgb("), rgb
-        channels = [int(value) / 255 for value in rgb[4:-1].split(", ")]
+        channels = [value / 255 for value in rgb]
         linear = [
             c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
             for c in channels
@@ -61,8 +71,20 @@ def contrast(locator):
         return sum(c * weight for c, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
 
     dark, light = sorted(map(luminance, (foreground, background)))
-    ratio = (light + 0.05) / (dark + 0.05)
-    print(f"{locator}: {foreground} on {background}, {ratio:.2f}:1")
+    return (light + 0.05) / (dark + 0.05)
+
+
+def painted_text_contrast(page, locator, name):
+    locator.scroll_into_view_if_needed()
+    box = locator.bounding_box()
+    assert box is not None
+    foreground = rgb_channels(locator.evaluate("el => getComputedStyle(el).color"))
+    background, ink_pixels = composed_pixels(page, box, foreground, name)
+    assert ink_pixels > 0, (name, foreground, background)
+    ratio = contrast_ratio(foreground, background)
+    print(
+        f"{name}: {foreground} on {tuple(background)}, {ratio:.3f}:1 ({ink_pixels} ink pixels)"
+    )
     return ratio
 
 
@@ -1975,6 +1997,7 @@ def exercise_canvas_draft_recovers_after_offline_reload(
         viewport={"width": 390 if mobile else 1280, "height": 844},
         has_touch=mobile,
         is_mobile=mobile,
+        color_scheme="dark",
         permissions=["clipboard-read", "clipboard-write"],
     )
     context.add_init_script("""(() => {
@@ -1989,6 +2012,7 @@ def exercise_canvas_draft_recovers_after_offline_reload(
         }
       };
     })()""")
+    context.add_init_script("localStorage.setItem('aegis.theme', 'ink')")
     page = context.new_page()
     page.set_default_timeout(12000)
     origin = f"http://127.0.0.1:{server.port}/"
@@ -2021,6 +2045,7 @@ def exercise_canvas_draft_recovers_after_offline_reload(
 
     context.route_web_socket("**/ws", proxy)
     page.goto(server.url)
+    expect(page.locator("html")).to_have_attribute("data-theme", "ink")
     page.wait_for_selector("#a2[data-view=fleet]")
     try:
         wait_for_device_copy(page)
@@ -2180,7 +2205,29 @@ def exercise_canvas_draft_recovers_after_offline_reload(
             page.keyboard.insert_text("NUEVO ")
             expect(rich).to_have_text("Frase NUEVO original 🐈")
             changed = changed.replace("Frase original", "Frase NUEVO original")
-        capture(page, f"offline-yaml-{name}-{len(header)}")
+        shot_name = f"offline-yaml-{name}-{len(header)}"
+        capture(page, shot_name)
+        if not ambiguous:
+            frame = stage.frame_locator("[data-canvas-editor]")
+            heading = frame.get_by_role("heading", name="Solar", exact=True)
+            print(
+                frame.owner.evaluate("""el => {
+                const doc = el.contentDocument;
+                return {
+                    backdrop: getComputedStyle(el).backgroundColor,
+                    root: doc.defaultView.getComputedStyle(doc.documentElement).backgroundColor,
+                    body: doc.defaultView.getComputedStyle(doc.body).backgroundColor,
+                    rules: [...document.styleSheets].flatMap(sheet => [...sheet.cssRules])
+                        .filter(rule => rule.selectorText && el.matches(rule.selectorText)
+                            && (rule.style.background || rule.style.backgroundColor))
+                        .map(rule => [rule.selectorText, rule.style.background])
+                };
+            }""")
+            )
+            ratios = {
+                "heading": painted_text_contrast(page, heading, f"{shot_name}-heading"),
+                "prose": painted_text_contrast(page, rich, f"{shot_name}-prose"),
+            }
         assert read()["files"] == initial
         reconnect()
         expect(status).to_have_attribute("data-save-state", "saved", timeout=20000)
@@ -2189,6 +2236,8 @@ def exercise_canvas_draft_recovers_after_offline_reload(
         expect(page.locator(".row.prose .md")).to_have_count(reply_count)
         expect(unrelated_stage).to_have_attribute("data-mode", "interact")
         context.close()
+        if not ambiguous:
+            assert min(ratios.values()) >= 4.5, ratios
         return
 
     click("Edit")

@@ -2867,7 +2867,8 @@
 .a2 .canvas-v5-editor{width:100%;min-width:0}
 .a2 .canvas-v5.phone .canvas-v5-editor{width:min(390px,100%)}
 .a2 .canvas-v5-editor iframe{display:block;width:100%;height:clamp(240px,45vh,640px);border:0;background:var(--bg)}
-.a2 .canvas-v5-editor [data-canvas-editor=replace]{background:white}
+/* Match the chat card iframe rule's specificity so transparent replace documents get a white backdrop. */
+.a2 .canvas-v5-editor iframe[data-canvas-editor=replace]{background:white}
 .a2 .canvas-v5-editor [aria-live]{font:13px/1.45 var(--font-chrome);overflow-wrap:anywhere}
 .a2 .canvas-v5-editor textarea{
   display:block;box-sizing:border-box;max-width:100%;padding:8px;

@@ -1,1 +1,2 @@
 - Canvas keeps Automatic messaging authorized when a prose correction leaves the Markdown YAML header unchanged.
+- Canvas Edit keeps default text readable on a white backdrop when a replace-style document has no background of its own.

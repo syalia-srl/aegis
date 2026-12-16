@@ -371,10 +371,7 @@ def test_decision_d4(server, fresh_graph):  # noqa: F811
 @pytest.mark.parametrize("theme", ["ink", "logbook"])
 def test_style_precedence(server, browser, touch, theme, request):  # noqa: F811
     save_server_log(request, server)
-    with (
-        closing(open_page(browser, server)) as agent,
-        closing(open_page(browser, server, touch, theme)) as person,
-    ):
+    with closing(open_page(browser, server)) as agent:
         publisher = Publisher(agent, server)
         observed = {}
         authored = (
@@ -393,48 +390,68 @@ def test_style_precedence(server, browser, touch, theme, request):  # noqa: F811
                 "artifact.js": "",
             }
             aid, _ = publisher.publish(files)
-            stage = observe(person, publisher.log_id, aid, "chat")
-            guest = stage.frame_locator("[data-canvas-frame]")
-            body = guest.locator("body")
-            expect(guest.get_by_role("heading", name="Solar output")).to_be_visible()
-            if variant != "baseline":
-                expect(body).to_have_css("color", "rgb(25, 45, 70)")
-                expect(body).to_have_css("background-color", "rgb(236, 223, 194)")
-            observed[variant] = body.evaluate("""node => {
-                const s = getComputedStyle(node);
-                return [s.color, s.backgroundColor, s.fontFamily, s.fontSize, s.lineHeight];
-            }""")
+            with closing(open_page(browser, server, touch, theme)) as person:
+                stage = observe(person, publisher.log_id, aid, "chat")
+                guest = stage.frame_locator("[data-canvas-frame]")
+                body = guest.locator("body")
+                expect(
+                    guest.get_by_role("heading", name="Solar output")
+                ).to_be_visible()
+                if variant != "baseline":
+                    expect(body).to_have_css("color", "rgb(25, 45, 70)")
+                    expect(body).to_have_css("background-color", "rgb(236, 223, 194)")
+                observed[variant] = body.evaluate("""node => {
+                    const s = getComputedStyle(node);
+                    return [s.color, s.backgroundColor, s.fontFamily, s.fontSize, s.lineHeight];
+                }""")
 
-            if variant in ("extend", "replace"):
+                if variant in ("extend", "replace"):
+                    shot(
+                        guest.owner,
+                        f"guest-style-{theme}-{variant}-{'phone' if touch else 'desktop'}",
+                    )
+                edit = control(stage, "Edit")
+                edit.evaluate("element => element.scrollIntoView({block: 'center'})")
+                activate(person, edit)
+                assert_mode(stage, "Edit")
+                editor = stage.frame_locator("[data-canvas-editor]")
+                heading = editor.get_by_role("heading", name="Solar output")
+                heading.scroll_into_view_if_needed()
+                expect(heading).to_be_in_viewport()
+                if variant in ("extend", "replace"):
+                    expect(heading).to_have_css("color", "rgb(25, 45, 70)")
+                    expect(editor.locator("body")).to_have_css(
+                        "background-color", "rgb(236, 223, 194)"
+                    )
+                    backdrop, text_pixels = composed_pixels(
+                        person,
+                        heading.bounding_box(),
+                        (25, 45, 70),
+                        f"editor-style-{theme}-{variant}-{'phone' if touch else 'desktop'}",
+                    )
+                    assert backdrop == [236, 223, 194]
+                    assert text_pixels > 0
+                activate(person, heading)
+                activate(person, control(stage, "Source"))
+                assert_mode(stage, "Source")
+                picker = stage.get_by_role("combobox", name="Source file")
+                picker.scroll_into_view_if_needed()
+                expect(picker).to_be_in_viewport()
+                pick(picker, "artifact.css", touch=touch)
+                source = stage.get_by_role("textbox", name="artifact.css")
+                source.scroll_into_view_if_needed()
+                expect(source).to_be_in_viewport()
+                expect(source).to_have_value(files["artifact.css"])
+                activate(person, source)
+                expect(source).to_be_focused()
+                assert contrast(source) >= 4.5
+                assert contrast(picker) >= 4.5
                 shot(
-                    guest.owner,
-                    f"guest-style-{theme}-{variant}-{'phone' if touch else 'desktop'}",
+                    source, f"style-{theme}-{variant}-{'phone' if touch else 'desktop'}"
                 )
-            activate(person, control(stage, "Edit"))
-            assert_mode(stage, "Edit")
-            editor = stage.frame_locator("[data-canvas-editor]")
-            heading = editor.get_by_role("heading", name="Solar output")
-            heading.scroll_into_view_if_needed()
-            expect(heading).to_be_in_viewport()
-            activate(person, heading)
-            activate(person, control(stage, "Source"))
-            assert_mode(stage, "Source")
-            picker = stage.get_by_role("combobox", name="Source file")
-            picker.scroll_into_view_if_needed()
-            expect(picker).to_be_in_viewport()
-            pick(picker, "artifact.css", touch=touch)
-            source = stage.get_by_role("textbox", name="artifact.css")
-            source.scroll_into_view_if_needed()
-            expect(source).to_be_in_viewport()
-            expect(source).to_have_value(files["artifact.css"])
-            activate(person, source)
-            expect(source).to_be_focused()
-            assert contrast(source) >= 4.5
-            assert contrast(picker) >= 4.5
-            shot(source, f"style-{theme}-{variant}-{'phone' if touch else 'desktop'}")
-            assert_source(
-                server, {"log_id": publisher.log_id, "artifact_id": aid}, 1, files
-            )
+                assert_source(
+                    server, {"log_id": publisher.log_id, "artifact_id": aid}, 1, files
+                )
 
         print(f"Computed guest styles for {theme}: {observed}")
         assert observed["baseline"][0] != observed["default"][0]
