@@ -47,7 +47,13 @@ uv run --locked pytest -o addopts= -q tests/test_canvas_document.py tests/test_c
 <li>Freeze the shared types, owner keys, discriminators, request identities and browser/agent authority at the operation registry. Decide the explicit backward-compatible create route after exercising existing clients.</li>
 <li>Implement coherent revision commit/read/restore, per-session checkout and three-way merge. Wire artifact records and test partial writes, duplicate requests, stale revisions and copy changes after capture.</li>
 <li>Provide the immutable manifest interface to aplicacion and the byte patch plus conflict response to editor.</li>
-</ol><div class="verify"><h3>Verify</h3><script type="text/plain" data-lang="bash">uv run --locked pytest -o addopts= -q tests/test_canvas_v5_document.py tests/test_canvas_document.py tests/test_artifacts_e2e.py</script><p>Require exit zero, collection of the named target tests and passing assertions. Save the raw log and exit status under the candidate SHA.</p></div></details>
+</ol><div class="verify"><h3>Verify</h3><script type="text/plain" data-lang="bash">uv run --locked pytest -o addopts= -q tests/test_canvas_v5_document.py tests/test_canvas_document.py tests/test_artifacts_e2e.py</script>
+<p>Verify the served MCP description and help. For an unpublished Canvas v5 draft, check that close removes the source ledger and API access while all three issued files keep their paths and bytes through close and restart. For an unpublished <code>legacy_html</code> draft, check that close removes its draft directory.</p>
+<script type="text/plain" data-lang="bash">uv run --locked pytest -o addopts= -q \
+  tests/test_canvas_v5_document.py::test_close_description_and_help_explain_draft_lifetime \
+  tests/test_canvas_v5_document.py::test_close_unsent_canvas_v5_keeps_work_files_through_restart \
+  tests/test_canvas_v5_document.py::test_close_unsent_legacy_html_removes_draft_directory</script>
+<p>Require exit zero, collection of the named target tests and passing assertions. Save the raw log and exit status under the candidate SHA.</p></div></details>
 <details class="task" id="task-2" data-state="done"><summary>2 · aplicacion · Runtime, permissions and state <small>src/aegis/{web,canvas_runtime}.py; src/aegis/client/js/{entries,canvas-v5,canvas-v5-engine,canvas-v5-guest,canvas-v5-network,canvas-v5-origins}.js; tests/test_canvas_v5_runtime.py</small><span class="state"></span></summary><ol>
 <li>Prototype complete isolation and origin mediation on the real browser before selecting the runtime. Show two-window revocation and no external side effects from undeclared channels. Report an unmet boundary to coordination before adoption.</li>
 <li>Mount coherent revision snapshots in Interact, expose the four methods and wire CAS, incompatibility, activation and deferred reload. Implement person-owned permission and one-request gesture confirmation.</li>
