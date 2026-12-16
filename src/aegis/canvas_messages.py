@@ -223,16 +223,20 @@ def register(runtime: CanvasRuntime) -> None:
             if automatic:
                 doc["last_automatic"] = key
             canvas_v5.save(path, doc)
+            lost_ack = False
             try:
                 recipient.accept_durable_inbox(
                     inbox_header(receipt),
                     json.dumps(receipt, ensure_ascii=True) + "\n" + data,
                 )
             except OSError:
-                # Restore the previous rate checkpoint if the inbox refused the write.
-                doc["last_automatic"] = previous_automatic
-                canvas_v5.save(path, doc)
-                return rejected("inbox_unavailable")
+                # The inbox can persist the message before reporting an error.
+                if not receipt_lookup(app, record):
+                    if automatic:
+                        doc["last_automatic"] = previous_automatic
+                        canvas_v5.save(path, doc)
+                    return rejected("inbox_unavailable")
+                lost_ack = True
             record["accepted"] = True
             try:
                 canvas_v5.save(path, doc)
@@ -243,6 +247,8 @@ def register(runtime: CanvasRuntime) -> None:
                 await recipient.flush_durable_inbox()
             except Exception:
                 log.exception("Could not flush accepted Canvas script message %s", key)
+            if lost_ack:
+                return rejected("inbox_unavailable")
             return {"status": "accepted", "receipt": key}
         except OpError as error:
             return rejected(error.code)

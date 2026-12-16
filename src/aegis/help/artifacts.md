@@ -574,6 +574,8 @@ the browser cannot verify the click, confirm the specific message in the
 Canvas host. Timers and simulated events have no gesture allowance.
 Automatic permits sends without a gesture. The provisional limit is one
 accepted automatic send per minute across the artifact's open windows.
+Durable acceptance counts even when the acknowledgement is lost. A failure
+before acceptance leaves the interval available.
 Excess calls are rejected immediately and are never queued. Changing the recipient or publishing a change
 with a possible effect on behavior requires granting Automatic again.
 Prose corrections can retain Automatic when the heading markers, line breaks

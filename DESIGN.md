@@ -2008,7 +2008,9 @@ restoration of previous code and state. Script messaging uses the mount's
 executing and published identities and the trusted recipient at registration.
 Manual uses an immediate verified gesture once or a host confirmation.
 The owner checks Automatic authority against current behavior and recipient
-and applies the shared artifact limit. Disabled rejects script delivery.
+and applies the shared artifact limit. Durable inbox acceptance keeps the
+original Automatic rate checkpoint even if the inbox reports an error after
+the write. Disabled rejects script delivery.
 The iframe cannot authorize egress. The trusted controller sends supported
 HTTPS requests and declarative resources through the owner, which checks
 the artifact's exact origin grant at each hop and enforces revocation.

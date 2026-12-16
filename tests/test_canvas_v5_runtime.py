@@ -858,6 +858,164 @@ async def test_script_message_owner_acceptance_and_revision_fencing(world):
     await exercise_script_message_fencing(world)
 
 
+@pytest.mark.parametrize("failure", ["lost-ack", "lost-ack-replay", "before-accept"])
+async def test_automatic_rate_after_inbox_error(world, monkeypatch, failure):
+    from aegis import canvas_messages
+
+    clock = [1000.0]
+    monkeypatch.setattr(canvas_messages, "time", SimpleNamespace(time=lambda: clock[0]))
+    owner, recipient = await world.spawn(), await world.spawn()
+    recipient_id = recipient.log_id
+    address, _ = await publish(owner, "Automatic inbox errors")
+    accepted_mounts = {}
+
+    async def activate(host):
+        mount, _ = await start(host, address)
+        assert (
+            value(await call(host, "activate", mount, outcome="ready"))["status"]
+            == "ok"
+        )
+        return mount
+
+    async def send(host, mount, key):
+        result = value(
+            await call(
+                host,
+                "message.send",
+                mount,
+                request_id=key,
+                data={"sample": key},
+                gesture="none",
+                recipient=recipient_id,
+                version=settings["version"],
+                revision=1,
+            )
+        )
+        print(failure, clock[0], mount["mount_id"], key, result)
+        return result
+
+    async def receipt(host, key):
+        return value(
+            await call(
+                host, "message.receipt", address, request_id=key, recipient=recipient_id
+            )
+        )
+
+    def verify_receipt(saved, key, mount):
+        assert saved == {
+            "id": key,
+            "owner": owner.log_id,
+            "artifact_id": address["artifact_id"],
+            "mount_id": mount,
+            "recipient": recipient_id,
+            "executing_revision": 1,
+            "published_revision": 1,
+        }
+
+    def limited(seconds):
+        return {"status": "rejected", "reason": "rate_limited", "retryAfter": seconds}
+
+    async def verify_deliveries():
+        def rows():
+            return [row for row in recipient.entries() if row["kind"] == "inbox"]
+
+        await until(lambda: len(rows()) >= len(accepted_mounts))
+        await until(lambda: not recipient.in_turn)
+        assert not recipient.held
+        assert len(rows()) == len(accepted_mounts)
+        for row, (key, mount) in zip(rows(), accepted_mounts.items(), strict=True):
+            header, saved, body = row["md"].splitlines()
+            assert header == f"> from canvas:{address['artifact_id']} · {key} · script"
+            verify_receipt(json.loads(saved), key, mount)
+            assert json.loads(body) == {"sample": key}
+            print("delivered", row["md"])
+
+    async with (
+        Browser(browser_node(world)) as left,
+        Browser(browser_node(world)) as right,
+    ):
+        first, second = await activate(left), await activate(right)
+        settings = value(await call(left, "messages", address))
+        settings = value(
+            await call(
+                left,
+                "message.settings",
+                address,
+                version=settings["version"],
+                recipient=recipient_id,
+            )
+        )
+        settings = value(
+            await call(
+                left,
+                "message.settings",
+                address,
+                version=settings["version"],
+                permission="automatic",
+            )
+        )
+        original = recipient.accept_durable_inbox
+
+        def fail(header, body, **kwargs):
+            if failure != "before-accept":
+                original(header, body, **kwargs)
+            raise OSError("synthetic inbox error")
+
+        key = request()
+        with monkeypatch.context() as fault:
+            fault.setattr(recipient, "accept_durable_inbox", fail)
+            assert await send(left, first, key) == {
+                "status": "rejected",
+                "reason": "inbox_unavailable",
+            }
+        if failure == "before-accept":
+            missing = await receipt(left, key)
+            assert missing == {"status": "rejected", "reason": "no_receipt"}
+            assert not recipient.held
+            key = request()
+            assert await send(right, second, key) == {
+                "status": "accepted",
+                "receipt": key,
+            }
+            accepted_mounts[key] = second["mount_id"]
+        else:
+            accepted_mounts[key] = first["mount_id"]
+            if failure == "lost-ack-replay":
+                clock[0] += 30
+                found = await receipt(left, key)
+                assert found["status"] == "accepted"
+                verify_receipt(found["receipt"], key, first["mount_id"])
+                print("recovered receipt", found)
+                assert await send(left, first, key) == {
+                    "status": "accepted",
+                    "receipt": key,
+                }
+        excess = request()
+        assert await send(right, second, excess) == limited(1060 - int(clock[0]))
+        assert await receipt(right, excess) == {
+            "status": "rejected",
+            "reason": "no_receipt",
+        }
+        await verify_deliveries()
+
+    await world.restart()
+    recipient = world.app.sessions.open(recipient_id)
+    async with Browser(browser_node(world)) as reopened:
+        mount = await activate(reopened)
+        clock[0] = 1059.0
+        assert await send(reopened, mount, request()) == limited(1)
+        await verify_deliveries()
+        clock[0] = 1060.0
+        next_key = request()
+        assert await send(reopened, mount, next_key) == {
+            "status": "accepted",
+            "receipt": next_key,
+        }
+        accepted_mounts[next_key] = mount["mount_id"]
+        assert await send(reopened, mount, request()) == limited(60)
+        await verify_deliveries()
+
+
 async def exercise_script_message_fencing(world, *, clock=None):
     publisher = await world.spawn()
     destination = await world.spawn()

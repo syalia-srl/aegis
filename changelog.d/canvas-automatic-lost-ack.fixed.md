@@ -1,0 +1,1 @@
+- Canvas keeps the shared Automatic messaging limit when the recipient accepts a message but the acknowledgement is lost.
