@@ -210,9 +210,15 @@ def markdown_header(markdown: str) -> tuple[str, dict[object, object]]:
     return header[0], fields if isinstance(fields, dict) else {}
 
 
-# A deliberately small proof: same blank-delimited blocks, with corrections
-# confined to standalone plain Markdown headings and paragraphs.
-_PROSE = re.compile(r"(#{1,6} )?([^\W\d_][\w .,!?;:'’“”()–—-]*)")
+# Prove only plain text and simple, unchanged inline emphasis. Requiring
+# a space before an opener and a clear boundary after a closer avoids
+# interpreting punctuation or adjacent delimiter runs as editable prose.
+_PROSE_TEXT = r"[^\W\d_](?:[^\W_]|[ .,!?;:'’“”()–—-])*"
+_EMPHASIS = re.compile(
+    r" (?P<mark>\*{1,2})[^\W\d_](?:(?:[^\W_]| )*[^\W_])?(?P=mark)(?=$|[ .,!?;:])"
+)
+_PROSE_LINE = re.compile(r"(#{1,6} )?" + _PROSE_TEXT)
+_LINE_BREAK = re.compile(r"( *\r?\n)")
 _BLOCK_BREAK = re.compile(r"(\r?\n[ \t]*\r?\n)")
 _LEADING_BLANK_LINES = re.compile(r"\A(?:[ \t]*\r?\n)+")
 
@@ -248,6 +254,23 @@ class _ClosedMarkup(HTMLParser):
             self.valid = False
 
 
+def _prose_shape(block: str) -> list[object] | None:
+    """Keep exact line breaks, heading prefixes and verified emphasis spans."""
+    shape: list[object] = []
+    for index, line in enumerate(_LINE_BREAK.split(block)):
+        if index % 2 or not line:
+            shape.append(line)
+            continue
+        # Match the entire line after recognizing only bounded emphasis spans.
+        # The replacement is a word, so the remaining text must still satisfy
+        # the same conservative grammar as an ordinary paragraph or heading.
+        plain = _PROSE_LINE.fullmatch(_EMPHASIS.sub(" word", line))
+        if plain is None:
+            return None
+        shape.append((plain[1], tuple(match[0] for match in _EMPHASIS.finditer(line))))
+    return shape
+
+
 def prose_correction(before: str, after: str) -> bool:
     """Prove a text-only Markdown edit from persisted source, or defer."""
     old_header, _ = markdown_header(before)
@@ -272,8 +295,8 @@ def prose_correction(before: str, after: str) -> bool:
             if a != b:
                 return False
             continue
-        left, right = (_PROSE.fullmatch(block.rstrip("\r\n")) for block in (a, b))
-        if left and right and left[1] == right[1]:
+        left, right = (_prose_shape(block) for block in (a, b))
+        if left is not None and left == right:
             continue
         if a != b:
             return False

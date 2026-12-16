@@ -576,8 +576,9 @@ Automatic permits sends without a gesture. The provisional limit is one
 accepted automatic send per minute across the artifact's open windows.
 Excess calls are rejected immediately and are never queued. Changing the recipient or publishing a change
 with a possible effect on behavior requires granting Automatic again.
-Supported pure-prose changes retain Automatic. Disabled refuses script
-messages and remains Disabled across updates. HTTPS grants are separate.
+Prose corrections can retain Automatic when the heading markers, line breaks
+and surrounding emphasis stay intact. Disabled refuses script messages and
+remains Disabled across updates. HTTPS grants are separate.
 
 An accepted result includes a receipt ID from the recipient's durable
 inbox. It acknowledges acceptance, independently of any reply from the agent.

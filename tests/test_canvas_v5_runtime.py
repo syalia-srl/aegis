@@ -674,34 +674,127 @@ async def test_exact_adoption_preserves_owner_identity_across_publications(world
         assert (await adopt(left, a, 2, 3, "confirm"))["executing_revision"] == 3
 
 
-@pytest.mark.parametrize("header", ["default", "none", "crlf"])
-async def test_source_heading_edit_preserves_automatic_permission(world, header):
+@pytest.mark.parametrize(
+    ("header", "body", "old_text", "new_text", "renew"),
+    [
+        pytest.param(
+            "default", "# Original heading", "Original", "Changed", False, id="heading"
+        ),
+        pytest.param(
+            "none",
+            "# Original heading",
+            "Original",
+            "Changed",
+            False,
+            id="heading-no-yaml",
+        ),
+        pytest.param(
+            "crlf",
+            "# Original heading",
+            "Original",
+            "Changed",
+            False,
+            id="heading-crlf",
+        ),
+        pytest.param(
+            "default", "Original title here.", "Original", "Changed", False, id="plain"
+        ),
+        pytest.param(
+            "default",
+            "Original **title** here.",
+            "Original",
+            "Changed",
+            False,
+            id="strong",
+        ),
+        pytest.param(
+            "default",
+            "Original canción aquí.\nOtra línea común.",
+            "Original",
+            "Changed",
+            False,
+            id="multiline",
+        ),
+        pytest.param(
+            "crlf",
+            "Original canción aquí.\nOtra línea común.",
+            "línea",
+            "frase",
+            False,
+            id="multiline-crlf-unicode",
+        ),
+        pytest.param(
+            "crlf",
+            "## Original **title** here.",
+            "Original",
+            "Changed",
+            False,
+            id="strong-heading-crlf",
+        ),
+        pytest.param(
+            "default",
+            "Original **title** here.",
+            "**title**",
+            "*title*",
+            True,
+            id="syntax",
+        ),
+        pytest.param(
+            "default",
+            "Original [title](https://first.invalid).",
+            "first",
+            "second",
+            True,
+            id="link-target",
+        ),
+        pytest.param(
+            "default",
+            "Original **title** here.",
+            "Original",
+            "<button>Changed</button>",
+            True,
+            id="active-html",
+        ),
+        pytest.param(
+            "default",
+            "Original title here.\nOther prose.",
+            "here.",
+            "here.  ",
+            True,
+            id="hard-break",
+        ),
+    ],
+)
+async def test_source_heading_edit_preserves_automatic_permission(
+    world, header, body, old_text, new_text, renew
+):
     publisher = await world.spawn()
-    recipient = await world.spawn()
+    recipient = await world.spawn() if body.startswith("#") else publisher
     draft = await tool(publisher, "create", title="Original heading")
     path = Path(draft["paths"]["artifact.md"])
     original = path.read_bytes()
     assert original == b"---\nstyles: extend\n---\n\n# Original heading\n"
-    if header == "none":
-        original = b"# Original heading\n"
-        path.write_bytes(original)
-    elif header == "crlf":
+    yaml = original[: original.index(b"# Original")] if header != "none" else b""
+    original = yaml + (body + "\n").encode()
+    if header == "crlf":
         original = original.replace(b"\n", b"\r\n")
-        path.write_bytes(original)
+    path.write_bytes(original)
     sent = await tool(publisher, "send", id=draft["id"], request_id=request())
     address = {"log_id": publisher.log_id, "artifact_id": draft["id"]}
 
     async with Browser(browser_node(world)) as browser:
         initial = value(await call(browser, "messages", address))
-        selected = value(
-            await call(
-                browser,
-                "message.settings",
-                address,
-                version=initial["version"],
-                recipient=recipient.log_id,
+        selected = initial
+        if recipient is not publisher:
+            selected = value(
+                await call(
+                    browser,
+                    "message.settings",
+                    address,
+                    version=initial["version"],
+                    recipient=recipient.log_id,
+                )
             )
-        )
         automatic = value(
             await call(
                 browser,
@@ -713,8 +806,8 @@ async def test_source_heading_edit_preserves_automatic_permission(world, header)
         )
         assert automatic["permission"] == "automatic"
         assert automatic["recipient"] == recipient.log_id
-        start = original.index(b"Original")
-        end = start + len(b"Original")
+        start = original.index(old_text.encode())
+        end = start + len(old_text.encode())
         edited = value(
             await browser.call(
                 "canvas.source.edit",
@@ -726,18 +819,39 @@ async def test_source_heading_edit_preserves_automatic_permission(world, header)
                         "file": "artifact.md",
                         "start_byte": start,
                         "end_byte": end,
-                        "text": "Changed",
+                        "text": new_text,
                     }
                 ],
             )
         )
         assert edited["revision"] == sent["revision"] + 1
         source = value(await browser.call("canvas.source.read", **address))
-        assert (
-            source["files"]["artifact.md"].encode()
-            == original[:start] + b"Changed" + original[end:]
+        expected = original[:start] + new_text.encode() + original[end:]
+        after = value(await call(browser, "messages", address))
+        print(
+            json.dumps(
+                {
+                    "range": [start, end],
+                    "before_bytes": repr(original),
+                    "after_bytes": repr(source["files"]["artifact.md"].encode()),
+                    "revision": source["revision"],
+                    "before": automatic,
+                    "after": after,
+                },
+                ensure_ascii=False,
+            )
         )
-        assert value(await call(browser, "messages", address)) == automatic
+        assert source["revision"] == edited["revision"]
+        assert source["files"]["artifact.md"].encode() == expected
+        expected_policy = automatic
+        if renew:
+            expected_policy = {
+                **automatic,
+                "permission": "manual",
+                "version": automatic["version"] + 1,
+                "behavior": edited["revision"],
+            }
+        assert after == expected_policy
 
 
 async def test_script_message_owner_acceptance_and_revision_fencing(world):

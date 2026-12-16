@@ -481,7 +481,10 @@ and applies the whole compatible change before confirming the target. A
 later publication stays distinct from the mount's confirmed revision, and
 confirmation never moves shared state back from a newer active revision.
 The trusted source comparison for messaging permission is separate from the
-browser's ability to update a particular live view.
+browser's ability to update a particular live view. The owner proves prose
+corrections against the exact YAML header, line breaks, heading prefixes and
+supported inline emphasis spans. A comparison that cannot establish a prose
+correction requires renewed Automatic permission.
 
 The trusted host submits human notice intents to the publishing server with
 a stable request ID, the recipient visible at the gesture, and the confirmed
