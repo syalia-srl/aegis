@@ -1061,7 +1061,7 @@ class StateView:
         self.page.on("websocket", lambda socket: socket.on("framereceived", receive))
 
     def reopen(self, aid):
-        self.page.goto(f"{self.instance.url}#s={self.session}")
+        self.page.goto(f"{self.instance.url}#s={self.session}", wait_until="commit")
         self.stage = self.page.locator(f'.row[data-id="{aid}"] .canvas-v5')
         self.stage.scroll_into_view_if_needed()
         self.guest = self.stage.frame_locator("iframe[data-canvas-frame]")
@@ -1082,6 +1082,10 @@ class StateView:
 
     def result(self, value):
         expect(self.guest.locator("#result")).to_have_text(compact_json(value))
+
+    def wait_until_mounted(self):
+        # The host reveals the iframe after the runtime activation completes.
+        self.stage.locator("iframe[data-canvas-frame]").wait_for(state="visible")
 
     def current(self, version, data, app="APP"):
         expect(self.guest.locator("#current")).to_have_text(
@@ -1133,6 +1137,7 @@ def start_state(publisher, views, files):
     publisher.call("artifact_send", {"id": aid})
     for view in views:
         view.reopen(aid)
+        view.wait_until_mounted()
         view.current(0, False)
         expect(view.stage.locator("iframe[data-canvas-frame]")).to_have_attribute(
             "sandbox", "allow-same-origin"
@@ -1185,6 +1190,7 @@ def test_state_compare_and_swap(state_windows):
         print("onState", view.page.viewport_size["width"], expected)
         shot(view.stage, f"state-v7-{view.page.viewport_size['width']}")
         view.page.reload()
+        view.wait_until_mounted()
         view.current(7, "desktop+phone")
     final = state_ledger(publisher, aid)
     assert final["runtime"]["version"] == 7
@@ -1214,6 +1220,7 @@ def test_deferred_reload(state_windows):
     )
     for view in (desktop, phone):
         view.reopen(aid)
+        view.wait_until_mounted()
         view.current(0, False)
         view.manifest(20, first, "Earlier samples", "rgb(0, 0, 128)")
         view.draft("direct" if view is desktop else "linked")

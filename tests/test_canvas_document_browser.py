@@ -44,6 +44,55 @@ def pick(control, label, *, touch=False):
     label.tap() if touch else label.click()
 
 
+def activate_canvas_guest(window, frame_selector, control, *, touch):
+    """Activate a mounted guest control after transcript and iframe scrolling settle."""
+    window.locator(frame_selector).wait_for(state="visible")
+    button_id = control.get_attribute("id")
+    control.evaluate("node => node.scrollIntoView({block: 'center'})")
+    # The floating transcript navigator is outside the scrollport.
+    # Center in the unobstructed part with a regular transcript scroll.
+    geometry = window.wait_for_function(
+        """async ([selector, id]) => {
+            const frame = document.querySelector(selector);
+            const button = frame?.contentDocument?.getElementById(id);
+            if (!button) return false;
+            const transcript = document.querySelector('#tr');
+            const nav = document.querySelector('#nav');
+            const position = () => {
+                const bounds = transcript.getBoundingClientRect();
+                const bottom = nav.hidden ? bounds.bottom :
+                    Math.min(bounds.bottom, nav.getBoundingClientRect().top);
+                const outer = frame.getBoundingClientRect();
+                const inner = button.getBoundingClientRect();
+                return [outer.left + inner.left, outer.top + inner.top,
+                    inner.left + inner.width / 2, inner.top + inner.height / 2,
+                    inner.width, inner.height, bounds.top, bottom,
+                    transcript.scrollTop, frame.contentWindow.scrollY];
+            };
+            const before = position();
+            await new Promise(requestAnimationFrame);
+            if (!frame.isConnected || !button.isConnected) return false;
+            const after = position();
+            if (after.some((value, i) => value !== before[i])) return false;
+            const [left, top, innerX, innerY, width, height, upper, bottom] = after;
+            const y = top + height / 2;
+            if (top < upper + 24 || top + height > bottom - 48) {
+                transcript.scrollBy(0, y - (upper + bottom) / 2);
+                return false;
+            }
+            return document.elementFromPoint(left + width / 2, y) === frame
+                && button.contains(frame.contentDocument.elementFromPoint(innerX, innerY))
+                && {y, bottom};
+        }""",
+        arg=[frame_selector, button_id],
+    ).json_value()
+    print(f"Canvas {button_id} hit target above navigation: {geometry}", flush=True)
+    if touch:
+        control.tap(timeout=10000)
+    else:
+        control.click()
+
+
 def capture(pg, name):
     if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
         pg.screenshot(path=Path(folder) / f"{name}.png")

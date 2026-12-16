@@ -10,7 +10,13 @@ import pytest
 from playwright.sync_api import expect
 
 from .test_browser import browser, linked, spawn, turns_done  # noqa: F401
-from .test_canvas_document_browser import capture, host_call, pick, picker_label
+from .test_canvas_document_browser import (
+    activate_canvas_guest,
+    capture,
+    host_call,
+    pick,
+    picker_label,
+)
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
@@ -522,6 +528,7 @@ document.getElementById("send").onclick = async () => {
     remote = f"{linked.alpha.url}#s=beta/{a}"
     view.goto(remote if width == 390 else direct, wait_until="commit")
     stage = view.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    stage.wait_for(state="visible")
     controls = stage.locator(".canvas-messages")
     summary = controls.locator("summary")
     expect(summary).to_contain_text("Manual", timeout=15000)
@@ -532,7 +539,13 @@ document.getElementById("send").onclick = async () => {
     expect(target).to_have_value(picker_label(target, b))
     target_name = picker_label(target, b)
     expect(summary).to_contain_text(target_name)
-    guest = stage.frame_locator("[data-canvas-frame]")
+    frame_selector = f'.row[data-id="{aid}"] iframe[data-canvas-frame]'
+    guest = view.frame_locator(frame_selector)
+
+    def guest_action(selector):
+        activate_canvas_guest(
+            view, frame_selector, guest.locator(selector), touch=width == 390
+        )
 
     def ready(op):
         return stage.get_by_role("button", name=op, exact=True)
@@ -588,7 +601,7 @@ document.getElementById("send").onclick = async () => {
         }
 
     before_state = (transcript(a), transcript(b))
-    guest.locator("#state").click()
+    guest_action("#state")
     expect(guest.locator("#result")).to_contain_text('"status":"ok"')
     assert (transcript(a), transcript(b)) == before_state
     expect(stage).to_have_attribute("data-published-revision", "1")
@@ -602,7 +615,7 @@ document.getElementById("send").onclick = async () => {
     expect(recipient.locator(".row.tool.running")).to_be_visible()
     edit(3, "The confirmed cutoff.")
     ready("Interact").click()
-    guest.locator("#send").click()
+    guest_action("#send")
     expect(guest.locator("#result")).to_contain_text('"status":"accepted"')
     script_id = json.loads(guest.locator("#result").inner_text())["receipt"]
     assert cursors()["changes"] == 2
@@ -617,7 +630,7 @@ document.getElementById("send").onclick = async () => {
     expect(target).to_be_in_viewport()
     capture(view, f"joined-notice-recipient-{width}")
 
-    guest.locator("#send").click()
+    guest_action("#send")
     expect(guest.locator("#result")).to_contain_text('"reason":"disabled"')
     ready("Source").click()
     field = stage.get_by_role("textbox", name="artifact.md", exact=True)

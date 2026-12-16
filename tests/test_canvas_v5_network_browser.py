@@ -19,7 +19,12 @@ import pytest
 from playwright.sync_api import expect
 
 from .test_browser import Linked, browser, spawn, turns_done  # noqa: F401
-from .test_canvas_document_browser import capture, host_call, pick
+from .test_canvas_document_browser import (
+    activate_canvas_guest,
+    capture,
+    host_call,
+    pick,
+)
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
@@ -270,34 +275,12 @@ def exercise_network_grants(network, browser, theme):  # noqa: F811
         if page == desktop:
             control.click(timeout=10000)
         else:
-            control.evaluate("node => node.scrollIntoView({block: 'center'})")
-            # The floating transcript navigator is outside the scrollport.
-            # Center in the unobstructed part with a regular transcript scroll.
-            frame_selector = f'.row[data-id="{artifact}"] iframe[data-canvas-frame]'
-            geometry = page.wait_for_function(
-                """([selector, id]) => {
-                    const frame = document.querySelector(selector);
-                    const button = frame?.contentDocument?.getElementById(id);
-                    if (!button) return false;
-                    const transcript = document.querySelector('#tr');
-                    const nav = document.querySelector('#nav');
-                    const bounds = transcript.getBoundingClientRect();
-                    const navTop = nav.hidden ? bounds.bottom : nav.getBoundingClientRect().top;
-                    const outer = frame.getBoundingClientRect();
-                    const inner = button.getBoundingClientRect();
-                    const x = outer.left + inner.left + inner.width / 2;
-                    const y = outer.top + inner.top + inner.height / 2;
-                    const bottom = Math.min(bounds.bottom, navTop);
-                    if (y < bounds.top + 24 || y > bottom - 48) {
-                        transcript.scrollBy(0, y - (bounds.top + bottom) / 2);
-                        return false;
-                    }
-                    return document.elementFromPoint(x, y) === frame && {y, bottom};
-                }""",
-                arg=[frame_selector, control.get_attribute("id")],
-            ).json_value()
-            print(f"Phone {button} hit target above navigation: {geometry}", flush=True)
-            control.tap(timeout=10000)
+            activate_canvas_guest(
+                page,
+                f'.row[data-id="{artifact}"] iframe[data-canvas-frame]',
+                control,
+                touch=True,
+            )
 
     def result(page, text, artifact=aid):
         expect(frame(page, artifact).locator("#result")).to_contain_text(text)
