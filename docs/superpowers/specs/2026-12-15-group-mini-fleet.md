@@ -19,6 +19,8 @@ the task: open cards, closed history, spend, and one-shot actions.
   `usage_parts` for those log ids, on a band above the cards.
 - **Actions** — Rename group on the band (same path as the menu / double-click
   / `session_group`). Ungroup and Archive stay on the group menu.
+- **Ungroup and Archive group…** — the group menu's two actions as buttons
+  on the band; both leave the page, which has no members afterwards.
 - **Name it** — a button on the band, and an entry in the group head's menu,
   that has a cheap agent name the group from its work now.
 

@@ -258,6 +258,8 @@ const fleet = new FleetPart(app, root, {
   attachMenu: (box, items, opts) => cmenu.attach(box, items, opts),
   startRename: (key) => header.startRename(key),
   autonameGroup: (key) => autonameGroup(key),
+  ungroupGroup: (key) => ungroupGroup(key),
+  archiveGroup: (key) => archiveGroup(groupMembers(key)),
 });
 
 // The state the views share lives on the mount (mount.js's MountState). Quota
@@ -2824,8 +2826,9 @@ const askClose = (s) =>
 const confirmClose = async (s) => s.attention === "done" || (await askClose(s));
 
 async function archiveGroup(members) {
-  if (offline() || !(await ask(`Archive these ${members.length} sessions: ${members.map((m) => m.handle).join(", ")}?`, { ok: "Archive" }))) return;
+  if (!members.length || offline() || !(await ask(`Archive these ${members.length} sessions: ${members.map((m) => m.handle).join(", ")}?`, { ok: "Archive" }))) return false;
   for (const m of members) app.callFor(m.key, "session.close").catch((e) => toast(`${m.handle}: ${e.message}`, { kind: "error" }));
+  return true;
 }
 
 async function closeSession(s) {
@@ -3347,10 +3350,14 @@ async function autonameGroup(key) {
 
 function ungroupGroup(key) {
   const members = groupMembers(key);
-  if (!members.length) return undefined;
+  if (!members.length) return Promise.resolve(false);
   return app.conn
     .call("group.set", { log_ids: members.map((m) => app.forKey(m.key).log_id), group: null })
-    .catch((e) => toast(e.message, { kind: "error" }));
+    .then(() => true)
+    .catch((e) => {
+      toast(e.message, { kind: "error" });
+      return false;
+    });
 }
 
 // The group head's own menu (#1039): Rename group, Ungroup, Archive group.

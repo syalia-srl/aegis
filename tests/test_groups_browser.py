@@ -696,6 +696,8 @@ def test_the_group_tab_opens_its_page(server, page):  # noqa: F811
     assert page.inner_text("#group-name") == name
     assert page.is_visible("#group-spend")
     assert page.is_visible("#group-rename")
+    for btn in ("#group-autoname", "#group-ungroup", "#group-archive"):
+        assert page.is_visible(btn)
     assert not page.is_visible("#band")
     assert page.errors == []
 

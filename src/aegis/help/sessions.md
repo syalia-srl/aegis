@@ -380,7 +380,7 @@ a group name at its head. Click the count chip to fold the block to one tab and
 Fleet for that task. Open members appear as cards (quiet sessions and workers
 included); closed members that still belong to the group stay in a history
 list under them; the band shows money and tokens spent across both, and a
-Rename group button and a Name it button. A card opens a live session; a
+Rename group, Name it, Ungroup and Archive group… buttons. A card opens a live session; a
 history row reads or reopens a closed one. Name it has a cheap agent read the
 open and the closed members and set the group's name and title now, replacing
 a name you chose; it needs `group_names:` or `btw:` in `.aegis.yaml`

@@ -59,6 +59,8 @@ const FLEET_HTML = `
   <div class="gb-acts">
     <button type="button" class="btn" id="group-autoname" data-t="tabs.nameGroup" data-t-title="tabs.nameGroupTitle"></button>
     <button type="button" class="btn" id="group-rename" data-t="tabs.renameGroup"></button>
+    <button type="button" class="btn" id="group-ungroup" data-t="tabs.ungroup"></button>
+    <button type="button" class="btn danger" id="group-archive" data-t="tabs.archiveGroup"></button>
   </div>
 </section>
 <div class="order"><h3 data-t="fleet.sessions"></h3>
@@ -152,6 +154,8 @@ export class FleetPart {
     this.groupHistory = n("group-history");
     this.groupClosed = n("group-closed");
     this.groupAutoname = n("group-autoname");
+    this.groupUngroup = n("group-ungroup");
+    this.groupArchive = n("group-archive");
     this.orderBox = n("fleet-order");
     this.orderTitle = this.el.querySelector(".order h3");
     this.kindsBox = this.el.querySelector(".kinds");
@@ -183,6 +187,16 @@ export class FleetPart {
         this.groupAutoname.disabled = false;
         this.groupAutoname.textContent = label;
       }
+    });
+    // Ungroup leaves every member where it is; Archive group closes them all
+    // after one question. Both leave the page, which has no members then.
+    this.groupUngroup.addEventListener("click", async () => {
+      if (!this.groupKey) return;
+      if (await this.act.ungroupGroup?.(this.groupKey)) this.act.go?.("#fleet");
+    });
+    this.groupArchive.addEventListener("click", async () => {
+      if (!this.groupKey) return;
+      if (await this.act.archiveGroup?.(this.groupKey)) this.act.go?.("#fleet");
     });
     this.groupRename.addEventListener("click", () => {
       if (this.groupKey) this.act.startRename?.(this.groupKey);
