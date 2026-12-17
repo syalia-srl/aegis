@@ -1675,7 +1675,7 @@ def exercise_drag_authored_selection(
         }""")
         assert snapshot()["revision"] == 1
         assert read() == initial
-        if save_order == "before":
+        if save_order in {"before", "outside"}:
             release_save()
     else:
         for locator, offset, text in [
@@ -1783,7 +1783,7 @@ def exercise_drag_authored_selection(
                 upstream, raw = held.pop()
                 upstream.send(raw)
                 expect(control("Compare edits")).to_be_visible()
-            elif save_order != "before":
+            elif save_order not in {"before", "outside"}:
                 release_save()
             visible_before_nudge = indicator.is_visible()
             event_count = page.evaluate("window.dragEvents.length")
@@ -1828,6 +1828,62 @@ def exercise_drag_authored_selection(
                 else:
                     mouse("mouseMoved", tx, ty, buttons=1)
                 expect(indicator).to_be_hidden()
+        if suffix == "outside":
+            box = frame.bounding_box()
+            tx = box["x"] - 8
+            assert frame.evaluate(
+                """(frame, [x, y]) => {
+                  const box = frame.getBoundingClientRect();
+                  const hit = document.elementFromPoint(x, y);
+                  return x > 0 && x < box.left && y >= box.top && y < box.bottom &&
+                    y >= 0 && y < innerHeight && !!hit &&
+                    !hit.closest("iframe, button, input, a, [contenteditable]");
+                }""",
+                [tx, ty],
+            ), (box, tx, ty)
+            page.evaluate("""() => {
+              window.hostDropEvents = [];
+              for (const type of ["pointermove", "pointerup"]) {
+                document.addEventListener(type, e => {
+                  window.hostDropEvents.push([type, e.isTrusted, e.pointerType,
+                    e.pointerId, e.buttons, e.clientX, e.clientY]);
+                }, {once: true, capture: true});
+              }
+            }""")
+            mouse("mouseMoved", tx, ty, buttons=1)
+            mouse("mouseReleased", tx, ty, button="left", clickCount=1)
+            page.wait_for_function("window.hostDropEvents.length === 2")
+            events = page.evaluate("window.hostDropEvents")
+            pointer = page.evaluate(
+                'window.dragEvents.find(event => event[0] === "pointerdown").at(-2)'
+            )
+            print(f"outside: frame={box}, release={(tx, ty)}, host events={events!r}")
+            for event, kind, buttons in zip(
+                events, ("pointermove", "pointerup"), (1, 0), strict=True
+            ):
+                assert event[:5] == [kind, True, "mouse", pointer, buttons]
+                assert abs(event[5] - tx) <= 1 and abs(event[6] - ty) <= 1
+            page.wait_for_timeout(1200)
+            selection = "el => String(el.contentDocument.getSelection())"
+            published = snapshot()
+            residual = indicator.is_visible()
+            print(
+                f"outside stabilized: indicator={residual}; selection={frame.evaluate(selection)!r}; snapshot={published!r}; writes={writes!r}; replies={replies!r}"
+            )
+            assert frame.evaluate(selection) == "Move café & 🐈"
+            assert (
+                published["revision"],
+                published["published_revision"],
+                published["files"],
+            ) == (2, 2, edited_once)
+            assert len(writes) == len(replies) == 1
+            assert not residual, "The placement indicator survived the host release"
+            mouse("mouseMoved", box["x"] + 12, ty, buttons=0)
+            page.wait_for_timeout(1200)
+            expect(indicator).to_be_hidden()
+            assert frame.evaluate(selection) == "Move café & 🐈"
+            assert len(writes) == len(replies) == 1
+            return visible
         if stale:
             frame.evaluate("el => el.contentDocument.getSelection().collapseToStart()")
         if mobile:
@@ -1854,7 +1910,7 @@ def exercise_drag_authored_selection(
           for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) {
             doc.addEventListener(type, event => {
               window.dragEvents.push([type, event.isTrusted, event.pointerType, event.buttons,
-                event.clientX, event.clientY, String(doc.getSelection())]);
+                event.clientX, event.clientY, event.pointerId, String(doc.getSelection())]);
             }, true);
           }
         }""")
@@ -1865,6 +1921,9 @@ def exercise_drag_authored_selection(
             cancel=save_order == "cancel",
             stale=save_order == "stale",
         )
+        if save_order == "outside":
+            page.evaluate("window.dragEvents.length = 0")
+            visible = gesture(after, "retry")
         events = page.evaluate("window.dragEvents")
         down = next(event for event in events if event[0] == "pointerdown")
         assert down[:4] == ["pointerdown", True, "touch" if mobile else "mouse", 1]
@@ -1873,7 +1932,7 @@ def exercise_drag_authored_selection(
         assert events[-1][0] == (
             "pointercancel" if mobile and save_order == "cancel" else "pointerup"
         )
-        moved_once = save_order in {"before", "during"}
+        moved_once = save_order in {"before", "during", "outside"}
         # Give a mistaken or duplicate drop time to reach the debounced writer.
         page.wait_for_timeout(1200)
         published = snapshot()
@@ -2053,6 +2112,12 @@ def exercise_drag_authored_selection(
 def test_drag_across_autosave(server, browser, mobile, request, save_order):  # noqa: F811
     exercise_drag_authored_selection(
         server, browser, mobile, request, save_order=save_order
+    )
+
+
+def test_drag_released_outside_editor(server, browser, request):  # noqa: F811
+    exercise_drag_authored_selection(
+        server, browser, False, request, save_order="outside"
     )
 
 

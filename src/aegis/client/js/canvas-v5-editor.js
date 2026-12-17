@@ -509,6 +509,7 @@ export class CanvasV5Editor {
   }
 
   show(mode) {
+    if (mode === "interact") this.cancelDrag?.();
     this.active = mode;
     this.literalPaste = this.literalChord = false;
     this.commands.hidden = mode !== "edit";
@@ -1113,6 +1114,8 @@ export class CanvasV5Editor {
   }
 
   render() {
+    this.cancelDrag?.();
+    this.cancelDrag = null;
     this.acknowledgeDrag = null;
     this.projectionBlocked = false;
     this.surface.replaceChildren();
@@ -1382,6 +1385,7 @@ export class CanvasV5Editor {
 
   dragSelection(doc) {
     const win = doc.defaultView;
+    const host = this.frame.ownerDocument;
     const handle = doc.createElement("button");
     handle.type = "button";
     handle.tabIndex = -1;
@@ -1459,12 +1463,18 @@ export class CanvasV5Editor {
     const finish = () => {
       const current = gesture;
       gesture = null;
+      current?.hostEvents.abort();
       line.hidden = true;
       if (current && doc.documentElement.hasPointerCapture(current.id)) {
         doc.documentElement.releasePointerCapture(current.id);
       }
       positionHandle();
       return current;
+    };
+    this.cancelDrag = finish;
+    const cancelPointer = (event) => {
+      if (event.isTrusted && event.pointerId === gesture?.id &&
+          event.pointerType === gesture.pointerType) finish();
     };
     doc.addEventListener("selectionchange", positionHandle);
     win.addEventListener("scroll", positionHandle);
@@ -1486,9 +1496,14 @@ export class CanvasV5Editor {
       const start = this.point(range.startContainer, range.startOffset);
       const end = this.point(range.endContainer, range.endOffset);
       const blocks = this.selectedBlocks(start, end);
+      const hostEvents = new AbortController();
       gesture = { id, x, y, start, end, blocks, rich: this.rich, range: range.cloneRange(),
-        touch: event.pointerType === "touch", base: this.base, latest: this.latest };
+        pointerType: event.pointerType, base: this.base, latest: this.latest, hostEvents };
       doc.documentElement.setPointerCapture(id);
+      // The host can receive the release even when the editor requested capture.
+      for (const type of ["pointerup", "pointercancel"]) {
+        host.addEventListener(type, cancelPointer, { capture: true, signal: hostEvents.signal });
+      }
       positionHandle();
     });
     doc.addEventListener("pointermove", (event) => {
@@ -1514,17 +1529,15 @@ export class CanvasV5Editor {
       if (!range || range.compareBoundaryPoints(Range.START_TO_START, current.range) ||
           range.compareBoundaryPoints(Range.END_TO_END, current.range)) return;
       if (!current.moved) {
-        if (!current.touch && target) doc.getSelection().collapse(target.range.startContainer, target.range.startOffset);
+        if (current.pointerType !== "touch" && target) doc.getSelection().collapse(target.range.startContainer, target.range.startOffset);
         return;
       }
       if (target) this.moveSelection(doc, this.richPrefix, current, target);
     });
     for (const event of ["pointercancel", "lostpointercapture"]) {
-      doc.addEventListener(event, (event) => {
-        if (event.isTrusted && event.pointerId === gesture?.id) finish();
-      });
+      doc.addEventListener(event, cancelPointer);
     }
-    win.addEventListener("blur", finish);
+    win.addEventListener("blur", (event) => { if (event.isTrusted) finish(); });
     doc.addEventListener("keydown", (event) => {
       if (!gesture || !event.isTrusted || event.key !== "Escape") return;
       event.preventDefault();
