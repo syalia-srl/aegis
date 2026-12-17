@@ -1513,6 +1513,7 @@ def exercise_drag_authored_selection(
     request,
     *,
     save_order=None,
+    ack_order=None,
 ):
     name = "phone" if mobile else "desktop"
     if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
@@ -1540,18 +1541,29 @@ def exercise_drag_authored_selection(
         lambda socket: socket.on("framesent", lambda data: sent.append(data)),
     )
     held, writes, replies = [], [], []
-    if save_order:
+    held_ack = []
+    after_byte = 150
+    last_patch = {
+        "file": "artifact.md",
+        "start_byte": after_byte,
+        "end_byte": after_byte,
+        "text": " new",
+    }
+    if save_order or ack_order:
 
         def proxy(ws):
             upstream = ws.connect_to_server()
             write_ids = set()
+            last_ids = set()
 
             def send(raw):
                 message = json.loads(raw)
                 if message.get("op") == "canvas.source.edit":
                     write_ids.add(message["id"])
                     writes.append(message["params"])
-                    if len(writes) == 1:
+                    if ack_order and last_patch in message["params"]["patches"]:
+                        last_ids.add(message["id"])
+                    if save_order and len(writes) == 1:
                         held.append((upstream, raw))
                         return
                 upstream.send(raw)
@@ -1560,6 +1572,12 @@ def exercise_drag_authored_selection(
                 message = json.loads(raw)
                 if message.get("t") == "reply" and message["id"] in write_ids:
                     replies.append(message)
+                    if (
+                        message["id"] in last_ids
+                        and message.get("result", {}).get("status") == "ok"
+                    ):
+                        held_ack.append((ws, raw))
+                        return
                 ws.send(raw)
 
             ws.on_message(send)
@@ -1567,6 +1585,7 @@ def exercise_drag_authored_selection(
 
         page.route_web_socket("**/ws", proxy)
         page.expose_function("hasHeldWrite", lambda: bool(held))
+        page.expose_function("hasHeldAck", lambda: bool(held_ack))
     page.goto(server.url)
     page.wait_for_selector("#a2[data-view=fleet]")
     lid = spawn(page)
@@ -1655,7 +1674,7 @@ def exercise_drag_authored_selection(
         published = snapshot()
         assert (published["revision"], published["files"]) == (2, edited_once)
 
-    if save_order:
+    if save_order or ack_order:
         module_url = page.evaluate("""() => performance.getEntriesByType("resource")
           .find(entry => new URL(entry.name).pathname.endsWith("/canvas-v5-editor.js")).name""")
         served = page.request.get(module_url)
@@ -1664,6 +1683,7 @@ def exercise_drag_authored_selection(
         print(f"Chromium loaded {module_url}; served SHA256 {served_hash}")
         if expected_hash := os.environ.get("AEGIS_TEST_CANVAS_EDITOR_SHA256"):
             assert served_hash == expected_hash
+    if save_order:
         caret(before, 0)
         page.keyboard.insert_text("New ")
         page.evaluate("""async () => {
@@ -1683,6 +1703,9 @@ def exercise_drag_authored_selection(
             (before, 0, "New "),
             (after, 5, " new"),
         ]:
+            if ack_order and locator is after:
+                # The final insertion must have its own reply to retain.
+                expect(status).to_contain_text("Saved")
             caret(locator, offset)
             page.keyboard.insert_text(text)
         expect(caption).to_have_text("New Title here")
@@ -1695,6 +1718,10 @@ def exercise_drag_authored_selection(
         cdp.send("Input.setInterceptDrags", {"enabled": True})
 
     def mouse(kind, x, y, **details):
+        if ack_order and kind == "mouseMoved" and details.get("buttons") == 1:
+            # Chromium needs the active button as well as the buttons mask.
+            # Omitting it after a pause can release capture before pointermove.
+            details["button"] = "left"
         cdp.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, **details})
 
     def select(start, end):
@@ -1753,6 +1780,16 @@ def exercise_drag_authored_selection(
         else:
             mouse("mouseMoved", x, y)
             mouse("mousePressed", x, y, button="left", buttons=1, clickCount=1)
+            if suffix == "ack":
+                if ack_order in {"before-move", "before-move-drop"}:
+                    release_ack()
+                elif ack_order in {"held", "before-press"}:
+                    page.wait_for_timeout(350)
+                events = page.evaluate("window.ackDrag")
+                assert any(event[0] == "pointerdown" for event in events)
+                assert not any(
+                    event[0] == "pointermove" and event[3] == 1 for event in events
+                )
             for step in range(1, 9):
                 mouse(
                     "mouseMoved",
@@ -1763,9 +1800,40 @@ def exercise_drag_authored_selection(
         assert frame.evaluate(
             'el => !!el.contentDocument.querySelector("[data-canvas-drop]")'
         ), "The drag has no placement indicator"
-        expect(edit.locator("[data-canvas-drop]")).to_be_visible()
-        capture(page, f"drag-{name}-{suffix}-destination")
         indicator = edit.locator("[data-canvas-drop]")
+        if suffix == "ack":
+            print(f"{ack_order}: first movement {page.evaluate('window.ackDrag')!r}")
+            events = page.evaluate("window.ackDrag")
+            down = next(
+                i for i, event in enumerate(events) if event[0] == "pointerdown"
+            )
+            got = next(
+                i for i, event in enumerate(events) if event[0] == "gotpointercapture"
+            )
+            move = next(
+                i
+                for i, event in enumerate(events)
+                if event[0] == "pointermove" and event[3] == 1
+            )
+            assert down < got < move
+            assert all(event[0] != "lostpointercapture" for event in events)
+            if ack_order in {"before-move", "before-move-drop"}:
+                assert (
+                    down
+                    < events.index(["ack", ack_id])
+                    < events.index(["saved", ack_id])
+                    < move
+                )
+            elif ack_order == "before-press":
+                assert events.index(["saved", ack_id]) < down
+            expect(indicator).to_be_visible()
+            if ack_order in {"held", "during-move"}:
+                release_ack()
+                mouse("mouseMoved", tx + 1, ty, buttons=1)
+                expect(indicator).to_be_visible()
+            assert frame.evaluate(ack_selection) == "Move café & 🐈"
+        expect(indicator).to_be_visible()
+        capture(page, f"drag-{name}-{suffix}-destination")
         if save_order:
             if save_order == "conflict":
                 request_params = json.loads(held[0][1])["params"]
@@ -1884,6 +1952,17 @@ def exercise_drag_authored_selection(
             assert frame.evaluate(selection) == "Move café & 🐈"
             assert len(writes) == len(replies) == 1
             return visible
+        if suffix == "lost-capture":
+            frame.evaluate("""frame => {
+              const pointer = window.ackDrag.findLast(event => event[0] === "pointerdown")[2];
+              frame.contentDocument.documentElement.releasePointerCapture(pointer);
+            }""")
+            mouse("mouseMoved", tx + 1, ty, buttons=1)
+            expect(indicator).to_be_hidden()
+            assert any(
+                event[0] == "lostpointercapture"
+                for event in page.evaluate("window.ackDrag")
+            )
         if stale:
             frame.evaluate("el => el.contentDocument.getSelection().collapseToStart()")
         if mobile:
@@ -1897,11 +1976,106 @@ def exercise_drag_authored_selection(
         else:
             if cancel:
                 page.keyboard.press("Escape")
+                if ack_order:
+                    expect(indicator).to_be_hidden()
             mouse("mouseReleased", tx, ty, button="left", clickCount=1)
 
         if save_order:
             expect(indicator).to_be_hidden()
             return visible
+
+    if ack_order:
+        ack_selection = "frame => String(frame.contentDocument.getSelection())"
+        frame.evaluate("""frame => {
+          const doc = frame.contentDocument;
+          window.ackDrag = [];
+          for (const type of ["pointerdown", "gotpointercapture", "pointermove",
+                              "lostpointercapture", "pointerup", "pointercancel"]) {
+            doc.addEventListener(type, event => {
+              window.ackDrag.push([type, event.isTrusted, event.pointerId, event.buttons,
+                event.clientX, event.clientY, String(doc.getSelection())]);
+            }, true);
+          }
+        }""")
+        try:
+            page.evaluate("""async () => {
+              const until = performance.now() + 5000;
+              while (!(await window.hasHeldAck())) {
+                if (performance.now() > until) throw Error("No held save acknowledgement");
+                await new Promise(requestAnimationFrame);
+              }
+            }""")
+        finally:
+            print(
+                f"{ack_order}: held={len(held_ack)}; requests={writes!r}; replies={replies!r}"
+            )
+        assert len(held_ack) == 1
+        _, raw = held_ack[0]
+        reply = json.loads(raw)
+        ack_id, revision = reply["id"], reply["result"]["revision"]
+        edited = {
+            **initial,
+            "artifact.md": initial["artifact.md"]
+            .replace("Title here", "New Title here")
+            .replace("Before.", "New Before.")
+            .replace("After.", "After new."),
+        }
+        published = snapshot()
+        assert (published["revision"], published["files"]) == (revision, edited)
+        expect(status).to_contain_text("Pending")
+        local_writes = len(writes)
+
+        def release_ack():
+            socket, message = held_ack.pop()
+            page.evaluate("id => window.ackDrag.push(['ack', id])", ack_id)
+            socket.send(message)
+            expect(status).to_have_text(f"Base revision {revision} · Saved")
+            page.evaluate("id => window.ackDrag.push(['saved', id])", ack_id)
+
+        if ack_order == "before-press":
+            release_ack()
+        cancel = ack_order != "before-move-drop"
+        select(moved, moved)
+        gesture(after, "ack", cancel=cancel)
+        if cancel:
+            assert frame.evaluate(ack_selection) == "Move café & 🐈"
+            print(f"{ack_order}: cancelled {page.evaluate('window.ackDrag')!r}")
+            if ack_order == "before-move":
+                page.evaluate("window.ackDrag.length = 0")
+                gesture(after, "lost-capture")
+                assert frame.evaluate(ack_selection) == "Move café & 🐈"
+                print(f"{ack_order}: lost capture {page.evaluate('window.ackDrag')!r}")
+            page.wait_for_timeout(1200)
+            assert snapshot() == published
+            assert len(writes) == local_writes
+            select(moved, moved)
+            gesture(after, "move")
+        expect(status).to_have_text(f"Base revision {revision + 1} · Saved")
+        expect(after.locator("xpath=following-sibling::p[1]")).to_have_text(
+            "Move café & 🐈"
+        )
+        assert frame.evaluate(ack_selection) == "Move café & 🐈"
+        page.wait_for_timeout(1200)
+        assert len(writes) == local_writes + 1
+        final = snapshot()
+        assert (final["revision"], final["published_revision"], final["files"]) == (
+            revision + 1,
+            revision + 1,
+            wanted,
+        )
+        print(
+            f"{ack_order}: acknowledgement={reply!r}; requests={writes!r}; final={final!r}"
+        )
+        page.reload()
+        activate(control("Edit"))
+        expect(caption).to_have_text("New Title here")
+        expect(before).to_have_text("New Before.")
+        expect(after.locator("xpath=following-sibling::p[1]")).to_have_text(
+            "Move café & 🐈"
+        )
+        assert snapshot() == final
+        page.close()
+        return
 
     if save_order:
         frame.evaluate("""frame => {
@@ -2112,6 +2286,16 @@ def exercise_drag_authored_selection(
 def test_drag_across_autosave(server, browser, mobile, request, save_order):  # noqa: F811
     exercise_drag_authored_selection(
         server, browser, mobile, request, save_order=save_order
+    )
+
+
+@pytest.mark.parametrize(
+    "ack_order",
+    ["before-move", "before-move-drop", "held", "before-press", "during-move"],
+)
+def test_drag_waiting_for_own_acknowledgement(server, browser, request, ack_order):  # noqa: F811
+    exercise_drag_authored_selection(
+        server, browser, False, request, ack_order=ack_order
     )
 
 
