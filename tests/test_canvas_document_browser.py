@@ -735,11 +735,41 @@ def test_v5_peer_dock_uses_the_publishing_server(linked, browser, page):  # noqa
 
     page.goto(linked.alpha.url)
     page.locator(f"#tablist .tab[data-id='beta/{lid}']").click()
-    pane = page.locator(f'.pane[data-pane="{aid}"]')
-    peer = pane.frame_locator("iframe[data-canvas-frame]")
-    peer.get_by_role("button", name="Before").click()
+    pane_selector = f'.pane[data-pane="{aid}"]'
+    pane = page.locator(pane_selector)
+    frame = pane.locator("iframe[data-canvas-frame]")
+    peer = frame.content_frame
+    before = peer.get_by_role("button", name="Before", exact=True)
+
+    def ready_button_point():
+        # Activation exposes the frame and the executed revision together.
+        expect(before).to_be_visible(timeout=20_000)
+        return page.wait_for_function(
+            """selector => {
+                const stage = document.querySelector(selector)?.querySelector('.canvas-v5');
+                const status = stage?.querySelector('.canvas-v5-runtime-status');
+                if (stage?.dataset.revision !== '1' || !status?.hidden) return false;
+                const frame = stage.querySelector('iframe[data-canvas-frame]');
+                const doc = frame?.contentDocument;
+                const button = doc?.getElementById('change');
+                if (button?.textContent !== 'Before') return false;
+                const box = button.getBoundingClientRect();
+                const outer = frame.getBoundingClientRect();
+                const innerX = box.x + box.width / 2;
+                const innerY = box.y + box.height / 2;
+                const x = outer.x + frame.clientLeft + innerX;
+                const y = outer.y + frame.clientTop + innerY;
+                return document.elementFromPoint(x, y) === frame &&
+                    doc.elementFromPoint(innerX, innerY) === button && {x, y};
+            }""",
+            arg=pane_selector,
+            timeout=20_000,
+        ).json_value()
+
+    page.mouse.click(**ready_button_point())
     expect(peer.locator("#change")).to_have_text("Before!")
     capture(page, "v5-peer-dock")
+    disconnected_frame = frame.element_handle()
     linked.beta.stop()
     expect(pane.get_by_role("status")).to_have_text(
         "Canvas disconnected", timeout=15_000
@@ -747,7 +777,10 @@ def test_v5_peer_dock_uses_the_publishing_server(linked, browser, page):  # noqa
     peer.locator("#change").click()
     expect(peer.locator("#change")).to_have_text("Before!")
     linked.beta.start()
-    expect(peer.get_by_role("button", name="Before")).to_be_visible(timeout=20_000)
+    point = ready_button_point()
+    assert not disconnected_frame.evaluate("node => node.isConnected")
+    page.mouse.click(**point)
+    expect(peer.locator("#change")).to_have_text("Before!")
 
 
 def test_v5_interrupt_preserves_the_document_and_host(server, page):  # noqa: F811
