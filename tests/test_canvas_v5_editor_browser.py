@@ -4131,8 +4131,10 @@ def test_same_profile_recovers_independent_canvas_drafts(
         arg=aid,
     )
     control(a, "Source")
+    expected_source = original.replace("\r\n", "\n")
+    expect(source(a)).to_have_value(expected_source)
     offline(a)
-    expect(source(a)).to_have_value(original.replace("\r\n", "\n"))
+    expect(source(a)).to_have_value(expected_source)
     source(a).fill("# AAA\n\nTail Ω\n")
     expect(status(a)).to_contain_text("Pending")
     publish_title(1, "BBB")
