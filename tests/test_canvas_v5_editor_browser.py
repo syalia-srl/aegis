@@ -1717,12 +1717,16 @@ def exercise_drag_authored_selection(
     if not mobile:
         cdp.send("Input.setInterceptDrags", {"enabled": True})
 
+    mouse_payloads = []
+
     def mouse(kind, x, y, **details):
-        if ack_order and kind == "mouseMoved" and details.get("buttons") == 1:
+        if kind == "mouseMoved" and details.get("buttons") == 1:
             # Chromium needs the active button as well as the buttons mask.
             # Omitting it after a pause can release capture before pointermove.
             details["button"] = "left"
-        cdp.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, **details})
+        payload = {"type": kind, "x": x, "y": y, **details}
+        cdp.send("Input.dispatchMouseEvent", payload)
+        mouse_payloads.append(payload)
 
     def select(start, end):
         start.evaluate(
@@ -1768,6 +1772,22 @@ def exercise_drag_authored_selection(
             assert frame.evaluate(
                 "(frame, [x, y]) => document.elementFromPoint(x, y) === frame", hit
             ), hit
+        paused_drag = (
+            not mobile and not ack_order and not save_order and suffix == "cancel"
+        )
+        if paused_drag:
+            frame.evaluate("""frame => {
+              const doc = frame.contentDocument;
+              window.pausedDrag = [];
+              for (const type of ["pointerdown", "gotpointercapture", "pointermove",
+                                  "lostpointercapture", "pointerup", "pointercancel"]) {
+                doc.addEventListener(type, event => {
+                  if (event.isTrusted && event.pointerType === "mouse") {
+                    window.pausedDrag.push([type, event.pointerId, event.buttons]);
+                  }
+                }, true);
+              }
+            }""")
         if mobile:
             cdp.send(
                 "Input.dispatchTouchEvent",
@@ -1790,6 +1810,9 @@ def exercise_drag_authored_selection(
                 assert not any(
                     event[0] == "pointermove" and event[3] == 1 for event in events
                 )
+            if paused_drag:
+                first_move = len(mouse_payloads)
+                page.wait_for_timeout(350)
             for step in range(1, 9):
                 mouse(
                     "mouseMoved",
@@ -1797,6 +1820,24 @@ def exercise_drag_authored_selection(
                     y + (ty - y) * step / 8,
                     buttons=1,
                 )
+        if paused_drag:
+            dispatched = mouse_payloads[first_move:]
+            events = page.evaluate("window.pausedDrag")
+            print(f"paused drag: dispatched={dispatched!r}; events={events!r}")
+            assert [
+                (payload["type"], payload.get("button"), payload["buttons"])
+                for payload in dispatched
+            ] == [("mouseMoved", "left", 1)] * 8
+            down = next(event for event in events if event[0] == "pointerdown")
+            pointer = down[1]
+            captured = events.index(["gotpointercapture", pointer, 1])
+            moved_with_button = events.index(["pointermove", pointer, 1])
+            assert events.index(down) < captured < moved_with_button
+            assert not any(event[0] == "lostpointercapture" for event in events)
+            assert (
+                frame.evaluate("el => String(el.contentDocument.getSelection())")
+                == "Move café & 🐈"
+            )
         assert frame.evaluate(
             'el => !!el.contentDocument.querySelector("[data-canvas-drop]")'
         ), "The drag has no placement indicator"
@@ -1976,9 +2017,18 @@ def exercise_drag_authored_selection(
         else:
             if cancel:
                 page.keyboard.press("Escape")
-                if ack_order:
+                if ack_order or paused_drag:
                     expect(indicator).to_be_hidden()
             mouse("mouseReleased", tx, ty, button="left", clickCount=1)
+            if paused_drag:
+                events = page.evaluate("window.pausedDrag")
+                print(f"paused drag: completed events={events!r}")
+                assert ["pointerup", pointer, 0] in events
+                expect(indicator).to_be_hidden()
+                assert (
+                    frame.evaluate("el => String(el.contentDocument.getSelection())")
+                    == "Move café & 🐈"
+                )
 
         if save_order:
             expect(indicator).to_be_hidden()
