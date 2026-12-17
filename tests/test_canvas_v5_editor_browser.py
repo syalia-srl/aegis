@@ -1514,6 +1514,7 @@ def exercise_drag_authored_selection(
     *,
     save_order=None,
     ack_order=None,
+    outside_host=False,
 ):
     name = "phone" if mobile else "desktop"
     if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
@@ -1799,7 +1800,31 @@ def exercise_drag_authored_selection(
             )
         else:
             mouse("mouseMoved", x, y)
+            if suffix == "outside":
+                frame.evaluate(
+                    """(frame, hostFallback) => {
+                  const doc = frame.contentDocument;
+                  window.outsideCapture = [];
+                  for (const type of ["gotpointercapture", "lostpointercapture",
+                                      "pointercancel"]) {
+                    doc.addEventListener(type, e => {
+                      window.outsideCapture.push([type, e.isTrusted, e.pointerId]);
+                    }, true);
+                  }
+                  if (hostFallback) {
+                    // Simulate a capture request which the browser does not grant.
+                    doc.documentElement.setPointerCapture = id => {
+                      window.outsideCaptureRequest = id;
+                    };
+                  }
+                }""",
+                    outside_host,
+                )
             mouse("mousePressed", x, y, button="left", buttons=1, clickCount=1)
+            if suffix == "outside" and outside_host:
+                frame.evaluate("""frame => {
+                  delete frame.contentDocument.documentElement.setPointerCapture;
+                }""")
             if suffix == "ack":
                 if ack_order in {"before-move", "before-move-drop"}:
                     release_ack()
@@ -1950,28 +1975,65 @@ def exercise_drag_authored_selection(
                 }""",
                 [tx, ty],
             ), (box, tx, ty)
+            pointer = page.evaluate(
+                'window.dragEvents.find(event => event[0] === "pointerdown").at(-2)'
+            )
+            captured = [["gotpointercapture", True, pointer]]
+            assert page.evaluate("window.outsideCapture") == (
+                [] if outside_host else captured
+            )
+            assert frame.evaluate(
+                "(frame, id) => frame.contentDocument.documentElement.hasPointerCapture(id)",
+                pointer,
+            ) is (not outside_host)
+            if outside_host:
+                assert page.evaluate("window.outsideCaptureRequest") == pointer
             page.evaluate("""() => {
               window.hostDropEvents = [];
               for (const type of ["pointermove", "pointerup"]) {
                 document.addEventListener(type, e => {
                   window.hostDropEvents.push([type, e.isTrusted, e.pointerType,
-                    e.pointerId, e.buttons, e.clientX, e.clientY]);
+                    e.buttons, e.clientX, e.clientY, e.pointerId]);
                 }, {once: true, capture: true});
               }
             }""")
-            mouse("mouseMoved", tx, ty, buttons=1)
+            before_exit = page.evaluate("window.dragEvents.length")
+            if outside_host:
+                # The legacy CDP payload routes across the iframe boundary in
+                # this simulated no-capture gesture.
+                cdp.send(
+                    "Input.dispatchMouseEvent",
+                    {"type": "mouseMoved", "x": tx, "y": ty, "buttons": 1},
+                )
+                assert page.evaluate("window.outsideCapture") == []
+                expect(indicator).to_be_visible()
+            else:
+                mouse("mouseMoved", tx, ty, buttons=1)
+                expect(indicator).to_be_hidden()
+                assert page.evaluate("window.outsideCapture") == captured
             mouse("mouseReleased", tx, ty, button="left", clickCount=1)
-            page.wait_for_function("window.hostDropEvents.length === 2")
-            events = page.evaluate("window.hostDropEvents")
-            pointer = page.evaluate(
-                'window.dragEvents.find(event => event[0] === "pointerdown").at(-2)'
+            routing = page.evaluate(
+                """start => ({
+                  host: window.hostDropEvents,
+                  editor: window.dragEvents.slice(start),
+                  capture: window.outsideCapture,
+                })""",
+                before_exit,
             )
-            print(f"outside: frame={box}, release={(tx, ty)}, host events={events!r}")
+            print(f"outside: frame={box}, release={(tx, ty)}, routing={routing!r}")
+            target, other = ("host", "editor") if outside_host else ("editor", "host")
+            assert routing[other] == []
+            events = routing[target]
+            assert len(events) == 2
             for event, kind, buttons in zip(
                 events, ("pointermove", "pointerup"), (1, 0), strict=True
             ):
-                assert event[:5] == [kind, True, "mouse", pointer, buttons]
-                assert abs(event[5] - tx) <= 1 and abs(event[6] - ty) <= 1
+                assert event[:4] == [kind, True, "mouse", buttons]
+                assert event[6] == pointer
+                x, y = (tx, ty) if outside_host else (tx - box["x"], ty - box["y"])
+                assert abs(event[4] - x) <= 1 and abs(event[5] - y) <= 1
+            if outside_host:
+                assert routing["capture"] == []
             page.wait_for_timeout(1200)
             selection = "el => String(el.contentDocument.getSelection())"
             published = snapshot()
@@ -1986,12 +2048,18 @@ def exercise_drag_authored_selection(
                 published["files"],
             ) == (2, 2, edited_once)
             assert len(writes) == len(replies) == 1
-            assert not residual, "The placement indicator survived the host release"
+            assert not residual, "The placement indicator survived the outside release"
             mouse("mouseMoved", box["x"] + 12, ty, buttons=0)
+            returned = page.evaluate("window.dragEvents.at(-1)")
+            assert returned[:4] == ["pointermove", True, "mouse", 0]
+            assert abs(returned[4] - 12) <= 1
+            assert abs(returned[5] - (ty - box["y"])) <= 1
+            assert returned[6] == pointer
             page.wait_for_timeout(1200)
             expect(indicator).to_be_hidden()
             assert frame.evaluate(selection) == "Move café & 🐈"
             assert len(writes) == len(replies) == 1
+            assert snapshot() == published
             return visible
         if suffix == "lost-capture":
             frame.evaluate("""frame => {
@@ -2349,9 +2417,10 @@ def test_drag_waiting_for_own_acknowledgement(server, browser, request, ack_orde
     )
 
 
-def test_drag_released_outside_editor(server, browser, request):  # noqa: F811
+@pytest.mark.parametrize("outside_host", [False, True], ids=["captured", "host"])
+def test_drag_released_outside_editor(server, browser, request, outside_host):  # noqa: F811
     exercise_drag_authored_selection(
-        server, browser, False, request, save_order="outside"
+        server, browser, False, request, save_order="outside", outside_host=outside_host
     )
 
 
