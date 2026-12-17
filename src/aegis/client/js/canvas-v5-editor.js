@@ -110,15 +110,25 @@ function difference(old, next, limit = Infinity, exact = false, tailLimit = Infi
   return { start, end: old.length - tail, text: after.slice(first, after.length - last).join("") };
 }
 
-// Keep unchanged slices anchored to the acknowledged revision across edits.
+// Strings are unanchored text from snapshot alignment or an older draft.
+// Authored text keeps its own identity when sliced or stored for recovery.
+const inserted = (piece) => typeof piece === "string" || piece.text !== undefined;
+const pieceText = (piece) => typeof piece === "string" ? piece : piece.text;
+const pieceLength = (piece) => pieceText(piece)?.length ?? piece.end - piece.start;
+
 function slices(pieces, from, to) {
   const result = [];
   let at = 0;
   for (const piece of pieces) {
-    const length = typeof piece === "string" ? piece.length : piece.end - piece.start;
+    const length = pieceLength(piece);
     const start = Math.max(0, from - at), end = Math.min(length, to - at);
-    if (start < end) result.push(typeof piece === "string" ? piece.slice(start, end)
-      : { start: piece.start + start, end: piece.start + end });
+    if (start < end) {
+      if (typeof piece === "string") result.push(piece.slice(start, end));
+      else if (inserted(piece)) result.push({
+        ...piece, start: piece.start + start, text: piece.text.slice(start, end),
+      });
+      else result.push({ start: piece.start + start, end: piece.start + end });
+    }
     at += length;
   }
   return result;
@@ -126,21 +136,64 @@ function slices(pieces, from, to) {
 
 function pieceEdits(original, pieces) {
   const patches = [];
-  let at = 0, text = "";
+  let at = 0, text = "", additions = [];
   for (const piece of [...pieces, { start: original.length, end: original.length }]) {
-    if (typeof piece === "string") {
-      text += piece;
+    if (inserted(piece)) {
+      text += pieceText(piece);
+      additions.push(piece);
       continue;
     }
-    // Only the source slices carry base identity. Matching characters in a
-    // replacement string do not restore an anchor removed by an edit.
+    // Equal characters in a replacement do not restore a removed anchor.
     if (original.slice(at, piece.start) !== text) {
-      patches.push({ start: at, end: piece.start, text });
+      patches.push({ start: at, end: piece.start, text, additions });
     }
     at = piece.end;
     text = "";
+    additions = [];
   }
   return patches;
+}
+
+// Map shared pieces to coordinates in the frozen cut. Undefined origin
+// identifies old source. Within each origin, surviving slices stay in order.
+function piecesAfterCut(original, frozen, later) {
+  const origins = new Map();
+  let at = 0;
+  for (const piece of frozen) {
+    const length = pieceLength(piece);
+    if (typeof piece !== "string" && length) {
+      if (!origins.has(piece.origin)) origins.set(piece.origin, { spans: [], index: 0 });
+      origins.get(piece.origin).spans.push({ start: piece.start, end: piece.start + length, at });
+    }
+    at += length;
+  }
+  return later.flatMap((piece) => {
+    if (typeof piece === "string") return [piece];
+    const end = piece.start + pieceLength(piece);
+    const origin = origins.get(piece.origin);
+    const next = [];
+    let cursor = piece.start;
+    const retain = (stop) => {
+      if (cursor >= stop) return;
+      next.push(inserted(piece)
+        ? { ...piece, start: cursor, text: piece.text.slice(cursor - piece.start, stop - piece.start) }
+        : original.slice(cursor, stop));
+    };
+    while (origin && origin.index < origin.spans.length) {
+      const span = origin.spans[origin.index];
+      if (span.start >= end) break;
+      if (span.end > cursor) {
+        const start = Math.max(cursor, span.start), stop = Math.min(end, span.end);
+        retain(start);
+        next.push({ start: span.at + start - span.start, end: span.at + stop - span.start });
+        cursor = stop;
+      }
+      if (span.end > end) break;
+      origin.index++;
+    }
+    retain(end);
+    return next;
+  });
 }
 
 // A full published snapshot does not identify which copy of repeated text
@@ -240,14 +293,14 @@ function rebaseFile(original, published, draft, pieces, remote) {
     remoteShift += shift(edit);
   };
   for (const local of pieceEdits(original, pieces)) {
-    const { start, end, text } = local;
+    const { start, end } = local;
     while (remote[index]?.end <= start) {
       // A shared insertion boundary has no unambiguous ordering.
       if (start === end && remote[index].start === start) return;
       takeRemote();
     }
     if (remote[index]?.start < end) return;
-    next.push({ start: at, end: start + remoteShift }, text);
+    next.push({ start: at, end: start + remoteShift }, ...local.additions);
     at = end + remoteShift;
     localShift += shift(local);
   }
@@ -621,7 +674,11 @@ export class CanvasV5Editor {
     for (const { start, end, text } of edits) {
       const source = this.draft[file];
       const pieces = this.pieces[file];
-      this.pieces[file] = [...slices(pieces, 0, start), text, ...slices(pieces, end, source.length)];
+      this.pieces[file] = [
+        ...slices(pieces, 0, start),
+        ...(text ? [{ origin: this.requestId(), start: 0, text }] : []),
+        ...slices(pieces, end, source.length),
+      ];
       this.draft[file] = source.slice(0, start) + text + source.slice(end);
     }
     this.editVersion += 1;
@@ -770,13 +827,16 @@ export class CanvasV5Editor {
         },
         files: { ...snapshot }, version: cut?.version ?? this.editVersion,
       };
-      this.pieces = cut && !sameFiles(snapshot, this.draft)
-        ? Object.fromEntries(files.map((file) => [file, piecesFor(snapshot[file], this.draft[file])]))
-        : anchors(this.frozen.files);
+      const frozenAnchors = anchors(this.frozen.files);
+      const afterCut = (pieces) => Object.fromEntries(files.map((file) => [
+        file, pieces[file] === basePieces[file] ? frozenAnchors[file] :
+          piecesAfterCut(this.original[file], basePieces[file], pieces[file]),
+      ]));
+      this.pieces = !cut || this.editVersion === cut.version ? frozenAnchors : afterCut(this.pieces);
       for (const waiting of this.noticeCuts) {
+        if (waiting.conflict) continue;
         waiting.baseFiles = this.frozen.files;
-        waiting.pieces = Object.fromEntries(files.map((file) =>
-          [file, piecesFor(snapshot[file], waiting.files[file])]));
+        waiting.pieces = waiting === cut ? frozenAnchors : afterCut(waiting.pieces);
       }
     }
     this.saveError = null;
@@ -817,7 +877,7 @@ export class CanvasV5Editor {
           const basePieces = frozen.basePieces ?? Object.fromEntries(files.map((file) =>
             [file, piecesFor(this.original[file], frozen.files[file])]));
           this.pieces = Object.fromEntries(files.map((file) => [file,
-            this.pieces[file].flatMap((piece) => typeof piece === "string" ? [piece] :
+            this.pieces[file].flatMap((piece) => inserted(piece) ? [piece] :
               slices(basePieces[file], piece.start, piece.end)),
           ]));
           this.frozen = null;

@@ -1987,3 +1987,207 @@ async def test_canvas_notice_redirect_reselects_other_live_feed(
             revision_ids(batches(a)),
             revision_ids(batches(b)),
         )
+
+
+@pytest.mark.parametrize("order", ["queued", "confirmed", "recovered", "draft"])
+def test_notice_cut_preserves_source_ranges(server, browser, order):  # noqa: F811
+    with browser.new_context() as context:
+        context.add_init_script("""(() => {
+          const Native = WebSocket;
+          window.WebSocket = class extends Native {
+            constructor(url, ...args) {
+              const address = new URL(url, location.href);
+              // Playwright's proxy must not open a socket for an offline profile.
+              if (!navigator.onLine) address.searchParams.set("offline-test", "1");
+              super(address.href, ...args);
+            }
+          };
+          window.sourceEvents = [];
+          for (const type of ["beforeinput", "input"]) {
+            document.addEventListener(type, event => {
+              const el = event.target;
+              if (el.getAttribute("aria-label") === "artifact.md") {
+                window.sourceEvents.push([type, event.inputType, event.isTrusted,
+                  el.selectionStart, el.selectionEnd, el.value]);
+              }
+            });
+          }
+        })()""")
+        sockets, writes, notices = [], [], []
+
+        def proxy(ws):
+            sockets.append(ws)
+            upstream = ws.connect_to_server()
+
+            def send(raw):
+                message = json.loads(raw)
+                if message.get("op") == "canvas.source.edit":
+                    writes.append(message["params"])
+                if message.get("op") == "canvas.runtime.notice.send":
+                    notices.append(message["params"])
+                upstream.send(raw)
+
+            ws.on_message(send)
+
+        context.route_web_socket("**/ws", proxy)
+        page = context.new_page()
+        page.goto(server.url)
+        page.wait_for_selector("#a2[data-view=fleet]")
+        wait_for_device_copy(page)
+        owner = spawn(page)
+
+        def command(number, op, args):
+            page.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+            page.locator("#send").click()
+            turns_done(page, number)
+            return page.locator(".row.prose .md").last.text_content().strip()
+
+        draft = json.loads(
+            command(
+                1, "artifact_create", {"title": "Synthetic notice cuts"}
+            ).removeprefix("mcp ok: ")
+        )
+        md, css, js = "artifact.md", "artifact.css", "artifact.js"
+        original = {md: "Café Café Fin\r\n", css: "/* css */\r\n", js: "// 🐈\r\n"}
+        for file, text in original.items():
+            Path(draft["paths"][file]).write_bytes(text.encode())
+        aid = draft["id"]
+        command(2, "artifact_send", {"id": aid})
+        address = {"log_id": owner, "artifact_id": aid}
+
+        def call(op, **params):
+            return host_call(server, "canvas.source." + op, address | params)
+
+        def patch(file, start, end, text):
+            return dict(file=file, start_byte=start, end_byte=end, text=text)
+
+        def check(revision, text, stylesheet=original[css]):
+            snapshot = call("read", revision=revision)
+            assert snapshot["revision"] == revision
+            assert {
+                file: value.encode() for file, value in snapshot["files"].items()
+            } == {
+                md: text.encode(),
+                css: stylesheet.encode(),
+                js: original[js].encode(),
+            }
+
+        stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+        source = stage.get_by_role("button", name="Source", exact=True)
+        field = stage.get_by_role("textbox", name=md, exact=True)
+        status = stage.locator(".canvas-v5-notice-status")
+        policy = host_call(server, "canvas.runtime.messages", address)
+        host_call(
+            server,
+            "canvas.runtime.message.settings",
+            address | {"version": policy["version"], "permission": "disabled"},
+        )
+        expect(stage.locator(".canvas-messages summary")).to_contain_text("Disabled")
+        source.click()
+        expect(field).to_have_value("Café Café Fin\n")
+
+        if order != "confirmed":
+            context.set_offline(True)
+            page.wait_for_function("!navigator.onLine")
+            sockets[-1].close()
+            expect(page.locator("#a2")).to_have_attribute("data-offline", "")
+        field.press("Control+Home")
+        for _ in range(10):
+            field.press("ArrowRight")
+        for _ in range(3):
+            field.press("Shift+ArrowRight")
+        page.keyboard.insert_text("Done")
+        field.press("Alt+Enter")
+        if order == "confirmed":
+            expect(status).to_have_attribute("data-status", "accepted")
+            expect(stage).to_have_attribute("data-published-revision", "2")
+
+        field.press("Control+Home")
+        for _ in range(5):
+            field.press("Shift+ArrowRight")
+        field.press("Delete")
+        expect(field).to_have_value("Café Done\n")
+        for _ in range(4):
+            field.press("Shift+ArrowRight")
+        page.keyboard.type("Corrected")
+        expect(field).to_have_value("Corrected Done\n")
+        if order != "draft":
+            field.press("Alt+Enter")
+        events = page.evaluate("window.sourceEvents")
+        print("Source events", json.dumps(events, ensure_ascii=False))
+        assert events[2:5] == [
+            ["beforeinput", "deleteContentForward", True, 0, 5, "Café Café Done\n"],
+            ["input", "deleteContentForward", True, 0, 0, "Café Done\n"],
+            ["beforeinput", "insertText", True, 0, 4, "Café Done\n"],
+        ]
+        if order != "confirmed":
+            expect(status).to_have_text(
+                f"Notice pending ({1 if order == 'draft' else 2})"
+            )
+            assert call("read")["revision"] == 1
+            assert not writes and not notices
+            if order == "recovered":
+                page.reload(wait_until="domcontentloaded")
+                expect(stage).to_have_attribute("data-mode", "interact")
+                expect(status).to_have_text("Notice pending (2)")
+                source.click()
+                expect(field).to_have_value("Corrected Done\n")
+            context.set_offline(False)
+
+        expect(status).to_have_attribute("data-status", "accepted")
+        expect(stage).to_have_attribute("data-published-revision", "3")
+        check(1, original[md])
+        check(2, "Café Café Done\r\n")
+        check(3, "Corrected Done\r\n")
+        saved = call("read")
+        stale = dict(
+            base=2,
+            request_id=str(uuid4()),
+            patches=[patch(md, 0, 1, "Z"), patch(css, 0, 0, "/* stale */")],
+        )
+        result = call("edit", **stale)
+        replay = call("edit", **stale)
+        after = call("read")
+        print(
+            "Transactions",
+            json.dumps(
+                dict(
+                    writes=writes,
+                    notices=notices,
+                    saved=saved,
+                    stale=stale,
+                    result=result,
+                    replay=replay,
+                    after=after,
+                ),
+                ensure_ascii=False,
+            ),
+        )
+        assert [item["cutoff"] for item in notices] == (
+            [2] if order == "draft" else [2, 3]
+        )
+        assert all(not item["local_unpublished"] for item in notices)
+        assert len({item["request_id"] for item in notices}) == len(notices)
+        assert [(item["base"], item["patches"]) for item in writes] == [
+            (1, [patch(md, 12, 15, "Done")]),
+            (2, [patch(md, 0, 11, "Corrected")]),
+        ]
+        assert (result["status"], result["base"], result["current"]) == (
+            "conflict",
+            2,
+            3,
+        )
+        assert result["conflicts"][0]["base_range"] == [0, 11]
+        assert replay == result
+        assert after == saved
+
+        disjoint = dict(
+            base=2,
+            request_id=str(uuid4()),
+            patches=[patch(md, 12, 16, "End"), patch(css, 0, 0, "/* current */")],
+        )
+        accepted = call("edit", **disjoint)
+        print("Disjoint", json.dumps(dict(request=disjoint, result=accepted)))
+        assert accepted == {"status": "ok", "revision": 4}
+        assert call("edit", **disjoint) == accepted
+        check(4, "Corrected End\r\n", "/* current */" + original[css])
