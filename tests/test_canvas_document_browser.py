@@ -50,9 +50,9 @@ def activate_canvas_guest(window, frame_selector, control, *, touch):
     button_id = control.get_attribute("id")
     control.evaluate("node => node.scrollIntoView({block: 'center'})")
     # The floating transcript navigator is outside the scrollport.
-    # Center in the unobstructed part with a regular transcript scroll.
-    geometry = window.wait_for_function(
-        """async ([selector, id]) => {
+    # Center in the unobstructed part. The locator action waits for a stable target.
+    target = window.wait_for_function(
+        """([selector, id, touch]) => {
             const frame = document.querySelector(selector);
             const button = frame?.contentDocument?.getElementById(id);
             if (!button) return false;
@@ -67,30 +67,42 @@ def activate_canvas_guest(window, frame_selector, control, *, touch):
                 return [outer.left + inner.left, outer.top + inner.top,
                     inner.left + inner.width / 2, inner.top + inner.height / 2,
                     inner.width, inner.height, bounds.top, bottom,
-                    transcript.scrollTop, frame.contentWindow.scrollY];
+                ];
             };
-            const before = position();
-            await new Promise(requestAnimationFrame);
-            if (!frame.isConnected || !button.isConnected) return false;
-            const after = position();
-            if (after.some((value, i) => value !== before[i])) return false;
-            const [left, top, innerX, innerY, width, height, upper, bottom] = after;
+            const [left, top, innerX, innerY, width, height, upper, bottom] = position();
             const y = top + height / 2;
             if (top < upper + 24 || top + height > bottom - 48) {
                 transcript.scrollBy(0, y - (upper + bottom) / 2);
                 return false;
             }
-            return document.elementFromPoint(left + width / 2, y) === frame
-                && button.contains(frame.contentDocument.elementFromPoint(innerX, innerY))
-                && {y, bottom};
+            if (document.elementFromPoint(left + width / 2, y) !== frame
+                || !button.contains(frame.contentDocument.elementFromPoint(innerX, innerY))) {
+                return false;
+            }
+            // Keep the tap actionable if a later transcript scroll covers its center.
+            const reveal = () => {
+                if (!frame.isConnected || !button.isConnected) return;
+                const [x, top, , , width, height, upper, bottom] = position();
+                const y = top + height / 2;
+                if (document.elementFromPoint(x + width / 2, y) !== frame) {
+                    transcript.scrollBy({top: y - (upper + bottom) / 2, behavior: 'instant'});
+                }
+            };
+            if (touch) transcript.addEventListener('scroll', reveal);
+            return {y, bottom, stop: () => transcript.removeEventListener('scroll', reveal)};
         }""",
-        arg=[frame_selector, button_id],
-    ).json_value()
-    print(f"Canvas {button_id} hit target above navigation: {geometry}", flush=True)
-    if touch:
-        control.tap(timeout=10000)
-    else:
-        control.click()
+        arg=[frame_selector, button_id, touch],
+    )
+    try:
+        geometry = target.evaluate("({y, bottom}) => ({y, bottom})")
+        print(f"Canvas {button_id} hit target above navigation: {geometry}", flush=True)
+        if touch:
+            control.tap(timeout=10000)
+        else:
+            control.click()
+    finally:
+        target.evaluate("target => target.stop()")
+        target.dispose()
 
 
 def capture(pg, name):

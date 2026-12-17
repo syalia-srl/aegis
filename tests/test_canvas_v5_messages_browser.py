@@ -588,8 +588,12 @@ document.getElementById("send").onclick = async () => {
     def wait_inbox(count):
         deadline = time.monotonic() + 12
         messages = inbox(b)
-        while len(messages) < count and time.monotonic() < deadline:
-            time.sleep(0.05)
+        while len(messages) < count:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            # The sync Playwright loop dispatches the proxy's WebSocket callbacks.
+            view.wait_for_timeout(min(50, remaining * 1000))
             messages = inbox(b)
         assert len(messages) == count, messages
         return messages
