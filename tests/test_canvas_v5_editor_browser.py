@@ -3,6 +3,7 @@
 import json
 import os
 import re
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
@@ -1505,13 +1506,20 @@ def exercise_generated_locations_and_source_navigation(
     verify_bytes()
 
 
-def exercise_drag_authored_selection(server, browser, mobile, request):  # noqa: F811
+def exercise_drag_authored_selection(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    mobile,
+    request,
+    *,
+    save_order=None,
+):
     name = "phone" if mobile else "desktop"
     if folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS"):
         request.addfinalizer(
-            lambda: (Path(folder) / f"drag-{name}.serve.log").write_text(
-                "".join(server.lines)
-            )
+            lambda: (
+                Path(folder) / f"drag-{name}-{save_order or 'direct'}.serve.log"
+            ).write_text("".join(server.lines))
         )
     page = browser.new_page(
         viewport={"width": 390 if mobile else 1280, "height": 844},
@@ -1531,6 +1539,34 @@ def exercise_drag_authored_selection(server, browser, mobile, request):  # noqa:
         "websocket",
         lambda socket: socket.on("framesent", lambda data: sent.append(data)),
     )
+    held, writes, replies = [], [], []
+    if save_order:
+
+        def proxy(ws):
+            upstream = ws.connect_to_server()
+            write_ids = set()
+
+            def send(raw):
+                message = json.loads(raw)
+                if message.get("op") == "canvas.source.edit":
+                    write_ids.add(message["id"])
+                    writes.append(message["params"])
+                    if len(writes) == 1:
+                        held.append((upstream, raw))
+                        return
+                upstream.send(raw)
+
+            def reply(raw):
+                message = json.loads(raw)
+                if message.get("t") == "reply" and message["id"] in write_ids:
+                    replies.append(message)
+                ws.send(raw)
+
+            ws.on_message(send)
+            upstream.on_message(reply)
+
+        page.route_web_socket("**/ws", proxy)
+        page.expose_function("hasHeldWrite", lambda: bool(held))
     page.goto(server.url)
     page.wait_for_selector("#a2[data-view=fleet]")
     lid = spawn(page)
@@ -1565,14 +1601,20 @@ def exercise_drag_authored_selection(server, browser, mobile, request):  # noqa:
             "After new.\r\n\r\nMove **café** &amp; 🐈\n\nTail café.\r\n"
         ),
     }
+    if save_order == "invalid":
+        initial["artifact.md"] += '\r\n<div id="invalid-drop"></div>\r\n'
+        initial["artifact.css"] += "#invalid-drop { height: 32px; }\r\n"
     for file, value in initial.items():
         Path(draft["paths"][file]).write_bytes(value.encode())
     mcp(2, "artifact_send", {"id": aid})
 
+    address = {"log_id": lid, "artifact_id": aid}
+
+    def snapshot():
+        return host_call(server, "canvas.source.read", address)
+
     def read():
-        return host_call(
-            server, "canvas.source.read", {"log_id": lid, "artifact_id": aid}
-        )["files"]
+        return snapshot()["files"]
 
     stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
 
@@ -1600,17 +1642,53 @@ def exercise_drag_authored_selection(server, browser, mobile, request):  # noqa:
             offset,
         )
 
-    for locator, offset, text in [
-        (caption, 0, "New "),
-        (before, 0, "New "),
-        (after, 5, " new"),
-    ]:
-        caret(locator, offset)
-        page.keyboard.insert_text(text)
-    expect(caption).to_have_text("New Title here")
-    expect(before).to_have_text("New Before.")
-    expect(after).to_have_text("After new.")
-    capture(page, f"drag-{name}-before")
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+    edited_once = {
+        **initial,
+        "artifact.md": initial["artifact.md"].replace("Before.", "New Before."),
+    }
+
+    def release_save():
+        upstream, raw = held.pop()
+        upstream.send(raw)
+        expect(status).to_have_text("Base revision 2 · Saved")
+        published = snapshot()
+        assert (published["revision"], published["files"]) == (2, edited_once)
+
+    if save_order:
+        module_url = page.evaluate("""() => performance.getEntriesByType("resource")
+          .find(entry => new URL(entry.name).pathname.endsWith("/canvas-v5-editor.js")).name""")
+        served = page.request.get(module_url)
+        assert served.ok
+        served_hash = sha256(served.body()).hexdigest()
+        print(f"Chromium loaded {module_url}; served SHA256 {served_hash}")
+        if expected_hash := os.environ.get("AEGIS_TEST_CANVAS_EDITOR_SHA256"):
+            assert served_hash == expected_hash
+        caret(before, 0)
+        page.keyboard.insert_text("New ")
+        page.evaluate("""async () => {
+          const until = performance.now() + 5000;
+          while (!(await window.hasHeldWrite())) {
+            if (performance.now() > until) throw Error("No held autosave");
+            await new Promise(requestAnimationFrame);
+          }
+        }""")
+        assert snapshot()["revision"] == 1
+        assert read() == initial
+        if save_order == "before":
+            release_save()
+    else:
+        for locator, offset, text in [
+            (caption, 0, "New "),
+            (before, 0, "New "),
+            (after, 5, " new"),
+        ]:
+            caret(locator, offset)
+            page.keyboard.insert_text(text)
+        expect(caption).to_have_text("New Title here")
+        expect(before).to_have_text("New Before.")
+        expect(after).to_have_text("After new.")
+        capture(page, f"drag-{name}-before")
 
     cdp = page.context.new_cdp_session(page)
     if not mobile:
@@ -1687,6 +1765,69 @@ def exercise_drag_authored_selection(server, browser, mobile, request):  # noqa:
         ), "The drag has no placement indicator"
         expect(edit.locator("[data-canvas-drop]")).to_be_visible()
         capture(page, f"drag-{name}-{suffix}-destination")
+        indicator = edit.locator("[data-canvas-drop]")
+        if save_order:
+            if save_order == "conflict":
+                request_params = json.loads(held[0][1])["params"]
+                remote = host_call(
+                    server,
+                    "canvas.source.edit",
+                    {
+                        **address,
+                        "base": 1,
+                        "request_id": str(uuid4()),
+                        "patches": [{**request_params["patches"][0], "text": "Other "}],
+                    },
+                )
+                assert remote == {"status": "ok", "revision": 2}
+                upstream, raw = held.pop()
+                upstream.send(raw)
+                expect(control("Compare edits")).to_be_visible()
+            elif save_order != "before":
+                release_save()
+            visible_before_nudge = indicator.is_visible()
+            event_count = page.evaluate("window.dragEvents.length")
+            if mobile:
+                cdp.send(
+                    "Input.dispatchTouchEvent",
+                    {"type": "touchMove", "touchPoints": [{"x": tx + 8, "y": ty}]},
+                )
+            else:
+                mouse("mouseMoved", tx + 1, ty, buttons=1)
+            page.wait_for_function(
+                "count => window.dragEvents.length > count", arg=event_count
+            )
+            visible = indicator.is_visible()
+            print(
+                f"{name} {save_order}: indicator before nudge={visible_before_nudge}, after={visible}"
+            )
+            if save_order == "invalid":
+                invalid = edit.locator("#invalid-drop")
+                invalid.scroll_into_view_if_needed()
+                box = invalid.bounding_box()
+                tx = box["x"] + box["width"] / 2
+                ty = box["y"] + box["height"] / 2
+                assert (
+                    frame.evaluate(
+                        """(frame, [x, y]) => {
+                      const box = frame.getBoundingClientRect();
+                      return frame.contentDocument.elementFromPoint(x - box.x, y - box.y)?.id;
+                    }""",
+                        [tx, ty],
+                    )
+                    == "invalid-drop"
+                )
+                if mobile:
+                    cdp.send(
+                        "Input.dispatchTouchEvent",
+                        {
+                            "type": "touchMove",
+                            "touchPoints": [{"x": tx, "y": ty}],
+                        },
+                    )
+                else:
+                    mouse("mouseMoved", tx, ty, buttons=1)
+                expect(indicator).to_be_hidden()
         if stale:
             frame.evaluate("el => el.contentDocument.getSelection().collapseToStart()")
         if mobile:
@@ -1701,6 +1842,105 @@ def exercise_drag_authored_selection(server, browser, mobile, request):  # noqa:
             if cancel:
                 page.keyboard.press("Escape")
             mouse("mouseReleased", tx, ty, button="left", clickCount=1)
+
+        if save_order:
+            expect(indicator).to_be_hidden()
+            return visible
+
+    if save_order:
+        frame.evaluate("""frame => {
+          const doc = frame.contentDocument;
+          window.dragEvents = [];
+          for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) {
+            doc.addEventListener(type, event => {
+              window.dragEvents.push([type, event.isTrusted, event.pointerType, event.buttons,
+                event.clientX, event.clientY, String(doc.getSelection())]);
+            }, true);
+          }
+        }""")
+        select(moved, moved)
+        visible = gesture(
+            after,
+            save_order,
+            cancel=save_order == "cancel",
+            stale=save_order == "stale",
+        )
+        events = page.evaluate("window.dragEvents")
+        down = next(event for event in events if event[0] == "pointerdown")
+        assert down[:4] == ["pointerdown", True, "touch" if mobile else "mouse", 1]
+        assert down[-1] == "Move café & 🐈"
+        assert all(event[1] for event in events)
+        assert events[-1][0] == (
+            "pointercancel" if mobile and save_order == "cancel" else "pointerup"
+        )
+        moved_once = save_order in {"before", "during"}
+        # Give a mistaken or duplicate drop time to reach the debounced writer.
+        page.wait_for_timeout(1200)
+        published = snapshot()
+        print(f"{name} {save_order}: indicator={visible}, events={events!r}")
+        print(f"requests={writes!r}; replies={replies!r}")
+        print(f"revision={published['revision']}; files={published['files']!r}")
+        if save_order == "conflict":
+            assert not visible
+            assert len(writes) == 1
+            assert (published["revision"], published["files"]) == (
+                2,
+                {
+                    **initial,
+                    "artifact.md": initial["artifact.md"].replace(
+                        "Before.", "Other Before."
+                    ),
+                },
+            )
+            page.close()
+            return
+        expected = edited_once
+        if moved_once:
+            expected = {
+                **expected,
+                "artifact.md": expected["artifact.md"]
+                .removeprefix("Move **café** &amp; 🐈\r\n\r\n")
+                .replace("After.", "After.\r\n\r\nMove **café** &amp; 🐈"),
+            }
+        revision = 3 if moved_once else 2
+        assert (published["revision"], published["files"]) == (revision, expected)
+        assert published["published_revision"] == revision
+        assert visible
+        expect(status).to_have_text(f"Base revision {revision} · Saved")
+        assert [(write["base"], len(write["patches"])) for write in writes] == (
+            [(1, 1), (2, 2)] if moved_once else [(1, 1)]
+        )
+        assert writes[0]["patches"] == [
+            {"file": "artifact.md", "start_byte": 52, "end_byte": 52, "text": "New "}
+        ]
+        assert [reply["result"] for reply in replies] == [
+            {"status": "ok", "revision": number} for number in range(2, revision + 1)
+        ]
+        if moved_once:
+            assert writes[1]["patches"] == [
+                {"file": "artifact.md", "start_byte": 0, "end_byte": 29, "text": ""},
+                {
+                    "file": "artifact.md",
+                    "start_byte": 147,
+                    "end_byte": 147,
+                    "text": "\r\n\r\nMove **café** &amp; 🐈",
+                },
+            ]
+            expect(after.locator("xpath=following-sibling::p[1]")).to_have_text(
+                "Move café & 🐈"
+            )
+        page.reload()
+        activate(control("Edit"))
+        expect(before).to_have_text("New Before.")
+        if moved_once:
+            expect(after.locator("xpath=following-sibling::p[1]")).to_have_text(
+                "Move café & 🐈"
+            )
+        reopened = snapshot()
+        assert (reopened["revision"], reopened["files"]) == (revision, expected)
+        print(f"reopened revision={reopened['revision']}; files={reopened['files']!r}")
+        page.close()
+        return
 
     select(moved, moved)
     gesture(after, "cancel", cancel=True)
@@ -1804,6 +2044,16 @@ def exercise_drag_authored_selection(server, browser, mobile, request):  # noqa:
         "artifact.md": wanted["artifact.md"].removesuffix("Tail café.\r\n")
         + "Tail. café\r\n",
     }
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
+@pytest.mark.parametrize(
+    "save_order", ["before", "during", "cancel", "stale", "invalid", "conflict"]
+)
+def test_drag_across_autosave(server, browser, mobile, request, save_order):  # noqa: F811
+    exercise_drag_authored_selection(
+        server, browser, mobile, request, save_order=save_order
+    )
 
 
 @pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])

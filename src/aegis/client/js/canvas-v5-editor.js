@@ -940,6 +940,12 @@ export class CanvasV5Editor {
       if (mapped?.selection?.some((at) => !offsets.some((range) => range.includes(at)))) return;
     }
 
+    const previousBase = this.base;
+    // Only the next revision of this exact frozen batch can carry a gesture.
+    const unchangedSave = saved && result.revision === previousBase + 1 &&
+      this.latest === result.revision && sameFiles(this.frozen.files, result.files) &&
+      sameFiles(this.draft, draft) && !rich && !stylesChanged;
+
     this.rebaseNoticeCuts(original, result.files, ranges);
     this.adopt(result);
     this.draft = draft;
@@ -975,6 +981,7 @@ export class CanvasV5Editor {
       this.installStyles(doc);
     }
     if (doc && (rich || stylesChanged)) this.restorePosition(document.activeElement === this.frame);
+    if (unchangedSave) this.acknowledgeDrag?.(previousBase);
     this.persist();
     this.describe();
     if (this.latest > this.base) queueMicrotask(() => this.syncPublished());
@@ -1106,6 +1113,7 @@ export class CanvasV5Editor {
   }
 
   render() {
+    this.acknowledgeDrag = null;
     this.projectionBlocked = false;
     this.surface.replaceChildren();
     this.textarea = null;
@@ -1400,8 +1408,14 @@ export class CanvasV5Editor {
       handle.style.setProperty("left", x + "px", "important");
       handle.style.setProperty("top", y + "px", "important");
     };
-    const currentDraft = (drag) => available() && drag.rich === this.rich &&
+    const currentProjection = (drag) => available() && drag.rich === this.rich;
+    const currentDraft = (drag) => currentProjection(drag) &&
       drag.base === this.base && drag.latest === this.latest;
+    this.acknowledgeDrag = (previousBase) => {
+      if (!gesture || !currentProjection(gesture) || gesture.base !== previousBase) return;
+      if (gesture.latest !== previousBase && gesture.latest !== this.base) return;
+      gesture.base = gesture.latest = this.base;
+    };
     const caret = (x, y) => {
       if (x < 0 || y < 0 || x >= win.innerWidth || y >= win.innerHeight) return;
       const hit = doc.elementFromPoint(x, y);
@@ -1493,9 +1507,9 @@ export class CanvasV5Editor {
     });
     doc.addEventListener("pointerup", (event) => {
       if (!event.isTrusted || gesture?.id !== event.pointerId) return;
+      if (!currentDraft(gesture)) return finish();
       const target = destination(event);
       const current = finish();
-      if (!currentDraft(current)) return;
       const range = this.selected(doc);
       if (!range || range.compareBoundaryPoints(Range.START_TO_START, current.range) ||
           range.compareBoundaryPoints(Range.END_TO_END, current.range)) return;
