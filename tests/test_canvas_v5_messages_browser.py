@@ -645,10 +645,16 @@ document.getElementById("send").onclick = async () => {
     field = stage.get_by_role("textbox", name="artifact.md", exact=True)
     field.press("Alt+Enter")
     status = stage.locator(".canvas-v5-notice-status")
-    expect(status).to_have_attribute("data-status", "pending")
+    deadline = time.monotonic() + 5
+    while not pending:
+        remaining = deadline - time.monotonic()
+        assert remaining > 0, "Alt+Enter did not send a notice"
+        # Pump sync Playwright so the WebSocket route can dispatch the held frame.
+        view.wait_for_timeout(min(50, remaining * 1000))
     expect(field).to_be_focused()
     upstream, raw, submitted = pending[0]
     assert (submitted["recipient"], submitted["cutoff"]) == (b, 3)
+    assert submitted["request_id"]
     edit(4, "A later person edit.")
     upstream.send(raw)
     expect(status).to_have_attribute("data-status", "accepted")
