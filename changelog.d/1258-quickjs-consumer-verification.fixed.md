@@ -1,0 +1,1 @@
+- **HARNESS-2 verifies the static Canvas QuickJS import.** An import quoted in a comment or literal no longer satisfies the consumer check.

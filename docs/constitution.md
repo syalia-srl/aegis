@@ -241,11 +241,15 @@ with no inspection remains unresolved. For the Canvas QuickJS runtime, provide a
 reviewer-controlled directory with the actual distribution files and reconstructed
 browser bundle through `AEGIS_HARNESS2_QUICKJS_REFERENCE`. Use a directory outside
 the checkout. All text implementation, including the bundle, still goes through
-the ordinary authorization-flow check. The verifier checks the consumer import,
-compares every runtime and license member byte for byte, and uses the reviewer's
-Node installation to validate the candidate module and enumerate its host imports
-without instantiating it. A missing member, missing evidence, invalid module or
-unexpected import blocks the mechanical result.
+the ordinary authorization-flow check. The verifier parses the committed consumer
+as JavaScript with Acorn from the reviewer's Node installation (Node 22.22.2 in
+CI). It requires a static named import of `loadQuickJS` bound locally as
+`loadQuickJS` from `../vendor/quickjs/quickjs.mjs`, without linking or evaluating
+candidate modules. Separately, it compares every runtime and license member byte
+for byte and uses Node to validate the WebAssembly module and enumerate its host
+imports without instantiating it. An unverified consumer import, missing member,
+missing evidence, invalid WebAssembly module or unexpected host import blocks
+the mechanical result.
 
 Nightly slow shards and release hermetic tests prepare the reference in a fresh
 runner directory and expose it only to their pytest invocation. The builder

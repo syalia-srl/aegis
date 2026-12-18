@@ -1772,6 +1772,43 @@ _QUICKJS_IMPORTS = [
 ]
 
 
+def _has_quickjs_consumer_import(source: str) -> bool:
+    # Parse with the reviewer's Node-bundled Acorn. Reading the AST establishes
+    # the exported and local names without loading any of the candidate modules.
+    try:
+        inspection = subprocess.run(
+            [
+                "node",
+                "--expose-internals",
+                "-e",
+                """
+const { readFileSync } = require("node:fs");
+const acorn = require("internal/deps/acorn/acorn/dist/acorn");
+const { body } = acorn.parse(readFileSync(0, "utf8"), {
+    ecmaVersion: "latest",
+    sourceType: "module",
+});
+const found = body.some(node =>
+    node.type === "ImportDeclaration" &&
+    node.source.value === "../vendor/quickjs/quickjs.mjs" &&
+    node.specifiers.some(specifier =>
+        specifier.type === "ImportSpecifier" &&
+        (specifier.imported.name ?? specifier.imported.value) === "loadQuickJS" &&
+        specifier.local.name === "loadQuickJS"
+    )
+);
+process.exitCode = found ? 0 : 1;
+""",
+            ],
+            input=source.encode("utf-8"),
+            capture_output=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return inspection.returncode == 0
+
+
 def _inspect_quickjs(blobs: dict[str, bytes], reference: Path) -> str | None:
     for name in _QUICKJS_MEMBERS:
         path = _QUICKJS_DIR + name
@@ -1920,10 +1957,7 @@ def check_harness2(ctx: Context) -> Result:
     if _QUICKJS_ENGINE in sources or quickjs:
         if _QUICKJS_ENGINE not in sources:
             return result("unresolved", f"{_QUICKJS_ENGINE}: missing QuickJS consumer")
-        if (
-            'import { loadQuickJS } from "../vendor/quickjs/quickjs.mjs";'
-            not in sources[_QUICKJS_ENGINE]
-        ):
+        if not _has_quickjs_consumer_import(sources[_QUICKJS_ENGINE]):
             return result("unresolved", "QuickJS: cannot establish the consumer import")
         if not reference:
             return result(

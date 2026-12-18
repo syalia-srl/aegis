@@ -744,6 +744,56 @@ def test_harness2_requires_an_inspectable_candidate(tmp_path: Path) -> None:
     assert source.name in payload(opaque)["reason"]
 
 
+_QUICKJS_IMPORT = 'import { loadQuickJS } from "../vendor/quickjs/quickjs.mjs";'
+
+
+@pytest.mark.parametrize(
+    ("declaration", "reason"),
+    [
+        pytest.param(
+            _QUICKJS_IMPORT, "independent runtime evidence required", id="real"
+        ),
+        pytest.param("", "cannot establish the consumer import", id="deleted"),
+        pytest.param(
+            "// " + _QUICKJS_IMPORT,
+            "cannot establish the consumer import",
+            id="commented",
+        ),
+        pytest.param(
+            "const example = " + repr(_QUICKJS_IMPORT),
+            "cannot establish the consumer import",
+            id="literal",
+        ),
+        pytest.param(
+            _QUICKJS_IMPORT.replace("loadQuickJS", "other as loadQuickJS"),
+            "cannot establish the consumer import",
+            id="wrong-export",
+        ),
+        pytest.param(
+            _QUICKJS_IMPORT.replace("loadQuickJS", "loadQuickJS as other"),
+            "cannot establish the consumer import",
+            id="wrong-local",
+        ),
+    ],
+)
+def test_harness2_checks_the_static_quickjs_consumer_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, declaration: str, reason: str
+) -> None:
+    candidate = repo(tmp_path / "repo")
+    engine = candidate / checks._QUICKJS_ENGINE
+    engine.parent.mkdir(parents=True)
+    engine.write_text(declaration + "\nexport const run = () => loadQuickJS();\n")
+    commit_source(candidate, engine)
+
+    env = {k: v for k, v in ENV.items() if k != "AEGIS_HARNESS2_QUICKJS_REFERENCE"}
+    monkeypatch.setattr(sys.modules[__name__], "ENV", env)
+    process = article("HARNESS-2", candidate)
+
+    assert process.returncode == 1
+    assert payload(process)["status"] == "unresolved"
+    assert payload(process)["reason"] == f"QuickJS: {reason}"
+
+
 @pytest.mark.parametrize(
     ("case", "reason"),
     [
