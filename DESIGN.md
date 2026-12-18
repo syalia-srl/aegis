@@ -1529,7 +1529,9 @@ written meanwhile becomes the next draft (#342).
 **Canvas drafts keep exact source on this profile.** The trusted Canvas editor
 writes the visible base, authored files, ranges and any frozen request into
 origin storage synchronously on input. A lock keeps each open tab's draft
-independent. Device clearing removes these records. The same owner and artifact
+independent. Device clearing removes these records and a shared marker. Its
+removal blocks existing editors from recreating drafts or reusing cached
+destinations even if the generation update fails. The same owner and artifact
 can recover a draft after closing or reloading a tab. Interact opens first and
 shows Pending. Choosing Edit or Source restores the draft and allows retry
 through the original owner. Only server acknowledgement settles a frozen

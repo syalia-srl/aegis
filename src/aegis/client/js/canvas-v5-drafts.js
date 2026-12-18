@@ -3,10 +3,13 @@
 // boundary. A record lock keeps simultaneous tabs on independent drafts.
 const namespace = "aegis.canvas-draft.v1:";
 const generationKey = namespace + "generation";
+const epochKey = namespace + "epoch";
 
 export function clearCanvasDrafts() {
   let removed = false;
   try {
+    // Fence open editors before deleting drafts, even if the write below fails.
+    localStorage.removeItem(epochKey);
     // At quota, deleting drafts can make room for the first generation key.
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith(namespace) && key !== generationKey) localStorage.removeItem(key);
@@ -31,21 +34,31 @@ export class CanvasDraft {
     this.destinationKey = this.prefix + "destination";
     try {
       this.generation = localStorage.getItem(generationKey);
+      let epoch = localStorage.getItem(epochKey);
+      if (epoch === null) {
+        epoch = id;
+        localStorage.setItem(epochKey, epoch);
+      }
+      this.epoch = epoch;
     } catch {
       // The editor can still publish online and offer a copy on failure.
     }
   }
 
+  canWrite() {
+    return this.epoch && this.epoch === localStorage.getItem(epochKey) &&
+      this.generation === localStorage.getItem(generationKey);
+  }
+
   destination(value) {
     try {
-      const generation = localStorage.getItem(generationKey);
-      if (this.generation !== generation) return;
+      if (!this.canWrite()) return;
       if (value) {
-        sessionStorage.setItem(this.destinationKey, JSON.stringify({ generation, value }));
+        sessionStorage.setItem(this.destinationKey, JSON.stringify({ epoch: this.epoch, generation: this.generation, value }));
         return;
       }
       const cached = JSON.parse(sessionStorage.getItem(this.destinationKey));
-      if (cached?.generation === generation) return cached.value;
+      if (cached?.epoch === this.epoch && cached.generation === this.generation) return cached.value;
     } catch {
       // The visible settings can still be fetched online.
     }
@@ -117,7 +130,7 @@ export class CanvasDraft {
 
   write(snapshot) {
     try {
-      if (!this.release || this.generation !== localStorage.getItem(generationKey)) return false;
+      if (!this.release || !this.canWrite()) return false;
       localStorage.setItem(this.key, JSON.stringify({
         generation: this.generation, time: Date.now(), snapshot,
       }));
@@ -130,7 +143,7 @@ export class CanvasDraft {
 
   remove() {
     try {
-      if (this.stored && this.generation === localStorage.getItem(generationKey)) {
+      if (this.stored && this.canWrite()) {
         localStorage.removeItem(this.key);
       }
       this.stored = false;

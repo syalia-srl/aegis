@@ -5703,7 +5703,10 @@ def test_the_device_store_keeps_the_twenty_latest_transcripts(server, page):
     assert page.errors == []
 
 
-@pytest.mark.parametrize("mode", ["native", "available", "existing", "persistent"])
+@pytest.mark.parametrize(
+    "mode",
+    ["native", "available", "existing", "persistent-absent", "persistent-existing"],
+)
 def test_clear_device_invalidates_canvas_drafts(server, page, mode):
     # Import the served modules without a live Fleet writer in the same page.
     page.route(
@@ -5719,8 +5722,8 @@ def test_clear_device_invalidates_canvas_drafts(server, page, mode):
         const generation = namespace + 'generation';
         const scope = ['synthetic-server', 'synthetic-owner', 'synthetic-artifact'];
         const draftKeys = () => Object.keys(localStorage)
-          .filter(key => key.startsWith(namespace) && key !== generation);
-        if (mode === 'existing') localStorage.setItem(generation, 'previous');
+          .filter(key => key.startsWith(namespace + '['));
+        if (mode.endsWith('existing')) localStorage.setItem(generation, 'previous');
         const previous = localStorage.getItem(generation);
         const snapshot = {base: 1, draft: {'artifact.md': 'Synthetic pending edit'}};
         const released = new CanvasDraft(scope, 'released');
@@ -5769,7 +5772,7 @@ def test_clear_device_invalidates_canvas_drafts(server, page, mode):
           }
         }
         const setItem = Storage.prototype.setItem;
-        if (mode === 'persistent') {
+        if (mode.startsWith('persistent')) {
           Storage.prototype.setItem = function (key, value) {
             if (this === localStorage && key === generation) {
               throw new DOMException('Synthetic persistent quota', 'QuotaExceededError');
@@ -5792,13 +5795,17 @@ def test_clear_device_invalidates_canvas_drafts(server, page, mode):
         const oldDestination = reader.destination() ?? null;
         active.destination({recipient: 'synthetic-stale-recipient'});
         const staleDestination = reader.destination() ?? null;
-        const staleWrite = mode === 'persistent' ? null : active.write(snapshot);
+        const staleWrite = active.write(snapshot);
         const remainingAfterWrite = draftKeys().length;
+        const freshWrite = reader.write(snapshot);
+        const freshRecord = reader.read(reader.key)?.snapshot ?? null;
+        reader.remove();
         reader.release?.();
         active.release();
         return {
           complete: complete ?? null, remaining, changed: next !== null && next !== previous,
           recovered, oldDestination, staleDestination, staleWrite, remainingAfterWrite,
+          freshWrite, freshRecord,
           fillerPreserved: keptFiller === fillerLength,
           foreign: localStorage.getItem('synthetic-unrelated'),
           foreignSession: sessionStorage.getItem('synthetic-unrelated'),
@@ -5813,13 +5820,16 @@ def test_clear_device_invalidates_canvas_drafts(server, page, mode):
     assert (result["foreign"], result["foreignSession"]) == ("keep", "also keep")
     assert result["fillerPreserved"]
     assert (result["remaining"], result["recovered"]) == (0, None)
-    if mode == "persistent":
-        assert result["complete"] is False
-    else:
-        assert result["changed"]
-        assert (result["staleWrite"], result["remainingAfterWrite"]) == (False, 0)
-        assert (result["oldDestination"], result["staleDestination"]) == (None, None)
-        assert result["complete"] is True
+    assert (result["staleWrite"], result["remainingAfterWrite"]) == (False, 0)
+    assert (result["oldDestination"], result["staleDestination"]) == (None, None)
+    failed = mode.startswith("persistent")
+    assert result["changed"] is not failed
+    assert result["complete"] is not failed
+    assert result["freshWrite"] is True
+    assert result["freshRecord"] == {
+        "base": 1,
+        "draft": {"artifact.md": "Synthetic pending edit"},
+    }
     assert page.errors == []
 
 

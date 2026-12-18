@@ -4695,3 +4695,152 @@ def test_source_rewrites_adjacent_repeat(
     }
     assert read() == current
     page.close()
+
+
+@pytest.mark.parametrize(
+    "mode", ["available", "persistent-absent", "persistent-existing"]
+)
+def test_open_canvas_editor_cannot_restore_a_cleared_draft(server, browser, mode):  # noqa: F811
+    origin = f"http://127.0.0.1:{server.port}"
+    generation = "aegis.canvas-draft.v1:generation"
+    failed = mode.startswith("persistent")
+    with browser.new_context(
+        permissions=["clipboard-read", "clipboard-write"]
+    ) as context:
+        context.route(
+            "http**/*",
+            lambda route: (
+                route.continue_()
+                if route.request.url.startswith(origin + "/")
+                else route.abort()
+            ),
+        )
+        context.add_init_script("""(() => {
+          const Native = WebSocket;
+          window.WebSocket = class extends Native {
+            constructor(url, ...args) {
+              const address = new URL(url, location.href);
+              if (!navigator.onLine) address.searchParams.set("offline-test", "1");
+              super(address.href, ...args);
+            }
+          };
+        })()""")
+
+        def route_socket(page):
+            sockets = []
+
+            def connect(socket):
+                socket.connect_to_server()
+                sockets.append(socket)
+
+            page.route_web_socket("**/ws", connect)
+            return sockets
+
+        a = context.new_page()
+        signals = []
+        a.on(
+            "console",
+            lambda message: (
+                signals.append(message.text) if message.type == "warning" else None
+            ),
+        )
+        a_sockets = route_socket(a)
+        a.goto(server.url)
+        a.wait_for_selector("#a2[data-view=fleet]")
+        owner = spawn(a)
+
+        def mcp(turn, op, args):
+            a.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+            a.locator("#send").click()
+            turns_done(a, turn)
+            return json.loads(
+                a.locator(".row.prose .md").last.inner_text().removeprefix("mcp ok: ")
+            )
+
+        source = "# Synthetic draft\r\n\r\nEditable paragraph.\r\n"
+        created = mcp(1, "artifact_create", {"title": "Synthetic draft"})
+        aid = created["id"]
+        Path(created["paths"]["artifact.md"]).write_bytes(source.encode())
+        mcp(2, "artifact_send", {"id": aid})
+        scope = {"log_id": owner, "artifact_id": aid}
+        initial = host_call(server, "canvas.source.read", scope)
+        assert initial["files"]["artifact.md"] == source
+
+        previous = "1700000000000" if mode.endswith("existing") else None
+        if previous is not None:
+            a.evaluate(
+                "([key, value]) => localStorage.setItem(key, value)",
+                [generation, previous],
+            )
+        with a.expect_popup() as popup:
+            a.evaluate(
+                "() => { window.open('about:blank', 'writer', 'popup,width=1000,height=800'); }"
+            )
+        b = popup.value
+        b_sockets = route_socket(b)
+        b.goto(origin + "/#" + a.url.split("#", 1)[1])
+        stage = b.locator(f'.row[data-id="{aid}"] .canvas-v5')
+        stage.get_by_role("button", name="Edit", exact=True).click()
+        paragraph = (
+            stage.frame_locator("iframe[data-canvas-editor]").locator("body p").first
+        )
+        status = stage.locator(".canvas-v5-editor [aria-live]")
+        expect(paragraph).to_have_text("Editable paragraph.")
+        assert a_sockets and b_sockets
+        context.set_offline(True)
+        for socket in b_sockets:
+            socket.close()
+        expect(b.locator("#a2")).to_have_attribute("data-offline", "")
+        b.wait_for_function("!navigator.onLine")
+
+        def append(text):
+            paragraph.click()
+            b.keyboard.press("End")
+            b.keyboard.insert_text(text)
+
+        def drafts(page):
+            return page.evaluate("""Object.fromEntries(Object.entries(localStorage)
+              .filter(([key]) => key.startsWith('aegis.canvas-draft.v1:[')))""")
+
+        append(" Before")
+        expect(status).to_have_attribute("data-save-state", "pending")
+        ((record_key, record),) = drafts(b).items()
+        assert drafts(a) == {record_key: record}
+        assert json.loads(record)["snapshot"]["draft"]["artifact.md"] == source.replace(
+            "paragraph.", "paragraph. Before"
+        )
+        assert a.evaluate("key => localStorage.getItem(key)", generation) == previous
+        if failed:
+            a.evaluate(
+                """key => {
+              const setItem = Storage.prototype.setItem;
+              Storage.prototype.setItem = function (name, value) {
+                if (this === localStorage && name === key) {
+                  throw new DOMException('Synthetic quota failure', 'QuotaExceededError');
+                }
+                return setItem.call(this, name, value);
+              };
+            }""",
+                generation,
+            )
+
+        a_sockets[-1].close(code=4401, reason="synthetic refusal")
+        expect(a.locator("#login")).to_be_visible()
+        assert drafts(a) == drafts(b) == {}
+        current = a.evaluate("key => localStorage.getItem(key)", generation)
+        assert (current == previous) is failed
+        assert (
+            "aegis: could not clear all device storage on sign-out" in signals
+        ) is failed
+        expect(paragraph).to_have_text("Editable paragraph. Before")
+
+        append(" After")
+        expect(paragraph).to_have_text("Editable paragraph. Before After")
+        assert drafts(b) == {}, "The old writer restored a record after device clearing"
+        expect(status).to_have_attribute("data-save-state", "unsaved")
+        stage.get_by_role("button", name="Copy draft").click()
+        copied = json.loads(b.evaluate("navigator.clipboard.readText()"))
+        assert copied["artifact.md"] == source.replace(
+            "paragraph.", "paragraph. Before After"
+        )
+        assert host_call(server, "canvas.source.read", scope) == initial

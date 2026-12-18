@@ -65,6 +65,9 @@ routes. Use `file_send` for final presentations.
 Edit and Source save automatically. Pending changes are kept in this browser
 profile. When you reopen the same Canvas, choose Edit or Source to recover
 them, even offline. Saved appears after the server confirms the revision.
+Clearing device storage also removes pending Canvas drafts. An editor left open
+in another window can still offer its text for copying.
+
 If local storage fails, Unsaved warns you before leaving. Use **Copy draft**
 to copy all three source files as JSON.
 
