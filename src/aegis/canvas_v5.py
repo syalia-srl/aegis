@@ -508,29 +508,22 @@ def _trace_hunks(
     return [(x, end_x, right[y:end_y]) for x, y, end_x, end_y in reversed(ranges)]
 
 
-def _ordered_unique_matches(
+def _ordered_shared_matches(
     left: Sequence[str], right: Sequence[str]
 ) -> Iterator[tuple[int, int]]:
-    """Prove stable matches in linear space and time for ordered unique overlap."""
-    positions: dict[str, int] = {}
-    for j, token in enumerate(right):
-        positions[token] = -1 if token in positions else j
+    """Prove stable matches from the shared tokens in linear space and time."""
+    shared = set(left).intersection(right)
+    left_indices = [i for i, token in enumerate(left) if token in shared]
+    right_indices = [j for j, token in enumerate(right) if token in shared]
 
-    # If all shared tokens occur once on each side and in the same order,
-    # matching all of them attains the upper bound on subsequence length.
-    # Every shortest alignment must then contain these exact pairs.
-    previous = -1
-    for token in left:
-        j = positions.get(token)
-        if j is not None:
-            if j <= previous:
-                return
-            previous = j
-
-    for i, token in enumerate(left):
-        j = positions.get(token)
-        if j is not None:
-            yield i, j
+    # Equal projections attain the upper bound on subsequence length:
+    # every shared occurrence can be matched, so every shortest alignment
+    # must pair those occurrences in order, even when tokens repeat.
+    if len(left_indices) != len(right_indices) or any(
+        left[i] != right[j] for i, j in zip(left_indices, right_indices)
+    ):
+        return
+    yield from zip(left_indices, right_indices)
 
 
 def _stable_matches(
@@ -543,7 +536,7 @@ def _stable_matches(
     if abs(n - m) > budget:
         return
     if budget > 128 or cells > 2_000_000:
-        yield from _ordered_unique_matches(left, right)
+        yield from _ordered_shared_matches(left, right)
         return
 
     # As in the editor, keep a diagonal band in each direction. A path

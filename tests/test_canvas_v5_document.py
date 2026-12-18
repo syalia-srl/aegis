@@ -976,17 +976,23 @@ async def test_stale_edit_conflicts_with_ambiguous_snapshot(world, published_by)
     "agent_first", [False, True], ids=["human-first", "agent-first"]
 )
 @pytest.mark.parametrize(
-    "size,count,overlap",
+    "size,count,overlap,repeated",
     [
-        pytest.param(300, 32, False, id="budget-128"),
-        pytest.param(300, 33, False, id="budget-132"),
-        pytest.param(11833, 21, False, id="cells-1999946"),
-        pytest.param(11834, 21, False, id="cells-2000115"),
-        pytest.param(300, 32, True, id="true-overlap"),
+        pytest.param(300, 32, False, False, id="budget-128"),
+        pytest.param(300, 33, False, False, id="budget-132"),
+        pytest.param(11833, 21, False, False, id="cells-1999946"),
+        pytest.param(11834, 21, False, False, id="cells-2000115"),
+        pytest.param(300, 32, True, False, id="true-overlap"),
+        pytest.param(300, 32, False, True, id="repeated-budget-128"),
+        pytest.param(300, 33, False, True, id="repeated-budget-132"),
+        pytest.param(11833, 21, False, True, id="repeated-cells-1999946"),
+        pytest.param(11834, 21, False, True, id="repeated-cells-2000115"),
+        pytest.param(300, 33, True, True, id="repeated-budget-overlap"),
+        pytest.param(11834, 21, True, True, id="repeated-cells-overlap"),
     ],
 )
 async def test_snapshot_diff_budget_preserves_disjoint_edits(
-    world, size, count, overlap, agent_first
+    world, size, count, overlap, repeated, agent_first
 ):
     owner, peer = await world.spawn(), await world.spawn()
     draft = await tool(owner, "create", title="Snapshot diff budget")
@@ -994,6 +1000,8 @@ async def test_snapshot_diff_budget_preserves_disjoint_edits(
     host = {"log_id": owner.log_id, "artifact_id": draft["id"]}
     md = "artifact.md"
     base = "".join(chr(0x4E00 + i) for i in range(size))
+    if repeated:
+        base = base[0] * 2 + base[2:]
     agent_chars = list(base)
     for index, start in enumerate((10, size - 10 - count)):
         agent_chars[start : start + count] = [
@@ -1042,7 +1050,7 @@ async def test_snapshot_diff_budget_preserves_disjoint_edits(
     assert (earlier["status"], earlier["revision"]) == ("ok", 2)
     if overlap:
         assert (later["status"], later["base"], later["current"]) == ("conflict", 1, 2)
-        assert ranges == [[30, 126]]
+        assert ranges == [[30, 3 * (10 + count)]]
         assert later["proposal"][md] == (human_text if agent_first else agent_text)
         expected = agent_text if agent_first else human_text
     else:
