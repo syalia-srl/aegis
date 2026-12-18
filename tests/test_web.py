@@ -1275,6 +1275,67 @@ def test_the_worker_carries_the_build_and_a_client_edit_changes_it(
             os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
 
 
+def test_client_content_changes_the_build_with_identical_file_metadata(
+    project, fake_claude
+):
+    import subprocess
+    import sys
+
+    client_dir = project / "client"
+    client_dir.mkdir()
+    asset = client_dir / "probe.js"
+    url = "/static/probe.js"
+    probe = """
+import json
+import sys
+from pathlib import Path
+
+from starlette.testclient import TestClient
+
+from aegis import web
+from aegis.app import App
+from aegis.roots import make_roots
+
+project, claude_bin, url = sys.argv[1:]
+web.CLIENT_DIR = Path(project) / "client"
+app = App(make_roots(Path(project), None), claude_bin=claude_bin)
+with TestClient(web.build_web(app, "test-token", {"testserver"})) as client:
+    asset = client.get(url)
+    manifest = client.get("/client-files.json")
+    worker = client.get("/sw.js")
+    for response in (asset, manifest, worker):
+        response.raise_for_status()
+    print(json.dumps([asset.content.hex(), manifest.json(), worker.text]))
+"""
+    builds = []
+    versions = []
+    # Each process reads the same private path without a cached digest.
+    for content in (b"// one\n", b"// two\n"):
+        asset.write_bytes(content)
+        mtime_ns = 1_700_000_000_123_456_789
+        os.utime(asset, ns=(mtime_ns, mtime_ns))
+        st = asset.stat()
+        assert (st.st_size, st.st_mtime_ns) == (7, mtime_ns)
+        result = subprocess.run(
+            [sys.executable, "-c", probe, str(project), fake_claude, url],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        served, manifest, worker = json.loads(result.stdout)
+        assert bytes.fromhex(served) == content
+        (entry,) = [file for file in manifest["files"] if file["url"] == url]
+        assert entry["bytes"] == len(content)
+        assert entry["hash"] == hashlib.sha256(content).hexdigest()
+        build = manifest["build"]
+        assert f'const BUILD = "{build}";' in worker
+        builds.append(build)
+        versions.append(manifest["version"])
+    assert versions[0] == versions[1]
+    assert builds[0] != builds[1], "Different content must change the build"
+
+
 def test_the_notification_badge_is_a_white_silhouette(project, fake_claude):
     with client_for(project, fake_claude) as c:
         r = c.get("/static/icons/aegis-badge-96.png")

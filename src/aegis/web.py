@@ -224,11 +224,12 @@ def client_files(version: str, prefix: str = "") -> dict:
     """The client as a service worker keeps it: the shell files under CLIENT_DIR by
     the URL the page asks for it, with a content hash each, and a build id
     hashed from each file's path, size, mtime and digest, the worker's size
-    and mtime and the
-    version, so a change to sw.js alone is a new build with a cache of its
-    own. Computed per request: about two hundred ``stat`` calls, and an edit
-    to the client while the server runs is a new build at once, which is what
-    the browser's byte comparison of ``/sw.js`` needs to see. ``prefix`` is
+    and mtime and the version. Computed per request: about two hundred
+    ``stat`` calls. Client digests are cached in the process by path, size
+    and mtime. A running process can reuse a stale digest and build if a
+    file's bytes change with those metadata preserved. A fresh process
+    reads the new bytes and the digest changes the build. The build is
+    written into the served ``/sw.js`` for the browser to compare. ``prefix`` is
     written into every URL, so a host mounts the same listing under its own
     path; the mount's default (``""``) is the standalone client."""
     prefix = normalize_prefix(prefix)
