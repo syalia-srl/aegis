@@ -508,6 +508,31 @@ def _trace_hunks(
     return [(x, end_x, right[y:end_y]) for x, y, end_x, end_y in reversed(ranges)]
 
 
+def _ordered_unique_matches(
+    left: Sequence[str], right: Sequence[str]
+) -> Iterator[tuple[int, int]]:
+    """Prove stable matches in linear space and time for ordered unique overlap."""
+    positions: dict[str, int] = {}
+    for j, token in enumerate(right):
+        positions[token] = -1 if token in positions else j
+
+    # If all shared tokens occur once on each side and in the same order,
+    # matching all of them attains the upper bound on subsequence length.
+    # Every shortest alignment must then contain these exact pairs.
+    previous = -1
+    for token in left:
+        j = positions.get(token)
+        if j is not None:
+            if j <= previous:
+                return
+            previous = j
+
+    for i, token in enumerate(left):
+        j = positions.get(token)
+        if j is not None:
+            yield i, j
+
+
 def _stable_matches(
     left: Sequence[str], right: Sequence[str], budget: int
 ) -> Iterator[tuple[int, int]]:
@@ -515,7 +540,10 @@ def _stable_matches(
     n, m = len(left), len(right)
     width = 2 * budget + 1
     cells = (n + 1) * width
-    if budget > 128 or cells > 2_000_000 or abs(n - m) > budget:
+    if abs(n - m) > budget:
+        return
+    if budget > 128 or cells > 2_000_000:
+        yield from _ordered_unique_matches(left, right)
         return
 
     # As in the editor, keep a diagonal band in each direction. A path

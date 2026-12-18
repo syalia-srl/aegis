@@ -969,3 +969,116 @@ async def test_stale_edit_conflicts_with_ambiguous_snapshot(world, published_by)
             "artifact.css": "",
             "artifact.js": "",
         }
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    "agent_first", [False, True], ids=["human-first", "agent-first"]
+)
+@pytest.mark.parametrize(
+    "size,count,overlap",
+    [
+        pytest.param(300, 32, False, id="budget-128"),
+        pytest.param(300, 33, False, id="budget-132"),
+        pytest.param(11833, 21, False, id="cells-1999946"),
+        pytest.param(11834, 21, False, id="cells-2000115"),
+        pytest.param(300, 32, True, id="true-overlap"),
+    ],
+)
+async def test_snapshot_diff_budget_preserves_disjoint_edits(
+    world, size, count, overlap, agent_first
+):
+    owner, peer = await world.spawn(), await world.spawn()
+    draft = await tool(owner, "create", title="Snapshot diff budget")
+    address = {"owner": owner.log_id, "id": draft["id"]}
+    host = {"log_id": owner.log_id, "artifact_id": draft["id"]}
+    md = "artifact.md"
+    base = "".join(chr(0x4E00 + i) for i in range(size))
+    agent_chars = list(base)
+    for index, start in enumerate((10, size - 10 - count)):
+        agent_chars[start : start + count] = [
+            chr(0x9000 + index * count + i) for i in range(count)
+        ]
+    agent_text = "".join(agent_chars)
+    at = 11 if overlap else size // 2
+    marker = chr(0xA000)
+    human_text = base[:at] + marker + base[at + 1 :]
+    merged = agent_text[:at] + marker + agent_text[at + 1 :]
+    write(draft, md, base)
+    first = await tool(owner, "send", id=draft["id"])
+    assert first["files"][md] == base
+    copy = (await tool(peer, "checkout", **address, request_id=request()))["copy"]
+    assert copy["base"] == 1
+    write(copy, md, agent_text)
+
+    update = {**address, "base": 1, "request_id": request()}
+    byte_start = len(base[:at].encode())
+    edit = {
+        **host,
+        "base": 1,
+        "request_id": request(),
+        "patches": [
+            {
+                "file": md,
+                "start_byte": byte_start,
+                "end_byte": byte_start + len(base[at].encode()),
+                "text": marker,
+            }
+        ],
+    }
+    async with Browser(browser_node(world)) as browser:
+        if agent_first:
+            agent = await tool(peer, "update", **update)
+            human = value(await browser.call("canvas.source.edit", **edit))
+            earlier, later = agent, human
+        else:
+            human = value(await browser.call("canvas.source.edit", **edit))
+            agent = await tool(peer, "update", **update)
+            earlier, later = human, agent
+        latest = value(await browser.call("canvas.source.read", **host))
+
+    ranges = [item["base_range"] for item in later.get("conflicts", [])]
+    print(f"first={earlier['status']} second={later['status']} ranges={ranges}")
+    assert (earlier["status"], earlier["revision"]) == ("ok", 2)
+    if overlap:
+        assert (later["status"], later["base"], later["current"]) == ("conflict", 1, 2)
+        assert ranges == [[30, 126]]
+        assert later["proposal"][md] == (human_text if agent_first else agent_text)
+        expected = agent_text if agent_first else human_text
+    else:
+        assert later["status"] == "ok", ranges
+        assert later["revision"] == 3
+        expected = merged
+
+    head = 2 if overlap else 3
+    assert latest["files"] == {md: expected, "artifact.css": "", "artifact.js": ""}
+    assert len(latest["history"]) == head
+    for reply, author in (
+        (agent, {"session": peer.log_id}),
+        (human, {"kind": "person"}),
+    ):
+        if reply["status"] == "ok":
+            published = latest["history"][reply["revision"] - 1]["author"]
+            assert all(published[key] == expected for key, expected in author.items())
+    assert agent["copy"]["base"] == (2 if agent_first else 1 if overlap else 3)
+    if agent["status"] == "ok":
+        assert agent["copy_sync"] == "synced"
+    expected_copy = agent_text if agent_first or overlap else merged
+    copy_path = Path(agent["copy"]["paths"][md])
+    assert copy_path.read_bytes() == expected_copy.encode()
+
+    await world.restart()
+    peer = world.session(peer.log_id)
+    assert await tool(peer, "update", **update) == agent
+    async with Browser(browser_node(world)) as browser:
+        assert value(await browser.call("canvas.source.edit", **edit)) == human
+        reopened = value(await browser.call("canvas.source.read", **host))
+    assert reopened == latest
+    assert copy_path.read_bytes() == expected_copy.encode()
+
+
+@pytest.mark.parametrize("shared", ["aba", "acb"], ids=["repeated", "reordered"])
+def test_snapshot_diff_over_budget_keeps_ambiguous_gap(shared):
+    base = "x" * 40 + "abc" + "x" * 40
+    proposal = "y" * 40 + shared + "y" * 40
+    assert canvas_v5.diff(base, proposal) == [(0, len(base), proposal)]
