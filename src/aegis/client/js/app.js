@@ -782,7 +782,10 @@ function signedOut() {
   app.state.ordered = [];
   transcript.clear();
   header.render([], null, "boot");
-  clearDevice().then(showLogin);
+  clearDevice().then((cleared) => {
+    if (!cleared) console.warn("aegis: could not clear all device storage on sign-out");
+    showLogin();
+  });
 }
 function bannerState(state) {
   if (state === "closed" && !closedSince) {

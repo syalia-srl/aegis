@@ -5703,6 +5703,126 @@ def test_the_device_store_keeps_the_twenty_latest_transcripts(server, page):
     assert page.errors == []
 
 
+@pytest.mark.parametrize("mode", ["native", "available", "existing", "persistent"])
+def test_clear_device_invalidates_canvas_drafts(server, page, mode):
+    # Import the served modules without a live Fleet writer in the same page.
+    page.route(
+        "**/synthetic-device-store-test",
+        lambda route: route.fulfill(content_type="text/html", body="<!doctype html>"),
+    )
+    page.goto(f"http://127.0.0.1:{server.port}/synthetic-device-store-test")
+    result = page.evaluate(
+        """async (mode) => {
+        const store = await import('/static/js/devicestore.js');
+        const { CanvasDraft } = await import('/static/js/canvas-v5-drafts.js');
+        const namespace = 'aegis.canvas-draft.v1:';
+        const generation = namespace + 'generation';
+        const scope = ['synthetic-server', 'synthetic-owner', 'synthetic-artifact'];
+        const draftKeys = () => Object.keys(localStorage)
+          .filter(key => key.startsWith(namespace) && key !== generation);
+        if (mode === 'existing') localStorage.setItem(generation, 'previous');
+        const previous = localStorage.getItem(generation);
+        const snapshot = {base: 1, draft: {'artifact.md': 'Synthetic pending edit'}};
+        const released = new CanvasDraft(scope, 'released');
+        const active = new CanvasDraft(scope, 'active');
+        await released.open();
+        await active.open();
+        if (!released.write(snapshot) || !active.write(snapshot) || draftKeys().length !== 2) {
+          throw new Error('Expected two independently locked drafts');
+        }
+        released.release();
+        await navigator.locks.request(released.key, () => {});
+        active.destination({recipient: 'synthetic-recipient'});
+        if (active.destination()?.recipient !== 'synthetic-recipient') {
+          throw new Error('Expected a cached destination before cleanup');
+        }
+        await store.saveFleet([{key: 'synthetic-fleet'}]);
+        await store.saveTranscript('synthetic', {entries: [{id: 'synthetic-entry'}], rev: 1});
+        await store.outboxAppend('synthetic', 'Synthetic message', 1);
+        if (!(await store.loadFleet())?.metas.length ||
+            !(await store.loadTranscript('synthetic')) || !(await store.outboxAll()).length) {
+          throw new Error('Expected three populated IndexedDB stores');
+        }
+        localStorage.setItem('synthetic-unrelated', 'keep');
+        sessionStorage.setItem('synthetic-unrelated', 'also keep');
+        let fillerLength = null;
+        if (mode === 'native') {
+          // Find the real Chromium limit while keeping both existing drafts.
+          let low = 0, high = 8 * 1024 * 1024;
+          while (high - low > 1) {
+            const size = Math.floor((high + low) / 2);
+            try {
+              localStorage.setItem('synthetic-filler', 'x'.repeat(size));
+              low = size;
+            } catch (error) {
+              if (error.name !== 'QuotaExceededError') throw error;
+              high = size;
+            }
+          }
+          fillerLength = localStorage.getItem('synthetic-filler').length;
+          if (previous !== null || !fillerLength) throw new Error('Expected fresh generation at quota');
+          try {
+            localStorage.setItem(generation, 'first');
+            throw new Error('Expected native quota to reject the first generation write');
+          } catch (error) {
+            if (error.name !== 'QuotaExceededError') throw error;
+          }
+        }
+        const setItem = Storage.prototype.setItem;
+        if (mode === 'persistent') {
+          Storage.prototype.setItem = function (key, value) {
+            if (this === localStorage && key === generation) {
+              throw new DOMException('Synthetic persistent quota', 'QuotaExceededError');
+            }
+            return setItem.call(this, key, value);
+          };
+        }
+        let complete;
+        try {
+          complete = await store.clearDevice();
+        } finally {
+          Storage.prototype.setItem = setItem;
+        }
+        const remaining = draftKeys().length;
+        const next = localStorage.getItem(generation);
+        const keptFiller = localStorage.getItem('synthetic-filler')?.length ?? null;
+        localStorage.removeItem('synthetic-filler');
+        const reader = new CanvasDraft(scope, 'reader');
+        const recovered = (await reader.open()) ?? null;
+        const oldDestination = reader.destination() ?? null;
+        active.destination({recipient: 'synthetic-stale-recipient'});
+        const staleDestination = reader.destination() ?? null;
+        const staleWrite = mode === 'persistent' ? null : active.write(snapshot);
+        const remainingAfterWrite = draftKeys().length;
+        reader.release?.();
+        active.release();
+        return {
+          complete: complete ?? null, remaining, changed: next !== null && next !== previous,
+          recovered, oldDestination, staleDestination, staleWrite, remainingAfterWrite,
+          fillerPreserved: keptFiller === fillerLength,
+          foreign: localStorage.getItem('synthetic-unrelated'),
+          foreignSession: sessionStorage.getItem('synthetic-unrelated'),
+          fleet: await store.loadFleet(), transcript: await store.loadTranscript('synthetic'),
+          outbox: await store.outboxAll(),
+        };
+        }""",
+        mode,
+    )
+    print(f"{mode}: {result}")
+    assert (result["fleet"], result["transcript"], result["outbox"]) == (None, None, [])
+    assert (result["foreign"], result["foreignSession"]) == ("keep", "also keep")
+    assert result["fillerPreserved"]
+    assert (result["remaining"], result["recovered"]) == (0, None)
+    if mode == "persistent":
+        assert result["complete"] is False
+    else:
+        assert result["changed"]
+        assert (result["staleWrite"], result["remainingAfterWrite"]) == (False, 0)
+        assert (result["oldDestination"], result["staleDestination"]) == (None, None)
+        assert result["complete"] is True
+    assert page.errors == []
+
+
 def test_without_indexeddb_the_store_answers_nothing(server, browser):
     errors: list = []
     pg = new_page(browser, errors)

@@ -5,13 +5,22 @@ const namespace = "aegis.canvas-draft.v1:";
 const generationKey = namespace + "generation";
 
 export function clearCanvasDrafts() {
+  let removed = false;
   try {
-    localStorage.setItem(generationKey, String(Date.now()));
+    // At quota, deleting drafts can make room for the first generation key.
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith(namespace) && key !== generationKey) localStorage.removeItem(key);
     }
+    removed = true;
   } catch {
-    // The device store can be unavailable.
+    // Still try to invalidate anything the device store could not delete.
+  }
+  try {
+    const previous = Number(localStorage.getItem(generationKey)) || 0;
+    localStorage.setItem(generationKey, String(Math.max(Date.now(), previous + 1)));
+    return removed;
+  } catch {
+    return false;
   }
 }
 
@@ -20,11 +29,17 @@ export class CanvasDraft {
     this.prefix = namespace + JSON.stringify(scope) + ":";
     this.key = this.prefix + id;
     this.destinationKey = this.prefix + "destination";
+    try {
+      this.generation = localStorage.getItem(generationKey);
+    } catch {
+      // The editor can still publish online and offer a copy on failure.
+    }
   }
 
   destination(value) {
     try {
       const generation = localStorage.getItem(generationKey);
+      if (this.generation !== generation) return;
       if (value) {
         sessionStorage.setItem(this.destinationKey, JSON.stringify({ generation, value }));
         return;
@@ -38,8 +53,7 @@ export class CanvasDraft {
 
   async open() {
     try {
-      if (!navigator.locks) return;
-      this.generation = localStorage.getItem(generationKey);
+      if (!navigator.locks || this.generation !== localStorage.getItem(generationKey)) return;
       const preferred = this.preferredKey();
       const candidates = Object.keys(localStorage)
         .filter((key) => key.startsWith(this.prefix))
@@ -80,6 +94,7 @@ export class CanvasDraft {
 
   read(key) {
     try {
+      if (this.generation !== localStorage.getItem(generationKey)) return null;
       const record = JSON.parse(localStorage.getItem(key));
       return record?.generation === this.generation && (record.snapshot?.base > 0 || record.snapshot?.notices?.length) ? record : null;
     } catch {

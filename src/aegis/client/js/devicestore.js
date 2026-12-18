@@ -38,7 +38,7 @@ function open() {
 
 // One transaction on `store`; `fn(os)` returns an IDBRequest whose result is
 // the answer, or nothing. Any failure answers null.
-async function run(store, mode, fn) {
+async function run(store, mode, fn, emptyResult = null) {
   const db = await open();
   if (!db) return null;
   return new Promise((resolve) => {
@@ -46,7 +46,7 @@ async function run(store, mode, fn) {
     try {
       const tx = db.transaction(store, mode);
       const req = fn(tx.objectStore(store));
-      if (req) req.onsuccess = () => (out = req.result ?? null);
+      if (req) req.onsuccess = () => (out = req.result ?? emptyResult);
       tx.oncomplete = () => resolve(out);
       tx.onerror = tx.onabort = () => resolve(null);
     } catch {
@@ -84,8 +84,12 @@ export const saveTranscript = (key, { entries, rev }) =>
   });
 
 export async function clearDevice() {
-  clearCanvasDrafts();
-  for (const name of ["fleet", "transcripts", "outbox"]) await run(name, "readwrite", (os) => os.clear());
+  let cleared = clearCanvasDrafts();
+  for (const name of ["fleet", "transcripts", "outbox"]) {
+    const result = await run(name, "readwrite", (os) => os.clear(), true);
+    if (!result) cleared = false;
+  }
+  return cleared;
 }
 
 // The outbox store, for outbox.js: one draft per session key. Every change is
