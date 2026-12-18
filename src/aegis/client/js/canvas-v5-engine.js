@@ -132,7 +132,13 @@ export async function execute(doc, source, initial, signal, failed, request, res
         timers.delete(id);
       } else if (op === "launch") finishLaunch(id);
       else if (op === "state" || op === "send") {
-        if (!Number.isSafeInteger(id) || requests.has(id) || requests.size >= 8) {
+        const full = requests.size >= 8;
+        if (op === "send" && full) {
+          return vm.newString(JSON.stringify({
+            value: { status: "rejected", reason: "too_many_requests" },
+          }));
+        }
+        if (!Number.isSafeInteger(id) || requests.has(id) || full) {
           throw Error("Too many concurrent Canvas requests");
         }
         requests.add(id);
@@ -143,7 +149,7 @@ export async function execute(doc, source, initial, signal, failed, request, res
         const result = op === "send" ? sendMessage(flag, messageGesture()) : stateWrite(flag, delay);
         result.then(
           (result) => settle(result, null),
-          (error) => settle(null, String(error.message).slice(0, 256)),
+          (error) => settle(null, op === "send" ? "Canvas send failed" : String(error.message).slice(0, 256)),
         );
       }
       else if (op === "fetch") {

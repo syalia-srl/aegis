@@ -240,10 +240,8 @@ export function guest(exchange) {
     };
   }
 
-  function submit(operation, value, base) {
-    const id = ++sequence;
-    const args = operation === "state" ? [operation, id, value, base] : [operation, id, value];
-    const message = stringify(args, (_key, item) => {
+  function encode(operation, args) {
+    return stringify(args, (_key, item) => {
       const type = typeof item;
       if (type === "undefined" || type === "function" || type === "symbol"
           || (type === "number" && !Number.isFinite(item))) {
@@ -251,12 +249,13 @@ export function guest(exchange) {
       }
       return item;
     });
-    if (operation === "send" && message.length > 65536) {
-      return Promise.resolve({ status: "rejected", reason: "message_too_large" });
-    }
+  }
+
+  function submit(id, message) {
     return new Promise((resolve, reject) => {
-      invoke(message);
-      requests.set(id, { resolve, reject });
+      const rejection = invoke(message);
+      if (rejection) resolve(rejection);
+      else requests.set(id, { resolve, reject });
     });
   }
 
@@ -293,11 +292,19 @@ export function guest(exchange) {
       async state(value, options) {
         const base = options?.base;
         if (!Number.isSafeInteger(base) || base < 0) throw new TypeError("Canvas state requires an integer base");
-        return submit("state", value, base);
+        const id = ++sequence;
+        return submit(id, encode("state", ["state", id, value, base]));
       },
       async send(value) {
-        try { return await submit("send", value); }
+        const id = ++sequence;
+        let message;
+        try { message = encode("send", ["send", id, value]); }
         catch { return { status: "rejected", reason: "invalid_json" }; }
+        if (message.length > 65536) {
+          return { status: "rejected", reason: "message_too_large" };
+        }
+        try { return await submit(id, message); }
+        catch { return { status: "rejected", reason: "delivery_unconfirmed" }; }
       },
     }),
   });

@@ -7,8 +7,13 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from aegis.ops import Caller
+from playwright.async_api import async_playwright
+from playwright.async_api import expect as expect_async
 from playwright.sync_api import expect
 
+from .conftest import browser_slot
+from .test_artifacts_e2e import world  # noqa: F401
 from .test_browser import browser, linked, spawn, turns_done  # noqa: F401
 from .test_canvas_document_browser import (
     activate_canvas_guest,
@@ -751,3 +756,72 @@ document.getElementById("send").onclick = async () => {
             }
         ),
     )
+
+
+@pytest.mark.asyncio
+async def test_script_send_distinguishes_capacity_from_invalid_json(world):  # noqa: F811
+    owner = await world.spawn()
+    caller = Caller("agent", owner.log_id)
+    draft = await world.app.registry.call(
+        "artifact.create", {"title": "Script send limits"}, caller
+    )
+    aid = draft["id"]
+    Path(draft["paths"]["artifact.md"]).write_text(
+        "<button id=send>Send</button> <output id=result></output>"
+    )
+    Path(draft["paths"]["artifact.js"]).write_text("""
+        const result = document.getElementById("result");
+        aegis.ready(() => { result.textContent = "ready"; });
+        document.getElementById("send").onclick = async () => {
+          const value = {message: "valid JSON"};
+          const batch = await Promise.all(Array.from({length: 9}, () => aegis.send(value)));
+          const solo = await aegis.send(value);
+          const invalid = await aegis.send(undefined);
+          const large = await aegis.send("x".repeat(70000));
+          result.textContent = JSON.stringify({batch, solo, invalid, large});
+        };
+    """)
+    await world.app.registry.call("artifact.send", {"id": aid}, caller)
+
+    sends = []
+
+    def sent(raw):
+        message = json.loads(raw)
+        if message.get("op") == "canvas.runtime.message.send":
+            sends.append(message["params"]["data"])
+
+    with browser_slot():
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch()
+            page = await browser.new_page(viewport={"width": 1280, "height": 900})
+            page.on("websocket", lambda socket: socket.on("framesent", sent))
+            login = await page.context.request.post(
+                world.base + "/login", data={"token": "tok"}
+            )
+            assert login.status == 204
+            await page.goto(f"{world.base}/#s={owner.log_id}")
+            stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+            frame = stage.frame_locator("iframe[data-canvas-frame]")
+            result = frame.locator("#result")
+            await expect_async(result).to_have_text("ready")
+            settings = stage.locator(".canvas-messages")
+            await settings.locator("summary").click()
+            await settings.get_by_role("combobox", name="Script messaging").click()
+            await settings.get_by_role("option", name="Disabled", exact=True).click()
+            await expect_async(settings.locator("summary")).to_contain_text("Disabled")
+            await frame.locator("#send").click()
+            await expect_async(result).to_contain_text('"large":')
+            results = json.loads(await result.inner_text())
+            await expect_async(stage).to_have_attribute("data-revision", "1")
+            await expect_async(page.locator(".row.inbox")).to_have_count(0)
+            await browser.close()
+
+    disabled = {"status": "rejected", "reason": "disabled"}
+    assert sends == [{"message": "valid JSON"}] * 9
+    assert results == {
+        "batch": [disabled] * 8
+        + [{"status": "rejected", "reason": "too_many_requests"}],
+        "solo": disabled,
+        "invalid": {"status": "rejected", "reason": "invalid_json"},
+        "large": {"status": "rejected", "reason": "message_too_large"},
+    }
