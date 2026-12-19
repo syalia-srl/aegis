@@ -4611,7 +4611,9 @@ def test_source_rewrites_adjacent_repeat(
     )
     # Hold the autosave clock so a slow driver cannot split the two gestures.
     page.clock.install()
-    page.clock.pause_at(page.evaluate("Date.now()") + 1000)
+    pause_ms = page.evaluate("Date.now()") + 1000
+    page.clock.pause_at(page.evaluate("ms => new Date(ms).toISOString()", pause_ms))
+    assert page.evaluate("Date.now()") == pause_ms
     textarea.press("Control+Home")
     for _ in range(5 * copy):
         textarea.press("ArrowRight")
