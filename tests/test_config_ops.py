@@ -76,6 +76,7 @@ async def test_doctor_detect_and_propose(app, monkeypatch):
         "codex",
         "cursor",
         "pi",
+        "freebuff",
     ]
     doc = await app.registry.call("config.propose", {})
     assert doc["default_agent"] == "opus"

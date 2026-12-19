@@ -49,6 +49,26 @@ def fake_opencode(tmp_path: Path) -> str:
     return str(path)
 
 
+FAKE_FREEBUFF = Path(__file__).parent / "fake_freebuff.py"
+
+
+@pytest.fixture
+def fake_freebuff(tmp_path: Path, monkeypatch) -> str:
+    """An executable that runs the fake Freebuff PTY CLI, with no credentials
+    copied from the person's own Freebuff config."""
+    path = tmp_path / "bin-freebuff" / "freebuff"
+    path.parent.mkdir()
+    home = tmp_path / "fake-freebuff-home"
+    home.mkdir()
+    source = tmp_path / "fake-freebuff-source"
+    source.mkdir()
+    monkeypatch.setenv("FREEBUFF_CONFIG_DIR", str(source))
+    monkeypatch.setenv("FAKE_FREEBUFF_LOG", str(tmp_path / "fake-freebuff.log"))
+    path.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE_FREEBUFF}" "$@"\n')
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return str(path)
+
+
 FAKE_CODEX = Path(__file__).parent / "fake_codex.py"
 
 

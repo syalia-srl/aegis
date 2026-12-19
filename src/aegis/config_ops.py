@@ -87,6 +87,7 @@ def register_config_ops(app: App) -> None:
             "codex": app.codex_bin,
             "cursor": app.cursor_bin,
             "pi": "pi",
+            "freebuff": app.freebuff_bin,
         }
 
     async def checked():

@@ -31,7 +31,7 @@ from .cascade import Step
 from .cgroups import SessionCgroups
 from .config import CONTEXT_DEFAULTS
 from .group_store import GroupStore
-from .harness import harness_for
+from .harness import harness_for, human_only_refusal
 from .meta import MetaStore, rebuild
 from .names import TITLE_MAX, free_handle, mint_handle, valid_handle
 from . import notice_sources
@@ -118,6 +118,7 @@ class Registry(Host):
         opencode_bin: str = "opencode",
         codex_bin: str = "codex",
         cursor_bin: str = "cursor-agent",
+        freebuff_bin: str = "freebuff",
     ) -> None:
         self.roots = roots
         self._publish = publish
@@ -125,6 +126,7 @@ class Registry(Host):
         self._opencode_bin = opencode_bin
         self._codex_bin = codex_bin
         self._cursor_bin = cursor_bin
+        self._freebuff_bin = freebuff_bin
         self._interrupt_timeout = interrupt_timeout
         self.metas = MetaStore(roots.state_root / "sessions")
         # The records of named groups (#1039), beside the metas store.
@@ -940,6 +942,7 @@ class Registry(Host):
             opencode_bin=self._opencode_bin,
             codex_bin=self._codex_bin,
             cursor_bin=self._cursor_bin,
+            freebuff_bin=self._freebuff_bin,
             publish=self._publish,
             metas=self.metas,
             title=meta.get("title") or "",
@@ -1207,6 +1210,19 @@ class Registry(Host):
         launch_by: str = "agent",
         env: dict[str, str] | None = None,
     ) -> Session:
+        human = (
+            launch_by == "person"
+            and worker is None
+            and schedule is None
+            and workflow is None
+            and not spec.spawned_by
+            and not spec.continues
+            and not spec.spawned_from
+        )
+        if refusal := human_only_refusal(spec.harness, human=human):
+            raise OpError("human_only", refusal)
+        if spec.harness == "freebuff" and spec.permission != "full":
+            raise OpError("freebuff_permission", "Freebuff runs with full access only")
         spec, admitted = await self.admit(spec)
         log_id = mint_log_id()
         if self.knowledge_native(spec.owner):

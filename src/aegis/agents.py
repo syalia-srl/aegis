@@ -30,7 +30,7 @@ from ruamel.yaml import YAML, YAMLError
 
 from .claude.process import PERMISSION_MODE, REPLACED_TOOLS
 from .guards import AGENT_ACTIONS, Guard
-from .harness import terms_refusal
+from .harness import HUMAN_ONLY, terms_refusal
 from . import budgets, guards
 from .ops import OpError
 from . import scopes
@@ -40,7 +40,15 @@ from .web_agent.providers import PROVIDERS as WEB_PROVIDERS
 from .session import SWITCHES, SpawnSpec
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-HARNESSES = ("claude-code", "opencode", "codex", "cursor", "pi", *WEB_PROVIDERS)
+HARNESSES = (
+    "claude-code",
+    "opencode",
+    "codex",
+    "cursor",
+    "pi",
+    "freebuff",
+    *WEB_PROVIDERS,
+)
 SUPPORTED_HARNESSES = HARNESSES
 FIELDS = ("harness", "model", "effort", "permission")
 # Least to most: an agent spawns sessions with at most its own permission.
@@ -116,6 +124,7 @@ class Agent:
             "enabled": self.enabled,
             "error": self.error,
             "has_priming": bool(self.priming),
+            "human_only": self.harness in HUMAN_ONLY,
             **({"description": self.description} if self.description else {}),
             **({"tools": self.tools} if self.tools else {}),
         }
@@ -174,6 +183,8 @@ def _agent(name: str, raw: Any) -> Agent:
             None,
         )  # fmt: skip
     error = selector_error or models_error or error
+    if not error and values["harness"] == "freebuff" and values["permission"] != "full":
+        error = "freebuff runs with full access only (permission: full)"
     priming = d.get("priming")
     keep, keep_error = _keep(d.get("keep_harness_tools"))
     mcp = d.get("mcp")
@@ -334,6 +345,15 @@ def resolve(
         )
     if refusal := terms_refusal(fields["harness"]):
         raise OpError("terms_blocked", refusal)
+    if fields["harness"] == "freebuff":
+        if fields["permission"] != "full":
+            raise OpError(
+                "freebuff_permission",
+                "Freebuff runs with full access only; set permission: full",
+            )
+        # The CLI picks its own model and effort; aegis shows their fixed values.
+        fields["model"] = "freebuff"
+        fields["effort"] = "high"
     if not agent.model_selector and (
         err := _model_error(fields["harness"], fields["model"])
     ):

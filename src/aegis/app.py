@@ -535,6 +535,7 @@ class App:
         opencode_bin: str = "opencode",
         codex_bin: str = "codex",
         cursor_bin: str = "cursor-agent",
+        freebuff_bin: str = "freebuff",
         dictation_dir: Path | None = None,
         user: str | None = None,
         policy: HostPolicy | None = None,
@@ -549,6 +550,7 @@ class App:
         self.opencode_bin = opencode_bin
         self.codex_bin = codex_bin
         self.cursor_bin = cursor_bin
+        self.freebuff_bin = freebuff_bin
         self.dictation = dictation.Store(dictation_dir or dictation.default_dir())
         self.speech = speech.SpeechStore(speech.default_dir())
         self.channels = Channels(self._resolve)
@@ -568,6 +570,7 @@ class App:
             opencode_bin=opencode_bin,
             codex_bin=codex_bin,
             cursor_bin=cursor_bin,
+            freebuff_bin=freebuff_bin,
         )
         self.terminal_cgroups = None
         self.terminals = Terminals(
@@ -1987,6 +1990,7 @@ class App:
             "codex": self.codex_bin,
             "cursor": self.cursor_bin,
             "pi": "pi",
+            "freebuff": self.freebuff_bin,
         }.get(harness, self.claude_bin)
 
     async def boot(self) -> None:
@@ -2084,7 +2088,12 @@ class App:
         # too, not raised past return_exceptions (#455).
         async def one(n: str) -> harness_versions.Verdict:
             h = harness_for(
-                n, self.claude_bin, self.opencode_bin, self.codex_bin, self.cursor_bin
+                n,
+                self.claude_bin,
+                self.opencode_bin,
+                self.codex_bin,
+                self.cursor_bin,
+                freebuff_bin=self.freebuff_bin,
             )
             return await harness_versions.check(h, hv["accepted"])
 
@@ -2792,6 +2801,7 @@ class App:
                 self.opencode_bin,
                 self.codex_bin,
                 self.cursor_bin,
+                freebuff_bin=self.freebuff_bin,
             )
         )
         v = await harness_versions.check(h, cfg["accepted"])
@@ -3464,6 +3474,8 @@ class App:
             try:
                 # The harness first: a send that cannot reach the agent leaves
                 # its uploads staged, to send again.
+                if not s.running and s.spec.harness == "freebuff":
+                    s.launch_by = "agent" if caller.is_agent else "person"
                 try:
                     await s.ensure_running()
                 finally:

@@ -55,11 +55,18 @@ runpy.run_module("aegis", run_name="__main__")
 
 class Server:
     def __init__(
-        self, root: Path, claude: str, opencode: str | None = None, *, historical=False
+        self,
+        root: Path,
+        claude: str,
+        opencode: str | None = None,
+        *,
+        historical=False,
+        freebuff: str | None = None,
     ):
         self.root, self.claude, self.port = root, claude, _free_port()
         self.opencode = opencode
         self.historical = historical
+        self.freebuff = freebuff
         self.releases = root / "pypi.json"
         self.env: dict[str, str] = {}
         self.args: list[str] = []
@@ -95,6 +102,7 @@ class Server:
                 "--claude",
                 self.claude,
                 *(["--opencode", self.opencode] if self.opencode else []),
+                *(["--freebuff", self.freebuff] if self.freebuff else []),
                 "--log-level",
                 "info",
                 *self.args,
