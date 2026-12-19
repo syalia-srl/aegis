@@ -1090,3 +1090,20 @@ def test_snapshot_diff_over_budget_keeps_ambiguous_gap(shared):
     base = "x" * 40 + "abc" + "x" * 40
     proposal = "y" * 40 + shared + "y" * 40
     assert canvas_v5.diff(base, proposal) == [(0, len(base), proposal)]
+
+
+def test_snapshot_diff_proves_ordered_shared_matches_before_banded_search(monkeypatch):
+    def allocate_band(*args):
+        pytest.fail("A proven alignment should not allocate a search band")
+
+    monkeypatch.setattr(canvas_v5, "bytearray", allocate_band, raising=False)
+
+    base = "".join(chr(0x4E00 + i) for i in range(11833))
+    base = base[0] + base[:-1]
+    proposal = base[:10] + "a" * 21 + base[31:-31] + "b" * 21 + base[-10:]
+    assert canvas_v5.diff(base, proposal) == [
+        (10, 31, "a" * 21),
+        (len(base) - 31, len(base) - 10, "b" * 21),
+    ]
+    assert list(canvas_v5._stable_matches("a", "b", 2)) == []
+    assert list(canvas_v5._stable_matches("ab", "ac", 1)) == []

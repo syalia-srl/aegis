@@ -510,7 +510,7 @@ def _trace_hunks(
 
 def _ordered_shared_matches(
     left: Sequence[str], right: Sequence[str]
-) -> Iterator[tuple[int, int]]:
+) -> list[tuple[int, int]] | None:
     """Prove stable matches from the shared tokens in linear space and time."""
     shared = set(left).intersection(right)
     left_indices = [i for i, token in enumerate(left) if token in shared]
@@ -522,8 +522,8 @@ def _ordered_shared_matches(
     if len(left_indices) != len(right_indices) or any(
         left[i] != right[j] for i, j in zip(left_indices, right_indices)
     ):
-        return
-    yield from zip(left_indices, right_indices)
+        return None
+    return list(zip(left_indices, right_indices))
 
 
 def _stable_matches(
@@ -535,8 +535,13 @@ def _stable_matches(
     cells = (n + 1) * width
     if abs(n - m) > budget:
         return
-    if budget > 128 or cells > 2_000_000:
-        yield from _ordered_shared_matches(left, right)
+    beyond_band = budget > 128 or cells > 2_000_000
+    ordered = _ordered_shared_matches(left, right)
+    if ordered is not None:
+        if beyond_band or n + m - 2 * len(ordered) <= budget:
+            yield from ordered
+        return
+    if beyond_band:
         return
 
     # As in the editor, keep a diagonal band in each direction. A path

@@ -1,1 +1,1 @@
-- **Canvas merges disjoint edits after the snapshot diff reaches its budget.** Canvas keeps independent changes separate when all shared occurrences align in order, including repeated text.
+- **Canvas merges disjoint edits after the snapshot diff reaches its budget.** Canvas keeps independent changes separate when all shared occurrences align in order, including repeated text. Canvas also uses that proof before the bounded search to avoid delaying updates to long documents.
