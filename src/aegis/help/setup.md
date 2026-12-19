@@ -48,7 +48,7 @@ which projects, the skills that matter, the loops and jobs. No proposals yet.
 
 ## Propose
 
-Send one artifact (`artifact_create`, then `artifact_send`) with a row per
+Send one artifact (`artifact_create` with `format="legacy_html"`, then `artifact_send`) with a row per
 proposal, grouped by kind. Each row says what you found, what it becomes and
 the evidence, with a checkbox, and the page ends with one submit that returns
 the ticked keys. Leave out what the record says was applied, and a declined

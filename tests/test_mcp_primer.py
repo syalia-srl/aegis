@@ -12,8 +12,8 @@ from aegis.scopes import ANY, GROUPS, TOOLS, Scope
 # SHA-256 of the unscoped primer for this session, without and with the
 # browsers paragraph. The baseline includes guidance on file pins.
 BASELINE = {
-    False: "c426b3f6a00c0edee787731e2514e9aa9d925d6ac9e84ac545125e19c719132f",
-    True: "f4abc862a385d15fa47dd9520776e382b3a913d3b97e5af1cdc17a79af7e2be9",
+    False: "52f3422700b17f86431a60487ef54af8a5d270de35d9d9e4dd4f31d2b42413e3",
+    True: "cba5ccb5eb1a10f04882292a994267ed9716de2ba282518cf713560df456d160",
 }
 
 

@@ -1,0 +1,1 @@
+- Canvas keeps Automatic script messaging enabled when a prose correction preserves surrounding emphasis and line breaks.

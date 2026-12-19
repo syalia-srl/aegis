@@ -214,8 +214,10 @@ function source(f) {
     ? `fails · ${f.errors} of 3`
     : f.kind === "file"
       ? `read · ${f.pos?.line != null ? `line ${f.pos.line}, ` : ""}byte ${(f.pos?.offset ?? 0).toLocaleString("en")}`
-      : `ok · cursor ${f.pos?.cursor || "(none yet)"}`;
-  const cmd = f.kind === "file" ? f.source.file : f.source.command;
+      : f.kind === "canvas"
+        ? `read · revision ${f.pos.revision}`
+        : `ok · cursor ${f.pos?.cursor || "(none yet)"}`;
+  const cmd = f.kind === "file" ? f.source.file : f.kind === "canvas" ? f.where : f.source.command;
   const pre = h("pre", null, cmd);
   pre.title = "Click to show all of it";
   pre.addEventListener("click", () => {

@@ -1,3 +1,4 @@
+import { mountCanvasV5, parkCanvasV5, updateCanvasV5 } from "./canvas-v5.js";
 // One renderer per entry kind: render(entry) -> Node.
 //
 // Every fact in an entry (glyph, title, summary, status, what collapses) was
@@ -2318,7 +2319,8 @@ const RENDERERS = {
       open.href = fileUrl(det.url, opts.base);
       open.target = "_blank";
       open.rel = "noopener noreferrer";
-      acts.append(view, open);
+      acts.append(view);
+      if (det.url) acts.append(open);
     }
     acts.prepend(phoneButton(e.id, t));
     if (e.status !== "live") acts.prepend(el("button", "btn show", t("entries.artifact.show")));
@@ -2459,7 +2461,10 @@ export function hold(id, onEntry, entry, label = VIEWER) {
   if (onEntry) {
     held.set(id, { onEntry, label });
     const was = card?.dataset.status === "live" && card.querySelector(":scope > .stage, :scope > .held");
-    if (was) was.replaceWith(heldLine(id, label));
+    if (was) {
+      parkCanvasV5(was);
+      was.replaceWith(heldLine(id, label));
+    }
     return;
   }
   held.delete(id);
@@ -2482,6 +2487,7 @@ export function phoneButton(id, t = en) {
     else phoneIds.delete(id);
     const sel = CSS.escape(id);
     for (const f of document.querySelectorAll(`#a2 iframe[data-artifact="${sel}"]`)) (f.closest(".stage") || f.parentElement).classList.toggle("phone", on);
+    for (const stage of document.querySelectorAll(`#a2 .canvas-v5[data-canvas-artifact="${sel}"]`)) stage.classList.toggle("phone", on);
     for (const x of document.querySelectorAll(`#a2 .btn.phone[data-phone="${sel}"]`)) x.setAttribute("aria-pressed", String(on));
   });
   return b;
@@ -2491,6 +2497,10 @@ export function phoneButton(id, t = en) {
 export function artifactStage(e, { base = fileBase } = {}) {
   const stage = el("div", "stage html");
   stage.classList.toggle("phone", phoneIds.has(e.id));
+  if (e.detail.canvas_version === 5) {
+    mountCanvasV5(stage, e, base);
+    return stage;
+  }
   const f = el("iframe");
   f.setAttribute("sandbox", "allow-scripts");
   f.loading = "lazy";
@@ -2532,6 +2542,14 @@ const UPDATERS = {
     // A page the viewer or a pane holds runs only there: the card keeps a
     // line, and the agent's state goes to that frame, when the session is shown.
     const holder = held.get(e.id);
+    if (e.detail.canvas_version === 5 && e.status === "live" && card?.dataset.status === e.status &&
+        card.dataset.md === (e.md || "") && node.querySelector(".fbar .fn")?.textContent === e.title) {
+      if (holder) {
+        holder.onEntry(e);
+        return true;
+      }
+      if (updateCanvasV5(card, e) || !docker.frames()) return true;
+    }
     const lined = holder || !docker.frames(); // the card shows a line, not the page
     const sel = `iframe[data-artifact="${CSS.escape(e.id)}"]`;
     const frame = holder

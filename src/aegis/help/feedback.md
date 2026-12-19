@@ -108,7 +108,7 @@ Under the draft, say in one line what you removed.
 ## Show the draft
 
 Show the draft as a page, rendered the way GitHub will show it (see
-[artifacts](artifacts)): `artifact_create`, then write the title, the label,
+[artifacts](artifacts)): `artifact_create` with `format="legacy_html"`, then write the title, the label,
 each field as a `### Label` heading in the order above with its Markdown
 rendered, and one line saying what you removed. Under it, put a notes box and
 two buttons, "File it" and "Change something", each calling `aegis.submit`

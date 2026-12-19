@@ -65,9 +65,24 @@ export class PickChip extends HTMLElement {
       if (!r) return;
       ev.preventDefault(); // the input keeps focus
       this.at = [...this.list.children].indexOf(r);
-      this.accept();
+      this.accept(ev);
     });
+    this.input.disabled = this.disabled;
     this.show();
+  }
+
+  focus(options) {
+    this.input?.focus(options);
+  }
+
+  get disabled() {
+    return this.hasAttribute("disabled");
+  }
+
+  set disabled(value) {
+    this.toggleAttribute("disabled", value);
+    if (this.input) this.input.disabled = value;
+    if (value) this.close();
   }
 
   get name() {
@@ -84,7 +99,7 @@ export class PickChip extends HTMLElement {
 
   set options(list) {
     this._options = list.map((o) => (typeof o === "string" ? { value: o, label: o } : o));
-    if (this.isOpen) this.render(this.input.value);
+    if (this.isOpen) this.render(this.query);
     else this.show();
   }
 
@@ -135,7 +150,7 @@ export class PickChip extends HTMLElement {
   }
 
   render(query) {
-    const q = query.trim();
+    const q = this.query = query.trim();
     const match = this.matches('[name="model"], [name="add-model"]') ? fuzzyWords : fuzzy;
     const hits = q
       ? this._options
@@ -183,10 +198,13 @@ export class PickChip extends HTMLElement {
     this.list.children[this.at]?.scrollIntoView({ block: "nearest" });
   }
 
-  accept() {
+  accept(event) {
+    if (this.disabled || (this.onPick && !event.isTrusted)) return;
     const r = this.rows[this.at];
     if (!r || r.disabled) return;
+    const changed = this.value !== r.value;
     this.commit(r.value);
+    if (changed) this.onPick?.(event, r.value);
   }
 
   // The value, told to whoever listens. The chip's text is left alone.
@@ -220,7 +238,7 @@ export class PickChip extends HTMLElement {
       else this.open("");
     } else if (ev.key === "Enter" && this.isOpen) {
       ev.preventDefault();
-      this.accept();
+      this.accept(ev);
     } else if (ev.key === "Escape" && this.isOpen) {
       ev.preventDefault();
       this.revert();

@@ -1757,6 +1757,99 @@ def _auth_flow_finding(text: str) -> tuple[str, str] | None:
     return None
 
 
+_QUICKJS_ENGINE = "src/aegis/client/js/canvas-v5-engine.js"
+_QUICKJS_DIR = "src/aegis/client/vendor/quickjs/"
+_QUICKJS_MEMBERS = (
+    "emscripten-module.wasm",
+    "quickjs.mjs",
+    "LICENSE.core",
+    "LICENSE.wasm",
+    "LICENSE.esbuild",
+)
+_QUICKJS_IMPORTS = [
+    ["a", name, "memory" if name == "a" else "function"]
+    for name in "abcdefghijklmnopqrst"
+]
+
+
+def _has_quickjs_consumer_import(source: str) -> bool:
+    # Parse with the reviewer's Node-bundled Acorn. Reading the AST establishes
+    # the exported and local names without loading any of the candidate modules.
+    try:
+        inspection = subprocess.run(
+            [
+                "node",
+                "--expose-internals",
+                "-e",
+                """
+const { readFileSync } = require("node:fs");
+const acorn = require("internal/deps/acorn/acorn/dist/acorn");
+const { body } = acorn.parse(readFileSync(0, "utf8"), {
+    ecmaVersion: "latest",
+    sourceType: "module",
+});
+const found = body.some(node =>
+    node.type === "ImportDeclaration" &&
+    node.source.value === "../vendor/quickjs/quickjs.mjs" &&
+    node.specifiers.some(specifier =>
+        specifier.type === "ImportSpecifier" &&
+        (specifier.imported.name ?? specifier.imported.value) === "loadQuickJS" &&
+        specifier.local.name === "loadQuickJS"
+    )
+);
+process.exitCode = found ? 0 : 1;
+""",
+            ],
+            input=source.encode("utf-8"),
+            capture_output=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return inspection.returncode == 0
+
+
+def _inspect_quickjs(blobs: dict[str, bytes], reference: Path) -> str | None:
+    for name in _QUICKJS_MEMBERS:
+        path = _QUICKJS_DIR + name
+        if path not in blobs:
+            return f"{path}: missing committed QuickJS member"
+        reference_file = reference / name
+        if reference_file.is_symlink():
+            return f"{path}: independent QuickJS evidence must be a regular file"
+        try:
+            expected = reference_file.read_bytes()
+        except OSError:
+            return f"{path}: missing independent QuickJS evidence"
+        if blobs[path] != expected:
+            return f"{path}: differs from independent QuickJS evidence"
+    wasm = blobs[_QUICKJS_DIR + _QUICKJS_MEMBERS[0]]
+    # The trusted Node installation validates and decodes the candidate module.
+    # No instance is created, so the module never runs during inspection.
+    try:
+        inspection = subprocess.run(
+            [
+                "node",
+                "-e",
+                "const fs = require('node:fs');"
+                "const wasm = new WebAssembly.Module(fs.readFileSync(0));"
+                "console.log(JSON.stringify(WebAssembly.Module.imports(wasm)"
+                ".map(({module, name, kind}) => [module, name, kind])));",
+            ],
+            input=wasm,
+            capture_output=True,
+            timeout=10,
+        )
+        if inspection.returncode:
+            return "QuickJS: invalid WebAssembly module"
+        imports = json.loads(inspection.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return "QuickJS: cannot inspect WebAssembly imports"
+    if sorted(imports) != _QUICKJS_IMPORTS:
+        return "QuickJS: unexpected WebAssembly host imports"
+    return None
+
+
 def check_harness2(ctx: Context) -> Result:
     command = _command("HARNESS-2")
 
@@ -1795,6 +1888,7 @@ def check_harness2(ctx: Context) -> Result:
     if batch.returncode:
         return result("unresolved", "cannot read the candidate objects")
     stream = io.BytesIO(batch.stdout)
+    quickjs: dict[str, bytes] = {}
     sources: dict[str, str] = {}
     references: set[str] = set()
     for oid, mode, path in entries:
@@ -1805,6 +1899,11 @@ def check_harness2(ctx: Context) -> Result:
         blob = stream.read(size)
         if len(blob) != size or stream.read(1) != b"\n":
             return result("unresolved", f"{path}: incomplete candidate blob")
+        if path in {_QUICKJS_DIR + name for name in _QUICKJS_MEMBERS}:
+            quickjs[path] = blob
+            if path == _QUICKJS_DIR + _QUICKJS_MEMBERS[0]:
+                # Deferred until the complete runtime has been checked.
+                continue
         if b"\0" in blob:
             if mode != "100755" and (
                 blob.startswith(
@@ -1854,11 +1953,30 @@ def check_harness2(ctx: Context) -> Result:
             if not targets and "/" not in value:
                 targets = names.get(value, set())
             pending.extend(targets - inspected)
+    reference = os.environ.get("AEGIS_HARNESS2_QUICKJS_REFERENCE")
+    if _QUICKJS_ENGINE in sources or quickjs:
+        if _QUICKJS_ENGINE not in sources:
+            return result("unresolved", f"{_QUICKJS_ENGINE}: missing QuickJS consumer")
+        if not _has_quickjs_consumer_import(sources[_QUICKJS_ENGINE]):
+            return result("unresolved", "QuickJS: cannot establish the consumer import")
+        if not reference:
+            return result(
+                "unresolved", "QuickJS: independent runtime evidence required"
+            )
+        evidence = Path(reference).resolve()
+        if evidence.is_relative_to(ctx.root.resolve()):
+            return result(
+                "unresolved", "QuickJS: evidence must be outside the candidate"
+            )
+        finding = _inspect_quickjs(quickjs, evidence)
+        if finding:
+            return result("unresolved", finding)
     if not inspected:
         return result("unresolved", "no candidate implementation to inspect")
     return result(
         "pass",
-        f"inspected {len(inspected)} committed text files for provider authorization flows",
+        f"inspected {len(inspected)} committed text files for provider authorization flows"
+        + (" and verified the QuickJS runtime and host imports" if quickjs else ""),
     )
 
 

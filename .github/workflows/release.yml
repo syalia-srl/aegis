@@ -49,8 +49,20 @@ jobs:
             exit 1
           fi
 
+      - uses: actions/setup-node@v4
+        if: hashFiles('scripts/build-quickjs-reference.sh') != ''
+        with:
+          node-version: "22.22.2"
       - name: Run hermetic tests
-        run: uv run pytest -q -m "not live and not browser and not quarantine"
+        run: |
+          # A manually selected older tag may predate the reference builder.
+          if [[ -f scripts/build-quickjs-reference.sh ]]; then
+            reference=$(mktemp -d "$RUNNER_TEMP/quickjs-reference.XXXXXX")
+            trap 'rm -rf -- "$reference"' EXIT
+            bash scripts/build-quickjs-reference.sh "$reference"
+            export AEGIS_HARNESS2_QUICKJS_REFERENCE="$reference"
+          fi
+          uv run pytest -q -m "not live and not browser and not quarantine"
 
       - name: Build sdist and wheel once
         run: uv build

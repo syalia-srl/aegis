@@ -459,6 +459,54 @@ asks `can` before it runs: an operation that names a session asks `list`, `read`
 or `write` on it, and one that names none asks `spawn` when it starts work or
 `read`/`write` otherwise, with `session=None` (#993).
 
+**Canvas v5 execution belongs to a mounted browser view.** The authenticated
+host registers one view at the published three-file revision. The owning
+server issues a mount ID and uses its recorded revision for executing
+identity while looking up the current published identity separately.
+Replacement, leaving Interact and disconnect retire the mount. A link
+carries the originating browser scope outside operation parameters and
+retires its scopes when the link closes. A dock or viewer transfer that
+keeps the same view can keep its mount on the same connection.
+
+The Interact document frame disables native scripts in its sandbox and in
+its CSP. QuickJS uses the host DOM bridge for drawing. The host composites
+the backing 2D bitmap as local blob-image content on the original canvas
+element. It coalesces updates per animation frame and releases the image
+URLs with the runtime.
+
+Interact adopts stylesheet updates and supported source-backed prose
+corrections in place. The owner reserves an exact base and published target
+for that mount. The browser checks that the original text nodes still match
+and applies the whole compatible change before confirming the target. A
+later publication stays distinct from the mount's confirmed revision, and
+confirmation never moves shared state back from a newer active revision.
+The trusted source comparison for messaging permission is separate from the
+browser's ability to update a particular live view. The owner proves prose
+corrections against the exact YAML header, line breaks, heading prefixes and
+supported inline emphasis spans. A comparison that cannot establish a prose
+correction requires renewed Automatic permission.
+
+The trusted host submits human notice intents to the publishing server with
+a stable request ID, the recipient visible at the gesture, and the confirmed
+source cutoff. This operation is independent of the Interact mount and its
+script messaging permission. The owner journals the intent before accepting
+it into the recipient's durable inbox. Inbox acceptance survives the loss of
+the owner's confirmation and identifies a human message for turn handling.
+Retry and explicit redirect reconcile the current recipient's original receipt
+first. A redirect advances the route version while preserving the original
+intent and cutoff.
+
+HTTPS grants persist on the owner server by artifact and exact HTTPS
+origin. The HTTPS operation requires a live mount and rechecks the
+current grant at each redirect and after DNS resolution. It dials the
+checked public address and verifies TLS for the origin hostname, without
+inheriting proxy settings, cookies or credentials. The result carries a
+bounded body and selected metadata. The host settings expose the current grant list and deliberate grant and
+revoke actions. The renderer projects typed image and font bytes into
+mount-scoped object URLs and rewrites supported stylesheet references from
+the final response URL. The QuickJS bridge delivers bounded fetch replies.
+Both use the owner socket and current mount identity held by the host.
+
 **Agents call the same operations, as MCP tools named after them.** An operation
 marked for agents is served at `/mcp` under its name with the dot as an underscore,
 so `monitor.start` is `mcp__aegis__monitor_start`. The caller is the session whose
@@ -743,6 +791,21 @@ The position is saved after the hand-off and a `sending` mark before it, so a
 crash in between sends that batch again marked `again` rather than losing it.
 A live feed counts in `Registry.wakers`, so `turn_end` refuses done; a local
 handoff moves the feeds to the successor instead of refusing.
+
+**Canvas v5 revision feeds** poll the Canvas v5 owner's attributed source ledger. Each
+subscription records a start revision and filters authors. Its pending display
+is rebuilt from uncovered source revisions, so a display or batch limit leaves
+the remainder in the ledger. The toolbar destination only routes human and
+script messages.
+
+Human notices and revision batches select recipient-specific coverage in the
+same synchronous owner event-loop boundary. Before inbox acceptance, the
+document journals the inbox header and exact revision IDs. The next selection
+resolves that identity against the held or transcript inbox before checkpointing
+coverage. The inbox body carries the same revision IDs and their authors. A
+human retry preserves the notice identity and cutoff and selects coverage for
+the route that is actually tried. Script messages and shared state writes do
+not participate in revision coverage.
 
 **aegis nudges an agent that drifts, once.** A live, idle session that is
 not a queue worker, whose card says done or review, gets an inbox message
@@ -1463,6 +1526,18 @@ send one twice, a page closed mid-send leaves it to be sent again (with its
 revision, so a send that did arrive asks instead of repeating), and text
 written meanwhile becomes the next draft (#342).
 
+**Canvas drafts keep exact source on this profile.** The trusted Canvas editor
+writes the visible base, authored files, ranges and any frozen request into
+origin storage synchronously on input. A lock keeps each open tab's draft
+independent. Device clearing removes these records and a shared marker. Its
+removal blocks existing editors from recreating drafts or reusing cached
+destinations even if the generation update fails. The same owner and artifact
+can recover a draft after closing or reloading a tab. Interact opens first and
+shows Pending. Choosing Edit or Source restores the draft and allows retry
+through the original owner. Only server acknowledgement settles a frozen
+request. The editor warns before leaving and offers a source copy when local
+storage fails.
+
 **A send from the box gets a verdict in 5 seconds and arrives once.** A socket
 can stall without closing, so `conn.open` stays true and a call waits forever
 while the browser buffers every press; when it recovers they all arrive. From
@@ -1835,7 +1910,7 @@ agent passes columns and rows (or Markdown/HTML) and an optional edit policy;
 aegis writes the draft and lands it in one call, so filter/search/sort (and
 edits the policy allows) do not need a hand-rolled artifact.
 
-**New artifacts open a collaborative Canvas.** The artifact record versions the
+**Explicit legacy HTML drafts open the block Canvas.** The artifact record versions the
 experience, so records without a Canvas version still use the original bridge.
 Canvas stores attributed, revisioned edits in a per-artifact document.
 Transcript notifications carry the revision, and mounted editors use it to
@@ -1856,6 +1931,98 @@ a fresh preview window and preserves the editor. The original component's
 listener cannot observe keys in a nested document, and component-initiated
 navigation cannot replace the mounted window's capability. Ordinary HTML
 file previews keep their existing bridge and sandbox.
+
+**Canvas script delivery is admitted by the artifact owner.** The trusted
+host binds the request to its mount, visible recipient and permission version.
+An unresolved source adoption blocks admission. The owner checks the current
+policy and actual executing revision before synchronously staging a durable
+recipient inbox message. A receipt can be looked up by the bound recipient
+and request ID, including during inbox flush. Script messages do not advance
+source coverage. The publication ledger revokes Automatic together with a
+behavior change and keeps older executing behavior outside a renewed grant.
+
+**Canvas v5 publishes complete source revisions.** The default draft has
+three editable files. An internal ledger commits the source, attribution,
+work-copy bases and replay result together. The transcript projects the
+published revision and repairs missing projections at fold load. An accepted
+agent update hands back a new work-copy path and retains the old directory
+so a late writer can recover its edits. Human Source edits take UTF-8 byte
+ranges against a visible revision. The ledger records the effective ranges
+against each publication's parent, including after a merge. Stale edits compose
+those ranges from their base. For historical revisions and complete work-copy
+snapshots, the merge uses a bounded alignment and treats ambiguous regions
+as changed. The source manifest identifies a complete
+revision independently of runtime state. The trusted mode toolbar stops the
+Interact mount before opening Edit or Source. The view keeps reading and selection
+coordinates against exact authored source, with separate positions for the
+other Source files. The Interact host pairs authored text nodes before
+execution and discards a mapping when its text changes. Transfers use the
+same view and restore its reading coordinate after reflow. Edit projects authored markup
+into a separate inert frame and validates direct text changes against mapped
+source spans. A selection move validates the reordered projection before
+changing the draft, and retains source anchors between its removal and
+insertion. The Edit frame captures the pointer for that gesture and uses
+the same authored mapping for its origin and destination. During a gesture, the
+host observes trusted releases and cancellations for that pointer outside the
+frame. These events end the gesture and clear its placement line without
+changing the source or selection. Acknowledging the
+editor's exact next frozen revision carries the gesture forward when the draft
+and projection are unchanged. Typed inline completion reprojects the authored
+fragment and checks that the surrounding projection is unchanged. Undo records the latest
+interpretation in the view and writes literal escaping to the same source span.
+Source keeps the exact strings beside the textarea so that its
+line-ending conversion cannot rewrite untouched bytes. Directional deletion uses
+its verified selection and resulting caret to locate the removed source range.
+A verified insertion over a partial selection preserves both replacement
+boundaries. When the editor coalesces changes, only surviving source slices
+anchor the ranges to the base revision. It uses snapshot differences for a
+whole-field replacement.
+The trusted editor coalesces source edits and freezes one byte-range proposal at a time against
+the visible base. Later edits stay anchored to the frozen files until the host
+acknowledges and reads the exact revision. When a notice freezes an earlier
+cut, shared source and insertion slices anchor later cuts and the remaining
+draft to that batch. The stored draft retains insertion identity across reload.
+An uncertain delivery reuses the
+request ID. When newer source arrives, the editor maps positions and later typing through
+revision-relative ranges. The editor uses a bounded alignment of complete
+snapshots and separates changed ranges where every shortest alignment agrees
+on the intervening text. Unclear selection mappings defer adoption.
+Overlapping source edits pause publication and offer a trusted text
+comparison. The person chooses the overlapping ranges while independent
+changes are carried forward. The owner checks the compared revision in the
+same transaction as the write, and the editor keeps the resolution proposal
+if the owner reports a newer head. Canvas v5 renders Markdown and an
+inert HTML/SVG projection in a sandboxed iframe. The fixed shell's CSP
+blocks native scripts and inline handlers while the iframe supports native
+Canvas 2D bitmap rendering. It loads the default
+document sheet before author styles unless YAML requests replace. The host
+keeps one controller per owner, server and artifact in each tab and transfers
+the live frame between connected stages when the browser supports moving it.
+Before a redraw removes a stage, the host parks its frame in the connected
+document. Reconciliation moves it to the replacement stage or retires the
+mount when no stage remains.
+Stylesheet-only publications and supported mapped prose changes can update
+the running document in place. Changes requiring a restart offer explicit
+reload while the old revision remains running.
+Only a live Interact mount can start a per-view QuickJS context. A bounded JSON
+bridge projects guest DOM operations onto the document and relays native
+events. The iframe has no legacy message channel. The trusted controller
+owns mount identity, disconnection, teardown, theme and the reserved keyboard
+shortcut. The owner checks state writes against both the activated revision and
+an explicit state version. The ledger commits state and recovery snapshots
+atomically, independently of source revision numbering. Connected mounts read
+ordered external commits from a bounded per-mount queue. A launch failure
+blocks writes until host recovery resets the value or publishes an attributed
+restoration of previous code and state. Script messaging uses the mount's
+executing and published identities and the trusted recipient at registration.
+Manual uses an immediate verified gesture once or a host confirmation.
+The owner checks Automatic authority against current behavior and recipient
+and applies the shared artifact limit. Durable inbox acceptance keeps the
+original Automatic rate checkpoint even if the inbox reports an error after
+the write. Disabled rejects script delivery.
+The iframe cannot authorize egress. The trusted controller sends supported
+HTTPS requests and declarative resources through the owner, which checks
+the artifact's exact origin grant at each hop and enforces revocation.
 
 **A secret crosses between an agent and a person without a transcript holding
 it.** `secret.send` reads the agent's file on the server, keeps a random pad of

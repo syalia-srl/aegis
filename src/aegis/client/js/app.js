@@ -1,3 +1,4 @@
+import { canvasV5Connection, setupCanvasV5 } from "./canvas-v5.js";
 // The aegis client: one home server, the servers it links, many sessions.
 //
 // The tabs are the open sessions of the home server and of every server it
@@ -364,6 +365,11 @@ const transcript = new Transcript($("tr"), $("entries"), $("jump"), {
       return got;
     });
   },
+});
+setupCanvasV5({
+  label: (key, vars) => app.t(key, vars),
+  call: (op, params, server) => app.conn.call(op, params, server),
+  theme: artifacts.themeVars,
 });
 artifacts.setup({
   call: (op, params, key) => app.callFor(key || app.state.shown, op, params),
@@ -776,7 +782,10 @@ function signedOut() {
   app.state.ordered = [];
   transcript.clear();
   header.render([], null, "boot");
-  clearDevice().then(showLogin);
+  clearDevice().then((cleared) => {
+    if (!cleared) console.warn("aegis: could not clear all device storage on sign-out");
+    showLogin();
+  });
 }
 function bannerState(state) {
   if (state === "closed" && !closedSince) {
@@ -844,7 +853,10 @@ function onState(state, server) {
     filesView?.online();
   }
 }
-app.on("connection", ({ state, server }) => onState(state, server));
+app.on("connection", ({ state, server }) => {
+  canvasV5Connection(null, state === "open");
+  onState(state, server);
+});
 // Retry at once when the network or the app comes back, or when asked.
 $("netbanner-retry").addEventListener("click", () => app.conn.retryNow());
 listen(window, "online", () => app.conn.retryNow());
@@ -1134,6 +1146,7 @@ function onLinks(list) {
     if (names.has(name)) continue;
     for (const u of r.unsubs) u();
     r.unsubHost?.();
+    canvasV5Connection(name, false);
     app.state.remote.delete(name);
     for (const [k, m] of app.state.sessions) if (m.server === name) app.state.sessions.delete(k);
     for (const [run, w] of wfRuns) if (w.server === name) wfRuns.delete(run);
@@ -1164,6 +1177,7 @@ function onLinks(list) {
         ),
       );
     } else if (l.state === "linked" && r.state !== "linked") app.conn.resubscribe(l.name);
+    canvasV5Connection(l.name, l.state === "linked");
     r.state = l.state;
   }
   // A saved session of a server no longer linked will never be replaced.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import types
 import typing
+from uuid import UUID
 from pathlib import Path
 
 import pytest
@@ -62,9 +63,12 @@ NOT_AN_ID: dict[tuple[str, str], str] = {
         )
     },
     **{
-        (op, "id"): "an artifact of the calling agent's own session"
+        (op, "id"): "looked up inside the named owner or the calling agent's session"
         for op in (
+            "artifact.checkout",
             "artifact.close",
+            "artifact.refresh",
+            "artifact.restore",
             "artifact.read",
             "artifact.send",
             "artifact.update",
@@ -93,8 +97,37 @@ NOT_AN_ID: dict[tuple[str, str], str] = {
             "canvas.read",
             "canvas.edit",
             "canvas.send",
+            "canvas.source.read",
+            "canvas.source.edit",
+            "canvas.source.restore",
+            "canvas.runtime.mount",
+            "canvas.runtime.status",
+            "canvas.runtime.unmount",
+            "canvas.runtime.grants",
+            "canvas.runtime.grant",
+            "canvas.runtime.https",
+            "canvas.runtime.messages",
+            "canvas.runtime.message.settings",
+            "canvas.runtime.message.receipt",
+            "canvas.runtime.notice.send",
+            "canvas.runtime.notice.receipt",
+            "canvas.runtime.notice.retry",
+            "canvas.runtime.notice.redirect",
         )
     },
+    **{
+        (op, "artifact_id"): "part of the mount identity on this host and log_id"
+        for op in (
+            "canvas.runtime.state.status",
+            "canvas.runtime.activate",
+            "canvas.runtime.adopt",
+            "canvas.runtime.state",
+            "canvas.runtime.recover",
+            "canvas.runtime.message.send",
+            "canvas.runtime.message.confirm",
+        )
+    },
+    ("canvas.runtime.adopt", "target"): "a revision of the mounted document",
 }
 
 NOT_FOUND = {
@@ -138,6 +171,8 @@ def _filler(annotation, value: str):
         return _filler(args[0], value)
     if origin is typing.Literal:
         return typing.get_args(annotation)[0]
+    if annotation is UUID:
+        return "00000000-0000-0000-0000-000000000001"
     if annotation is bool:
         return False
     if annotation is int:
@@ -159,6 +194,31 @@ HAND: dict[str, dict] = {
         "nonce": "00000000-0000-0000-0000-000000000001",
         "edit": {"kind": "text", "block": "intro", "text": "Example"},
     },
+    "canvas.source.edit": {
+        "patches": [
+            {"file": "artifact.md", "start_byte": 0, "end_byte": 0, "text": "x"}
+        ]
+    },
+    "canvas.runtime.mount": {"view_id": "00000000-0000-0000-0000-000000000003"},
+    **{
+        f"canvas.runtime.{op}": {"mount_id": "0" * 32}
+        for op in (
+            "status",
+            "unmount",
+            "state.status",
+            "activate",
+            "adopt",
+            "state",
+            "recover",
+            "message.send",
+            "message.confirm",
+        )
+    },
+    "canvas.runtime.https": {
+        "mount_id": "0" * 32,
+        "request": {"url": "https://example.invalid"},
+    },
+    "canvas.runtime.grant": {"origin": "https://example.invalid", "enabled": True},
     "canvas.send": {"nonce": "00000000-0000-0000-0000-000000000002"},
     "transcript.detail": {"ids": ["e1"]},
     "peer.deliver": {"sender": SENDER},

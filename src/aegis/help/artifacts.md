@@ -7,14 +7,74 @@ hints:
   - Use Send to Agent or Alt+Enter in Canvas to send your changes.
 ---
 
+Send an artifact when the person needs to interact with a document or edit it
+in Canvas. New artifacts use Canvas v5. Existing cards open in the format
+in which they were published.
 
-Use `artifact_create` to make an HTML draft. Write the component into the returned
-path, then use `artifact_send` to open it in Canvas. Set `markdown` on the send
-for starting prose and `dock` to open the same artifact beside the transcript.
-Use `file_send` for files and final presentations. Its sandboxed HTML preview
-can still run interactive controls.
+## Canvas v5 source
+
+Call `artifact_create` with a one-line `title` of up to 140 characters. Optionally pass a
+Markdown `caption` and up to 64 KB of initial JSON `state`. The default `format="canvas_v5"` returns an `id` and the paths of
+`artifact.md`, `artifact.css`, and `artifact.js`. Write Markdown, YAML front
+matter and embedded HTML to the first file. The other two hold document CSS
+and optional behavior.
+
+- `artifact_send` with `id, request_id?, dock?` publishes revision 1. The receipt
+  records the owner, source digests, Interact mode, Manual messaging, the
+  publisher as recipient and an empty HTTPS grant list.
+- `artifact_read` with `id, owner?, since?, through?` returns the published snapshot,
+  attributed history and available work-copy metadata. Use `since` to filter
+  history and `through` to select a snapshot. The host shows current permissions.
+- `artifact_checkout` with `id, request_id, owner?` gets your own work copy and base.
+  Repeated checkout keeps your existing edits.
+- `artifact_update` with `id, base, request_id, owner?` proposes all three work files.
+  Compatible changes merge atomically. An overlap rejects the entire proposal
+  and reports the base, current revision, file ranges and competing text.
+  Published source edits retain their location even when two passages have
+  identical text. If a complete snapshot leaves a changed region ambiguous,
+  edits to that region conflict and the working proposal stays available.
+- `artifact_refresh` with `id, request_id, owner?` rebases your copy without
+  publishing. If refresh conflicts, the copy and base stay available. Save
+  the rejected proposal separately, restore the work files to the recorded
+  base, refresh, then apply the reconciled edits and update with the returned
+  base and a fresh request ID.
+- `artifact_restore` with `id, base, revision, request_id, owner?` publishes a prior
+  snapshot as a new revision. Pass the current head as `base`.
+- `artifact_close` with `id, label?` withdraws a published artifact and collapses
+  its card to `label`. Closing an unsent Canvas v5 draft removes its source ledger and API access.
+  Read, checkout and send return no_artifact. The issued work files
+  (`artifact.md`, `artifact.css`, and `artifact.js`) remain at their existing paths through close and a server restart.
+
+`markdown` on send and `revision`, `edit`, `state`, `caption` and `resend` on update
+belong to the legacy routes described below.
+
+The publishing session owns the document. Use its log ID as `owner` only
+when addressing another session's Canvas. Normal session access policy
+applies. Each revision records its actual author. Updating the document
+leaves the owner and message recipient in place. Use the paths returned by
+a successful update or refresh. The recovery path holds the previous copy,
+including late local writes. Use UUID request IDs and reuse one only to retry
+the same request. Source writes start no agent turn.
+
+Clients that consume `path` and `html` should pass `format="legacy_html"`
+when creating. Existing artifact IDs and `table_send` stay on their original
+routes. Use `file_send` for final presentations.
+
+## Recover Canvas v5 edits
+
+Edit and Source save automatically. Pending changes are kept in this browser
+profile. When you reopen the same Canvas, choose Edit or Source to recover
+them, even offline. Saved appears after the server confirms the revision.
+Clearing device storage also removes pending Canvas drafts. An editor left open
+in another window can still offer its text for copying.
+
+If local storage fails, Unsaved warns you before leaving. Use **Copy draft**
+to copy all three source files as JSON.
 
 ## Edit and send
+
+These controls apply to block Canvas, including tables and newly sent
+legacy HTML drafts. Canvas v5 uses [Edit and Source](#edit-and-source).
 
 Edit the Markdown above or below the component. Use **Insert Markdown below**
 to add a block. Headings, lists, links and fences with language labels render
@@ -69,7 +129,9 @@ they had when sent. Runtime errors are attributed to the component.
 
 ## Historical artifacts
 
-The original bridge contract below applies to artifacts already stored before Canvas.
+Stored pre-Canvas artifacts use the original bridge. Explicit legacy HTML
+creation also provides the HTML draft and historical bridge interfaces. Newly
+sent legacy HTML drafts open in block Canvas.
 
 
 An artifact is an interactive page you write for the person: a choice among
@@ -79,7 +141,7 @@ runs in their browser, and their answer comes back to your inbox.
 
 ## Write and send one
 
-1. `artifact_create` with `title` (one line, at most 140 characters), and
+1. `artifact_create` with `format="legacy_html"`, `title` (one line, at most 140 characters), and
    optionally `caption` (one line of Markdown shown above the card) and
    `state` (JSON the page starts from, at most 64 KB). It writes a working
    skeleton and returns its `id`, its `path` and its text.
@@ -240,7 +302,8 @@ you need the state.
   `caption`, or with `resend=true` snapshots the edited draft again and swaps
   the page, keeping its state unless you give a new one.
 - `artifact_close` with `id` withdraws a live page, collapsing its card to
-  `label`. A draft never sent is discarded.
+  `label`. Closing an unsent legacy HTML draft removes its draft directory,
+  including the returned `index.html` path.
 
 ## What the person can point at
 
@@ -326,7 +389,7 @@ in between with `aegis.state` if you need it.
 
 The person tunes a report's margin and watches the PDF change:
 
-1. `artifact_create` a page whose control emits on change:
+1. Use `artifact_create` with `format="legacy_html"` for this page whose control emits on change:
 
    ```html
    <label>Margin <input id="m" type="range" min="10" max="40"></label>
@@ -343,3 +406,190 @@ The person tunes a report's margin and watches the PDF change:
 4. When a turn headed `> from artifact:<id> · margin` arrives, render the PDF
    again with the new margin and `file_send` the same path. The pane under
    the controls shows the new version.
+
+## Interact
+
+Canvas v5 opens in Interact in chat, in the dock and in the viewer. An artifact
+with JavaScript starts automatically. Interact applies stylesheet updates and
+supported plain Markdown heading and paragraph corrections in place, keeping
+live controls and their values. If an update would disturb text you are
+selecting or composing, Interact waits. If a revision cannot be applied in
+place, choose **Reload Canvas** to start it with all three files.
+
+Markdown can embed HTML and SVG. The YAML field `styles: replace` omits the
+default document stylesheet. The default `styles: extend` loads it before the
+artifact's styles. The toolbar uses the Aegis theme.
+
+The isolated app supports common DOM selectors, element and text creation,
+attributes, form values, layout and style reads, native events, timers, SVG
+and basic Canvas 2D backing-buffer paths, fills, strokes, text and
+`measureText(text)`. SVG and Canvas 2D drawings are visible in Interact. The
+host composites the native backing bitmap onto the same canvas element.
+Use `window.addEventListener("resize", draw)` to redraw when the Interact
+viewport changes width or height. `window.innerWidth`, `window.innerHeight`
+and `window.devicePixelRatio` describe that viewport. To keep drawings sharp,
+size the canvas backing buffer using its element geometry and pixel ratio.
+A resize callback has no gesture authority for Manual script messaging.
+Geometry and styling run in the browser, while `artifact.js` runs in a
+per-view QuickJS context through a bounded host bridge. The sandboxed frame
+blocks browser-native scripts and direct network access.
+Browser modules, storage, observers, nested documents, file inputs,
+SVG animation and Canvas 2D image, pixel and gradient APIs are unavailable.
+Inline HTML event handlers and native form submission are blocked. A form
+can use a `type="button"` with a listener in `artifact.js`.
+`aegis.ready` receives the initial data, theme and version. Use the
+[state interface](#canvas-v5-shared-state) and
+[script messaging interface](#canvas-v5-script-messages)
+to persist application data and request delivery.
+
+Open **HTTPS access** in Interact to view, grant or revoke an exact HTTPS
+origin for this artifact. Enter the scheme and hostname, with a port if
+needed, such as `https://example.com`. This lets the artifact read from and
+send data to the origin. Redirects require permission for their destination.
+Revocation applies to open views and cancels outstanding access. Opening
+Interact leaves grants untouched. Messaging has its own permission.
+
+`fetch(url, {method, headers, body})` uses absolute HTTPS URLs, string request
+bodies up to 256 KiB and the optional Content-Type header. Responses expose
+status, ok, final URL, Content-Type and text(), json() or arrayBuffer(),
+with up to 256 KiB of response bytes in the guest. The owner server sends
+requests without browser cookies or credentials. The renderer also loads
+approved raster images, stylesheets and fonts through the owner. Relative
+resource URLs in approved stylesheets resolve against their final HTTPS URL.
+The projection supports common CSS url() and @import references, image
+src/srcset, video posters and SVG raster image references. Browser-native
+media, nested documents and external SVG documents are unavailable.
+
+## Edit and Source
+
+Choose **Edit** in the Canvas toolbar to type in the document. Press Enter
+to start a paragraph. You can edit text inside existing emphasis and HTML
+captions. The application pauses while you edit. If a selection crosses a
+structure the editor cannot change faithfully, it stays selected and
+**Open Source** is available.
+
+Typing completed Markdown emphasis or balanced HTML in Edit shows its
+formatting. An HTML block can start in its own paragraph. Incomplete markup stays visible as text. Use
+**Undo interpretation** or Ctrl+Z (Command+Z on macOS) to restore its literal
+spelling while it is the latest edit, including after saving. Save the Undo
+to publish the literal spelling. For example, undoing `<strong>hello</strong>`
+saves `&lt;strong&gt;hello&lt;/strong&gt;` in ordinary Markdown text. The
+literal intent travels with the source to another profile. Edit keeps the
+document's code inactive, and generated DOM never enters the saved source.
+
+Select text and use **Bold**, **Emphasis**, or **Inline code** to toggle a
+mark. On a keyboard use Ctrl+B, Ctrl+I, or Ctrl+backtick (Command on macOS).
+Paste inserts text, paragraph breaks, and supported inline marks from the
+clipboard. Use Ctrl+Shift+V (Command+Shift+V on macOS) or **Paste literal**
+to keep Markdown and HTML punctuation visible. If the browser requires a
+native paste gesture, choose **Paste literal** and then use its Paste command.
+
+Drag selected prose to move it. On a touch screen, drag the **Move** control
+that appears beside the selection. For a full paragraph, the placement line
+shows which side of the destination paragraph or figure will receive it.
+An autosave that leaves the document and selection as they are lets a drag
+continue. Releasing outside the editor clears the placement line and keeps the
+selection in place. Escape cancels a desktop drag. If the editor cannot move the selection
+faithfully, it keeps the selection and offers **Open Source**.
+
+After you use **Interact**, **Edit** can show a **Generated** button beside
+authored content that the script changed or drew on. The authored content
+remains editable. Choose **Generated · Open artifact.js** to open the script
+file, or **Generated · Choose source file** when the location or source
+association is uncertain.
+
+Choose **Source** to edit `artifact.md`, `artifact.css`, or `artifact.js`.
+If Edit cannot determine where the Markdown body starts after a header edit,
+it keeps your draft and offers **Open Source** to continue editing.
+Edit and Source save automatically against the visible base revision.
+You can keep typing while the toolbar shows **Pending**. **Saved** appears
+after Aegis confirms the changes. Saving starts no agent turn. **Save edits**
+can submit immediately or retry an unconfirmed save. If Aegis rejects a
+save, the draft stays in this view. **Read latest** opens the current
+published revision in your selected mode when you have no pending edits.
+Compatible published changes can appear while you edit, including changes
+on both sides of your selection. When the editor cannot map the selection or
+your draft to the new revision, it keeps your work on the visible base.
+Choose **Interact** to resume the application with its saved state.
+The view keeps your reading position and selection when it can identify the
+same source. Source remembers the selected file. Docking or enlarging a live
+view keeps the active mode and its identifiable reading position.
+
+In Edit or Source, use **Compare edits** when a publication overlaps your
+work. Review the original, your edit and the published text. Choose either
+version or type a combination for each overlap, then apply the resolution.
+Independent edits are carried forward. If the published revision changes
+while you review, Aegis keeps your proposal and checks it against the new
+revision.
+
+In Source, keyboard deletion applies to the occurrence at your selection or
+caret. An older proposal that overlaps the removed text is rejected together
+with its other file changes.
+
+## Send a Canvas notice
+
+Press **Alt+Enter** while focused in Canvas to notify the session displayed
+in Agent messages. This works in Interact, Edit and Source, even with script
+messaging Disabled. Each press sends a separate notice, including when you
+have made no edits. Aegis waits for the edits made before the keypress and
+includes their confirmed revision. If those edits conflict, the notice
+includes the last confirmed revision and says the local draft is unpublished.
+Offline intents keep the recipient visible at the keypress. A later recipient
+change applies to new notices. Aegis checks the original receipt before retrying
+or redirecting a notice whose outcome is uncertain.
+
+If a notice is undelivered, use **Retry** to send it to the same session.
+To send it to another session, choose a destination under **Redirect to**
+and click **Redirect notice**. The choice stays selected while the session
+list refreshes. If that session becomes unavailable, choose another one.
+Redirecting a failed notice keeps the original revision and leaves the
+default recipient for new messages in place.
+
+## Canvas v5 shared state
+
+The guest bridge has four calls. Three manage state, and
+[`aegis.send(data)`](#canvas-v5-script-messages) requests inbox delivery.
+
+- `aegis.ready(fn)` invokes `fn(data, theme, version)` at startup. Return
+  `{status: "incompatible"}` if this application cannot open the saved data.
+- `aegis.state(data, {base})` proposes the complete JSON value against an
+  explicit integer state version. The promise returns `{status: "ok", version}`
+  on success or `{status: "conflict", data, version}` with the current value
+  when the base is stale. Keep the local proposal and reconcile before retrying.
+- `aegis.onState(fn)` delivers external commits as `fn(data, version)`.
+  Keep the original base for any proposal already in progress.
+
+The shared state version advances independently of source revisions and
+saving it starts no turn. A running older revision can still operate locally
+after another view activates a newer one. Its writes return
+`{status: "reload_required"}`. Reload to activate the published source.
+If startup fails or reports incompatible state, writes are blocked for that
+instance. The host offers reset with the previous state retained or recovery
+of prior source and state. Restoring source creates another revision.
+
+## Canvas v5 script messages
+
+The Agent messages control shows the destination and permission. The
+publishing session starts as the recipient. Choose another session in the
+control to change the destination, or use Stop automatic messages to return
+to Manual.
+
+In Manual, a direct click can authorize one `await aegis.send(value)`. When
+the browser cannot verify the click, confirm the specific message in the
+Canvas host. Timers and simulated events have no gesture allowance.
+Automatic permits sends without a gesture. The provisional limit is one
+accepted automatic send per minute across the artifact's open windows.
+Durable acceptance counts even when the acknowledgement is lost. A failure
+before acceptance leaves the interval available.
+Excess calls are rejected immediately and are never queued. Changing the recipient or publishing a change
+with a possible effect on behavior requires granting Automatic again.
+Prose corrections can retain Automatic when the heading markers, line breaks
+and surrounding emphasis stay intact. Disabled refuses script messages and
+remains Disabled across updates. HTTPS grants are separate.
+
+An accepted result includes a receipt ID from the recipient's durable
+inbox. It acknowledges acceptance, independently of any reply from the agent.
+The owner identifies the mounted instance, executing and published revisions,
+and recipient when the send is registered. A rejection includes a reason,
+with the remaining seconds in
+`retryAfter` when rate limited.

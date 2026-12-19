@@ -234,6 +234,62 @@ The articles with a mechanical command:
 | `SCOPE-1` | no user model, identity assignment or member registry ships |
 | `SCOPE-2` | the quota and cascade tests pass, including the failure paths |
 
+### HARNESS-2 evidence for the Canvas runtime
+
+The verifier reads the candidate's committed Git objects. An executable binary
+with no inspection remains unresolved. For the Canvas QuickJS runtime, provide a
+reviewer-controlled directory with the actual distribution files and reconstructed
+browser bundle through `AEGIS_HARNESS2_QUICKJS_REFERENCE`. Use a directory outside
+the checkout. All text implementation, including the bundle, still goes through
+the ordinary authorization-flow check. The verifier parses the committed consumer
+as JavaScript with Acorn from the reviewer's Node installation (Node 22.22.2 in
+CI). It requires a static named import of `loadQuickJS` bound locally as
+`loadQuickJS` from `../vendor/quickjs/quickjs.mjs`, without linking or evaluating
+candidate modules. Separately, it compares every runtime and license member byte
+for byte and uses Node to validate the WebAssembly module and enumerate its host
+imports without instantiating it. An unverified consumer import, missing member,
+missing evidence, invalid WebAssembly module or unexpected host import blocks
+the mechanical result.
+
+Nightly slow shards and release hermetic tests prepare the reference in a fresh
+runner directory and expose it only to their pytest invocation. The builder
+resolves exact package versions from the public npm registry in an isolated
+environment, disables install scripts and verifies registry signatures before
+running esbuild. The public registry and build tool are trust inputs. The
+reference starts without the candidate's npm configuration, lockfile, distribution
+files or digest list.
+
+To reproduce the positive test from a clean checkout, run `uv sync --locked`
+and put Node 22.22.2 and its bundled npm on `PATH`. Keep the generated lockfile,
+npm cache and build log with the review. For independent review, inspect the
+builder or run an independently obtained copy of the procedure.
+
+```bash
+# Reproduce the CI test with a freshly built reference
+reference=$(mktemp -d /tmp/quickjs-reference.XXXXXX)
+bash scripts/build-quickjs-reference.sh "$reference" > "$reference.log" 2>&1 &&
+  AEGIS_HARNESS2_QUICKJS_REFERENCE="$reference" \
+  uv run pytest -o addopts= -p no:cacheprovider -q \
+  tests/test_constitution_articles.py::test_harness2_passes_on_this_candidate
+```
+
+The same environment variable supplies the reference when running local targets
+that include the slow test, such as `make test-slow` and `make test-all`.
+Running the positive case with the variable unset must fail with
+`QuickJS: independent runtime evidence required`.
+
+The registry signature binds the package version and archive integrity. It does
+not attest how upstream built the archive. The WASM import names are minified.
+Review their bindings in the reconstructed JavaScript (memory, libc support and
+QuickJS callbacks), then review the Aegis host callbacks. The mechanical check
+establishes identity and the shape of the host boundary. Separately observe the
+installed wheel serving the matched bundle and WASM, exercise its guest isolation
+in Chromium, and challenge the verifier with a provider flow, an opaque
+replacement, and a missing runtime member. The article command and its slow
+test can use the prepared directory offline. Neither the installed client nor
+the article command fetches it.
+
+
 Four articles are not mechanically checkable in this tree, and the command says
 so instead of pretending:
 

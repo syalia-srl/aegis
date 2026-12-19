@@ -35,7 +35,16 @@ jobs:
       - run: uv sync --locked
       - name: chromium for browser tests
         uses: ./.github/actions/chromium
-      - run: uv run pytest -q -n 2 -m "slow and not live and not quarantine" --splits 4 --group ${{ matrix.group }} --splitting-algorithm least_duration
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.2"
+      - name: Run slow tests
+        run: |
+          reference=$(mktemp -d "$RUNNER_TEMP/quickjs-reference.XXXXXX")
+          trap 'rm -rf -- "$reference"' EXIT
+          bash scripts/build-quickjs-reference.sh "$reference"
+          export AEGIS_HARNESS2_QUICKJS_REFERENCE="$reference"
+          uv run pytest -q -n 2 -m "slow and not live and not quarantine" --splits 4 --group ${{ matrix.group }} --splitting-algorithm least_duration
 
   # The quarantined tests, each three times, so a run says how often each one
   # fails. It reports in the job summary and never fails the run.

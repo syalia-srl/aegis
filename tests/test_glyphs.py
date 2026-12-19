@@ -165,7 +165,8 @@ def test_the_client_writes_no_svg_outside_the_sprite():
     """The exceptions draw no icon: the favicon (ping.js) is a fixed image
     outside the page and its theme, a monitor's sparkline (monitors.js) and a
     feed's bars (feeds.js) are charts, and a theme's background pattern is a
-    data URL in its CSS."""
+    data URL in its CSS. The Canvas document factory preserves allowed
+    guest elements in a separate document."""
     allowed = {"ping.js", "monitors.js", "feeds.js", "annotations.js"}
     found = [
         at
@@ -178,6 +179,10 @@ def test_the_client_writes_no_svg_outside_the_sprite():
             line,
         )
         and not (at.startswith("glyphs.js") and "createElementNS(NS" in line)
+        and not (
+            at.startswith("canvas-v5-dom.js:")
+            and line.strip() == "return doc.createElementNS(ns, tag);"
+        )
     ]
     assert found == []
 

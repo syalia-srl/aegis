@@ -94,8 +94,12 @@ SERVER = {
         "headers",
         "classify",
     },
-    # A dropped snapshot's file and the record of its session (#959).
-    "artifact_ops.py": {"register_artifact_ops.land"},
+    "artifact_ops.py": {
+        # A dropped snapshot's file and the record of its session (#959).
+        "register_artifact_ops.land",
+        # Unlinks the unpublished v5 JSON ledger under the session state root.
+        "register_artifact_ops.close",
+    },
     "attachments.py": {
         "_staged",
         "_file",
