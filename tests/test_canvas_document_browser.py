@@ -311,13 +311,13 @@ def test_v5_card_and_manifest_survive_a_serve_process_restart(server, page):  # 
     )
 
 
-def composed_pixels(pg, box, foreground, name=None):
+def composed_pixels(pg, box, foreground, name=None, *, tolerance=0):
     screenshot = {}
     if name and (folder := os.environ.get("AEGIS_CANVAS_SCREENSHOTS")):
         screenshot["path"] = Path(folder) / f"{name}.png"
     png = base64.b64encode(pg.screenshot(clip=box, **screenshot)).decode("ascii")
     return pg.evaluate(
-        """async ([png, foreground]) => {
+        """async ([png, foreground, tolerance]) => {
             const bytes = Uint8Array.from(atob(png), char => char.charCodeAt(0));
             const bitmap = await createImageBitmap(new Blob([bytes], {type: "image/png"}));
             const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
@@ -326,11 +326,12 @@ def composed_pixels(pg, box, foreground, name=None):
             const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
             let count = 0;
             for (let i = 0; i < data.length; i += 4) {
-                if (foreground.every((channel, j) => data[i + j] === channel)) count++;
+                if (foreground.every((channel, j) =>
+                    Math.abs(data[i + j] - channel) <= tolerance)) count++;
             }
             return [Array.from(data.slice(0, 3)), count];
         }""",
-        [png, foreground],
+        [png, foreground, tolerance],
     )
 
 
@@ -380,11 +381,13 @@ def assert_plot_paint(pg, frame, value):
     assert 0 <= region["x"] <= viewport["width"] - 8
     assert 0 <= region["y"] <= viewport["height"] - 8
     color = [0, 128, 96] if value % 2 else [151, 34, 96]
+    # Chromium compositing can shift the patch by one RGB level per channel.
+    # Every screenshot pixel must still match, and the backing bitmap stays exact.
     # The host encodes and loads a local image after the guest drawing turn.
     deadline = time.monotonic() + 2
     while True:
         sample, count = composed_pixels(
-            pg, region, color, f"plot-{value}-{round(box['width'])}"
+            pg, region, color, f"plot-{value}-{round(box['width'])}", tolerance=1
         )
         if count == 64 or time.monotonic() >= deadline:
             break
@@ -401,9 +404,56 @@ def assert_plot_paint(pg, frame, value):
         f"Composed Canvas 2D: box={box}, region={region}, RGB={sample}, "
         f"matching pixels={count}/64, bitmap={bitmap}"
     )
-    assert count == 64, "Canvas 2D patch is missing from the composed screenshot"
+    assert count == 64, (
+        f"Canvas 2D patch matched {count}/64 composed pixels in {region}; "
+        f"expected RGB {color} within 1 per channel, first pixel {sample}"
+    )
     assert bitmap["rgba"] == [*color, 255]
     assert bitmap["hit"] and bitmap["transparentEdge"]
+
+
+@pytest.mark.parametrize(
+    ("variation", "matches"),
+    [("rounding", 64), ("missing", 0), ("replacement", 0), ("out-of-range", 63)],
+)
+def test_v5_composed_plot_patch_measurement(page, variation, matches):  # noqa: F811
+    page.set_content('<iframe id="preview"></iframe>')
+    frame = page.frame_locator("#preview")
+    frame.locator("body").evaluate(
+        """(body, variation) => {
+            body.style.margin = '0';
+            body.innerHTML = '<canvas id="plot" width="40" height="40" data-painted="40:5">'
+                + '</canvas><canvas id="overlay" width="8" height="8"></canvas>';
+            const plot = body.querySelector('#plot');
+            const bitmap = plot.getContext('2d');
+            bitmap.fillStyle = '#008060';
+            bitmap.fillRect(8, 8, 24, 24);
+            plot.style.opacity = '0';
+
+            const overlay = body.querySelector('#overlay');
+            overlay.style.cssText = 'position:absolute;left:16px;top:16px;pointer-events:none';
+            const patch = overlay.getContext('2d');
+            if (variation === 'missing') return;
+            patch.fillStyle = variation === 'replacement' ? '#972260' : '#008060';
+            patch.fillRect(0, 0, 8, 8);
+            if (variation === 'rounding') {
+                patch.fillStyle = '#007f5f';
+                patch.fillRect(0, 0, 3, 3);
+            }
+            if (variation === 'out-of-range') {
+                patch.fillStyle = '#00805e';
+                patch.fillRect(7, 7, 1, 1);
+            }
+        }""",
+        variation,
+    )
+    if matches == 64:
+        assert_plot_paint(page, frame, 5)
+    else:
+        with pytest.raises(
+            AssertionError, match=f"matched {matches}/64 composed pixels"
+        ):
+            assert_plot_paint(page, frame, 5)
 
 
 @pytest.mark.parametrize(
