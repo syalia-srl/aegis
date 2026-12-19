@@ -2,7 +2,7 @@
   "source": "Artificial Analysis",
   "url": "https://artificialanalysis.ai",
   "refreshed": "2026-12-19",
-  "catalog_refreshed": "2026-12-19T10:03:06.424472+00:00",
+  "catalog_refreshed": "2026-12-19T11:58:57.825319+00:00",
   "catalog_source_url": "https://models.dev/api.json",
   "offers": {
     "infomaniak/bge_multilingual_gemma2": {
@@ -203,10 +203,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5-turbo"
+      "aa": null
     },
     "zai/glm-5v-turbo": {
       "provider": "zai",
@@ -222,10 +221,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5v-turbo"
+      "aa": null
     },
     "zai/glm-5.3-flash": {
       "provider": "zai",
@@ -465,10 +463,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-4-5v"
+      "aa": null
     },
     "zai/glm-4.5-air": {
       "provider": "zai",
@@ -3398,10 +3395,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-4-5v"
+      "aa": null
     },
     "concentrate/kimi-k2-7-code": {
       "provider": "concentrate",
@@ -3586,10 +3582,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "concentrate/qwen3-max": {
       "provider": "concentrate",
@@ -3605,10 +3600,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-max"
+      "aa": null
     },
     "concentrate/nemotron-3.5-super-vl": {
       "provider": "concentrate",
@@ -4251,10 +4245,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "poe/openai/gpt-4o-mini": {
       "provider": "poe",
@@ -4496,10 +4489,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o3"
+      "aa": null
     },
     "poe/openai/gpt-4o": {
       "provider": "poe",
@@ -4664,10 +4656,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "poe/openai/gpt-5.4-pro": {
       "provider": "poe",
@@ -5793,10 +5784,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5v-turbo"
+      "aa": null
     },
     "openrouter/z-ai/glm-5.3-flash": {
       "provider": "openrouter",
@@ -7387,10 +7377,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen2-5-coder-32b-instruct"
+      "aa": null
     },
     "openrouter/qwen/qwen3.5-plus-20260420": {
       "provider": "openrouter",
@@ -7571,10 +7560,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-vl-8b-instruct"
+      "aa": null
     },
     "openrouter/qwen/qwen3.8-27b": {
       "provider": "openrouter",
@@ -8925,10 +8913,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "openrouter/openai/gpt-5.6-terra": {
       "provider": "openrouter",
@@ -9546,10 +9533,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar-pro"
+      "aa": null
     },
     "openrouter/perplexity/sonar-pro-search": {
       "provider": "openrouter",
@@ -9583,10 +9569,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar"
+      "aa": null
     },
     "openrouter/perplexity/sonar-deep-research": {
       "provider": "openrouter",
@@ -9620,10 +9605,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar-reasoning-pro"
+      "aa": null
     },
     "openrouter/cognitivecomputations/dolphin-mistral-24b-venice-edition": {
       "provider": "openrouter",
@@ -9730,10 +9714,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "deepseek-v3-0324"
+      "aa": null
     },
     "openrouter/deepseek/deepseek-chat-v3.1": {
       "provider": "openrouter",
@@ -11386,10 +11369,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "ling-3-2-air"
+      "aa": null
     },
     "openrouter/writer/palmyra-x5": {
       "provider": "openrouter",
@@ -11760,10 +11742,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "midm-k-3-0-pro"
+      "aa": null
     },
     "openrouter/~anthropic/claude-opus-latest": {
       "provider": "openrouter",
@@ -11961,10 +11942,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "motif-3"
+      "aa": null
     },
     "openrouter/morph/morph-v3-large": {
       "provider": "openrouter",
@@ -13482,10 +13462,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "commandcode/google/gemini-3.6-flash": {
       "provider": "commandcode",
@@ -18023,10 +18002,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "devstral-2"
+      "aa": null
     },
     "cortecs/gpt-6.2-astra": {
       "provider": "cortecs",
@@ -18415,10 +18393,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "cortecs/ministral-14b-2512": {
       "provider": "cortecs",
@@ -19164,10 +19141,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "neon/qwen3-next-80b-a3b-instruct": {
       "provider": "neon",
@@ -19334,10 +19310,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "neon/claude-fable-5": {
       "provider": "neon",
@@ -21212,10 +21187,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5-turbo"
+      "aa": null
     },
     "ofox/z-ai/glm-5v-turbo": {
       "provider": "ofox",
@@ -21231,10 +21205,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5v-turbo"
+      "aa": null
     },
     "ofox/z-ai/glm-5.3-flash": {
       "provider": "ofox",
@@ -21810,10 +21783,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "ofox/minimax/minimax-m4": {
       "provider": "ofox",
@@ -22749,10 +22721,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "grok-4-1-fast"
+      "aa": null
     },
     "ofox/volcengine/doubao-seed-2.0-pro": {
       "provider": "ofox",
@@ -24514,10 +24485,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen2-5-coder-32b-instruct"
+      "aa": null
     },
     "cloudflare-workers-ai/@cf/openai/gpt-oss-20b": {
       "provider": "cloudflare-workers-ai",
@@ -25619,10 +25589,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "cloudflare-ai-gateway/google/gemini-3.6-flash": {
       "provider": "cloudflare-ai-gateway",
@@ -26075,10 +26044,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "cloudflare-ai-gateway/openai/gpt-5.6-terra": {
       "provider": "cloudflare-ai-gateway",
@@ -27671,10 +27639,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o3"
+      "aa": null
     },
     "saygm/glm-5.3": {
       "provider": "saygm",
@@ -28161,10 +28128,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "saygm/gpt-5.6-terra": {
       "provider": "saygm",
@@ -29397,10 +29363,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "openai/gpt-5.6-terra": {
       "provider": "openai",
@@ -30051,10 +30016,9 @@
       "source": "models.dev",
       "source_url": "https://models.dev/api.json",
       "sources": {
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o4-mini"
+      "aa": null
     },
     "anyapi/openai/gpt-4.1-mini": {
       "provider": "anyapi",
@@ -30087,10 +30051,9 @@
       "source": "models.dev",
       "source_url": "https://models.dev/api.json",
       "sources": {
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o3-mini"
+      "aa": null
     },
     "anyapi/openai/gpt-5.1": {
       "provider": "anyapi",
@@ -30177,10 +30140,9 @@
       "source": "models.dev",
       "source_url": "https://models.dev/api.json",
       "sources": {
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o3"
+      "aa": null
     },
     "anyapi/openai/gpt-5-mini": {
       "provider": "anyapi",
@@ -30249,10 +30211,9 @@
       "source": "models.dev",
       "source_url": "https://models.dev/api.json",
       "sources": {
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar-pro"
+      "aa": null
     },
     "anyapi/perplexity/sonar-reasoning-pro": {
       "provider": "anyapi",
@@ -30267,10 +30228,9 @@
       "source": "models.dev",
       "source_url": "https://models.dev/api.json",
       "sources": {
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar-reasoning-pro"
+      "aa": null
     },
     "anyapi/deepseek/deepseek-chat": {
       "provider": "anyapi",
@@ -30666,10 +30626,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "deepseek-v3-2-speciale"
+      "aa": null
     },
     "azure/kimi-k2.5": {
       "provider": "azure",
@@ -31095,10 +31054,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "grok-4-1-fast-reasoning"
+      "aa": null
     },
     "azure/kimi-k2.6": {
       "provider": "azure",
@@ -33406,10 +33364,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5-turbo"
+      "aa": null
     },
     "302ai/gpt-6.1-terra": {
       "provider": "302ai",
@@ -33592,10 +33549,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5v-turbo"
+      "aa": null
     },
     "302ai/glm-5.3-flash": {
       "provider": "302ai",
@@ -33855,10 +33811,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "grok-4-1-fast-reasoning"
+      "aa": null
     },
     "302ai/gemini-3-pro-preview": {
       "provider": "302ai",
@@ -34419,10 +34374,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o3"
+      "aa": null
     },
     "302ai/gpt-4o": {
       "provider": "302ai",
@@ -34533,10 +34487,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-2-5-flash-preview-09-2025"
+      "aa": null
     },
     "302ai/claude-opus-4-8": {
       "provider": "302ai",
@@ -34868,10 +34821,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-max"
+      "aa": null
     },
     "302ai/deepseek-flash": {
       "provider": "302ai",
@@ -35038,10 +34990,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-4-5v"
+      "aa": null
     },
     "302ai/gpt-6.1-sol": {
       "provider": "302ai",
@@ -35152,10 +35103,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "302ai/ministral-14b-2512": {
       "provider": "302ai",
@@ -36628,10 +36578,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5-turbo"
+      "aa": null
     },
     "aimlapi/z-ai/glm-5v-turbo": {
       "provider": "aimlapi",
@@ -36647,10 +36596,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5v-turbo"
+      "aa": null
     },
     "aimlapi/z-ai/glm-5.3-flash": {
       "provider": "aimlapi",
@@ -36704,10 +36652,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-4-5v"
+      "aa": null
     },
     "aimlapi/relace/relace-search": {
       "provider": "aimlapi",
@@ -37036,10 +36983,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "aimlapi/google/gemini-3.6-flash": {
       "provider": "aimlapi",
@@ -37675,10 +37621,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "aimlapi/openai/gpt-5.6-terra": {
       "provider": "aimlapi",
@@ -37987,10 +37932,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar-pro"
+      "aa": null
     },
     "aimlapi/perplexity/sonar": {
       "provider": "aimlapi",
@@ -38006,10 +37950,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar"
+      "aa": null
     },
     "aimlapi/cognitivecomputations/dolphin-mistral-24b-venice-edition": {
       "provider": "aimlapi",
@@ -40065,10 +40008,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-5-4b"
+      "aa": null
     },
     "empiriolabs/glm-5-2": {
       "provider": "empiriolabs",
@@ -41515,10 +41457,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "grok-code-fast-1"
+      "aa": null
     },
     "frogbot/gemini-3-8-flash": {
       "provider": "frogbot",
@@ -41762,10 +41703,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "grok-4-1-fast-reasoning"
+      "aa": null
     },
     "frogbot/claude-opus-4-7": {
       "provider": "frogbot",
@@ -42009,10 +41949,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "grok-4-1-fast"
+      "aa": null
     },
     "frogbot/claude-fable-5": {
       "provider": "frogbot",
@@ -42742,10 +42681,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-4-5v"
+      "aa": null
     },
     "llmgateway-providers/zai/glm-4.5-air": {
       "provider": "llmgateway-providers",
@@ -43845,10 +43783,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "llmgateway-providers/openai/gpt-5.6-terra": {
       "provider": "llmgateway-providers",
@@ -44583,10 +44520,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "grok-4-1-fast-reasoning"
+      "aa": null
     },
     "llmgateway-providers/azure/gpt-5.4-mini": {
       "provider": "llmgateway-providers",
@@ -45092,10 +45028,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar"
+      "aa": null
     },
     "llmgateway-providers/google-vertex/gemini-3.5-flash-lite": {
       "provider": "llmgateway-providers",
@@ -45318,10 +45253,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "llmgateway-providers/google-vertex/gemini-3.6-flash": {
       "provider": "llmgateway-providers",
@@ -48109,10 +48043,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5-turbo"
+      "aa": null
     },
     "llmgateway-providers/tencent/deepseek-v4-pro": {
       "provider": "llmgateway-providers",
@@ -48147,10 +48080,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5v-turbo"
+      "aa": null
     },
     "llmgateway-providers/tencent/glm-5.3-flash": {
       "provider": "llmgateway-providers",
@@ -53678,10 +53610,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "fastrouter/openai/gpt-5.6-terra": {
       "provider": "fastrouter",
@@ -54760,10 +54691,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "prime/google/gemini-3.6-flash": {
       "provider": "prime",
@@ -56996,10 +56926,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o3"
+      "aa": null
     },
     "digitalocean/openai-gpt-4o-mini": {
       "provider": "digitalocean",
@@ -57850,10 +57779,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o3-mini"
+      "aa": null
     },
     "digitalocean/glm-5.2": {
       "provider": "digitalocean",
@@ -59008,10 +58936,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "minicpm5-2b"
+      "aa": null
     },
     "amd/MiniCPM-V-4.7-1B": {
       "provider": "amd",
@@ -62456,10 +62383,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "mistral-medium-3"
+      "aa": null
     },
     "google-vertex/claude-opus-4-7@default": {
       "provider": "google-vertex",
@@ -62549,10 +62475,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "google-vertex/claude-sonnet-5-5@default": {
       "provider": "google-vertex",
@@ -63165,10 +63090,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "perplexity-agent/google/gemini-3.6-flash": {
       "provider": "perplexity-agent",
@@ -63431,10 +63355,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar"
+      "aa": null
     },
     "perplexity-agent/perplexity/glm-5.3-flash": {
       "provider": "perplexity-agent",
@@ -64316,10 +64239,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar-pro"
+      "aa": null
     },
     "opper/gpt-oss-20b": {
       "provider": "opper",
@@ -64467,10 +64389,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar"
+      "aa": null
     },
     "opper/glm-5.3-flash": {
       "provider": "opper",
@@ -64789,10 +64710,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar-reasoning-pro"
+      "aa": null
     },
     "opper/qwen3.6-35b-a3b": {
       "provider": "opper",
@@ -65186,10 +65106,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "opper/gpt-5.6-terra": {
       "provider": "opper",
@@ -65318,10 +65237,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "deepseek-v3-0324"
+      "aa": null
     },
     "submodel/deepseek-ai/DeepSeek-V3.1": {
       "provider": "submodel",
@@ -67079,10 +66997,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-5-2b"
+      "aa": null
     },
     "qvac/qwen3.5-0.8b": {
       "provider": "qvac",
@@ -67098,10 +67015,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-5-0-8b"
+      "aa": null
     },
     "qvac/qwen3.5-4b": {
       "provider": "qvac",
@@ -67117,10 +67033,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-5-4b"
+      "aa": null
     },
     "qvac/qwen3.5-9b": {
       "provider": "qvac",
@@ -68725,7 +68640,7 @@
         "tool_call": "models.dev",
         "aa": "Aegis model catalogue mapping"
       },
-      "aa": "deepseek-v3-0324"
+      "aa": "deepseek-v3"
     },
     "siliconflow/deepseek-ai/DeepSeek-R1": {
       "provider": "siliconflow",
@@ -69079,10 +68994,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5v-turbo"
+      "aa": null
     },
     "siliconflow/zai-org/GLM-5.3-Flash": {
       "provider": "siliconflow",
@@ -69324,10 +69238,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-vl-32b-instruct"
+      "aa": null
     },
     "siliconflow/Qwen/Qwen3-30B-A3B-Instruct-2507": {
       "provider": "siliconflow",
@@ -69399,10 +69312,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-vl-8b-instruct"
+      "aa": null
     },
     "siliconflow/Qwen/Qwen2.5-7B-Instruct": {
       "provider": "siliconflow",
@@ -69869,10 +69781,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5-turbo"
+      "aa": null
     },
     "kilo/z-ai/glm-5v-turbo": {
       "provider": "kilo",
@@ -69888,10 +69799,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5v-turbo"
+      "aa": null
     },
     "kilo/z-ai/glm-5.3-flash": {
       "provider": "kilo",
@@ -70150,10 +70060,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-4-5v"
+      "aa": null
     },
     "kilo/z-ai/glm-5.2-fast": {
       "provider": "kilo",
@@ -71156,10 +71065,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "kilo/google/gemini-3.6-flash": {
       "provider": "kilo",
@@ -71872,10 +71780,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen2-5-coder-32b-instruct"
+      "aa": null
     },
     "kilo/qwen/qwen3.5-plus-20260420": {
       "provider": "kilo",
@@ -72074,10 +71981,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-vl-8b-instruct"
+      "aa": null
     },
     "kilo/qwen/qwen3.8-27b": {
       "provider": "kilo",
@@ -72786,10 +72692,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o4-mini"
+      "aa": null
     },
     "kilo/openai/gpt-6.3-astra": {
       "provider": "kilo",
@@ -72956,10 +72861,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o3-mini"
+      "aa": null
     },
     "kilo/openai/gpt-6.2-sol": {
       "provider": "kilo",
@@ -74086,10 +73990,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "kilo/openai/gpt-5.3-codex-fast": {
       "provider": "kilo",
@@ -74563,10 +74466,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "mistral-small"
+      "aa": null
     },
     "kilo/~openai/gpt-sol-latest": {
       "provider": "kilo",
@@ -74910,10 +74812,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar-pro"
+      "aa": null
     },
     "kilo/perplexity/sonar-pro-search": {
       "provider": "kilo",
@@ -74947,10 +74848,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar"
+      "aa": null
     },
     "kilo/perplexity/sonar-deep-research": {
       "provider": "kilo",
@@ -74984,10 +74884,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar-reasoning-pro"
+      "aa": null
     },
     "kilo/cognitivecomputations/dolphin-mistral-24b-venice-edition": {
       "provider": "kilo",
@@ -75239,10 +75138,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "deepseek-v3-0324"
+      "aa": null
     },
     "kilo/deepseek/deepseek-v4.1-flash-fast": {
       "provider": "kilo",
@@ -77445,10 +77343,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "ling-3-0-flash-fin"
+      "aa": null
     },
     "kilo/inclusionai/ling-3.0-flash-vl": {
       "provider": "kilo",
@@ -77464,10 +77361,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "ling-3-0-flash-vl"
+      "aa": null
     },
     "kilo/inclusionai/ling-3.0-flash": {
       "provider": "kilo",
@@ -77521,10 +77417,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "ling-3-2-air"
+      "aa": null
     },
     "kilo/writer/palmyra-x5": {
       "provider": "kilo",
@@ -77985,10 +77880,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "midm-k-3-0-pro"
+      "aa": null
     },
     "kilo/~anthropic/claude-opus-latest": {
       "provider": "kilo",
@@ -78186,10 +78080,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "motif-3"
+      "aa": null
     },
     "kilo/morph/morph-v3-large": {
       "provider": "kilo",
@@ -80320,10 +80213,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "tokenharbor/claude-haiku-5.5": {
       "provider": "tokenharbor",
@@ -81419,10 +81311,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "vivgrid/claude-sonnet-5": {
       "provider": "vivgrid",
@@ -83131,10 +83022,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "mai-code-2"
+      "aa": null
     },
     "github-copilot/gemini-4-hydrogen": {
       "provider": "github-copilot",
@@ -84790,10 +84680,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5v-turbo"
+      "aa": null
     },
     "zhipuai/glm-5.3-flash": {
       "provider": "zhipuai",
@@ -85033,10 +84922,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-4-5v"
+      "aa": null
     },
     "zhipuai/glm-4.5-air": {
       "provider": "zhipuai",
@@ -85498,10 +85386,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "deepseek-v3-2-speciale"
+      "aa": null
     },
     "azure-cognitive-services/kimi-k2.5": {
       "provider": "azure-cognitive-services",
@@ -85927,10 +85814,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "grok-4-1-fast-reasoning"
+      "aa": null
     },
     "azure-cognitive-services/kimi-k2.6": {
       "provider": "azure-cognitive-services",
@@ -87840,10 +87726,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o3"
+      "aa": null
     },
     "lowrouter/auto/openai/gpt-4o": {
       "provider": "lowrouter",
@@ -88632,10 +88517,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "databricks/databricks-claude-opus-5-5": {
       "provider": "databricks",
@@ -90384,10 +90268,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-4"
+      "aa": null
     },
     "edenai/gemini-3.5-flash-lite": {
       "provider": "edenai",
@@ -90422,10 +90305,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar-pro"
+      "aa": null
     },
     "edenai/gpt-oss-20b": {
       "provider": "edenai",
@@ -90536,10 +90418,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "hermes-3-llama-3-1-70b"
+      "aa": null
     },
     "edenai/mistral-5-flash": {
       "provider": "edenai",
@@ -90960,10 +90841,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5-turbo"
+      "aa": null
     },
     "edenai/mistral-5-nano": {
       "provider": "edenai",
@@ -91185,10 +91065,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar"
+      "aa": null
     },
     "edenai/claude-fable-5-2": {
       "provider": "edenai",
@@ -91241,10 +91120,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5v-turbo"
+      "aa": null
     },
     "edenai/gemini-4-neon": {
       "provider": "edenai",
@@ -92654,10 +92532,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar-reasoning-pro"
+      "aa": null
     },
     "edenai/gpt-3.5-turbo": {
       "provider": "edenai",
@@ -92729,10 +92606,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen2-5-coder-32b-instruct"
+      "aa": null
     },
     "edenai/inkling": {
       "provider": "edenai",
@@ -93456,10 +93332,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "deepseek-v3-0324"
+      "aa": null
     },
     "edenai/gpt-5-mini": {
       "provider": "edenai",
@@ -93734,10 +93609,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "mistral-medium-3"
+      "aa": null
     },
     "edenai/gpt-6.1-sol-healthcare": {
       "provider": "edenai",
@@ -94476,10 +94350,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "edenai/ministral-14b-2512": {
       "provider": "edenai",
@@ -94550,10 +94423,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-max"
+      "aa": null
     },
     "edenai/pixtral-large-2502": {
       "provider": "edenai",
@@ -94885,10 +94757,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "edenai/llama-guard-4-12b": {
       "provider": "edenai",
@@ -96062,10 +95933,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "deepseek-v3-0324"
+      "aa": null
     },
     "alibaba-cn/xiaomi/mimo-v2.6-pro-ultraspeed": {
       "provider": "alibaba-cn",
@@ -96156,10 +96026,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "ling-3-2-air"
+      "aa": null
     },
     "alibaba-cn/vanchin/deepseek-v4-pro": {
       "provider": "alibaba-cn",
@@ -97076,10 +96945,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-5-4b"
+      "aa": null
     },
     "thinkingmachines/Qwen/Qwen3.5-397B-A17B:peft:262144": {
       "provider": "thinkingmachines",
@@ -97114,10 +96982,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-5-4b"
+      "aa": null
     },
     "stepfun-ai/stepaudio-3-chat": {
       "provider": "stepfun-ai",
@@ -98344,10 +98211,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "venice/aion-labs-aion-3-5": {
       "provider": "venice",
@@ -99425,10 +99291,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "venice/claude-fable-5": {
       "provider": "venice",
@@ -99614,10 +99479,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5v-turbo"
+      "aa": null
     },
     "venice/deepseek-v4-flash": {
       "provider": "venice",
@@ -100155,10 +100019,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5-turbo"
+      "aa": null
     },
     "zenmux/z-ai/glm-4.6v-flash-free": {
       "provider": "zenmux",
@@ -100211,10 +100074,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5v-turbo"
+      "aa": null
     },
     "zenmux/z-ai/glm-5.3-flash": {
       "provider": "zenmux",
@@ -101150,10 +101012,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "zenmux/openai/gpt-5.6-terra": {
       "provider": "zenmux",
@@ -101500,10 +101361,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "doubao-seed-code"
+      "aa": null
     },
     "zenmux/bytedance/doubao-seed-2.0-lite": {
       "provider": "zenmux",
@@ -103970,10 +103830,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-vl-8b-instruct"
+      "aa": null
     },
     "orcarouter/qwen/qwen3.8-27b": {
       "provider": "orcarouter",
@@ -104194,10 +104053,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-max"
+      "aa": null
     },
     "orcarouter/qwen/qwen3.5-397b-a17b": {
       "provider": "orcarouter",
@@ -104363,10 +104221,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-4"
+      "aa": null
     },
     "orcarouter/openai/gpt-4.1-mini": {
       "provider": "orcarouter",
@@ -104911,10 +104768,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "orcarouter/openai/gpt-5.6-terra": {
       "provider": "orcarouter",
@@ -105899,10 +105755,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "deepseek-v3-0324"
+      "aa": null
     },
     "meganova/deepseek-ai/DeepSeek-V3.1": {
       "provider": "meganova",
@@ -109122,7 +108977,7 @@
         "tool_call": "models.dev",
         "aa": "Aegis model catalogue mapping"
       },
-      "aa": "deepseek-v3-0324"
+      "aa": "deepseek-v3"
     },
     "siliconflow-cn/Pro/deepseek-ai/DeepSeek-R1": {
       "provider": "siliconflow-cn",
@@ -109254,7 +109109,7 @@
         "tool_call": "models.dev",
         "aa": "Aegis model catalogue mapping"
       },
-      "aa": "deepseek-v3-0324"
+      "aa": "deepseek-v3"
     },
     "siliconflow-cn/deepseek-ai/DeepSeek-R1": {
       "provider": "siliconflow-cn",
@@ -109608,10 +109463,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-vl-32b-instruct"
+      "aa": null
     },
     "siliconflow-cn/Qwen/Qwen3-30B-A3B-Instruct-2507": {
       "provider": "siliconflow-cn",
@@ -109664,10 +109518,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-vl-8b-instruct"
+      "aa": null
     },
     "siliconflow-cn/Qwen/Qwen2.5-7B-Instruct": {
       "provider": "siliconflow-cn",
@@ -109814,10 +109667,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-5-4b"
+      "aa": null
     },
     "siliconflow-cn/Qwen/Qwen3-8B": {
       "provider": "siliconflow-cn",
@@ -111857,10 +111709,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5-turbo"
+      "aa": null
     },
     "vercel/zai/glm-5v-turbo": {
       "provider": "vercel",
@@ -111876,10 +111727,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5v-turbo"
+      "aa": null
     },
     "vercel/zai/glm-5.3-flash": {
       "provider": "vercel",
@@ -112119,10 +111969,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-4-5v"
+      "aa": null
     },
     "vercel/zai/glm-5.2-fast": {
       "provider": "vercel",
@@ -114913,10 +114762,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "vercel/openai/gpt-5.3-codex-fast": {
       "provider": "vercel",
@@ -115588,10 +115436,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar"
+      "aa": null
     },
     "vercel/perplexity/pplx-embed-v1-4b": {
       "provider": "vercel",
@@ -118296,10 +118143,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "mistral-small"
+      "aa": null
     },
     "vercel/humansand/ampersand-v0.1": {
       "provider": "vercel",
@@ -118442,10 +118288,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "ling-3-0-flash-fin"
+      "aa": null
     },
     "vercel/inclusionai/ling-3.0-flash-vl": {
       "provider": "vercel",
@@ -118461,10 +118306,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "ling-3-0-flash-vl"
+      "aa": null
     },
     "vercel/inclusionai/ling-3.0-flash": {
       "provider": "vercel",
@@ -119893,10 +119737,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "granite-4-0-h-small"
+      "aa": null
     },
     "neosmith/neosmith.intelligent-pro": {
       "provider": "neosmith",
@@ -121269,10 +121112,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5-turbo"
+      "aa": null
     },
     "llmgateway/gpt-transcribe": {
       "provider": "llmgateway",
@@ -121436,10 +121278,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar"
+      "aa": null
     },
     "llmgateway/glm-4.5-airx": {
       "provider": "llmgateway",
@@ -121530,10 +121371,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5v-turbo"
+      "aa": null
     },
     "llmgateway/gemini-4-neon": {
       "provider": "llmgateway",
@@ -121906,10 +121746,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "grok-4-1-fast-reasoning"
+      "aa": null
     },
     "llmgateway/deepseek-v4.1-flash-abliterated": {
       "provider": "llmgateway",
@@ -124005,10 +123844,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-4-5v"
+      "aa": null
     },
     "llmgateway/minimax-m2.7-highspeed": {
       "provider": "llmgateway",
@@ -124304,10 +124142,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "llmgateway/ministral-14b-2512": {
       "provider": "llmgateway",
@@ -124636,10 +124473,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "llmgateway/qwen35-397b-a17b": {
       "provider": "llmgateway",
@@ -124823,10 +124659,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "ling-3-0-flash-vl"
+      "aa": null
     },
     "moonshotai/kimi-k3": {
       "provider": "moonshotai",
@@ -127658,10 +127493,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "opencode/claude-sonnet-5": {
       "provider": "opencode",
@@ -127752,10 +127586,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "opencode/gpt-5.6-terra": {
       "provider": "opencode",
@@ -128894,10 +128727,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "apertus-70b-instruct"
+      "aa": null
     },
     "llmtr/publicai/apertus-8b-instruct": {
       "provider": "llmtr",
@@ -128913,10 +128745,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "apertus-8b-instruct"
+      "aa": null
     },
     "llmtr/upstage/solar-pro4": {
       "provider": "llmtr",
@@ -129279,10 +129110,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "deepseek-v3-0324"
+      "aa": null
     },
     "huggingface/deepseek-ai/DeepSeek-V3": {
       "provider": "huggingface",
@@ -130634,10 +130464,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen2-5-coder-32b-instruct"
+      "aa": null
     },
     "huggingface/Qwen/Qwen3-VL-8B-Instruct": {
       "provider": "huggingface",
@@ -130653,10 +130482,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-vl-8b-instruct"
+      "aa": null
     },
     "huggingface/Qwen/Qwen3.5-397B-A17B": {
       "provider": "huggingface",
@@ -132312,10 +132140,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemma-4-e4b"
+      "aa": null
     },
     "graphn/qwen3.8-27b": {
       "provider": "graphn",
@@ -134030,10 +133857,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "ling-3-0-flash-fin"
+      "aa": null
     },
     "novita-ai/inclusionai/ling-3.0-flash-vl": {
       "provider": "novita-ai",
@@ -134049,10 +133875,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "ling-3-0-flash-vl"
+      "aa": null
     },
     "novita-ai/inclusionai/ling-3.0-flash": {
       "provider": "novita-ai",
@@ -137700,10 +137525,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar-pro"
+      "aa": null
     },
     "sap-ai-core/qwen3.7-max": {
       "provider": "sap-ai-core",
@@ -137827,10 +137651,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar"
+      "aa": null
     },
     "sap-ai-core/gpt-5.2": {
       "provider": "sap-ai-core",
@@ -138922,10 +138745,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5-turbo"
+      "aa": null
     },
     "merge-gateway/zai/glm-5.3-flash": {
       "provider": "merge-gateway",
@@ -139128,10 +138950,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-4-5v"
+      "aa": null
     },
     "merge-gateway/zai/glm-4.5-air": {
       "provider": "merge-gateway",
@@ -139908,10 +139729,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "merge-gateway/google/gemini-3.6-flash": {
       "provider": "merge-gateway",
@@ -140372,10 +140192,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-vl-8b-instruct"
+      "aa": null
     },
     "merge-gateway/qwen/qwen3.8-27b": {
       "provider": "merge-gateway",
@@ -140410,10 +140229,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-5-4b"
+      "aa": null
     },
     "merge-gateway/qwen/qwen-plus": {
       "provider": "merge-gateway",
@@ -140838,10 +140656,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-max-preview"
+      "aa": null
     },
     "merge-gateway/qwen/qwen3.8-max": {
       "provider": "merge-gateway",
@@ -140876,10 +140693,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-max"
+      "aa": null
     },
     "merge-gateway/qwen/qwen3.5-397b-a17b": {
       "provider": "merge-gateway",
@@ -140970,10 +140786,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o4-mini"
+      "aa": null
     },
     "merge-gateway/openai/gpt-6.3-astra": {
       "provider": "merge-gateway",
@@ -141008,10 +140823,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-4"
+      "aa": null
     },
     "merge-gateway/openai/gpt-oss-20b": {
       "provider": "merge-gateway",
@@ -141118,10 +140932,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o3-mini"
+      "aa": null
     },
     "merge-gateway/openai/gpt-6.2-sol": {
       "provider": "merge-gateway",
@@ -141437,10 +141250,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o3"
+      "aa": null
     },
     "merge-gateway/openai/gpt-4o": {
       "provider": "merge-gateway",
@@ -142479,10 +142291,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "mistral-medium-3"
+      "aa": null
     },
     "merge-gateway/mistral/devstral-2512": {
       "provider": "merge-gateway",
@@ -142498,10 +142309,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "devstral-2"
+      "aa": null
     },
     "merge-gateway/mistral/codestral-latest": {
       "provider": "merge-gateway",
@@ -143183,10 +142993,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o4-mini"
+      "aa": null
     },
     "aihubmix/gpt-5.3-codex": {
       "provider": "aihubmix",
@@ -143836,10 +143645,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5v-turbo"
+      "aa": null
     },
     "aihubmix/gemini-4-neon": {
       "provider": "aihubmix",
@@ -144852,10 +144660,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o3"
+      "aa": null
     },
     "aihubmix/doubao-seed-2-0-mini-260428": {
       "provider": "aihubmix",
@@ -145448,10 +145255,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-4-5v"
+      "aa": null
     },
     "aihubmix/coding-glm-5.1": {
       "provider": "aihubmix",
@@ -145730,10 +145536,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "aihubmix/gpt-5.6-terra": {
       "provider": "aihubmix",
@@ -146466,10 +146271,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5-turbo"
+      "aa": null
     },
     "impossibl/zai/glm-4.7": {
       "provider": "impossibl",
@@ -147127,10 +146931,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o3"
+      "aa": null
     },
     "impossibl/openai/gpt-4o": {
       "provider": "impossibl",
@@ -147316,10 +147119,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "impossibl/openai/gpt-5.6-terra": {
       "provider": "impossibl",
@@ -150299,10 +150101,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-5-2b"
+      "aa": null
     },
     "requesty/deepseek-v4.1-flash-1017@eu": {
       "provider": "requesty",
@@ -151431,10 +151232,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "requesty/gemini-3.8-flash": {
       "provider": "requesty",
@@ -153008,10 +152808,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "requesty/gpt-5.6-sol@eu": {
       "provider": "requesty",
@@ -153253,10 +153052,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "requesty/gpt-5.6-terra": {
       "provider": "requesty",
@@ -154612,10 +154410,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "abacus/claude-sonnet-5": {
       "provider": "abacus",
@@ -155740,10 +155537,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o4-mini"
+      "aa": null
     },
     "helicone/qwen3-coder-30b-a3b-instruct": {
       "provider": "helicone",
@@ -155851,10 +155647,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar-pro"
+      "aa": null
     },
     "helicone/gpt-oss-20b": {
       "provider": "helicone",
@@ -155981,10 +155776,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "grok-code-fast-1"
+      "aa": null
     },
     "helicone/grok-3-mini": {
       "provider": "helicone",
@@ -156056,10 +155850,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o3-mini"
+      "aa": null
     },
     "helicone/llama-prompt-guard-2-22m": {
       "provider": "helicone",
@@ -156167,10 +155960,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar"
+      "aa": null
     },
     "helicone/deepseek-reasoner": {
       "provider": "helicone",
@@ -156351,10 +156143,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "grok-4-1-fast-reasoning"
+      "aa": null
     },
     "helicone/gemini-3-pro-preview": {
       "provider": "helicone",
@@ -156648,10 +156439,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar-reasoning-pro"
+      "aa": null
     },
     "helicone/gpt-5.1-codex-mini": {
       "provider": "helicone",
@@ -156779,10 +156569,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o3"
+      "aa": null
     },
     "helicone/gpt-4o": {
       "provider": "helicone",
@@ -156817,10 +156606,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o1-mini"
+      "aa": null
     },
     "helicone/gpt-5-nano": {
       "provider": "helicone",
@@ -156874,10 +156662,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "grok-4-1-fast"
+      "aa": null
     },
     "helicone/claude-sonnet-4-5-20250929": {
       "provider": "helicone",
@@ -157005,10 +156792,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "sonar-reasoning"
+      "aa": null
     },
     "helicone/llama-3.3-70b-instruct": {
       "provider": "helicone",
@@ -157060,10 +156846,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "claude-3-5-haiku"
+      "aa": null
     },
     "helicone/mistral-nemo": {
       "provider": "helicone",
@@ -157305,7 +157090,7 @@
         "tool_call": "models.dev",
         "aa": "Aegis model catalogue mapping"
       },
-      "aa": "mistral-small"
+      "aa": "mistral-small-3-2"
     },
     "helicone/claude-3.7-sonnet": {
       "provider": "helicone",
@@ -161741,10 +161526,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5-turbo"
+      "aa": null
     },
     "crossmodel/z-ai/glm-5.3-flash": {
       "provider": "crossmodel",
@@ -162177,10 +161961,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "crossmodel/gemini/gemini-3.6-flash": {
       "provider": "crossmodel",
@@ -162667,10 +162450,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gpt-5-5-pro"
+      "aa": null
     },
     "crossmodel/openai/gpt-5.6-terra": {
       "provider": "crossmodel",
@@ -165838,10 +165620,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "deepseek-v3-0324"
+      "aa": null
     },
     "nano-gpt/Gemma-4-31B-MeroMero-v2": {
       "provider": "nano-gpt",
@@ -166296,10 +166077,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5v-turbo"
+      "aa": null
     },
     "nano-gpt/z-ai/glm-5.3-flash": {
       "provider": "nano-gpt",
@@ -166594,10 +166374,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-5v-turbo"
+      "aa": null
     },
     "nano-gpt/z-ai/glm-5.3-uncensored": {
       "provider": "nano-gpt",
@@ -167557,10 +167336,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "gemini-3-7-flash"
+      "aa": null
     },
     "nano-gpt/google/gemini-3.6-flash": {
       "provider": "nano-gpt",
@@ -168657,10 +168435,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen-2-5-max"
+      "aa": null
     },
     "nano-gpt/qwen/qwen3.8-27b-queen": {
       "provider": "nano-gpt",
@@ -168730,10 +168507,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen3-vl-8b-instruct"
+      "aa": null
     },
     "nano-gpt/qwen/qwen3.8-27b": {
       "provider": "nano-gpt",
@@ -169137,10 +168913,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "qwen2-5-coder-32b-instruct"
+      "aa": null
     },
     "nano-gpt/qwen/qwen3.6-27b:thinking": {
       "provider": "nano-gpt",
@@ -170835,10 +170610,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "devstral-small-2505"
+      "aa": null
     },
     "nano-gpt/mistralai/ministral-14b-2512": {
       "provider": "nano-gpt",
@@ -174114,10 +173888,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "lfm2-5-2-6b"
+      "aa": null
     },
     "nano-gpt/aleph-alpha/kolibri-1": {
       "provider": "nano-gpt",
@@ -174225,10 +173998,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "ling-3-0-flash-vl"
+      "aa": null
     },
     "nano-gpt/inclusionai/ling-3.0-flash:thinking": {
       "provider": "nano-gpt",
@@ -174301,10 +174073,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "ling-3-2-air"
+      "aa": null
     },
     "nano-gpt/anthropic/claude-opus-4.5:thinking": {
       "provider": "nano-gpt",
@@ -175927,10 +175698,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "minicpm5-2b"
+      "aa": null
     },
     "amd-tokenlab/MiniCPM-V-4.7-1B": {
       "provider": "amd-tokenlab",
@@ -177144,10 +176914,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "grok-code-fast-1"
+      "aa": null
     },
     "jiekou/claude-opus-4-6": {
       "provider": "jiekou",
@@ -177275,10 +177044,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "grok-4-1-fast-reasoning"
+      "aa": null
     },
     "jiekou/gpt-5.1-codex-mini": {
       "provider": "jiekou",
@@ -177313,10 +177081,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "o3"
+      "aa": null
     },
     "jiekou/gpt-5-nano": {
       "provider": "jiekou",
@@ -177351,10 +177118,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "grok-4-1-fast"
+      "aa": null
     },
     "jiekou/claude-sonnet-4-5-20250929": {
       "provider": "jiekou",
@@ -177646,10 +177412,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "mimo-v2-flash"
+      "aa": null
     },
     "jiekou/zai-org/glm-4.7-flash": {
       "provider": "jiekou",
@@ -177721,10 +177486,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "glm-4-5v"
+      "aa": null
     },
     "jiekou/minimaxai/minimax-m1-80k": {
       "provider": "jiekou",
@@ -177740,10 +177504,9 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev",
-        "aa": "Aegis model catalogue mapping"
+        "tool_call": "models.dev"
       },
-      "aa": "minimax-m1-80k"
+      "aa": null
     },
     "jiekou/moonshotai/kimi-k2-instruct": {
       "provider": "jiekou",
