@@ -72,6 +72,7 @@ def _root(
             opencode="opencode",
             codex="codex",
             cursor="cursor-agent",
+            freebuff="freebuff",
             log_level="warning",
             window=True,
             browser=os.environ.get("AEGIS_BROWSER"),
