@@ -263,6 +263,8 @@
 .a2 #s-harness.warn{color:var(--warn)}
 .a2 .set-vtag .set-vline{font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin-top:4px}
 .a2 .dialog .b{margin:0 0 16px;font-size:13px;line-height:1.5;color:var(--ink)}
+.a2 .dialog .b p{margin:0 0 10px}
+.a2 .dialog .b p:last-child{margin-bottom:0}
 .a2 .untested .range{color:var(--muted);margin:0 0 8px}
 .a2 .untested .found{font-family:var(--font-mono);font-size:12px;overflow-wrap:anywhere;margin:0 0 8px}
 .a2 .untested .cmd{display:flex;gap:8px;align-items:flex-start;background:var(--bg);border:1px solid var(--rule);border-radius:var(--r);padding:8px 10px;margin:0 0 8px}
