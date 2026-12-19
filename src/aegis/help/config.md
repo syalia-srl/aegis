@@ -42,8 +42,11 @@ park: {claude-code: 1200}
 To add an agent to `.aegis.yaml`, map its name under `agents:` to a preset.
 Each one has:
 
-- `harness:` one of claude-code, opencode, codex, cursor, pi, web-gemini,
-  web-deepseek, web-qwen or web-chatgpt. The four web adapters are recognized
+- `harness:` one of claude-code, opencode, codex, cursor, pi, freebuff,
+  web-gemini, web-deepseek, web-qwen or web-chatgpt. Freebuff is the
+  interactive ad-supported CLI on a private PTY (freebuff); it runs only in a
+  person's main session with permission full, chooses its model and effort in
+  the CLI, and gets no aegis MCP tools. The four web adapters are recognized
   for old sessions but disabled: their providers' terms prohibit automated
   extraction, so starting or resuming one is refused (web-harnesses). Use
   `codex`, `opencode`, `claude-code`, `cursor` or `pi`, or a provider's official

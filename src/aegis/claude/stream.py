@@ -224,6 +224,13 @@ class Garbled:
     raw: str
 
 
+@dataclass(frozen=True)
+class Unsupported:
+    """A provider block aegis does not render yet, named without its content."""
+
+    kind: str
+
+
 Event = (
     ExternalUser
     | Init
@@ -242,6 +249,7 @@ Event = (
     | Compact
     | Ignored
     | Garbled
+    | Unsupported
     | Delta
     | Title
     | Step

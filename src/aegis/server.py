@@ -141,6 +141,7 @@ class Server:
         opencode: str = "opencode",
         codex: str = "codex",
         cursor: str = "cursor-agent",
+        freebuff: str = "freebuff",
         origins: Iterable[str] = (),
         policy: HostPolicy | None = None,
         mcp: Mapping[str, McpServer] | None = None,
@@ -151,7 +152,7 @@ class Server:
         self._port = port
         self._host = host
         self._name = name
-        self._bins = (claude, opencode, codex, cursor)
+        self._bins = (claude, opencode, codex, cursor, freebuff)
         self._origins = list(origins)
         self._policy = policy
         self._mcp = mcp
@@ -215,6 +216,7 @@ class Server:
             opencode_bin=self._bins[1],
             codex_bin=self._bins[2],
             cursor_bin=self._bins[3],
+            freebuff_bin=self._bins[4],
             policy=self._policy,
             mcp=self._mcp,
         )

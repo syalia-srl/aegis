@@ -571,6 +571,11 @@ export default {
   "spawn.doctorTail": "Each one is also marked on its row in",
   "spawn.effortLabel": "effort {effort}",
   "spawn.permLabel": "perm {perm}",
+  "spawn.freebuffConsentTitle": "Freebuff runs under Freebuff's conditions",
+  "spawn.freebuffConsentBody": "Freebuff is a free, ad-supported coding service with its own terms. Use it only in this human-directed session, sending each message yourself. Do not use it for autonomous or background work: queues, workflows, schedules and agents cannot start it.",
+  "spawn.freebuffConsentTerms": "Freebuff may show ads and use your messages as its terms and privacy policy describe. By continuing you accept those conditions. If you do not, choose Cancel.",
+  "spawn.freebuffAccept": "I accept and continue",
+  "spawn.freebuffCancel": "Cancel",
 
   "commands.builtIn": "built in",
   "commands.flag.quiet": "no tab until its turn ends; needs a prompt",

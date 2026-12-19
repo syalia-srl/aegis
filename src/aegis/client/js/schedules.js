@@ -270,7 +270,7 @@ export class Schedules {
   async open() {
     this.visible = true;
     try {
-      this.agents = (await this.conn.call("agents.list", {}, this.server)).agents.map((a) => a.name);
+      this.agents = (await this.conn.call("agents.list", {}, this.server)).agents.filter((a) => !a.human_only).map((a) => a.name);
     } catch {
       this.agents = [];
     }

@@ -1360,7 +1360,7 @@ export class Settings {
   }
 
   queues() {
-    const names = this.doc.agents.map((a) => a.name);
+    const names = this.doc.agents.filter((a) => a.harness !== "freebuff").map((a) => a.name);
     const rows = this.doc.queues.map((q, i) => {
       const row = h("div", { className: "set-queue" });
       row.dataset.row = `queues.${q.name}`;

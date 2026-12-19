@@ -17,6 +17,7 @@
 
 import { Attachments } from "../attach.js";
 import { CommandMenu } from "../commands.js";
+import { choose } from "../dialog.js";
 import { byId, q } from "../dom.js";
 import { applyLabels, labelsFor } from "../labels.js";
 import { gorgoneion, icon } from "../glyphs.js";
@@ -450,8 +451,19 @@ export class SpawnPart {
 
   fillModels(harness) {
     const web = harness?.startsWith("web-");
-    this.model.hidden = web;
-    this.effort.hidden = web;
+    const freebuff = harness === "freebuff";
+    this.model.hidden = web || freebuff;
+    this.effort.hidden = web || freebuff;
+    if (freebuff) {
+      // Freebuff chooses its model and effort in the CLI, and only runs with
+      // full access; the permission chip says so instead of pretending.
+      this.model.value = "freebuff";
+      this.effort.value = "high";
+      this.permission.options = [{ value: "full", label: this.t("spawn.permLabel", { perm: "full" }) }];
+      this.permission.value = "full";
+    } else {
+      this.permission.options = ["read", "write", "auto", "full"].map((p) => ({ value: p, label: this.t("spawn.permLabel", { perm: p }) }));
+    }
     if (web) this.model.value = "web";
     else if (this.model.value === "web") this.model.value = this.current()?.model || "";
     const selector = this.current()?.models;
@@ -520,6 +532,7 @@ export class SpawnPart {
     if (text && !held && !command) params.prompt = text;
     if (this.spawnFrom && !this.spServer) params.from_session = this.spawnFrom;
     try {
+      if (this.harness.value === "freebuff" && !(await this.freebuffConsent())) return;
       const r = await this.act.untestedRetry(
         () => this.mount.call("session.spawn", params, this.spServer),
         (untested) => this.mount.call("session.spawn", { ...params, untested }, this.spServer),
@@ -547,6 +560,28 @@ export class SpawnPart {
       this.submitting = false;
       this.go.disabled = !!this.rosterLoading;
     }
+  }
+
+  // Freebuff is a free, ad-supported service whose terms exclude automated
+  // work. Every new session asks before the first message leaves the form.
+  async freebuffConsent() {
+    const body = document.createElement("div");
+    for (const key of ["spawn.freebuffConsentBody", "spawn.freebuffConsentTerms"]) {
+      const p = document.createElement("p");
+      p.className = "freebuff-consent";
+      p.textContent = this.t(key);
+      body.append(p);
+    }
+    const pick = await choose(
+      this.t("spawn.freebuffConsentTitle"),
+      body,
+      [
+        { label: this.t("spawn.freebuffCancel"), value: "cancel" },
+        { label: this.t("spawn.freebuffAccept"), value: "accept", primary: true },
+      ],
+      { root: this.mount.root },
+    );
+    return pick === "accept";
   }
 
   // The first message grows with its text until the form fills the view, and
@@ -893,5 +928,5 @@ export class SpawnPart {
 }
 
 const TIP_MS = 8000;
-const HARNESS_LABEL = { "claude-code": "Claude Code", opencode: "OpenCode", codex: "Codex", cursor: "Cursor Agent", "web-gemini": "Gemini web", "web-deepseek": "DeepSeek web", "web-qwen": "Qwen web", "web-chatgpt": "ChatGPT web" };
+const HARNESS_LABEL = { "claude-code": "Claude Code", opencode: "OpenCode", codex: "Codex", cursor: "Cursor Agent", pi: "pi", freebuff: "Freebuff", "web-gemini": "Gemini web", "web-deepseek": "DeepSeek web", "web-qwen": "Qwen web", "web-chatgpt": "ChatGPT web" };
 

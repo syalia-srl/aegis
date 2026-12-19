@@ -45,8 +45,13 @@ while the server runs. Plugin hosts come later, in the order the vision spec
 gives.
 
 **A session outlives its process.** A session is live (a harness child, `claude`,
-`opencode serve`, `codex app-server` or `cursor-agent acp`, is running), asleep (no process, the
-conversation kept), or archived (no process, no tab). An asleep session carries
+`opencode serve`, `codex app-server`, `cursor-agent acp` or the Freebuff CLI on a
+private PTY, is running), asleep (no process, the
+conversation kept), or archived (no process, no tab). A Freebuff session is
+human-only: the server admits it only from a person's main session, gives it
+`full` permission only, and keeps its `FREEBUFF_CONFIG_DIR` private under the
+state root, reading its conversation from that directory's saved
+`chat-messages.json`; see `src/aegis/freebuff/process.py`. An asleep session carries
 `asleep_why`: `slept` (Sleep or `session.stop`), `idle` (a park), `exited` (the
 harness ended on its own; mid-turn or with a non-zero code it is an error,
 between turns with code 0 it is not) or `server` (the server restarted under it). A meta
