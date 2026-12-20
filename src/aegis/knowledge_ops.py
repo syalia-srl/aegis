@@ -1813,6 +1813,10 @@ def register_knowledge_ops(app: App) -> None:
         configured = []
         cwd = worktree = None
         ref = p.log_id or caller.log_id
+        scope = None
+        s = agent_session(caller)
+        if s is not None:
+            scope = s.spec.knowledge
         if ref:
             who, session, top = await source_context(ref, caller)
             cwd = session.cwd
@@ -1891,6 +1895,8 @@ def register_knowledge_ops(app: App) -> None:
         if p.entry_id is not None:
             if personal is not None:
                 it, raw = personal
+                kind = "skill" if it.kind == "skill" else "memory"
+                _check_scope(scope, kind, it.name)
                 page = {
                     **row(owner, it, used),
                     "stamp": it.revision,
@@ -1936,6 +1942,8 @@ def register_knowledge_ops(app: App) -> None:
                 return source_row(*entries[it.id])
             return row(owner, it, used)
 
+        personal_ids = {it.id for it in personal_items}
+
         def includes(it: Item) -> bool:
             if p.source_id is not None and it.source_id != p.source_id:
                 return False
@@ -1943,7 +1951,15 @@ def register_knowledge_ops(app: App) -> None:
                 return it.id not in entries and bool(
                     it.status == "proposed" or kn.flags_of(owner, it.name, it.expired())
                 )
-            return p.kind == "all" or p.kind == it.kind
+            if p.kind == "all" or p.kind == it.kind:
+                # Personal skills and memories are filtered by the knowledge scope;
+                # workspace sources are not.
+                if it.id in personal_ids:
+                    kind = "skill" if it.kind == "skill" else "memory"
+                    if not _in_scope(scope, kind, it.name):
+                        return False
+                return True
+            return False
 
         filtered = [it for it in items.values() if includes(it)]
         search_fields = {}

@@ -136,3 +136,48 @@ async def test_skill_tool_out_of_scope_refuses(scoped_world):
     )
     assert said.startswith("mcp error: out_of_scope"), said
     assert "skill deploy-bot is outside this session's knowledge scope" in said
+
+
+async def test_catalog_filters_personal_skills_by_allow(scoped_world):
+    w = scoped_world
+    await _save_items(w)
+    s = await _spawn(w)
+    got = ok(await turn(s, mcp("knowledge_catalog")))
+    names = [it["name"] for it in got["items"] if it["kind"] == "skill"]
+    assert names == ["release", "verify-build"], names
+
+
+async def test_catalog_filters_personal_memories_by_deny(scoped_world):
+    w = scoped_world
+    await _save_items(w)
+    s = await _spawn(w)
+    got = ok(await turn(s, mcp("knowledge_catalog")))
+    names = [it["name"] for it in got["items"] if it["kind"] == "memory"]
+    assert names == ["admin"], names
+
+
+async def test_catalog_search_filters_by_scope(scoped_world):
+    w = scoped_world
+    await _save_items(w)
+    s = await _spawn(w)
+    got = ok(await turn(s, mcp("knowledge_catalog", query="deploy")))
+    names = [it["name"] for it in got["items"]]
+    # deploy-bot is denied (memories deny user-* doesn't cover skills; skills allow
+    # release, verify-*; deploy-bot matches neither) so it is absent.
+    assert "deploy-bot" not in names, names
+
+
+async def test_catalog_read_entry_out_of_scope_refuses(scoped_world):
+    w = scoped_world
+    await _save_items(w)
+    s = await _spawn(w)
+    # Get entry_ids from the store directly (items out of scope are still saved).
+    items = await w.app.knowledge.items(w.app.user)
+    by_name = {it.name: it for it in items}
+    deploy = by_name["deploy-bot"]
+    said = await turn(s, mcp("knowledge_catalog", entry_id=deploy.id))
+    assert said.startswith("mcp error: out_of_scope"), said
+    # In-scope entry still reads.
+    release = by_name["release"]
+    got = ok(await turn(s, mcp("knowledge_catalog", entry_id=release.id)))
+    assert "1. bump" in got["body"]
