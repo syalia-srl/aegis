@@ -114,3 +114,25 @@ async def test_skill_read_out_of_scope_refuses(scoped_world):
     # in-scope still works
     got = ok(await turn(s, mcp("skill_read", name="release")))
     assert "1. bump" in got["text"]
+
+
+async def test_skill_run_out_of_scope_refuses(scoped_world):
+    w = scoped_world
+    await _save_items(w)
+    s = await _spawn(w)
+    said = await turn(s, mcp("skill_run", skill="deploy-bot", script="bump.py"))
+    assert said.startswith("mcp error: out_of_scope"), said
+    assert "skill deploy-bot is outside this session's knowledge scope" in said
+    # no usage marked, no script started
+    assert s.skill_runs == {}
+
+
+async def test_skill_tool_out_of_scope_refuses(scoped_world):
+    w = scoped_world
+    await _save_items(w)
+    s = await _spawn(w)
+    said = await turn(
+        s, f"/mcp skill_tool {json.dumps({'skill': 'deploy-bot', 'tool': 'run'})}"
+    )
+    assert said.startswith("mcp error: out_of_scope"), said
+    assert "skill deploy-bot is outside this session's knowledge scope" in said

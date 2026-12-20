@@ -1201,7 +1201,7 @@ export class Settings {
       this.draw();
     }, "link danger");
     const fold = h("details", { className: "set-priming", open: !!a.priming }, h("summary", { textContent: a.priming ? "Priming" : "Add a priming" }), priming);
-    card.append(name, h("div", { className: "picks" }, harness, effort, permission), casc, description, h("div", { className: "set-card-foot" }, fold, this.keepFold(a), this.mcpFold(a), this.scopeFold(a), this.quotaFold(a.quota, "agents.*.quota"), this.budgetFold(a), this.productFold(a), this.exitFold(a), star, del));
+    card.append(name, h("div", { className: "picks" }, harness, effort, permission), casc, description, h("div", { className: "set-card-foot" }, fold, this.keepFold(a), this.mcpFold(a), this.scopeFold(a), this.knowledgeFold(a), this.quotaFold(a.quota, "agents.*.quota"), this.budgetFold(a), this.productFold(a), this.exitFold(a), star, del));
     if (isDefault) card.classList.add("is-default");
     return card;
   }
@@ -1268,6 +1268,25 @@ export class Settings {
     const lines = keys.map((k) => h("div", { className: "kv" }, h("span", { textContent: k }), h("span", { textContent: t[k].join(", ") || "none" })));
     const fold = h("details", { className: "set-priming set-scope" }, h("summary", { textContent: "Scope" }), ...lines, h("p", { className: "set-none", textContent: "Its sessions use only these aegis tools, queues and agents. Edit tools: in .aegis.yaml; help: config, Scope an agent." }));
     fold.dataset.key = "agents.*.tools";
+    return fold;
+  }
+
+  // The agent's knowledge: block (knowledge/scope.py, #1112 v1), shown as the
+  // file has it; a save writes it back unchanged. It is edited in .aegis.yaml.
+  knowledgeFold(a) {
+    const k = a.knowledge || {};
+    const lines = [];
+    if (k.hint === false) lines.push(h("div", { className: "kv" }, h("span", { textContent: "hint" }), h("span", { textContent: "off" })));
+    for (const kind of ["skills", "memories"]) {
+      const sel = k[kind];
+      if (!sel) continue;
+      const mode = Object.keys(sel)[0];
+      const names = sel[mode] || [];
+      lines.push(h("div", { className: "kv" }, h("span", { textContent: kind }), h("span", { textContent: `${mode} ${names.join(", ") || "none"}` })));
+    }
+    if (!lines.length) return null;
+    const fold = h("details", { className: "set-priming set-knowledge" }, h("summary", { textContent: "Knowledge" }), ...lines, h("p", { className: "set-none", textContent: "Which of its own skills and memories its sessions may hint, search and read. Edit knowledge: in .aegis.yaml; help: config, Scope an agent." }));
+    fold.dataset.key = "agents.*.knowledge";
     return fold;
   }
 

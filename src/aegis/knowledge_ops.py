@@ -1096,8 +1096,9 @@ def register_knowledge_ops(app: App) -> None:
         20,000 characters. Needs a session with full permission."""
         owner = principal(caller)
         check_name(p.skill)
-        s = agent_session(caller)
-        scope = s.spec.knowledge if s is not None else None
+        s = app.sessions.sessions.get(caller.log_id or "")
+        ag = agent_session(caller)
+        scope = ag.spec.knowledge if ag is not None else None
         _check_scope(scope, "skill", p.skill)
         need_full(s, "a skill's MCP server")
         # A server running on the skill as it is now is called without
