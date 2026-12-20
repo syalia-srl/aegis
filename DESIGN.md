@@ -828,6 +828,18 @@ a committed save) and in a daily pass the App runs from boot, each bounded
 at 30 s per principal, through the
 thread, so the paths a memory quotes are looked for off the event loop; they live in memory in `Knowledge`
 and in the usage db's `flags` table, so a restart logs no flag twice.
+**An agent's `knowledge:` block narrows what its sessions see, never what the
+store holds.** `knowledge/scope.py` parses `skills` and `memories` as `allow`
+or `deny` over glob patterns on the item's name, plus `hint: false`, and
+`AgentSpec` carries it. A session reads the block of its own agent, fixed at
+spawn and kept in the session record: there is no inheritance and no meet with the session
+that started it, and a record without it reads as unrestricted. The filter sits
+where an item leaves the store for the session: the hint, `skill_search`,
+`memory_search`, the catalog, and `skill_read`, `skill_run`, `skill_tool` and
+`memory_read`, where an out-of-scope name is refused as outside the session's scope. It is a relevance filter and not a fence: aegis's native
+harness tools, workspace sources and a repository's know-how are not covered
+(#1112 asks for the know-how notice as well).
+
 The personal knowledge ops (`knowledge.list`, `.get`, `.put`, `.history`,
 `.restore`, `.remove`) are a person's, never an agent's, and act on the
 caller's own store, an admin's included. File-backed items carry a source ID
