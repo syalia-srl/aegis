@@ -8,9 +8,9 @@ from aegis.transcript.entries import split_notices
 from aegis.transcript.store import read_store
 
 from .conftest import until
-from .knowledge_samples import mem
+from .knowledge_samples import mem, skill
+from .test_commands import app, make_app, send, spawn  # noqa: F401
 from .one_person import BEN, ben_home, mu_world, recorded  # noqa: F401
-from .test_commands import app, send, spawn  # noqa: F401
 
 
 def hit(name, description):
@@ -174,3 +174,145 @@ async def test_aegis_wakes_carry_no_hint_and_messages_from_people_do(app):  # no
         await send(app, lid, text)
         await until(lambda: len(sends(app, lid)) == i, what="the send")
         assert ("may be relevant" in sends(app, lid)[-1]) == hinted, text
+
+
+async def _spawn(a, agent="scoped"):
+    return (await a.registry.call("session.spawn", {"agent": agent}))["log_id"]
+
+
+async def _scoped_app(tmp_path, fake_claude, knowledge: str):
+    """Boot an app whose single agent carries ``knowledge:``."""
+    root = tmp_path
+    (root / ".aegis.yaml").write_text(
+        "default_agent: scoped\nagents:\n  scoped:\n    harness: claude-code\n"
+        "    model: opus\n    effort: high\n    permission: full\n"
+        f"    knowledge: {knowledge}\n"
+    )
+    a = make_app(root, fake_claude)
+    await a.boot()
+    return a
+
+
+async def test_hint_false_gives_no_block(tmp_path, fake_claude):
+    a = await _scoped_app(tmp_path, fake_claude, "{hint: false}")
+    try:
+        await a.knowledge.store.save(
+            a.user, mem("bot-host", "the bot runs on host b"), "t"
+        )
+        lid = await _spawn(a)
+        await send(a, lid, "deploy the bot")
+        await until(lambda: sends(a, lid), what="the send")
+        assert "may be relevant" not in sends(a, lid)[-1]
+    finally:
+        await a.shutdown()
+
+
+async def test_allow_with_no_match_gives_no_block(tmp_path, fake_claude):
+    """A skill allow list that matches nothing yields no skills line, and with
+    no memories either there is no block."""
+    a = await _scoped_app(
+        tmp_path, fake_claude, "{skills: {allow: [nothing-like-this]}}"
+    )
+    try:
+        await a.knowledge.store.save(
+            a.user, skill("deploy-bot", "deploy the bot now"), "t"
+        )
+        await a.knowledge.refresh(a.user)
+        lid = await _spawn(a)
+        await send(a, lid, "deploy the bot")
+        await until(lambda: sends(a, lid), what="the send")
+        assert "may be relevant" not in sends(a, lid)[-1]
+    finally:
+        await a.shutdown()
+
+
+async def test_hint_filters_before_the_cut_to_three(tmp_path, fake_claude):
+    """Five well-matching memories are denied and three worse ones allowed:
+    the block names exactly the three allowed, proving the filter runs before
+    the cut to three (post-cut filtering would yield no block)."""
+    a = await _scoped_app(
+        tmp_path,
+        fake_claude,
+        "{memories: {allow: [low-one, low-two, low-three]}}",
+    )
+    try:
+        for name in ("high-one", "high-two", "high-three", "high-four", "high-five"):
+            await a.knowledge.store.save(a.user, mem(name, "deploy the bot now"), "t")
+        for name in ("low-one", "low-two", "low-three"):
+            await a.knowledge.store.save(
+                a.user, mem(name, "deploy mentioned once"), "t"
+            )
+        await a.knowledge.refresh(a.user)
+        lid = await _spawn(a)
+        s = a.sessions.sessions[lid]
+        await send(a, lid, "deploy the bot")
+        await until(
+            lambda: any(
+                "knowledge · may be relevant" in (e.get("md") or "")
+                for e in s.entries()
+            ),
+            what="the hint row",
+        )
+        text = sends(a, lid)[-1]
+        assert "may be relevant" in text, text
+        for name in ("low-one", "low-two", "low-three"):
+            assert name in text, text
+        for name in ("high-one", "high-two", "high-three", "high-four", "high-five"):
+            assert name not in text, text
+    finally:
+        await a.shutdown()
+
+
+async def test_hint_without_knowledge_block_is_unchanged(app, tmp_path, fake_claude):  # noqa: F811
+    """Regression: an agent with no knowledge: block hints exactly as on
+    origin/main (uses the shared app fixture, no scope)."""
+    lid = await spawn(app)
+    s = app.sessions.sessions[lid]
+    await app.knowledge.store.save(
+        app.user, mem("bot-host", "the bot runs on host b"), "t"
+    )
+    await send(app, lid, "deploy the bot")
+    await until(
+        lambda: any(
+            "knowledge · may be relevant" in (e.get("md") or "") for e in s.entries()
+        ),
+        what="the hint row",
+    )
+    assert "bot-host" in sends(app, lid)[-1]
+
+
+async def test_hint_block_bytes_identical_with_empty_knowledge_block(
+    tmp_path, fake_claude
+):
+    """Regression: an agent with ``knowledge: {}`` produces the same hint block
+    bytes as an agent with no ``knowledge:`` block at all (same input)."""
+    root = tmp_path
+    (root / ".aegis.yaml").write_text(
+        "default_agent: plain\nagents:\n  plain:\n    harness: claude-code\n"
+        "    model: opus\n    effort: high\n    permission: full\n  empty:\n"
+        "    harness: claude-code\n    model: opus\n    effort: high\n"
+        "    permission: full\n    knowledge: {}\n"
+    )
+    a = make_app(root, fake_claude)
+    await a.boot()
+    try:
+        await a.knowledge.store.save(
+            a.user, mem("bot-host", "the bot runs on host b"), "t"
+        )
+        await a.knowledge.refresh(a.user)
+
+        async def send_and_capture(agent: str):
+            lid = (await a.registry.call("session.spawn", {"agent": agent}))["log_id"]
+            s = a.sessions.sessions[lid]
+            await send(a, lid, "deploy the bot")
+            return lid, s
+
+        lid1, s1 = await send_and_capture("plain")
+        lid2, s2 = await send_and_capture("empty")
+        await until(
+            lambda: len(sends(a, lid1)) >= 1 and len(sends(a, lid2)) >= 1,
+            what="both sends",
+        )
+        assert sends(a, lid1)[-1] == sends(a, lid2)[-1]
+    finally:
+        await a.shutdown()

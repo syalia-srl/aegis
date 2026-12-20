@@ -353,6 +353,28 @@ its own agent's scope met with its starter's: a worker of `fair-work` that
 `fair` enqueued cannot start workflows even if its own agent can. `aegis
 doctor` shows an agent's scope on its row.
 
+An agent may also carry `knowledge:`, which limits which of its own skills
+and memories appear under its messages, in `skill_search` and
+`memory_search`, and in `skill_read`, `skill_run`, `skill_tool` and
+`memory_read`. Names or globs are given under `skills` and `memories` as
+`allow` or `deny` (one of them, not both), `none` allows nothing, a bare
+list in `skills` is an `allow`, and `hint: false` switches the "may be
+relevant" block off entirely. Each session uses its own agent's block:
+there is no inheritance or meet with the session that started it, and a
+spawn record without the block reads as unrestricted. Like `tools:`, this
+is not a security boundary — an agent with shell access can still read the
+skill and memory files — and it does not cover aegis's native tools,
+workspace sources, or repository know-how.
+
+```yaml
+agents:
+  operador:
+    knowledge:
+      hint: false                          # no "may be relevant" block
+      skills:   {allow: [read-only-investigation, verify-*]}
+      memories: {deny: ["user-*"]}
+```
+
 ## Guard an agent or a queue
 
 An agent or a queue may carry `quota:`, which holds its work back while the
