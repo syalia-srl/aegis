@@ -2001,7 +2001,11 @@ against the original replacement boundaries. Older receipts without ranges
 use bounded snapshot alignment. Unclear selection mappings defer adoption.
 Overlapping source edits pause publication and offer a trusted text
 comparison. The person chooses the overlapping ranges while independent
-changes are carried forward. The owner checks the compared revision in the
+changes are carried forward. The comparison maps independent local ranges
+into the published revision and retains their insertion pieces. A shared
+replacement advances the published offset once. Resolving a competing
+range leaves the anchors in other ranges and files intact.
+The owner checks the compared revision in the
 same transaction as the write, and the editor keeps the resolution proposal
 if the owner reports a newer head. Canvas v5 renders Markdown and an
 inert HTML/SVG projection in a sandboxed iframe. The fixed shell's CSP

@@ -4933,6 +4933,51 @@ def test_source_recovers_after_rejected_autosave(server, browser):  # noqa: F811
     assert len({w["request_id"] for w in writes}) == 5
 
 
+def open_source_race(server, browser, original, hold):  # noqa: F811
+    page = browser.new_page()
+    writes, held = [], []
+
+    def proxy(ws):
+        upstream = ws.connect_to_server()
+
+        def send(raw):
+            message = json.loads(raw)
+            if message.get("op") == "canvas.source.edit":
+                writes.append(message["params"])
+                if hold and len(writes) == 1:
+                    held.append((upstream, raw))
+                    return
+            upstream.send(raw)
+
+        ws.on_message(send)
+
+    page.route_web_socket("**/ws", proxy)
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(page)
+    page.locator("#input").fill(
+        '/mcp artifact_create {"title":"Concurrent Source edits"}'
+    )
+    page.locator("#send").click()
+    turns_done(page, 1)
+    reply = page.locator(".row.prose .md").last.text_content().strip()
+    draft = json.loads(reply.removeprefix("mcp ok: "))
+    md = "artifact.md"
+    Path(draft["paths"][md]).write_text(original)
+    Path(draft["paths"]["artifact.css"]).write_text("cat {}")
+    aid = draft["id"]
+    page.locator("#input").fill(f"/mcp artifact_send {json.dumps({'id': aid})}")
+    page.locator("#send").click()
+    turns_done(page, 2)
+    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    stage.get_by_role("button", name="Source", exact=True).click()
+    field = stage.get_by_role("textbox", name=md, exact=True)
+    expect(field).to_have_value(original)
+    address = {"log_id": lid, "artifact_id": aid}
+
+    return page, stage, field, address, writes, held
+
+
 @pytest.mark.parametrize(
     "original, local, remote_start, remote_text, expected, held_edit",
     [
@@ -4963,47 +5008,11 @@ def test_source_publication_before_autosave(
     expected,
     held_edit,
 ):
-    page = browser.new_page()
-    writes, held = [], []
-    suffix = "!" if held_edit == "append" else ""
-
-    def proxy(ws):
-        upstream = ws.connect_to_server()
-
-        def send(raw):
-            message = json.loads(raw)
-            if message.get("op") == "canvas.source.edit":
-                writes.append(message["params"])
-                if held_edit and len(writes) == 1:
-                    held.append((upstream, raw))
-                    return
-            upstream.send(raw)
-
-        ws.on_message(send)
-
-    page.route_web_socket("**/ws", proxy)
-    page.goto(server.url)
-    page.wait_for_selector("#a2[data-view=fleet]")
-    lid = spawn(page)
-    page.locator("#input").fill(
-        '/mcp artifact_create {"title":"Concurrent Source edits"}'
+    page, stage, field, address, writes, held = open_source_race(
+        server, browser, original, held_edit
     )
-    page.locator("#send").click()
-    turns_done(page, 1)
-    reply = page.locator(".row.prose .md").last.text_content().strip()
-    draft = json.loads(reply.removeprefix("mcp ok: "))
     md = "artifact.md"
-    Path(draft["paths"][md]).write_text(original)
-    aid = draft["id"]
-    page.locator("#input").fill(f"/mcp artifact_send {json.dumps({'id': aid})}")
-    page.locator("#send").click()
-    turns_done(page, 2)
-    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
-    stage.get_by_role("button", name="Source", exact=True).click()
-    field = stage.get_by_role("textbox", name=md, exact=True)
-    expect(field).to_have_value(original)
-    address = {"log_id": lid, "artifact_id": aid}
-
+    suffix = "!" if held_edit == "append" else ""
     selected = "cat" if local else "Café "
 
     def patch(start, text):
@@ -5096,3 +5105,80 @@ def test_source_publication_before_autosave(
         assert [(w["base"], w["patches"]) for w in writes] == [(1, [patch(0, local)])]
     expect(field).to_have_value(expected)
     assert host_call(server, "canvas.source.read", address)["files"][md] == expected
+
+
+@pytest.mark.parametrize("published", ["y", "z", "longer"])
+def test_source_preserves_independent_replacements(server, browser, published):  # noqa: F811
+    page, stage, field, address, writes, held = open_source_race(
+        server, browser, "x cat Fin", True
+    )
+    md, css = "artifact.md", "artifact.css"
+
+    def patch(file, start, end, text):
+        return dict(file=file, start_byte=start, end_byte=end, text=text)
+
+    def replace(target, start, end, text):
+        target.focus()
+        target.evaluate("(el, range) => el.setSelectionRange(...range)", [start, end])
+        page.keyboard.insert_text(text)
+        target.press("End")
+
+    # Publish an append, then replace words while its acknowledgement is pending.
+    page.clock.install()
+    page.clock.pause_at(page.evaluate("new Date(Date.now()+1000).toISOString()"))
+    replace(field, 9, 9, "!")
+    page.clock.run_for(400)
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    replace(field, 2, 5, "cats")
+    replace(field, 0, 1, "y")
+    expect(field).to_have_value("y cats Fin!")
+    picker = stage.get_by_role("combobox", name="Source file")
+    pick(picker, css)
+    replace(stage.get_by_role("textbox", name=css), 0, 3, "cats")
+    pick(picker, md)
+    remote = host_call(
+        server,
+        "canvas.source.edit",
+        dict(
+            **address,
+            base=1,
+            request_id=str(uuid4()),
+            patches=[patch(md, 0, 1, published)],
+        ),
+    )
+    assert remote["revision"] == 2
+    expect(stage).to_have_attribute("data-published-revision", "2")
+    upstream, raw = held.pop()
+    upstream.send(raw)
+    page.clock.resume()
+    if published != "y":
+        stage.get_by_role("button", name="Compare edits").click(timeout=5000)
+        dialog = page.get_by_role("dialog", name="Compare edits")
+        expect(dialog.locator("pre")).to_have_text(["x", "y", published])
+        dialog.get_by_role("button", name="Keep my edit").click()
+        dialog.get_by_role("button", name="Apply resolution").click()
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
+        "Base revision 4 · Saved"
+    )
+    start = len(published) + 1
+    assert len(writes) == 2 and writes[1]["base"] == 3
+    assert writes[1]["patches"] == (
+        ([patch(md, 0, len(published), "y")] if published != "y" else [])
+        + [patch(md, start, start + 3, "cats"), patch(css, 0, 3, "cats")]
+    )
+    for file, at in [(md, start), (css, 0)]:
+        other = host_call(
+            server,
+            "canvas.source.edit",
+            dict(
+                **address,
+                base=3,
+                request_id=str(uuid4()),
+                patches=[patch(file, at, at + 3, "dog")],
+            ),
+        )
+        assert other["status"] == "conflict"
+    current = host_call(server, "canvas.source.read", address)
+    assert current["revision"] == 4
+    assert current["files"][md] == "y cats Fin!"
+    assert current["files"][css] == "cats {}"

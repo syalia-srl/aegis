@@ -332,25 +332,32 @@ function overlap(left, right) {
     left.start === left.end && right.start === right.end && left.start === right.start;
 }
 
-// Group competing source ranges while retaining independent edits from both sides.
+// Keep independent local edits and unresolved choices in published coordinates.
+// A shared edit is already in the published file and shifts later ranges once.
 function compareFile(source, local, remote) {
   const edits = [
     ...local.map((edit) => ({ edit, side: "local" })),
     ...remote.map((edit) => ({ edit, side: "published" })),
   ].sort((a, b) => a.edit.start - b.edit.start || a.edit.end - b.edit.end);
   const groups = [];
-  let group = [];
+  let group = [], offset = 0;
   const finish = () => {
     if (!group.length) return;
-    if (group.length === 1) groups.push(group[0].edit);
-    else {
+    if (group.length === 1) {
+      const { edit, side } = group[0];
+      if (side === "local") groups.push(moveEdit(edit, offset));
+      else offset += shift(edit);
+    } else {
       const start = group[0].edit.start;
       const end = group.reduce((maximum, { edit }) => Math.max(maximum, edit.end), start);
       const value = (side) => applyRanges(source,
         group.filter((entry) => entry.side === side).map(({ edit }) => edit), start, end);
       const local = value("local"), published = value("published");
-      groups.push(local === published ? { start, end, text: local } :
-        { start, end, original: source.slice(start, end), local, published });
+      if (local !== published) groups.push({
+        start: start + offset, end: start + offset + published.length,
+        original: source.slice(start, end), local, published,
+      });
+      offset += published.length - (end - start);
     }
     group = [];
   };
@@ -360,6 +367,27 @@ function compareFile(source, local, remote) {
   }
   finish();
   return groups;
+}
+
+function resolvedFile(published, groups) {
+  const pieces = [];
+  let at = 0;
+  for (const { start, end, text, additions } of groups) {
+    if (text === published.slice(start, end)) continue;
+    pieces.push({ start: at, end: start }, ...(additions ?? [text]));
+    at = end;
+  }
+  pieces.push({ start: at, end: published.length });
+  return { draft: applyRanges(published, groups), pieces };
+}
+
+function mergeFile(original, published, draft, pieces, remote) {
+  const rebased = rebaseFile(original, published, draft, pieces, remote);
+  if (rebased) return rebased;
+  const groups = compareFile(original, pieceEdits(original, pieces), remote);
+  if (groups.some((group) => group.text === undefined)) return { groups };
+  const resolved = resolvedFile(published, groups);
+  return { ...resolved, edits: draft === resolved.draft ? [] : publicationEdits(draft, resolved.draft) };
 }
 
 function piecesFor(source, value) {
@@ -767,8 +795,8 @@ export class CanvasV5Editor {
     for (const cut of this.noticeCuts) {
       if (cut.baseFiles !== original || cut.conflict) continue;
       const updates = files.map((file, index) =>
-        rebaseFile(original[file], published[file], cut.files[file], cut.pieces[file], ranges[index]));
-      if (updates.some((update) => !update)) {
+        mergeFile(original[file], published[file], cut.files[file], cut.pieces[file], ranges[index]));
+      if (updates.some((update) => update.groups)) {
         cut.conflict = true;
         continue;
       }
@@ -984,20 +1012,11 @@ export class CanvasV5Editor {
       });
       this.publicationRanges.set(result, ranges);
     }
-    const updates = files.map((file, index) => {
-      const rebased = rebaseFile(original[file], result.files[file], this.draft[file], this.pieces[file], ranges[index]);
-      if (rebased) return rebased;
-      const groups = compareFile(original[file], pieceEdits(original[file], this.pieces[file]), ranges[index]);
-      if (groups.some((group) => group.text === undefined)) return { groups };
-      const draft = applyRanges(original[file], groups);
-      return {
-        draft, pieces: piecesFor(result.files[file], draft),
-        edits: publicationEdits(this.draft[file], draft),
-      };
-    });
+    const updates = files.map((file, index) =>
+      mergeFile(original[file], result.files[file], this.draft[file], this.pieces[file], ranges[index]));
     if (updates.some(({ groups }) => groups)) {
       this.settleNoticeCuts(saved ? result.revision : this.base, Infinity, true);
-      this.comparison = { result, updates, saved };
+      this.comparison = { result, updates };
       this.conversion = null;
       this.describe();
       return;
@@ -1155,15 +1174,14 @@ export class CanvasV5Editor {
     dialog.showModal();
   }
 
-  resolveComparison({ result, updates, saved }) {
-    const original = saved ? this.frozen.files : this.original;
+  resolveComparison({ result, updates }) {
     this.capturePosition();
-    this.draft = Object.fromEntries(files.map((file, index) => {
+    for (const [index, file] of files.entries()) {
       const update = updates[index];
-      return [file, update.groups ? applyRanges(original[file], update.groups) : update.draft];
-    }));
-    this.pieces = Object.fromEntries(files.map((file) => [file,
-      piecesFor(result.files[file], this.draft[file])]));
+      const resolved = update.groups ? resolvedFile(result.files[file], update.groups) : update;
+      this.draft[file] = resolved.draft;
+      this.pieces[file] = resolved.pieces;
+    }
     this.adopt(result);
     this.frozen = this.savedSnapshot = this.publication = this.comparison = null;
     this.visibleSaved = this.acknowledged = this.saveError = null;
