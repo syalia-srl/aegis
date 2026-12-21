@@ -86,6 +86,12 @@ function patch(file, source, start, end, text) {
   };
 }
 
+function offsets(units) {
+  const result = [0];
+  for (const unit of units) result.push(result.at(-1) + unit.length);
+  return result;
+}
+
 // Compare Unicode code points and keep CRLF indivisible. A textarea exposes
 // LF, so add back the exact original spelling of the untouched prefix/suffix.
 const sourceUnits = (text) => text.match(/\r\n|[\s\S]/gu) ?? [];
@@ -257,11 +263,6 @@ function publicationEdits(before, after) {
     }
   }
 
-  const offsets = (units) => {
-    const result = [0];
-    for (const unit of units) result.push(result.at(-1) + unit.length);
-    return result;
-  };
   const old = offsets(left), next = offsets(right);
   const edits = [];
   let i = 0, j = 0;
@@ -710,7 +711,8 @@ export class CanvasV5Editor {
     const target = this.comparisonInput && (this.savedSnapshot ?? this.publication);
     const comparisonTarget = target ? {
       revision: target.revision, published_revision: target.published_revision,
-      files: target.files, presentation: target.presentation, saved: !!this.savedSnapshot,
+      files: target.files, changes: target.changes,
+      presentation: target.presentation, saved: !!this.savedSnapshot,
     } : undefined;
     return structuredClone({
       base: this.base, original: this.original, presentation: this.presentation,
@@ -942,7 +944,7 @@ export class CanvasV5Editor {
     const target = this.latest;
     this.syncing = true;
     try {
-      const result = await this.saveCall("source.read", {});
+      const result = await this.saveCall("source.read", { changes_since: base });
       if (this.base === base && result.revision > base) {
         this.latest = Math.max(this.latest, result.published_revision);
         this.publication = result;
@@ -970,8 +972,15 @@ export class CanvasV5Editor {
     const original = saved ? this.frozen.files : this.original;
     let ranges = this.publicationRanges.get(result);
     if (!ranges) {
-      ranges = files.map((file) => original[file] === result.files[file] ? [] :
-        publicationEdits(original[file], result.files[file]));
+      ranges = files.map((file) => {
+        // The owner records code-point ranges. Editor selections use UTF-16.
+        const changes = result.changes?.[file];
+        if (!changes) return original[file] === result.files[file] ? [] :
+          publicationEdits(original[file], result.files[file]);
+        if (!changes.length) return [];
+        const at = offsets(original[file]);
+        return changes.map(([start, end, text]) => ({ start: at[start], end: at[end], text }));
+      });
       this.publicationRanges.set(result, ranges);
     }
     const updates = files.map((file, index) => {
@@ -979,16 +988,12 @@ export class CanvasV5Editor {
       if (rebased) return rebased;
       const groups = compareFile(original[file], pieceEdits(original[file], this.pieces[file]), ranges[index]);
       if (groups.some((group) => group.text === undefined)) return { groups };
-      // Equal snapshots can result from deleting different copies of repeated
-      // text. Keep the original anchors until the owner reconciles the patch.
-      if (!saved && !this.needsComparison) return null;
       const draft = applyRanges(original[file], groups);
       return {
         draft, pieces: piecesFor(result.files[file], draft),
         edits: publicationEdits(this.draft[file], draft),
       };
     });
-    if (updates.includes(null)) return;
     if (updates.some(({ groups }) => groups)) {
       this.settleNoticeCuts(saved ? result.revision : this.base, Infinity, true);
       this.comparison = { result, updates, saved };
@@ -996,6 +1001,9 @@ export class CanvasV5Editor {
       this.describe();
       return;
     }
+    // Send pending patches against the revision they were authored on.
+    // Only the owner can acknowledge them, even if the snapshots match.
+    if (!saved && !this.needsComparison && this.pending) return;
     const draft = Object.fromEntries(files.map((file, index) => [file, updates[index].draft]));
     const pieces = Object.fromEntries(files.map((file, index) => [file, updates[index].pieces]));
 

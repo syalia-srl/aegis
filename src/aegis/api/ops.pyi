@@ -557,7 +557,12 @@ class _canvas:
     ) -> Any:
         """Publish UTF-8 byte ranges against the visible Canvas v5 revision. Resolve a conflict with new patches against the displayed current revision."""
     async def source_read(
-        self, *, log_id: str, artifact_id: str, revision: int | None = ...
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        revision: int | None = ...,
+        changes_since: int | None = ...,
     ) -> Any:
         """Read a Canvas v5 source snapshot and its attributed history."""
     async def source_restore(

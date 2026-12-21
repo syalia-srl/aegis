@@ -701,7 +701,7 @@ def _compose(
     return result
 
 
-def _published_changes(doc: dict, base: int, name: str) -> list[Hunk]:
+def published_changes(doc: dict, base: int, name: str) -> list[Hunk]:
     parent = original = revision(doc, base)["files"][name]
     changes: list[Hunk] = []
     for item in doc["revisions"][base:]:
@@ -737,7 +737,7 @@ def merge(
         ):
             merged[name] = published
             continue
-        left = _published_changes(doc, base, name)
+        left = published_changes(doc, base, name)
         right = (
             diff(original, proposal) if proposal_hunks is None else proposal_hunks[name]
         )

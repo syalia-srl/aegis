@@ -39,6 +39,10 @@ class HostSource(BaseModel):
     revision: int | None = Field(None, ge=1, strict=True)
 
 
+class HostRead(HostSource):
+    changes_since: int | None = Field(None, ge=1, strict=True)
+
+
 class HostEdit(HostSource):
     require_current: bool = Field(False, strict=True)
     base: int = POSITION
@@ -179,7 +183,7 @@ def send(session, p):
     return result
 
 
-def read(session, artifact_id, actor, through=None, since=0):
+def read(session, artifact_id, actor, through=None, since=0, *, changes_since=None):
     _, doc = document(session, artifact_id, live=False)
     status = lookup(session, artifact_id).status
     out = {
@@ -195,6 +199,15 @@ def read(session, artifact_id, actor, through=None, since=0):
     upper = len(doc["revisions"]) if through is None else through
     if since > upper:
         raise OpError("bad_revision", "The requested revision range does not exist")
+    if changes_since is not None:
+        # Use the same code-point ranges as merge, through the requested snapshot.
+        ledger = (
+            doc if through is None else {**doc, "revisions": doc["revisions"][:upper]}
+        )
+        out["changes"] = {
+            name: source.published_changes(ledger, changes_since, name)
+            for name in source.NAMES
+        }
     out["history"] = [
         item for item in source.history(doc) if since < item["id"] <= upper
     ]
@@ -362,18 +375,17 @@ def register(app):
         session = app.sessions.open(p.owner) if p.owner is not None else actor
         return transact(session, p, agent(actor), "restore")
 
-    @r.op(
-        "canvas.source.read", HostSource, names=(("log_id", "session"),), access="read"
-    )
-    async def source_read(p: HostSource, caller):
+    @r.op("canvas.source.read", HostRead, names=(("log_id", "session"),), access="read")
+    async def source_read(p: HostRead, caller):
         """Read a Canvas v5 source snapshot and its attributed history."""
         if caller.is_agent:
             raise OpError("person_only", "Use artifact_read")
         session = app.sessions.open(p.log_id)
-        document(session, p.artifact_id, live=False)
         from .canvas_runtime import presentation
 
-        snapshot = read(session, p.artifact_id, None, p.revision)
+        snapshot = read(
+            session, p.artifact_id, None, p.revision, changes_since=p.changes_since
+        )
         if "files" in snapshot:
             markdown = snapshot["files"]["artifact.md"]
             rendered = presentation(markdown)

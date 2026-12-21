@@ -1986,13 +1986,15 @@ request ID. A definitive rejection maps the draft and later notice cuts back
 to the original base. The rejected version waits for a correction. Already
 typed changes can publish immediately with a fresh request ID. Notices at
 the rejected cut report the last confirmed revision and unpublished edits.
-When newer source arrives, the editor maps positions and later typing through
-revision-relative ranges. The editor uses a bounded alignment of complete
-snapshots and separates changed ranges where every shortest alignment agrees
-on the intervening text. Unclear selection mappings defer adoption.
-If an incoming snapshot appears to duplicate an overlapping unsaved edit,
-the editor keeps the patch on its original base for the owner to reconcile.
-Deleting different copies of repeated text can yield identical snapshots.
+When newer source arrives, the editor reads the owner's composed changes
+since its visible base. The owner returns the same code-point ranges it uses
+for merges. The editor converts them to UTF-16 offsets for the browser.
+Pending edits keep their original base until the owner reconciles them.
+This preserves the difference between replacing a word and appending a
+suffix, even when both produce identical text. When mapping later typing
+from a frozen proposal to its acknowledged snapshot, the editor uses bounded
+alignment and separates changes where every shortest alignment agrees on
+the intervening text. Unclear selection mappings defer adoption.
 Overlapping source edits pause publication and offer a trusted text
 comparison. The person chooses the overlapping ranges while independent
 changes are carried forward. The owner checks the compared revision in the

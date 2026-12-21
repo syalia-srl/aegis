@@ -4933,15 +4933,28 @@ def test_source_recovers_after_rejected_autosave(server, browser):  # noqa: F811
     assert len({w["request_id"] for w in writes}) == 5
 
 
-@pytest.mark.parametrize("remote_start, expected", [(6, "Fin"), (0, "Café Fin")])
-def test_source_repeated_deletion_before_autosave(
+@pytest.mark.parametrize(
+    "original, local, remote_start, remote_text, expected",
+    [
+        pytest.param("Café Café Fin", "", 6, "", "Fin", id="distinct-deletions"),
+        pytest.param("Café Café Fin", "", 0, "", "Café Fin", id="same-deletion"),
+        pytest.param("cat Fin", "cats", 0, "cats", "cats Fin", id="same-replacement"),
+        pytest.param("cat Fin", "dog", 0, "cats", None, id="conflicting-replacement"),
+        pytest.param("🐈 cat Fin", "dog", 5, "cats", None, id="owner-conflict"),
+    ],
+)
+def test_source_publication_before_autosave(
     server,  # noqa: F811
     browser,  # noqa: F811
+    original,
+    local,
     remote_start,
+    remote_text,
     expected,
 ):
     page = browser.new_page()
-    writes = []
+    writes, held = [], []
+    in_flight = original.startswith("🐈")
 
     def proxy(ws):
         upstream = ws.connect_to_server()
@@ -4950,6 +4963,9 @@ def test_source_repeated_deletion_before_autosave(
             message = json.loads(raw)
             if message.get("op") == "canvas.source.edit":
                 writes.append(message["params"])
+                if in_flight and len(writes) == 1:
+                    held.append((upstream, raw))
+                    return
             upstream.send(raw)
 
         ws.on_message(send)
@@ -4958,13 +4974,15 @@ def test_source_repeated_deletion_before_autosave(
     page.goto(server.url)
     page.wait_for_selector("#a2[data-view=fleet]")
     lid = spawn(page)
-    page.locator("#input").fill('/mcp artifact_create {"title":"Repeated deletion"}')
+    page.locator("#input").fill(
+        '/mcp artifact_create {"title":"Concurrent Source edits"}'
+    )
     page.locator("#send").click()
     turns_done(page, 1)
     reply = page.locator(".row.prose .md").last.text_content().strip()
     draft = json.loads(reply.removeprefix("mcp ok: "))
     md = "artifact.md"
-    Path(draft["paths"][md]).write_text("Café Café Fin")
+    Path(draft["paths"][md]).write_text(original)
     aid = draft["id"]
     page.locator("#input").fill(f"/mcp artifact_send {json.dumps({'id': aid})}")
     page.locator("#send").click()
@@ -4972,32 +4990,87 @@ def test_source_repeated_deletion_before_autosave(
     stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
     stage.get_by_role("button", name="Source", exact=True).click()
     field = stage.get_by_role("textbox", name=md, exact=True)
-    expect(field).to_have_value("Café Café Fin")
+    expect(field).to_have_value(original)
     address = {"log_id": lid, "artifact_id": aid}
 
-    def deletion(start):
-        return dict(file=md, start_byte=start, end_byte=start + 6, text="")
+    selected = "cat" if local else "Café "
 
-    # Deliver r2 before the local coalescing interval can expire.
+    def patch(start, text):
+        return dict(
+            file=md,
+            start_byte=start,
+            end_byte=start + len(selected.encode()),
+            text=text,
+        )
+
+    # Deliver r2 before autosave or before the owner receives the frozen edit.
+    prefix = original[: original.index(selected)]
     page.clock.install()
     page.clock.pause_at(page.evaluate("new Date(Date.now()+1000).toISOString()"))
-    field.evaluate("el => el.setSelectionRange(0, 5)")
-    field.press("Delete")
+    field.focus()
+    field.evaluate(
+        """(el, text) => {
+        const start = el.value.indexOf(text);
+        el.setSelectionRange(start, start + text.length);
+    }""",
+        selected,
+    )
+    if local:
+        page.keyboard.insert_text(local)
+    else:
+        field.press("Delete")
     field.press("End")
-    expect(field).to_have_value("Café Fin")
+    expect(field).to_have_value(original.replace(selected, local, 1))
+    if in_flight:
+        page.clock.run_for(400)
+        expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
     remote = host_call(
         server,
         "canvas.source.edit",
         dict(
-            **address, base=1, request_id=str(uuid4()), patches=[deletion(remote_start)]
+            **address,
+            base=1,
+            request_id=str(uuid4()),
+            patches=[patch(remote_start, remote_text)],
         ),
     )
     assert remote["revision"] == 2
     expect(stage).to_have_attribute("data-published-revision", "2")
-    assert not writes
+    if in_flight:
+        assert writes[0]["base"] == 1
+        upstream, raw = held.pop()
+        upstream.send(raw)
+    else:
+        assert not writes
     page.clock.resume()
     status = stage.locator(".canvas-v5-editor [aria-live]")
+    if expected is None:
+        stage.get_by_role("button", name="Compare edits").click(timeout=5000)
+        dialog = page.get_by_role("dialog", name="Compare edits")
+        expect(dialog.locator("pre")).to_have_text([selected, local, remote_text])
+        current = host_call(server, "canvas.source.read", address)
+        assert current["revision"] == 2 and current["files"][md] == prefix + "cats Fin"
+        dialog.get_by_role("button", name="Keep my edit").click()
+        if in_flight:
+            page.reload()
+            stage.get_by_role("button", name="Source", exact=True).click()
+            stage.get_by_role("button", name="Compare edits").click(timeout=5000)
+            expect(dialog.locator("pre")).to_have_text([selected, local, remote_text])
+            expect(dialog.get_by_role("textbox", name="Combined text")).to_have_value(
+                local
+            )
+        dialog.get_by_role("button", name="Apply resolution").click()
+        expect(status).to_contain_text("Base revision 3 · Saved")
+        assert (
+            host_call(server, "canvas.source.read", address)["files"][md]
+            == prefix + "dog Fin"
+        )
+        previous = host_call(
+            server, "canvas.source.read", dict(**address, revision=2, changes_since=1)
+        )
+        assert previous["changes"][md] == [[len(prefix), len(prefix) + 3, "cats"]]
+        return
     expect(status).to_contain_text("Base revision 3 · Saved")
-    assert [(w["base"], w["patches"]) for w in writes] == [(1, [deletion(0)])]
+    assert [(w["base"], w["patches"]) for w in writes] == [(1, [patch(0, local)])]
     expect(field).to_have_value(expected)
     assert host_call(server, "canvas.source.read", address)["files"][md] == expected
