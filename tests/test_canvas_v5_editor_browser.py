@@ -4950,7 +4950,7 @@ def open_source_race(server, browser, original, hold):  # noqa: F811
             message = json.loads(raw)
             if message.get("op") == "canvas.source.edit":
                 writes.append(message["params"])
-                if hold and len(writes) == 1:
+                if hold == "all" or (hold and len(writes) == 1):
                     held.append((upstream, raw))
                     return
             upstream.send(raw)
@@ -5407,3 +5407,84 @@ def test_source_ime_replaces_the_whole_selection(server, browser, order):  # noq
     current = host_call(server, "canvas.source.read", address)
     assert current["revision"] == 2
     assert current["files"][md] == ("日本 Fin" if order == "local-first" else "紙 Fin")
+
+
+@pytest.mark.parametrize(
+    "local_first", [False, True], ids=["remote-first", "local-first"]
+)
+@pytest.mark.parametrize("pending", ["none", "append", "in-flight"])
+def test_source_unsaved_undo_preserves_occurrences(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    local_first,
+    pending,
+):
+    original = "cat cat Fin"
+    page, stage, field, address, writes, held = open_source_race(
+        server, browser, original, "all"
+    )
+    md = "artifact.md"
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+    page.clock.install()
+    page.clock.pause_at(page.evaluate("new Date(Date.now()+1000).toISOString()"))
+    field.focus()
+    suffix = "" if pending == "none" else "!"
+    if suffix:
+        field.press("End")
+        page.keyboard.insert_text(suffix)
+    if pending == "in-flight":
+        page.clock.run_for(400)
+        expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+
+    def remove(at):
+        field.evaluate("(el, i) => el.setSelectionRange(i, i + 4)", at)
+        field.press("Backspace")
+        expect(field).to_have_value("cat Fin" + suffix)
+
+    remove(0)
+    if pending == "in-flight":
+        # Acknowledging the append leaves the deletion in the same coordinates.
+        upstream, raw = held.pop()
+        upstream.send(raw)
+        expect(status).to_contain_text("Base revision 2")
+    field.press("Control+z")
+    expect(field).to_have_value(original + suffix)
+    if pending == "append":
+        field.press("Control+Shift+z")
+        expect(field).to_have_value("cat Fin!")
+        field.press("Control+z")
+        expect(field).to_have_value(original + suffix)
+    remove(4)
+    field.press("End")
+    page.clock.resume()
+    base = 2 if pending == "in-flight" else 1
+
+    def patch(start, end, text):
+        return dict(file=md, start_byte=start, end_byte=end, text=text)
+
+    def publish():
+        return host_call(
+            server,
+            "canvas.source.edit",
+            dict(
+                **address, base=base, request_id=str(uuid4()), patches=[patch(0, 4, "")]
+            ),
+        )
+
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    upstream, raw = held.pop()
+    if not local_first:
+        assert publish()["revision"] == base + 1
+        expect(stage).to_have_attribute("data-published-revision", str(base + 1))
+    upstream.send(raw)
+    if local_first:
+        expect(status).to_contain_text(f"Base revision {base + 1} · Saved")
+        assert publish()["revision"] == base + 2
+    expected = [patch(4, 8, "")]
+    if pending == "append":
+        expected.append(patch(len(original), len(original), "!"))
+    expect(stage).to_have_attribute("data-published-revision", str(base + 2))
+    assert writes[-1]["base"] == base and writes[-1]["patches"] == expected
+    assert (
+        host_call(server, "canvas.source.read", address)["files"][md] == "Fin" + suffix
+    )

@@ -2002,8 +2002,12 @@ against that selection. If verification fails, the proposed range covers
 the selection and any ambiguous occurrences in the resulting text.
 Source records inverse edits for the active textarea. Native Undo and Redo
 can group several inputs. The editor replays their ranges only when they
-reproduce the browser value. Without matching history, it keeps ambiguous
-occurrences together for comparison.
+reproduce the browser value. Each inverse also keeps the removed pieces
+so undoing a pending change restores the original ranges and insertion
+identities. The editor reuses them while they refer to the same source,
+including when a save confirms the exact frozen file. After the source
+changes, only the verified text edit applies. Without matching history,
+the editor keeps ambiguous occurrences together for comparison.
 Pending edits keep their original base until the owner reconciles them.
 This preserves the difference between replacing a word and appending a
 suffix, even when both produce identical text. For a merged save, the receipt also

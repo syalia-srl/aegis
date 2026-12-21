@@ -705,17 +705,24 @@ export class CanvasV5Editor {
     this.applyChanges(file, [{ start, end, text }]);
   }
 
-  applyChanges(file, edits) {
+  applyChanges(file, edits, history, basis) {
     this.comparison = null;
     this.conversion = null;
     this.typing = null;
     this.blockCaret = undefined;
-    for (const { start, end, text } of edits) {
+    for (const edit of edits) {
+      const { start, end, text } = edit;
       const source = this.draft[file];
       const pieces = this.pieces[file];
+      // Capture the removed spans before each step of a grouped Undo or Redo.
+      history?.push({
+        start, end: start + text.length, text: source.slice(start, end),
+        basis, pieces: slices(pieces, start, end),
+      });
+      const restored = history && edit.basis === basis ? edit.pieces : null;
       this.pieces[file] = [
         ...slices(pieces, 0, start),
-        ...(text ? [{ origin: this.requestId(), start: 0, text }] : []),
+        ...(restored ?? (text ? [{ origin: this.requestId(), start: 0, text }] : [])),
         ...slices(pieces, end, source.length),
       ];
       this.draft[file] = source.slice(0, start) + text + source.slice(end);
@@ -1261,9 +1268,7 @@ export class CanvasV5Editor {
     textarea.spellcheck = false;
     textarea.value = this.draft[this.file];
     const undo = [], redo = [];
-    const inverse = (source, { start, end, text }) =>
-      ({ start, end: start + text.length, text: source.slice(start, end) });
-    let tracked = this.draft[this.file];
+    let tracked = this.draft[this.file], coordinateSource, basis;
     select.onPick = (_event, file) => {
       this.capturePosition();
       undo.length = redo.length = 0;
@@ -1306,10 +1311,17 @@ export class CanvasV5Editor {
       const old = this.draft[this.file], visible = lf(old), next = textarea.value;
       if (visible === next) return;
       if (old !== tracked) undo.length = redo.length = 0;
+      // Pieces address the frozen proposal during a save, then the saved file.
+      // An unchanged acknowledgement keeps those coordinates. A new source
+      // invalidates old spans without retaining every saved file in history.
+      const source = (this.frozen?.files ?? this.original)[this.file];
+      if (source !== coordinateSource) {
+        coordinateSource = source;
+        basis = Symbol();
+      }
       const change = (edit) => {
-        undo.push(inverse(old, edit));
         redo.length = 0;
-        this.change(this.file, edit);
+        this.applyChanges(this.file, [edit], undo, basis);
         tracked = this.draft[this.file];
       };
       if (inputType === "historyUndo" || inputType === "historyRedo") {
@@ -1321,10 +1333,9 @@ export class CanvasV5Editor {
         while (from.length) {
           const edit = from.pop();
           edits.push(edit);
-          to.push(inverse(source, edit));
           source = source.slice(0, edit.start) + edit.text + source.slice(edit.end);
           if (lf(source) === next) {
-            this.applyChanges(this.file, edits);
+            this.applyChanges(this.file, edits, to, basis);
             tracked = source;
             return;
           }

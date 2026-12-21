@@ -534,6 +534,9 @@ both deletions apply. Deleting the same occurrence twice removes it once.
 Undo and Redo in Source follow the original edit when you move the caret
 or save between edits. If you undo the first of two identical phrases
 while someone deletes the second, both disappear.
+If you undo a deletion before autosave, Source restores that occurrence
+at its original position. You can then delete a different copy without
+changing the first one, even while other edits are waiting to save.
 If two people replace the same word differently, use **Compare edits** to
 resolve the competing changes, even when one replacement adds only a suffix.
 This also applies to words you edit while an earlier save is pending.
