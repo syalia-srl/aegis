@@ -2890,7 +2890,13 @@ def exercise_canvas_draft_recovers_after_offline_reload(
     other.evaluate("id => { location.hash = '#s=' + id; }", lid)
     other_stage = other.locator(f'.row[data-id="{aid}"] .canvas-v5')
     expect(other_stage).to_have_attribute("data-mode", "interact")
-    other_stage.get_by_role("button", name="Source", exact=True).click()
+    # The slot starts in Interact before its document mounts. Verify isolation
+    # in the rendered document as well as in Source.
+    other_frame = other_stage.frame_locator("[data-canvas-frame]")
+    expect(other_frame.locator("p")).to_have_text("Start 🐈")
+    source_button = other_stage.get_by_role("button", name="Source", exact=True)
+    source_button.evaluate("el => el.scrollIntoView({block: 'center'})")
+    source_button.click()
     expect(other_stage.get_by_role("textbox", name="artifact.md")).to_have_value(
         "Start 🐈\n"
     )
