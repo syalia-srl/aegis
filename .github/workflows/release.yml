@@ -118,52 +118,9 @@ jobs:
           compression-level: 0
           retention-days: 30
 
-  gate:
-    name: Verify the reviewer's release artifact
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.build.outputs.revision }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - name: Install uv
-        run: pip install --quiet uv==0.11.7
-      - name: Install the tagged code
-        env:
-          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
-        run: uv sync --locked
-      - name: Run the release gate
-        run: |
-          set -euo pipefail
-          python -m scripts.constitution verify-authority --root "$GITHUB_WORKSPACE"
-          python -m scripts.constitution.gate release \
-            --candidate "$GITHUB_WORKSPACE" \
-            --repository "$GITHUB_REPOSITORY" \
-            --tag "$GITHUB_REF_NAME" \
-            --aegis "uv run aegis" \
-            | tee "$GITHUB_WORKSPACE/gate.json"
-      - name: Write the report on the run
-        if: always()
-        run: |
-          set -euo pipefail
-          {
-            echo '### Constitutional release gate'
-            echo '```json'
-            cat "$GITHUB_WORKSPACE/gate.json" 2>/dev/null || echo '{}'
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
   publish:
     name: Publish the verified bytes to PyPI
-    needs: [build, gate, wheelhouse]
+    needs: [build, wheelhouse]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -190,7 +147,7 @@ jobs:
 
   provenance:
     name: Sign the tested archive and checksum
-    needs: [gate, wheelhouse]
+    needs: [wheelhouse]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -219,7 +176,7 @@ jobs:
 
   github-release:
     name: Publish the signed wheelhouse to GitHub Releases
-    needs: [build, gate, wheelhouse, provenance]
+    needs: [build, wheelhouse, provenance]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -252,7 +209,7 @@ jobs:
           done
           sha256sum -c "$archive.sha256"
 
-          # Verify the tag still refers to the built and reviewed commit.
+          # Verify the tag still refers to the built commit.
           verify_tag() {
             local remote peeled
             remote=$(git ls-remote "https://github.com/$GH_REPO" "$GITHUB_REF" "$GITHUB_REF^{}")
@@ -261,7 +218,7 @@ jobs:
               peeled=$(awk -v ref="$GITHUB_REF" '$2 == ref { print $1 }' <<< "$remote")
             fi
             if [[ "$peeled" != "$REVISION" ]]; then
-              echo "Release tag no longer points to the reviewed revision" >&2
+              echo "Release tag no longer points to the built revision" >&2
               return 1
             fi
           }

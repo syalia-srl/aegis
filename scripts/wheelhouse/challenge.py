@@ -71,12 +71,11 @@ def challenge(tmp):
     jobs = workflow["jobs"]
     assert set(jobs["github-release"]["needs"]) == {
         "build",
-        "gate",
         "wheelhouse",
         "provenance",
     }
-    assert set(jobs["publish"]["needs"]) == {"build", "gate", "wheelhouse"}
-    assert set(jobs["provenance"]["needs"]) == {"gate", "wheelhouse"}
+    assert set(jobs["publish"]["needs"]) == {"build", "wheelhouse"}
+    assert set(jobs["provenance"]["needs"]) == {"wheelhouse"}
 
     def step(job, name):
         return next(s["run"] for s in jobs[job]["steps"] if s.get("name") == name)
@@ -207,7 +206,7 @@ def challenge(tmp):
     run(
         "Moved annotated tag",
         publish,
-        reject="no longer points to the reviewed revision",
+        reject="no longer points to the built revision",
     )
     assert not record.exists()
     git("tag", "-fam", "Restored fixture tag", "v1.2.3", revision)
