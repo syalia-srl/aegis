@@ -80,6 +80,7 @@ class LaunchRequest(MountRef):
 
 class RecoveryRequest(MountRef):
     action: Literal["reset", "restore"]
+    expected_revision: int | None = Field(None, strict=True, ge=1)
 
 
 def runtime_state(doc: dict) -> dict:
@@ -502,6 +503,11 @@ class CanvasRuntime:
             if p.action == "restore":
                 if previous is None:
                     raise OpError("no_recovery", "No earlier running Canvas revision")
+                # Older hosts only offered to undo the failed revision.
+                expected = p.expected_revision or failure["revision"]
+                published = canvas_v5.revision(doc)["id"]
+                if expected != published:
+                    return {"status": "stale_revision", "published_revision": published}
                 number = previous["revision"]
                 old = canvas_v5.revision(doc, number)
                 canvas_v5.append(

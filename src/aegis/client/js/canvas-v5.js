@@ -675,9 +675,9 @@ class View {
     });
   }
 
-  recover(run, recovery) {
-    if (run.recovering || run.recovery?.revision === recovery.revision) return;
-    run.recovery = recovery;
+  recover(run, recovery, published) {
+    if (run.recovering || run.recovery?.published >= published) return;
+    run.recovery = { ...recovery, published };
     this.noticeMessage = null;
     this.notice(recovery.reason === "incompatible"
       ? "canvas.runtime.incompatible" : "canvas.runtime.failed");
@@ -686,20 +686,34 @@ class View {
       run.recovering = true;
       for (const button of this.status.querySelectorAll("button")) button.disabled = true;
       try {
-        await this.call("recover", { ...run.ref, action });
+        const result = await this.call("recover", { ...run.ref, action,
+          ...(action === "restore" ? { expected_revision: published } : {}) });
         if (this.run !== run) return;
+        if (result.status === "stale_revision") {
+          run.recovering = false;
+          this.recover(run, recovery, result.published_revision);
+          return;
+        }
         this.stop();
         this.start(true);
       } catch {
         if (this.run !== run) return;
         run.recovering = false;
         run.recovery = null;
-        this.recover(run, recovery);
+        this.recover(run, recovery, published);
         this.status.append(" ", host.label("canvas.runtime.recoveryError"));
       }
     };
     this.button("canvas.runtime.reset", () => choose("reset"));
-    if (recovery.restore) this.button("canvas.runtime.restore", () => choose("restore"));
+    if (recovery.restore) {
+      const restore = this.button("canvas.runtime.restore", () => choose("restore"));
+      if (published > recovery.revision) {
+        this.status.append(" ", host.label("canvas.runtime.newer", {
+          failed: recovery.revision, published,
+        }));
+        restore.textContent = host.label("canvas.runtime.replace", { published });
+      }
+    }
   }
 
   update(entry) {
@@ -740,7 +754,7 @@ class View {
         return;
       }
       if (result.recovery?.revision === run.revision && !run.started) {
-        this.recover(run, result.recovery);
+        this.recover(run, result.recovery, result.published_revision);
         return;
       }
       if (result.overflow) {
@@ -968,7 +982,7 @@ class View {
       if (revision.recovery) {
         frame.style.removeProperty("visibility");
         run.checkedLaunch = true;
-        this.recover(run, revision.recovery);
+        this.recover(run, revision.recovery, revision.published_revision);
         return;
       }
       this.editor.generated = null;

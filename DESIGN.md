@@ -2031,7 +2031,10 @@ an explicit state version. The ledger commits state and recovery snapshots
 atomically, independently of source revision numbering. Connected mounts read
 ordered external commits from a bounded per-mount queue. A launch failure
 blocks writes until host recovery resets the value or publishes an attributed
-restoration of previous code and state. Script messaging uses the mount's
+restoration of previous code and state. Restore checks the displayed
+published revision in the same ledger operation that appends the restoration.
+If publication advances, the host names the new revision and requires
+another choice. Reset preserves newer source. Script messaging uses the mount's
 executing and published identities and the trusted recipient at registration.
 Manual uses an immediate verified gesture once or a host confirmation.
 The owner checks Automatic authority against current behavior and recipient

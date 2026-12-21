@@ -244,6 +244,25 @@ def test_shared_state_deferred_reload_and_recovery(linked, browser):  # noqa: F8
     assert history[-1]["id"] == 23 and history[-1]["restored_from"] == 21
     assert history[-1]["author"]["kind"] == "person" and history[-1]["author"]["link"]
     assert [row["id"] for row in history] == list(range(1, 24))
+
+    held = []
+
+    def proxy(ws):
+        upstream = ws.connect_to_server()
+
+        def send(raw):
+            message = json.loads(raw)
+            if (
+                message.get("op") == "canvas.runtime.recover"
+                and message["params"]["action"] == "restore"
+            ):
+                held.append((upstream, raw))
+                return
+            upstream.send(raw)
+
+        ws.on_message(send)
+
+    desktop.route_web_socket("**/ws", proxy)
     reopen(desktop, linked.beta.url, lid)
     current(desktop, 8, "desktop+phone", "NEW")
 
@@ -255,8 +274,22 @@ def test_shared_state_deferred_reload_and_recovery(linked, browser):  # noqa: F8
         "Canvas could not start"
     )
     capture(desktop, "startup-failed-desktop")
-    # Publish a repair while failure is blocked, then explicitly reset and launch it.
+    # The person chooses restore at r24, but a repair wins the race to the owner.
+    click(desktop, restore, trusted=True)
+    expect(stage(desktop).get_by_role("button", name=restore)).to_be_disabled()
     assert edit(24, "js", failed, INCOMPATIBLE_SCRIPT) == 25
+    upstream, raw = held.pop()
+    assert json.loads(raw)["params"]["expected_revision"] == 24
+    upstream.send(raw)
+    expect(stage(desktop).get_by_role("status")).to_contain_text(
+        "Revision 25 was published after revision 24 failed. Reset keeps the newer code."
+    )
+    expect(
+        stage(desktop).get_by_role(
+            "button", name="Replace revision 25 with previous code and state"
+        )
+    ).to_be_visible()
+    expect(stage(desktop).get_by_role("button", name=restore)).to_have_count(0)
     click(desktop, reset, trusted=True)
     current(desktop, 9, False)
     expect(stage(desktop)).to_have_attribute("data-revision", "25")

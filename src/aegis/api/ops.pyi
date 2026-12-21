@@ -514,6 +514,7 @@ class _canvas:
         artifact_id: str,
         mount_id: str,
         action: Literal["reset", "restore"],
+        expected_revision: int | None = ...,
     ) -> Any:
         """Resolve the current startup failure through trusted host controls."""
     async def runtime_state(

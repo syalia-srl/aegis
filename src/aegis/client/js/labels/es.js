@@ -58,6 +58,8 @@ export default {
   "canvas.runtime.incompatible": "Esta versión no puede usar el estado guardado.",
   "canvas.runtime.reset": "Reiniciar con el estado inicial",
   "canvas.runtime.restore": "Restaurar el código y el estado anteriores",
+  "canvas.runtime.newer": "La revisión {published} se publicó después de que fallara la revisión {failed}. Reiniciar conserva el código más reciente.",
+  "canvas.runtime.replace": "Reemplazar la revisión {published} con el código y el estado anteriores",
   "canvas.runtime.recoveryError": "Falló la recuperación. Inténtalo de nuevo.",
   "canvas.runtime.refreshError": "No se pudo actualizar Canvas.",
   "canvas.runtime.eventsLost": "Faltan actualizaciones de estado. Recarga para ver el estado actual.",

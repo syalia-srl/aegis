@@ -57,6 +57,8 @@ export default {
   "canvas.runtime.incompatible": "This version cannot use the saved state.",
   "canvas.runtime.reset": "Reset to initial state",
   "canvas.runtime.restore": "Restore previous code and state",
+  "canvas.runtime.newer": "Revision {published} was published after revision {failed} failed. Reset keeps the newer code.",
+  "canvas.runtime.replace": "Replace revision {published} with previous code and state",
   "canvas.runtime.recoveryError": "Recovery failed. Try again.",
   "canvas.runtime.refreshError": "Canvas could not refresh.",
   "canvas.runtime.eventsLost": "Some state updates were missed. Reload to read the current state.",

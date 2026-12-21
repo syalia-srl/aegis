@@ -577,6 +577,10 @@ after another view activates a newer one. Its writes return
 If startup fails or reports incompatible state, writes are blocked for that
 instance. The host offers reset with the previous state retained or recovery
 of prior source and state. Restoring source creates another revision.
+If someone publishes a repair after startup fails, **Reset to initial state**
+keeps the newer source. The restore button names the revision it would replace.
+If a new revision arrives before the restore completes, check the updated
+revision number and choose again.
 
 ## Canvas v5 script messages
 

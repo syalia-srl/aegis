@@ -1321,3 +1321,53 @@ async def test_source_manifest_excludes_current_host_policy(world, origins):
         assert fields.isdisjoint(old)
         assert fields.isdisjoint(peer)
         assert {"recipient", "message_permission"}.isdisjoint(mounted)
+
+
+async def test_restore_requires_the_displayed_published_revision(world):
+    agent = await world.spawn()
+    address, first = await publish(agent, "Recovery after repair")
+    aid = address["artifact_id"]
+    async with Browser(browser_node(world)) as browser:
+        ready, original = await start(browser, address)
+        assert (
+            value(await call(browser, "activate", ready, outcome="ready"))["status"]
+            == "ok"
+        )
+        write(first["copy"], "artifact.js", "throw Error('failed');")
+        broken = await tool(agent, "update", id=aid, base=1, request_id=request())
+        failed, displayed = await start(browser, address)
+        assert (
+            value(await call(browser, "activate", failed, outcome="failed"))["status"]
+            == "recovery_required"
+        )
+        write(broken["copy"], "artifact.js", "// repaired")
+        write(broken["copy"], "artifact.md", "Repaired text")
+        repaired = await tool(agent, "update", id=aid, base=2, request_id=request())
+        assert repaired["revision"] == 3
+
+        for params in ({}, {"expected_revision": displayed["published_revision"]}):
+            stale = value(
+                await call(browser, "recover", failed, action="restore", **params)
+            )
+            assert stale == {"status": "stale_revision", "published_revision": 3}
+        fresh, latest = await start(browser, address)
+        assert latest["recovery"]["revision"] == 2
+        assert latest["state_version"] == displayed["state_version"]
+        current = value(await browser.call("canvas.source.read", **address))
+        assert current["revision"] == latest["published_revision"] == 3
+        assert current["files"]["artifact.js"] == "// repaired"
+        assert current["files"]["artifact.md"] == "Repaired text"
+
+        restored = value(
+            await call(
+                browser,
+                "recover",
+                fresh,
+                action="restore",
+                expected_revision=latest["published_revision"],
+            )
+        )
+        assert restored == {"status": "ok", "published_revision": 4}
+        current = value(await browser.call("canvas.source.read", **address))
+        assert current["files"] == original["files"]
+        assert current["history"][-1]["restored_from"] == 1
