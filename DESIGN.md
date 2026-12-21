@@ -2011,6 +2011,10 @@ changes are carried forward. The comparison maps independent local ranges
 into the published revision and retains their insertion pieces. A shared
 replacement advances the published offset once. Resolving a competing
 range leaves the anchors in other ranges and files intact.
+Saved combination fields include the original range as well as the
+published range. A deletion can map two conflicts to the same point.
+The editor restores an older field without its original range only when
+it identifies a single conflict.
 The owner checks the compared revision in the
 same transaction as the write, and the editor keeps the resolution proposal
 if the owner reports a newer head. Canvas v5 renders Markdown and an

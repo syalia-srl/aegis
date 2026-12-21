@@ -5245,3 +5245,52 @@ def test_source_insertions_across_remote_deletion(server, browser, compare):  # 
     final = "one two FIn!" if compare else "one two Fin!"
     expect(field).to_have_value(final)
     assert host_call(server, "canvas.source.read", address)["files"][md] == final
+
+
+def test_source_combinations_at_one_published_point(server, browser):  # noqa: F811
+    page, stage, field, address, _, _ = open_source_race(
+        server, browser, "a b Fin", False
+    )
+    page.clock.install()
+    page.clock.pause_at(page.evaluate("new Date(Date.now()+1000).toISOString()"))
+    field.focus()
+    for i in [0, 2]:
+        field.evaluate("(el,i) => el.setSelectionRange(i, i + 1)", i)
+        page.keyboard.insert_text("x")
+    field.press("End")
+    expect(field).to_have_value("x x Fin")
+    md = "artifact.md"
+    host_call(
+        server,
+        "canvas.source.edit",
+        dict(
+            **address,
+            base=1,
+            request_id=str(uuid4()),
+            patches=[
+                dict(file=md, start_byte=i, end_byte=i + 1, text="") for i in range(3)
+            ],
+        ),
+    )
+    expect(stage).to_have_attribute("data-published-revision", "2")
+    page.clock.resume()
+    compare = stage.get_by_role("button", name="Compare edits")
+    compare.click()
+    dialog = page.get_by_role("dialog", name="Compare edits")
+    fields = dialog.get_by_role("textbox", name="Combined text")
+    expect(fields).to_have_count(2)
+    fields.nth(0).fill("first")
+    fields.nth(1).fill("second")
+    page.reload()
+    stage.get_by_role("button", name="Source", exact=True).click()
+    compare.click()
+    expect(fields.nth(0)).to_have_value("first")
+    expect(fields.nth(1)).to_have_value("second")
+    dialog.get_by_role("button", name="Apply resolution").click()
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
+        "Base revision 3 · Saved"
+    )
+    assert (
+        host_call(server, "canvas.source.read", address)["files"][md]
+        == "firstsecond Fin"
+    )

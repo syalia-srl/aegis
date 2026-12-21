@@ -521,6 +521,8 @@ view keeps the active mode and its identifiable reading position.
 In Edit or Source, use **Compare edits** when a publication overlaps your
 work. Review the original, your edit and the published text. Choose either
 version or type a combination for each overlap, then apply the resolution.
+Each **Combined text** field keeps its own draft across reloads, even
+when another editor deletes the text between two conflicts.
 Independent edits keep their original replacement boundaries, including
 edits in other files. If the published revision changes
 while you review, Aegis keeps your proposal and checks it against the new

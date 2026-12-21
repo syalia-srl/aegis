@@ -363,7 +363,7 @@ function compareFile(source, local, remote) {
       const local = value("local"), published = value("published");
       if (local !== published) groups.push({
         start: start + offset, end: start + offset + published.length,
-        original: source.slice(start, end), local, published,
+        originalStart: start, originalEnd: end, original: source.slice(start, end), local, published,
       });
       offset += published.length - (end - start);
     }
@@ -1123,7 +1123,12 @@ export class CanvasV5Editor {
       if (!groups) continue;
       for (const group of groups) {
         if (group.text !== undefined) continue;
-        const key = JSON.stringify([result.revision, files[index], group.start, group.end, group.local]);
+        // Distinct conflicts can collapse onto the same published point.
+        const identity = [result.revision, files[index], group.start, group.end, group.local];
+        const key = JSON.stringify([...identity, group.originalStart, group.originalEnd]);
+        const legacy = this.comparisonInput?.[JSON.stringify(identity)];
+        const unique = legacy !== undefined && !groups.some((other) => other !== group &&
+          other.start === group.start && other.end === group.end && other.local === group.local);
         const section = document.createElement("fieldset");
         const legend = document.createElement("legend");
         legend.textContent = files[index];
@@ -1139,7 +1144,8 @@ export class CanvasV5Editor {
         const label = document.createElement("label");
         label.textContent = this.label("canvas.editor.combine");
         label.append(field);
-        const choice = { group, value: this.comparisonInput?.[key], composing: false };
+        const value = this.comparisonInput?.[key] ?? (unique ? legacy : undefined);
+        const choice = { group, value, composing: false };
         choices.push(choice);
         field.value = choice.value ?? "";
         const set = (value) => {
