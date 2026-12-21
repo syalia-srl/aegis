@@ -2162,7 +2162,7 @@ The tag workflow builds distributions once. The wheelhouse job selects
 compatible, hashed runtime wheels from that commit's lock and packages them
 with the exact Aegis wheel, an install guide and a component inventory.
 The archive is the input to the socket-denied pip test. GitHub publication
-requires both the constitutional release gate and signed provenance for the
-tested archive and checksum. PyPI keeps its own trusted-publishing job and
+requires signed provenance for the tested archive and checksum.
+PyPI keeps its own trusted-publishing job and
 receives the original wheel and sdist. A separate read-only PR workflow
 checks current code and fixed historical wheel and lock pairs.

@@ -18,7 +18,7 @@ spawn, which report back later. Agents have the same operation as the tool
 
 ```bash
 aegis run --agent reviewer \
-  --schema .constitution/schema/review.json \
+  --schema schemas/review.json \
   --prompt "Review the repository here and return the verdict."
 ```
 
