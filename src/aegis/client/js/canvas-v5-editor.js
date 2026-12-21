@@ -979,12 +979,16 @@ export class CanvasV5Editor {
       if (rebased) return rebased;
       const groups = compareFile(original[file], pieceEdits(original[file], this.pieces[file]), ranges[index]);
       if (groups.some((group) => group.text === undefined)) return { groups };
+      // Equal snapshots can result from deleting different copies of repeated
+      // text. Keep the original anchors until the owner reconciles the patch.
+      if (!saved && !this.needsComparison) return null;
       const draft = applyRanges(original[file], groups);
       return {
         draft, pieces: piecesFor(result.files[file], draft),
         edits: publicationEdits(this.draft[file], draft),
       };
     });
+    if (updates.includes(null)) return;
     if (updates.some(({ groups }) => groups)) {
       this.settleNoticeCuts(saved ? result.revision : this.base, Infinity, true);
       this.comparison = { result, updates, saved };

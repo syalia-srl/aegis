@@ -4931,3 +4931,73 @@ def test_source_recovers_after_rejected_autosave(server, browser):  # noqa: F811
     assert read()["files"]["artifact.md"] == "xy"
     assert [w["base"] for w in writes] == [1, 1, 2, 2, 3]
     assert len({w["request_id"] for w in writes}) == 5
+
+
+@pytest.mark.parametrize("remote_start, expected", [(6, "Fin"), (0, "Café Fin")])
+def test_source_repeated_deletion_before_autosave(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    remote_start,
+    expected,
+):
+    page = browser.new_page()
+    writes = []
+
+    def proxy(ws):
+        upstream = ws.connect_to_server()
+
+        def send(raw):
+            message = json.loads(raw)
+            if message.get("op") == "canvas.source.edit":
+                writes.append(message["params"])
+            upstream.send(raw)
+
+        ws.on_message(send)
+
+    page.route_web_socket("**/ws", proxy)
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(page)
+    page.locator("#input").fill('/mcp artifact_create {"title":"Repeated deletion"}')
+    page.locator("#send").click()
+    turns_done(page, 1)
+    reply = page.locator(".row.prose .md").last.text_content().strip()
+    draft = json.loads(reply.removeprefix("mcp ok: "))
+    md = "artifact.md"
+    Path(draft["paths"][md]).write_text("Café Café Fin")
+    aid = draft["id"]
+    page.locator("#input").fill(f"/mcp artifact_send {json.dumps({'id': aid})}")
+    page.locator("#send").click()
+    turns_done(page, 2)
+    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    stage.get_by_role("button", name="Source", exact=True).click()
+    field = stage.get_by_role("textbox", name=md, exact=True)
+    expect(field).to_have_value("Café Café Fin")
+    address = {"log_id": lid, "artifact_id": aid}
+
+    def deletion(start):
+        return dict(file=md, start_byte=start, end_byte=start + 6, text="")
+
+    # Deliver r2 before the local coalescing interval can expire.
+    page.clock.install()
+    page.clock.pause_at(page.evaluate("new Date(Date.now()+1000).toISOString()"))
+    field.evaluate("el => el.setSelectionRange(0, 5)")
+    field.press("Delete")
+    field.press("End")
+    expect(field).to_have_value("Café Fin")
+    remote = host_call(
+        server,
+        "canvas.source.edit",
+        dict(
+            **address, base=1, request_id=str(uuid4()), patches=[deletion(remote_start)]
+        ),
+    )
+    assert remote["revision"] == 2
+    expect(stage).to_have_attribute("data-published-revision", "2")
+    assert not writes
+    page.clock.resume()
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+    expect(status).to_contain_text("Base revision 3 · Saved")
+    assert [(w["base"], w["patches"]) for w in writes] == [(1, [deletion(0)])]
+    expect(field).to_have_value(expected)
+    assert host_call(server, "canvas.source.read", address)["files"][md] == expected

@@ -525,7 +525,9 @@ while you review, Aegis keeps your proposal and checks it against the new
 revision.
 
 In Source, keyboard deletion applies to the occurrence at your selection or
-caret. An older proposal that overlaps the removed text is rejected together
+caret. If two people delete different copies of the same words before autosave,
+both deletions apply. Deleting the same occurrence twice removes it once.
+An older proposal that conflicts with the deletion is rejected together
 with its other file changes.
 
 ## Send a Canvas notice

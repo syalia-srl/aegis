@@ -1990,6 +1990,9 @@ When newer source arrives, the editor maps positions and later typing through
 revision-relative ranges. The editor uses a bounded alignment of complete
 snapshots and separates changed ranges where every shortest alignment agrees
 on the intervening text. Unclear selection mappings defer adoption.
+If an incoming snapshot appears to duplicate an overlapping unsaved edit,
+the editor keeps the patch on its original base for the owner to reconcile.
+Deleting different copies of repeated text can yield identical snapshots.
 Overlapping source edits pause publication and offer a trusted text
 comparison. The person chooses the overlapping ranges while independent
 changes are carried forward. The owner checks the compared revision in the
