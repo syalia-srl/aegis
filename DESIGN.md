@@ -1923,8 +1923,9 @@ in that sandbox, the Canvas preview response runs a capture listener before
 author scripts. It binds native methods before author code can change them
 and keeps a random capability in its closure. The host pins the first
 capability from the fresh preview window, and checks it and frame focus
-before it calls the same send function as the host controls. Shortcut and
-state messages use the same posted-message queue, so preceding state
+before it calls the same send function as the host controls. Before posting the
+shortcut, the component bridge flushes state queued for the next paint.
+Shortcut and state messages use the same posted-message queue, so preceding state
 proposals enter the document edit queue first. Replacing a component mounts
 a fresh preview window and preserves the editor. The original component's
 listener cannot observe keys in a nested document, and component-initiated
