@@ -60,6 +60,7 @@ class Server:
         self.root, self.claude, self.port = root, claude, _free_port()
         self.opencode = opencode
         self.historical = historical
+        self.module = "aegis"
         self.releases = root / "pypi.json"
         self.env: dict[str, str] = {}
         self.args: list[str] = []
@@ -86,7 +87,11 @@ class Server:
         self.proc = subprocess.Popen(
             [
                 sys.executable,
-                *(["-c", HISTORICAL_ARTIFACTS] if self.historical else ["-m", "aegis"]),
+                *(
+                    ["-c", HISTORICAL_ARTIFACTS]
+                    if self.historical
+                    else ["-m", self.module]
+                ),
                 "serve",
                 "--root",
                 str(self.root),
