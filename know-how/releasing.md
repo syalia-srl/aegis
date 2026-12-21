@@ -4,10 +4,14 @@ when: bumping the version and cutting a release of aegis-harness, before editing
 
 # Cutting a release (tag → CI → PyPI and GitHub Releases)
 
+Before tagging, have an independent agent review the final release candidate
+against every article in `CONSTITUTION.md`. Include the compatibility results
+below and commit the review to `reviews/vX.Y.Z/review.md` for that version.
+Resolve discrepancies and refresh the review if the candidate changes.
+
 Pushing a version tag starts `.github/workflows/release.yml`. It checks
-that the event identifies the exact tagged commit and packaged version, tests it behind `uv sync --locked` and
-builds the wheel and sdist once. Both destinations require the signed
-constitutional release review from the tagged tree.
+that the event identifies the exact tagged commit and packaged version, tests
+it behind `uv sync --locked` and builds the wheel and sdist once.
 
 The offline wheelhouse uses that same wheel and its tagged `uv.lock`.
 CI tests the resulting archive on CPython 3.13 x86-64 Linux with glibc
@@ -150,7 +154,8 @@ no user-facing doc.
    Run the full gates locally, once, here and not per PR: `make check`,
    `make test-slow` and `make bench`. A red run is a regression; do not
    re-roll it.
-8. Commit `chore(release): vX.Y.Z`, push `main`.
+8. Include the independent review in `reviews/vX.Y.Z/review.md` before
+   committing `chore(release): vX.Y.Z`. Push `main`.
 9. `git tag -a vX.Y.Z -m "Release vX.Y.Z"` and `git push origin vX.Y.Z`.
 10. Watch the run: `gh run watch $(gh run list --workflow=release.yml --limit 1 --json databaseId --jq '.[0].databaseId') --exit-status`.
 11. Open the automatically created GitHub Release. Download its archive
@@ -239,9 +244,8 @@ version of each supported versioned harness at publication time.
    keeps one pending run and cancels the older, which at 2.13.0 cancelled
    the `min` run queued behind `latest`.
 
-3. Before signing the release, check the official stable versions again and
-   run `python -m scripts.constitution verify-article HARNESS-4` with the
-   candidate's compatibility evidence. If a new stable appeared, update the
+3. Before tagging, check the official stable versions again (HARNESS-4).
+   If a new stable appeared, update the
    candidate and test its range before publication.
 
 The canary's own server turns the version warning off so it can exercise
