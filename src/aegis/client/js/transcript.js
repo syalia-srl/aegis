@@ -28,6 +28,7 @@
 // The latest recap is the exception: it stays shown at every level. Hidden rows stay mounted, so the
 // window above still holds; the walks below skip them.
 
+import { parkCanvasV5 } from "./canvas-v5.js";
 import { applyKinds, fadeTables, hhmm, markdown, render, update } from "./entries.js";
 import { labelsFor } from "./labels.js";
 import { CARET_ICON, icon } from "./glyphs.js";
@@ -485,6 +486,7 @@ export class Transcript {
   drop(n) {
     unwatch(n);
     this.refWatch.unobserve(n);
+    parkCanvasV5(n);
   }
 
   // A row opened: fetch what the wire left out, unless it is here and current.
@@ -781,6 +783,7 @@ export class Transcript {
     this.gen++;
     this.since.clear();
     this.sent.clear();
+    parkCanvasV5(this.list);
     this.list.replaceChildren();
     this.keepMenu();
   }

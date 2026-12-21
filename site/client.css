@@ -1255,7 +1255,7 @@
 /* Phone width: the frame at a phone's viewport, centred on the fill; a screen
    already that narrow has nothing to preview, so the button goes. */
 .a2 .stage.phone{display:flex;justify-content:center;background:var(--fill)}
-.a2 .stage.phone>iframe[data-artifact]{width:390px;max-width:100%;flex:none;border-inline:1px solid var(--rule)}
+.a2 .stage.phone>iframe[data-artifact],.a2 .stage.phone>iframe[data-canvas-frame]{width:390px;max-width:100%;flex:none;border-inline:1px solid var(--rule)}
 .a2 .btn.phone[aria-pressed=true]{color:var(--accent);background:var(--accent-soft)}
 @media (max-width:480px){.a2 .btn.phone{display:none}}
 .a2 .stage>.dictbar{position:sticky;top:6px;z-index:2;display:flex;align-items:center;gap:8px;width:fit-content;max-width:calc(100% - 12px);margin:6px 6px -44px auto;padding:4px 6px 4px 10px;background:var(--raised);color:var(--ink);border:1px solid var(--accent);border-radius:var(--r);font-family:var(--font-chrome);font-size:12.5px;box-shadow:0 1px 6px rgba(0,0,0,.2)}
@@ -2834,6 +2834,75 @@
 .a2 .canvas-comment-row{flex:1 1 16rem;min-width:0;overflow-wrap:anywhere}
 .a2 .canvas-stage.phone .canvas-component{width:min(390px,100%);margin-inline:auto}
 .a2 .acard:has(>.canvas-stage){overflow:clip}
+
+/* The isolated document cannot style these host controls. */
+.a2 .canvas-v5{position:relative}
+.a2 .canvas-v5 iframe[data-canvas-frame]{background:var(--bg);color-scheme:normal}
+/* A transparent replace document paints over the standalone browser backdrop. */
+.a2 .canvas-v5 iframe[data-canvas-frame][data-canvas-styles=replace]{background:white}
+.a2 .canvas-v5-runtime-status:not([hidden]){align-self:stretch;padding:6px 10px;background:var(--bg);color:var(--ink);border-top:1px solid var(--rule)}
+.a2 .canvas-v5:not(:has(iframe)){min-height:44px}
+.a2 .canvas-v5 iframe[hidden]{display:none}
+.a2 .canvas-v5.phone{flex-direction:column;align-items:center}
+.a2 :is(.canvas-network,.canvas-messages,.canvas-notice-details){width:100%;background:var(--raised);color:var(--ink);font:13px/1.45 var(--font-chrome);border-bottom:1px solid var(--rule)}
+.a2 :is(.canvas-network,.canvas-messages,.canvas-notice-details) summary{cursor:pointer;padding:7px 12px;color:var(--strong)}
+.a2 :is(.canvas-network,.canvas-messages,.canvas-notice-details)>div{padding:0 12px 10px;overflow-wrap:anywhere;max-height:45vh;overflow:auto}
+.a2 :is(.canvas-network,.canvas-messages,.canvas-notice-details) p{margin:4px 0}
+.a2 :is(.canvas-network,.canvas-messages,.canvas-notice-details) ul{padding:0;list-style:none;margin:8px 0}
+.a2 :is(.canvas-network,.canvas-messages,.canvas-notice-details) li,.a2 :is(.canvas-network,.canvas-messages,.canvas-notice-details) form{display:flex;flex-wrap:wrap;align-items:end;gap:6px;margin-block:4px}
+.a2 :is(.canvas-network,.canvas-messages,.canvas-notice-details) li code,.a2 :is(.canvas-network,.canvas-messages,.canvas-notice-details) label{min-width:0;flex:1}
+.a2 :is(.canvas-network,.canvas-messages,.canvas-notice-details) input{width:100%;box-sizing:border-box;display:block;padding:6px;color:var(--ink);background:var(--surface);border:1px solid var(--rule);border-radius:var(--r)}
+@media (pointer:coarse){.a2 :is(.canvas-network,.canvas-messages,.canvas-notice-details) :is(summary,input,.btn){box-sizing:border-box;min-height:44px}}
+.a2 :is(.canvas-messages,.canvas-notice-details) pick-chip{display:flex;flex-direction:column;align-items:stretch}
+.a2 :is(.canvas-messages,.canvas-notice-details) pick-chip input{max-width:none;padding-inline-end:18px}
+.a2 :is(.canvas-messages,.canvas-notice-details) pick-chip:after{top:14px}
+.a2 :is(.canvas-messages,.canvas-notice-details) pick-chip .menu{position:static;min-width:0}
+.a2 :is(.canvas-messages,.canvas-notice-details) pick-chip .opt{white-space:normal}
+.a2 .canvas-message-controls>.btn{margin:4px 12px}
+@media (pointer:coarse){.a2 .canvas-message-controls>.btn{min-height:44px}}
+
+.a2 .canvas-v5-toolbar{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:4px;background:var(--bg);color:var(--ink)}
+.a2 .canvas-v5-commands[hidden]{display:none}
+.a2 .canvas-v5-toolbar button[aria-pressed=true]{border-color:currentColor;font-weight:600}
+.a2 .canvas-v5-editor{width:100%;min-width:0}
+.a2 .canvas-v5.phone .canvas-v5-editor{width:min(390px,100%)}
+.a2 .canvas-v5-editor iframe{display:block;width:100%;height:clamp(240px,45vh,640px);border:0;background:var(--bg)}
+/* Match the chat card iframe rule's specificity so transparent replace documents get a white backdrop. */
+.a2 .canvas-v5-editor iframe[data-canvas-editor=replace]{background:white}
+.a2 .canvas-v5-editor [aria-live]{font:13px/1.45 var(--font-chrome);overflow-wrap:anywhere}
+.a2 .canvas-v5-editor textarea{
+  display:block;box-sizing:border-box;max-width:100%;padding:8px;
+  background:var(--surface);color:var(--ink);caret-color:var(--ink);
+  border:1px solid var(--rule);border-radius:var(--r)
+}
+.a2 .canvas-v5-editor pick-chip{margin:4px;font:14px var(--font-chrome)}
+.a2 .canvas-v5-editor pick-chip input{padding:8px 20px 8px 8px;background:var(--surface);color:var(--ink);border:1px solid var(--rule);border-radius:var(--r)}
+.a2 .canvas-v5-editor textarea{width:100%;min-height:240px;font:14px/1.5 var(--font-mono);resize:vertical}
+.a2 .canvas-v5-comparison{
+  background:var(--surface);color:var(--ink);border:1px solid var(--rule);border-radius:var(--r);
+  width:min(620px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;
+  padding:12px;box-sizing:border-box;overflow-wrap:anywhere
+}
+.a2 .canvas-v5-comparison::backdrop{background:#0009}
+.a2 .canvas-v5-comparison h2{margin:0;font:600 18px var(--font-chrome)}
+.a2 .canvas-v5-comparison fieldset{min-width:0;margin:0 0 8px;padding:8px;border:1px solid var(--rule)}
+.a2 .canvas-v5-comparison pre{white-space:pre-wrap;margin:2px 0 8px;max-height:7em;overflow:auto}
+.a2 .canvas-v5-comparison :is(footer,fieldset div){display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.a2 .canvas-v5-comparison textarea{display:block;min-height:4em}
+.a2 .canvas-v5-editor textarea::selection{background:var(--accent);color:var(--on-accent)}
+.a2 .canvas-v5 :is(.canvas-v5-toolbar button,.canvas-v5-editor pick-chip input,.canvas-v5-editor textarea):focus-visible{
+  outline:2px solid var(--accent);outline-offset:-2px
+}
+@media (pointer:coarse){
+  .a2 .canvas-v5-toolbar .btn,.a2 .canvas-v5-editor pick-chip input{min-height:44px}
+  .a2 .canvas-v5-editor :is(pick-chip input,textarea){font-size:16px}
+}
+
+/* Keep the floating transcript navigator and its extended touch targets
+   below the scrollport while the transcript contains an open v5 editor. */
+.a2 .tr:has(.canvas-v5-editor:not([hidden])):has(+.nav:not([hidden])){
+  margin-bottom:52px;padding-bottom:12px
+}
 /* Aizome: indigo-dyed cloth; cotton-white sashiko stitches for the thread and rules, seigaiha waves in the panel. */
 .a2[data-theme=aizome]{
   --bg:#15213f;--chrome:#0f1832;--side:#121d39;--surface:#1b2a4f;--raised:#22335d;--rule:#33477a;

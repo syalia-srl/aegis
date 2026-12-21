@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ValidationError
 
 if TYPE_CHECKING:
+    from .host_connection import HostConnection
     from .policy import CallerInfo, HostPolicy, SessionView
 
 
@@ -61,6 +62,8 @@ class Caller:
     # Who the caller's token is (tokens.py). None for an agent, whose
     # principal is its session's owner, and for the server's own calls.
     principal: Principal | None = None
+
+    host: HostConnection | None = None
 
     @property
     def is_agent(self) -> bool:

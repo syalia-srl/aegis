@@ -58,6 +58,7 @@ from websockets.exceptions import (
     InvalidURI,
 )
 
+from .host_connection import DROP, HostConnection, LinkedHosts
 from .ops import OpError
 
 log = logging.getLogger("aegis.links")
@@ -81,7 +82,7 @@ ACCEPTED = ("welcome", "reply", "snapshot", "patch", "error")
 BACK = ("rcall", "unlink", "rsub", "runsub", "rwatch")
 # What a link answers an rcall with, given the far server's name, the op and
 # its params: the reply's ``result`` or ``error``.
-Answer = Callable[[str, str, Any], Awaitable[dict]]
+Answer = Callable[[str, str, Any, HostConnection | None], Awaitable[dict]]
 
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
 
@@ -267,6 +268,7 @@ class Link:
         # False from the far server's unlink frame until the next socket.
         self.back = False
         self._answering: set[asyncio.Task] = set()
+        self._hosts = LinkedHosts(lambda: self.back)
         self.state = "connecting"
         self.since = time.time()
         self.rtt_ms: int | None = None
@@ -361,6 +363,7 @@ class Link:
     def _lost(self) -> None:
         """The socket went: every call fails, every subscription ends."""
         self.back = False
+        self._hosts.close()
         self._unserve()
         for task in self._answering:
             task.cancel()
@@ -442,17 +445,20 @@ class Link:
         if msg["t"] in ("rsub", "runsub", "rwatch"):
             self._view(msg)
             return
-        task = asyncio.get_running_loop().create_task(self._rcall(msg))
+        host = self._hosts.receive(msg)
+        if msg.get("op") == DROP:
+            return
+        task = asyncio.get_running_loop().create_task(self._rcall(msg, host))
         self._answering.add(task)
         task.add_done_callback(self._answering.discard)
 
-    async def _rcall(self, msg: dict) -> None:
+    async def _rcall(self, msg: dict, host: HostConnection | None) -> None:
         reply: dict = {"t": "rreply", "id": msg.get("id")}
         op = msg.get("op")
         if self.answer is None or not isinstance(op, str):
             reply["error"] = {"code": "bad_call", "message": "no such call"}
         else:
-            reply.update(await self.answer(self.name, op, msg.get("params")))
+            reply.update(await self.answer(self.name, op, msg.get("params"), host))
         if self.back:  # an answer must not outlive the way back it ran under
             self._out.put_nowait(reply)
 
@@ -510,12 +516,18 @@ class Link:
             f": {self.error}" if self.error else ""
         )
 
+    def drop_host(self, scope: str) -> None:
+        if self.state == "linked" and self._ws is not None:
+            self._out.put_nowait({"t": "call", "op": DROP, "host_scope": scope})
+
     async def call_raw(
         self,
         op: str,
         params: Any,
         server: str | None = None,
         timeout: float = CALL_TIMEOUT_S,
+        *,
+        host_scope: str | None = None,
     ) -> dict:
         """The far server's reply to one call: ``{"result": …}`` or ``{"error": …}``."""
         if self.state != "linked" or self._ws is None:
@@ -526,6 +538,8 @@ class Link:
         msg: dict = {"t": "call", "id": n, "op": op, "params": params or {}}
         if server is not None:
             msg["server"] = server
+        if host_scope is not None:
+            msg["host_scope"] = host_scope
         self._out.put_nowait(msg)
         try:
             reply = await asyncio.wait_for(fut, timeout)
@@ -685,12 +699,18 @@ class Backlink:
         if fut is not None and not fut.done():
             fut.set_result(msg)
 
+    def drop_host(self, scope: str) -> None:
+        if self.state == "linked":
+            self._send({"t": "rcall", "op": DROP, "host_scope": scope})
+
     async def call_raw(
         self,
         op: str,
         params: Any,
         server: str | None = None,
         timeout: float = CALL_TIMEOUT_S,
+        *,
+        host_scope: str | None = None,
     ) -> dict:
         if self.state == "linked" and (why := self._check()) is not None:
             self.end(why)
@@ -700,7 +720,10 @@ class Backlink:
         n = next(self._ids)
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self._pending[n] = fut
-        self._send({"t": "rcall", "id": n, "op": op, "params": params or {}})
+        msg = {"t": "rcall", "id": n, "op": op, "params": params or {}}
+        if host_scope is not None:
+            msg["host_scope"] = host_scope
+        self._send(msg)
         try:
             reply = await asyncio.wait_for(fut, timeout)
         except TimeoutError:

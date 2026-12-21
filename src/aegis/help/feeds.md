@@ -4,6 +4,7 @@ kind: howto
 when: acting on each new part of a source that keeps growing, such as a chat log appended to a file or a command's new output, without re-arming a monitor
 hints:
   - A feed wakes an agent with each batch of new lines from a file that grows. #start-a-feed
+  - A feed can follow Canvas v5 revisions. #canvas-revisions
   - A feed can read a command that hands back a cursor. #a-command
 ---
 
@@ -21,7 +22,7 @@ Call `feed_start` with:
 
 - `name`: lowercase words joined by hyphens, unique among your feeds (at most
   five);
-- `source`: a file or a command, described below;
+- `source`: a file, command or Canvas, described below;
 - `debounce_s=15`: how long the source must stay quiet before a batch goes. A
   batch never waits more than two minutes after its oldest item;
 - `max_items=50`: items per message at most; a message also stops at 32 KB,
@@ -88,6 +89,33 @@ gh issue list --json number --jq 'map(.number) | max' > "$AEGIS_FEED_NEXT"
 Items printed without a next cursor are an error, because the next run would
 return them again.
 
+## Canvas revisions
+
+```json
+{"name":"canvas-edits","source":{"canvas":{"id":"art-example","owner":"publisher-log-id"}}}
+```
+
+The owner is the publishing session's log ID and defaults to your own. The
+document must be a live Canvas v5 artifact you can read. The feed starts at the
+published revision and follows subsequent revisions every five seconds by
+default. Each item reports its revision ID and author. The default
+`"authors":["person"]` excludes agent edits. Use `["agent"]` for all agent edits,
+a specific session log ID for that agent alone, or a list of selectors to
+include any match.
+
+Use `feed_list` to see the filter and cursor. The cursor is through the last
+revision before any matching, uncovered revision. Feed coverage is private to
+the recipient session and independent of the Canvas toolbar destination. A
+person's Alt+Enter to your session can include matching revisions through its
+cutoff. The cutoff is fixed after earlier edits are confirmed, or at the last
+confirmed revision if those edits conflict. Feed and human delivery share
+coverage within the recipient session. Coverage advances after durable inbox
+acceptance, and retry with the same notice ID excludes revisions already
+accepted for that recipient. A deliberate human notice still delivers when
+its coverage is empty. Explicit redirection of a failed notice retains the
+cutoff and checks coverage for the new session, leaving the old cursor in
+place. `feed_cancel` stops the subscription by name.
+
 ## The wake
 
 A batch reaches you as a user turn whose first line is a header:
@@ -105,7 +133,7 @@ says how many items wait, and when your turn ends every feed adds one block to
 the messages held for you, however many bursts came meanwhile. What does not
 fit one message comes when that next turn ends.
 
-A batch number that arrives marked `again` was sent once already, just before
+For a file or command, a batch number marked `again` was sent before
 the server stopped: skip what you already handled.
 
 ## Pause, resume and cancel

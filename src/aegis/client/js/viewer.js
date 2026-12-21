@@ -1,3 +1,4 @@
+import { parkCanvasV5, updateCanvasV5 } from "./canvas-v5.js";
 // The viewer: a sent file or an agent's page, shown whole over the session's
 // column (the transcript, the navigator and the composer) while the tabs and
 // the session panel stay in reach. Each session keeps its own: a tab switch
@@ -158,7 +159,7 @@ async function drawText(f, body, line, isCurrent, drawn) {
 export function drawArtifact(e, { bar, body, acts, popout = null, base = null }) {
   acts.append(phoneButton(e.id));
   if (popout) acts.append(popout);
-  else {
+  else if (e.detail?.url) {
     const open = el("a", "btn icon open");
     open.append(icon("open"));
     open.title = "Open in a new tab";
@@ -171,7 +172,8 @@ export function drawArtifact(e, { bar, body, acts, popout = null, base = null })
   bar.append(entryIcon(e.glyph), el("span", "fn", e.title), el("span", "fs", e.summary));
   body.dataset.preview = "html";
   const stage = artifactStage(e, { base: base ?? undefined });
-  stage.querySelector("iframe").loading = "eager";
+  const frame = stage.querySelector("iframe");
+  if (frame) frame.loading = "eager";
   body.append(stage);
 }
 
@@ -278,13 +280,17 @@ export class Viewer {
   }
 
   release(item) {
-    if (item?.artifact) hold(item.artifact, null, this.entry(item.artifact));
+    if (item?.artifact) {
+      parkCanvasV5(this.root);
+      hold(item.artifact, null, this.entry(item.artifact));
+    }
   }
 
   render(e) {
     this.annotation?.destroy();
     this.annotation = null;
     const item = this.isOpen ? this.items.get(this.key) : null;
+    parkCanvasV5(this.root);
     const draw = ++this.drawn;
     // A redraw of the same item keeps its tray (newTray), and the note being
     // typed in it, caught before the redraw takes the focus away.
@@ -442,6 +448,7 @@ export class Viewer {
   onArtifact(e) {
     const item = this.isOpen ? this.items.get(this.key) : null;
     if (item?.artifact !== e.id) return;
+    if (updateCanvasV5(this.root, e)) return;
     const frame = this.root.querySelector("iframe[data-artifact]");
     if (patchCanvasFrame(frame, e, this.base ?? undefined)) return;
     if (frame && frame.dataset.status === e.status && frame.getAttribute("src") === fileUrl(e.detail?.url, this.base ?? undefined)) return;

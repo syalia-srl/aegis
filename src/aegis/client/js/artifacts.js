@@ -1,3 +1,4 @@
+import { canvasV5Theme } from "./canvas-v5.js";
 // The page's side of an agent's artifact: one message listener for every
 // frame in the transcript and every hidden probe frame. A message is taken
 // only from a window this page mounted, so a page can never name another
@@ -168,6 +169,7 @@ const notify = (frame, method, params) => send(frame, { jsonrpc: "2.0", method, 
 
 export function theme() {
   const vars = themeVars();
+  canvasV5Theme(vars);
   for (const f of document.querySelectorAll("iframe[data-artifact]")) notify(f, "aegis/theme", { theme: vars });
 }
 

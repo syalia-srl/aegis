@@ -46,6 +46,7 @@ import os
 import time
 import secrets
 from collections.abc import Iterable
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -70,6 +71,7 @@ from . import chrome as chrome_
 from . import files, fs_paths, pdfjs
 from .app import App
 from .channels import Sub
+from .host_connection import DROP, RUNTIME_PREFIX, HostConnection, LinkedHosts
 from .links import BOTH_WAYS_SINCE, PROTO, Backlink
 from .ops import Caller, OpError
 from .policy import Credential, Refused
@@ -219,13 +221,15 @@ def _file_hash(path: Path, st: os.stat_result) -> str:
 
 
 def client_files(version: str, prefix: str = "") -> dict:
-    """The client as a service worker keeps it: every file under CLIENT_DIR by
+    """The client as a service worker keeps it: the shell files under CLIENT_DIR by
     the URL the page asks for it, with a content hash each, and a build id
-    hashed from each file's path, size and mtime, the worker's own and the
-    version, so a change to sw.js alone is a new build with a cache of its
-    own. Computed per request: about two hundred ``stat`` calls, and an edit
-    to the client while the server runs is a new build at once, which is what
-    the browser's byte comparison of ``/sw.js`` needs to see. ``prefix`` is
+    hashed from each file's path, size, mtime and digest, the worker's size
+    and mtime and the version. Computed per request: about two hundred
+    ``stat`` calls. Client digests are cached in the process by path, size
+    and mtime. A running process can reuse a stale digest and build if a
+    file's bytes change with those metadata preserved. A fresh process
+    reads the new bytes and the digest changes the build. The build is
+    written into the served ``/sw.js`` for the browser to compare. ``prefix`` is
     written into every URL, so a host mounts the same listing under its own
     path; the mount's default (``""``) is the standalone client."""
     prefix = normalize_prefix(prefix)
@@ -240,14 +244,15 @@ def client_files(version: str, prefix: str = "") -> dict:
             continue
         rel = path.relative_to(CLIENT_DIR).as_posix()
         st = path.stat()
-        h.update(f"{rel}\0{st.st_size}\0{st.st_mtime_ns}\n".encode())
+        digest = _file_hash(path, st)
+        h.update(f"{rel}\0{st.st_size}\0{st.st_mtime_ns}\0{digest}\n".encode())
         files.append(
             {
                 "url": f"{prefix}/"
                 if rel == "index.html"
                 else f"{prefix}/static/{rel}",
                 "bytes": st.st_size,
-                "hash": _file_hash(path, st),
+                "hash": digest,
             }
         )
     st = SERVICE_WORKER.stat()
@@ -390,6 +395,7 @@ def build_web(
     origins = list(origins)
     # Host header -> the one origin a socket naming that host must come from.
     public = {urlsplit(o).netloc: o for o in map(public_origin, origins)}
+    app.canvas_runtime.exclude_hosts(allowed_hosts | public.keys())
     app.push.origins = list(public.values())  # the VAPID contact (push.py)
     cookie = cookie_name(app.roots.state_root)
     prefix = normalize_prefix(prefix)
@@ -827,6 +833,13 @@ def build_web(
         # A host's raw token was checked at the hello; the server's own and a
         # minted one are checked again at each message (App.checks_itself).
         recheck = app.checks_itself(given)
+
+        def valid_host() -> bool:
+            return not recheck or app.still_valid(given, principal)
+
+        browser_host = HostConnection(valid_host)
+        scope = secrets.token_hex(16)
+        host_links = set()
         # A policy that hides sessions narrows every subscription (#959).
         narrows = app.narrows()
         out: asyncio.Queue[dict] = asyncio.Queue()
@@ -843,6 +856,10 @@ def build_web(
                 return None
 
             back = Backlink(via, out.put_nowait, still, app.links.detach)
+
+        linked_hosts = LinkedHosts(
+            lambda: back is not None and back.state == "linked" and valid_host()
+        )
 
         async def writer() -> None:
             while True:
@@ -867,22 +884,35 @@ def build_web(
                 )
             return found
 
-        async def handle_call(msg: dict) -> None:
+        async def handle_call(msg: dict, host_context: HostConnection | None) -> None:
             reply: dict = {"t": "reply", "id": msg.get("id")}
             server = msg.get("server")
             if server is not None:
                 reply["server"] = server
             op = str(msg.get("op"))
             t0 = time.monotonic()
-            log.info("call %s %s", op, _loggable(msg.get("params")))
+            runtime = op.startswith(RUNTIME_PREFIX)
+            log.info(
+                "call %s %s",
+                op,
+                "<runtime parameters>" if runtime else _loggable(msg.get("params")),
+            )
             try:
                 link = far(server)
                 if link is not None:
                     # A link acts on the far server as its own token.
-                    reply.update(await link.call_raw(op, msg.get("params")))
+                    if runtime:
+                        if not browser_host.live():
+                            raise OpError("host_required", "The host connection ended")
+                        host_links.add(link)
+                        reply.update(
+                            await link.call_raw(op, msg.get("params"), host_scope=scope)
+                        )
+                    else:
+                        reply.update(await link.call_raw(op, msg.get("params")))
                 else:
                     reply["result"] = await app.registry.call(
-                        op, msg.get("params"), caller
+                        op, msg.get("params"), replace(caller, host=host_context)
                     )
             except OpError as e:
                 reply["error"] = {"code": e.code, "message": e.message}
@@ -950,7 +980,13 @@ def build_web(
                     break
                 t = msg.get("t") if isinstance(msg, dict) else None
                 if t == "call":
-                    task = asyncio.create_task(handle_call(msg))
+                    if caller.link:
+                        host_context = linked_hosts.receive(msg)
+                        if msg.get("op") == DROP:
+                            continue
+                    else:
+                        host_context = browser_host
+                    task = asyncio.create_task(handle_call(msg, host_context))
                     calls.add(task)
                     task.add_done_callback(calls.discard)
                 elif t == "rreply" and back is not None:
@@ -1042,6 +1078,10 @@ def build_web(
         except (WebSocketDisconnect, ValueError, RuntimeError):
             pass
         finally:
+            browser_host.close()
+            linked_hosts.close()
+            for link in host_links:
+                link.drop_host(scope)
             for sub in subs.values():
                 app.channels.unsubscribe(sub)
             for sid, (link, _, _) in forwarded.items():

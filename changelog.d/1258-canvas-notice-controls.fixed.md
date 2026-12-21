@@ -1,0 +1,1 @@
+- **Failed Canvas notices keep the selected redirect destination during recipient refresh.** If the destination becomes unavailable, Canvas clears the choice and requires a new selection.

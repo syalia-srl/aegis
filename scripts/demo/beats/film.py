@@ -202,7 +202,7 @@ def rung2(stage):
         ]),
         Rule("from monitor:", [
             plan(3),
-            Call("artifact_create", {"title": "Pick a palette for dark mode"}),
+            Call("artifact_create", {"format": "legacy_html", "title": "Pick a palette for dark mode"}),
             Shell("cat > {result:path} <<'PAGE'\n" + PAGE + "PAGE", desc="Write the palette page"),
             Call("artifact_send", {"id": "{result:id}"}),
             Say("The build passed. Which palette do you like? Pick one on the card above."),
