@@ -505,7 +505,9 @@ Edit and Source save automatically against the visible base revision.
 You can keep typing while the toolbar shows **Pending**. **Saved** appears
 after Aegis confirms the changes. Saving starts no agent turn. **Save edits**
 can submit immediately or retry an unconfirmed save. If Aegis rejects a
-save, the draft stays in this view. **Read latest** opens the current
+save, the draft stays in this view. Correct the rejected content to resume
+autosave, even after reopening the draft. For example, shorten a source file
+that exceeds 256 KiB. **Read latest** opens the current
 published revision in your selected mode when you have no pending edits.
 Compatible published changes can appear while you edit, including changes
 on both sides of your selection. When the editor cannot map the selection or

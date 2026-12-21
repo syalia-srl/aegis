@@ -500,6 +500,8 @@ export class CanvasV5Editor {
       }));
     }
     this.notices = draft?.notices ?? [];
+    // Earlier clients persisted definitively rejected proposals as frozen.
+    if (this.blocked && this.frozen) this.rejectProposal(this.frozen);
     this.noticeContext ??= draft?.noticeContext;
     for (const [intent, revision] of this.openingNotices ?? []) {
       this.noticeCut(intent, revision);
@@ -682,6 +684,10 @@ export class CanvasV5Editor {
       this.draft[file] = source.slice(0, start) + text + source.slice(end);
     }
     this.editVersion += 1;
+    if (this.blocked) {
+      this.blocked = false;
+      this.saveError = null;
+    }
     // Rich input finishes installing its projection before retrying a held snapshot.
     if (this.savedSnapshot || this.publication) queueMicrotask(() => this.retryPublication());
     this.persist();
@@ -866,30 +872,40 @@ export class CanvasV5Editor {
     }
   }
 
+  // Only a definitive refusal releases the request ID. The draft and any
+  // later notice cuts are still addressed to the unpublished frozen files.
+  rejectProposal(frozen, conflict = false) {
+    const basePieces = frozen.basePieces ?? Object.fromEntries(files.map((file) =>
+      [file, piecesFor(this.original[file], frozen.files[file])]));
+    const onBase = (pieces) => Object.fromEntries(files.map((file) => [file,
+      pieces[file].flatMap((piece) => inserted(piece) ? [piece] :
+        slices(basePieces[file], piece.start, piece.end)),
+    ]));
+    this.pieces = onBase(this.pieces);
+    this.frozen = null;
+    if (conflict) {
+      this.needsComparison = true;
+      this.publication = null;
+      this.settleNoticeCuts(this.base, Infinity, true);
+      return;
+    }
+    for (const cut of this.noticeCuts) {
+      if (cut.version <= frozen.version || cut.conflict) continue;
+      cut.pieces = onBase(cut.pieces);
+      cut.baseFiles = this.original;
+    }
+    this.blocked = this.editVersion === frozen.version;
+    this.saveError = this.blocked ? "rejected" : null;
+    this.settleNoticeCuts(this.base, frozen.version, true);
+  }
+
   async publish(frozen) {
     try {
       if (!frozen.revision) {
         const result = await this.saveCall("source.edit", frozen.proposal);
-        if (result.status === "conflict") {
-          this.latest = Math.max(this.latest ?? 0, result.current);
-          // Later typing is anchored to the rejected batch. Translate those
-          // anchors back into the original base before comparing the draft.
-          const basePieces = frozen.basePieces ?? Object.fromEntries(files.map((file) =>
-            [file, piecesFor(this.original[file], frozen.files[file])]));
-          this.pieces = Object.fromEntries(files.map((file) => [file,
-            this.pieces[file].flatMap((piece) => inserted(piece) ? [piece] :
-              slices(basePieces[file], piece.start, piece.end)),
-          ]));
-          this.frozen = null;
-          this.needsComparison = true;
-          this.settleNoticeCuts(this.base, Infinity, true);
-          this.publication = null;
-          return;
-        }
         if (result.status !== "ok") {
           this.latest = Math.max(this.latest ?? 0, result.current ?? 0);
-          this.blocked = true;
-          this.saveError = "rejected";
+          this.rejectProposal(frozen, result.status === "conflict");
           return;
         }
         frozen.revision = result.revision;
@@ -903,8 +919,7 @@ export class CanvasV5Editor {
       this.retryPublication();
     } catch (error) {
       if (!frozen.revision && rejectedEdits.has(error.code)) {
-        this.blocked = true;
-        this.saveError = "rejected";
+        this.rejectProposal(frozen);
       } else {
         this.saveError = "unconfirmed";
       }

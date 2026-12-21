@@ -4846,3 +4846,88 @@ def test_open_canvas_editor_cannot_restore_a_cleared_draft(server, browser, mode
             "paragraph.", "paragraph. Before After"
         )
         assert host_call(server, "canvas.source.read", scope) == initial
+
+
+def test_source_recovers_after_rejected_autosave(server, browser):  # noqa: F811
+    page = browser.new_page()
+    writes, notices, held = [], [], []
+
+    def proxy(ws):
+        upstream = ws.connect_to_server()
+
+        def send(raw):
+            message = json.loads(raw)
+            if message.get("op") == "canvas.source.edit":
+                writes.append(message["params"])
+                if len(writes) == 3:
+                    held.append((upstream, raw))
+                    return
+            if message.get("op") == "canvas.runtime.notice.send":
+                notices.append(message["params"])
+            upstream.send(raw)
+
+        ws.on_message(send)
+
+    page.route_web_socket("**/ws", proxy)
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    lid = spawn(page)
+
+    def mcp(turn, op, args):
+        page.locator("#input").fill(f"/mcp {op} {json.dumps(args)}")
+        page.locator("#send").click()
+        turns_done(page, turn)
+        return page.locator(".row.prose .md").last.text_content().strip()
+
+    aid = json.loads(
+        mcp(1, "artifact_create", {"title": "Rejected save"}).removeprefix("mcp ok: ")
+    )["id"]
+    mcp(2, "artifact_send", {"id": aid})
+
+    def read(**params):
+        return host_call(
+            server, "canvas.source.read", dict(log_id=lid, artifact_id=aid, **params)
+        )
+
+    stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
+    source = stage.get_by_role("button", name="Source", exact=True)
+    field = stage.get_by_role("textbox", name="artifact.md", exact=True)
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+    source.click()
+    oversized = "x" * 262145
+    field.fill(oversized)
+    expect(status).to_contain_text("Edit rejected")
+    assert read()["revision"] == 1
+    field.fill("corrected")
+    page.reload()
+    source.click()
+    expect(field).to_have_value("corrected")
+    expect(status).to_contain_text("Saved")
+    assert read()["files"]["artifact.md"] == "corrected"
+    assert [w["base"] for w in writes] == [1, 1]
+    assert writes[0]["request_id"] != writes[1]["request_id"]
+
+    # A rejected notice cut cannot consume later cuts or the remaining typing.
+    field.fill(oversized)
+    field.press("Alt+Enter")
+    expect(stage.locator(".canvas-v5-notice-status")).to_have_text("Notice pending (1)")
+    field.evaluate("el => el.setSelectionRange(1, el.value.length)")
+    field.press("Backspace")
+    expect(field).to_have_value("x")
+    field.press("Alt+Enter")
+    expect(stage.locator(".canvas-v5-notice-status")).to_have_text("Notice pending (2)")
+    page.keyboard.type("y")
+    upstream, raw = held.pop()
+    upstream.send(raw)
+    expect(status).to_contain_text("Saved")
+    expect(stage.locator(".canvas-v5-notice-status")).to_have_attribute(
+        "data-status", "accepted"
+    )
+    assert [(n["cutoff"], n["local_unpublished"]) for n in notices] == [
+        (2, True),
+        (3, False),
+    ]
+    assert read(revision=3)["files"]["artifact.md"] == "x"
+    assert read()["files"]["artifact.md"] == "xy"
+    assert [w["base"] for w in writes] == [1, 1, 2, 2, 3]
+    assert len({w["request_id"] for w in writes}) == 5

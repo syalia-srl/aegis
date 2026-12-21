@@ -1982,7 +1982,11 @@ acknowledges and reads the exact revision. When a notice freezes an earlier
 cut, shared source and insertion slices anchor later cuts and the remaining
 draft to that batch. The stored draft retains insertion identity across reload.
 An uncertain delivery reuses the
-request ID. When newer source arrives, the editor maps positions and later typing through
+request ID. A definitive rejection maps the draft and later notice cuts back
+to the original base. The rejected version waits for a correction. Already
+typed changes can publish immediately with a fresh request ID. Notices at
+the rejected cut report the last confirmed revision and unpublished edits.
+When newer source arrives, the editor maps positions and later typing through
 revision-relative ranges. The editor uses a bounded alignment of complete
 snapshots and separates changed ranges where every shortest alignment agrees
 on the intervening text. Unclear selection mappings defer adoption.
