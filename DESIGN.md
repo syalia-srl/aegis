@@ -1996,6 +1996,10 @@ when reading older revisions and receipts. The editor converts the ranges
 to UTF-16 offsets for the browser. When a deletion brings two insertions
 together, the editor sends one patch and keeps both pieces for later saves.
 Adjacent replacements retain their own boundaries.
+Source saves both selection edges before input method composition begins.
+At commit it verifies the caret, surrounding text and committed value
+against that selection. If verification fails, the proposed range covers
+the selection and any ambiguous occurrences in the resulting text.
 Source records inverse edits for the active textarea. Native Undo and Redo
 can group several inputs. The editor replays their ranges only when they
 reproduce the browser value. Without matching history, it keeps ambiguous

@@ -537,6 +537,9 @@ while someone deletes the second, both disappear.
 If two people replace the same word differently, use **Compare edits** to
 resolve the competing changes, even when one replacement adds only a suffix.
 This also applies to words you edit while an earlier save is pending.
+When you use an input method to replace selected text, Source keeps the
+whole selection. For example, replacing 本 with 日本 competes with an edit
+to 本 even though the last character stays the same.
 When several saves insert text at the same place in your original version,
 Aegis compares the whole insertion. Identical text appears once.
 If you type on both sides of a word that another editor deletes, your

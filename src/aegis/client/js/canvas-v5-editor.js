@@ -1274,16 +1274,17 @@ export class CanvasV5Editor {
     };
     let edge = Infinity, anchor;
     textarea.addEventListener("compositionstart", () => {
-      anchor = undefined;
-      edge = textarea.selectionStart;
+      const { selectionStart, selectionEnd, value } = textarea;
+      anchor = { type: "insertCompositionText", start: selectionStart, end: selectionEnd, value };
+      edge = selectionStart;
       this.composing = true;
       select.disabled = true;
       this.describe();
     });
-    textarea.addEventListener("compositionend", () => {
+    textarea.addEventListener("compositionend", (event) => {
       this.composing = false;
       select.disabled = false;
-      sync();
+      sync(event);
       queueMicrotask(() => this.syncPublished());
       this.describe();
       this.schedule();
@@ -1298,6 +1299,8 @@ export class CanvasV5Editor {
     });
     const sync = (event) => {
       const limit = edge, gesture = anchor;
+      const composed = event.type === "compositionend";
+      const inputType = composed ? "insertCompositionText" : event.inputType;
       edge = Infinity;
       anchor = undefined;
       const old = this.draft[this.file], visible = lf(old), next = textarea.value;
@@ -1309,10 +1312,10 @@ export class CanvasV5Editor {
         this.change(this.file, edit);
         tracked = this.draft[this.file];
       };
-      if (event?.inputType === "historyUndo" || event?.inputType === "historyRedo") {
+      if (inputType === "historyUndo" || inputType === "historyRedo") {
         // Native history can group several inputs and move the caret. Only
         // replay their exact ranges if they reconstruct the browser's value.
-        const [from, to] = event.inputType === "historyUndo" ? [undo, redo] : [redo, undo];
+        const [from, to] = inputType === "historyUndo" ? [undo, redo] : [redo, undo];
         const edits = [];
         let source = old;
         while (from.length) {
@@ -1333,7 +1336,7 @@ export class CanvasV5Editor {
         this.change(this.file, publicationEdit(old, tracked));
         return;
       }
-      if (gesture && gesture.type === event?.inputType && /^delete.*(?:Backward|Forward)$/.test(gesture.type)) {
+      if (gesture && gesture.type === inputType && /^delete.*(?:Backward|Forward)$/.test(gesture.type)) {
         const caret = textarea.selectionStart;
         const backward = gesture.type.endsWith("Backward");
         const selected = gesture.start !== gesture.end;
@@ -1359,14 +1362,15 @@ export class CanvasV5Editor {
         change(publicationEdit(old, snapshot));
         return;
       }
-      if (limit !== Infinity && gesture && gesture.type === event?.inputType &&
+      if (limit !== Infinity && gesture && gesture.type === inputType &&
           gesture.type.startsWith("insert") && gesture.value === visible) {
         const { start, end } = gesture;
         const tail = visible.length - end;
         const caret = next.length - tail;
         if (caret >= start && caret === textarea.selectionStart && caret === textarea.selectionEnd &&
             next.slice(0, start) === visible.slice(0, start) &&
-            next.slice(caret) === visible.slice(end)) {
+            next.slice(caret) === visible.slice(end) &&
+            (!composed || next.slice(start, caret) === event.data)) {
           // A verified selection owns both boundaries, even when the new
           // text has the same suffix as the selected text.
           const edit = difference(old, next, start, false, tail);
@@ -1375,6 +1379,18 @@ export class CanvasV5Editor {
             return;
           }
         }
+      }
+      if (composed) {
+        // If the commit cannot be verified, cover both the starting
+        // selection and all ambiguous occurrences in the final snapshot.
+        const tail = gesture ? visible.length - gesture.end : Infinity;
+        const edit = difference(old, next, limit, false, tail);
+        const snapshot = old.slice(0, edit.start) + edit.text + old.slice(edit.end);
+        const aligned = publicationEdit(old, snapshot);
+        const start = Math.min(edit.start, aligned.start);
+        const end = Math.max(edit.end, aligned.end);
+        change({ start, end, text: snapshot.slice(start, snapshot.length - (old.length - end)) });
+        return;
       }
       change(difference(old, next, limit));
     };

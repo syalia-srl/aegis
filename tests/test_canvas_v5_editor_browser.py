@@ -5351,3 +5351,59 @@ def test_source_native_history_deletes_authored_copy(server, browser, at, action
     expect(status).to_contain_text(f"Base revision {base + 2} · Saved")
     assert writes[-1]["base"] == base and writes[-1]["patches"] == [delete(at)]
     assert host_call(server, "canvas.source.read", address)["files"][md] == "Fin"
+
+
+@pytest.mark.parametrize("order", ["local-first", "remote-first", "moved-caret"])
+def test_source_ime_replaces_the_whole_selection(server, browser, order):  # noqa: F811
+    page, stage, field, address, writes, held = open_source_race(
+        server, browser, "本 Fin", True
+    )
+    md = "artifact.md"
+
+    def patch(text):
+        return dict(file=md, start_byte=0, end_byte=3, text=text)
+
+    def publish():
+        return host_call(
+            server,
+            "canvas.source.edit",
+            dict(**address, base=1, request_id=str(uuid4()), patches=[patch("紙")]),
+        )
+
+    field.focus()
+    field.evaluate("el => el.setSelectionRange(0, 1)")
+    if order == "moved-caret":
+        # The observed caret cannot verify the composition range in this case.
+        field.evaluate("""el => el.addEventListener("compositionend", () => {
+            el.setSelectionRange(el.value.length, el.value.length);
+        }, {capture: true, once: true})""")
+    cdp = page.context.new_cdp_session(page)
+    cdp.send(
+        "Input.imeSetComposition", dict(text="にほん", selectionStart=3, selectionEnd=3)
+    )
+    expect(field).to_have_value("にほん Fin")
+    assert not writes
+    cdp.send("Input.insertText", dict(text="日本"))
+    cdp.detach()
+    expect(field).to_have_value("日本 Fin")
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    assert writes[0]["base"] == 1 and writes[0]["patches"] == [patch("日本")]
+    if order != "local-first":
+        assert publish()["revision"] == 2
+        expect(stage).to_have_attribute("data-published-revision", "2")
+    upstream, raw = held.pop()
+    upstream.send(raw)
+    if order == "local-first":
+        expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
+            "Base revision 2 · Saved"
+        )
+        other = publish()
+        assert other["status"] == "conflict"
+        assert other["conflicts"][0]["published"] == "日本"
+    else:
+        stage.get_by_role("button", name="Compare edits").click(timeout=5000)
+        dialog = page.get_by_role("dialog", name="Compare edits")
+        expect(dialog.locator("pre")).to_have_text(["本", "日本", "紙"])
+    current = host_call(server, "canvas.source.read", address)
+    assert current["revision"] == 2
+    assert current["files"][md] == ("日本 Fin" if order == "local-first" else "紙 Fin")
