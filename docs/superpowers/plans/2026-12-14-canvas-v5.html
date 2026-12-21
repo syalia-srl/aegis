@@ -38,8 +38,8 @@ dd{margin:0 0 1em}
 <body><header>AEGIS / CANVAS <span>Implementation plan · #1258 · 14 Dec 2026</span></header><main><h1>Deliver Canvas v5</h1>
 <p class="lede">Five sequential deliveries implement the <a href="../specs/2026-12-14-canvas-v5-design.html">design contract</a>. Each delivery has one writer. Verify the shared interfaces before work passes to the next owner.</p>
 <nav aria-label="Contents"><a href="#sequence">Sequence</a><a href="#matrix">Acceptance</a><a href="#compat">Compatibility</a><a href="#departures">Implementation limits</a></nav>
-<section id="sequence"><h2>01 · Work sequence</h2><p id="progress-label">Four implementation deliveries landed. Final integration verification is pending.</p><progress id="progress" max="5" value="0" aria-labelledby="progress-label"></progress>
-<p>Target <code>release/2.23</code>. Start each delivery by checking the branch, clean status, exact predecessor and remote base. Prefer the pinned environment from the contract handoff. Reproduce with <code>uv sync --locked --python 3.13</code> and <code>uv run --locked python -m playwright install chromium</code> if needed. Use a disposable HOME and state root, loopback and synthetic harnesses and destinations. Use the CI-pinned Rift command before and after the batch. The commands below name the implemented test targets.</p>
+<section id="sequence"><h2>01 · Work sequence</h2><p id="progress-label">Four implementation deliveries landed. See PR #1276 for integration results by revision.</p><progress id="progress" max="5" value="0" aria-labelledby="progress-label"></progress>
+<p>Verify the integration against <code>origin/main</code>. Start each delivery by checking the branch, clean status, exact predecessor and remote base. Prefer the pinned environment from the contract handoff. Reproduce with <code>uv sync --locked --python 3.13</code> and <code>uv run --locked python -m playwright install chromium</code> if needed. Use a disposable HOME and state root, loopback and synthetic harnesses and destinations. Use the CI-pinned Rift command before and after the batch. The commands below name the implemented test targets.</p>
 <script type="text/plain" data-lang="bash">uvx --from git+https://github.com/apiad/rift@v0.9.0 rift check .
 uv run --locked pytest -o addopts= --collect-only -q tests/test_canvas_document.py tests/test_canvas_document_browser.py
 uv run --locked pytest -o addopts= -q tests/test_canvas_document.py tests/test_canvas_document_browser.py::test_table_canvas_saves_markdown_on_phone_and_sends_from_the_host</script>
@@ -70,7 +70,7 @@ uv run --locked pytest -o addopts= -q tests/test_canvas_v5_acceptance.py -k 'dir
 <li>Recover accepted receipts after restart or lost acknowledgement before retry or explicit redirect. Serialize each recipient&#x27;s coverage so retry and feed races converge.</li>
 <li>Wire recipient changes to Automatic invalidation before acceptance. Keep precedence and limit checks server-side across windows.</li>
 </ol><div class="verify"><h3>Verify</h3><script type="text/plain" data-lang="bash">uv run --locked pytest -o addopts= -q tests/test_canvas_v5_notices.py tests/test_canvas_document_browser.py -k 'notice or recipient or reconnect'</script><p>Require exit zero, collection of the named target tests and passing assertions. Save the raw log and exit status under the candidate SHA.</p></div></details>
-<details class="task" id="task-5" data-state="final verification pending"><summary>5 · integracion · Served acceptance, compatibility and documentation <small>tests/test_canvas_v5_acceptance.py; tests/canary/test_canvas_live.py; src/aegis/help/artifacts.md; DESIGN.md; changelog.d/</small><span class="state"></span></summary><ol>
+<details class="task" id="task-5" data-state="verification tracked in #1276"><summary>5 · integracion · Served acceptance, compatibility and documentation <small>tests/test_canvas_v5_acceptance.py; tests/canary/test_canvas_live.py; src/aegis/help/artifacts.md; DESIGN.md; changelog.d/</small><span class="state"></span></summary><ol>
 <li>Run all twelve acceptance selectors plus separate D1–D4 selectors on the exact candidate. Boot fresh loopback aegis serve with fake harness MCP, capture its logs, and exercise the real browser stage rather than a standalone rendering.</li>
 <li>Run local shell and served MCP against the same registry. Exercise fake Claude, Codex and OpenCode, supported plugin or native harness registrations and linked browser/agent routing. Test historical artifact restore and current table state/edit/send, annotations, attachments, transcript, viewer, and dock including detached windows.</li>
 <li>Update shipped help, changelog fragment and architecture after verification. Record the candidate SHA, commands, exit codes, test IDs, observed results and evidence per case. Hand off that exact candidate for independent review.</li>
@@ -106,7 +106,7 @@ uv run --locked pytest -o addopts= -q tests/test_canvas_v5_acceptance.py -k 'dir
 <li>New drafts use three files by default. Clients requiring the legacy single-file draft request <code>format="legacy_html"</code>. The stored schema routes historical artifacts and tables to their existing handlers.</li>
 <li>Interact runs QuickJS behind a trusted host bridge and projects supported HTML, SVG and Canvas 2D into a script-disabled sandbox. The owner mediates supported HTTPS requests and checks each redirect. The design retains arbitrary authored HTML source and D2 applies to every supported resource path.</li>
 <li>Manual binds immediate sends to trusted events or asks for host confirmation. Human notice and feed coverage advances after durable recipient inbox acceptance. Verify replay and lost acknowledgements with the original identity.</li>
-<li>Staged browser probes used desktop Chromium and emulated 390 px touch. Physical-device behavior and a human walkthrough need separate evidence. A released Codex CLI exercised synthetic loopback endpoints in a staged tool check. Final-candidate canary execution, all-matrix reruns, CI and review remain pending.</li>
+<li>Staged browser probes used desktop Chromium and emulated 390 px touch. Physical-device behavior and a human walkthrough need separate evidence. A released Codex CLI exercised synthetic loopback endpoints in a staged tool check. Check the integration PR for canary and matrix results, CI and independent review.</li>
 </ul>
 </section>
 <script>
@@ -118,7 +118,7 @@ for (const el of document.querySelectorAll('script[data-lang]')) {
 const tasks = [...document.querySelectorAll('.task')];
 const done = tasks.filter(task => task.dataset.state === 'done').length;
 document.getElementById('progress').value = done;
-document.getElementById('progress-label').textContent = done + ' of ' + tasks.length + ' implementation deliveries complete. Final integration verification is pending.';
+document.getElementById('progress-label').textContent = done + ' of ' + tasks.length + ' implementation deliveries complete. See PR #1276 for integration results by revision.';
 for (const task of tasks) {
   task.querySelector('.state').textContent = task.dataset.state;
   task.open = task.dataset.state !== 'done';

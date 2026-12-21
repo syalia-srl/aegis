@@ -181,21 +181,20 @@ card that shows it whole and unpauses it.
 
 ## Agents that write their own interface
 
-An agent that needs more than a reply in prose writes a page. `artifact_create`
-gives it a working skeleton to edit, and `artifact_send` puts the page in the
-transcript, live. You click, drag, pick or type, and the page answers the agent:
+An agent can send you an interactive document. By default, `artifact_create`
+gives the agent three files for Markdown, CSS and JavaScript. After
+`artifact_send`, the document opens in **Interact**. Switch to **Edit** to
+write around a chart or table, or **Source** to change the files directly.
 
-- a submit wakes the agent with the result and folds the page to one line;
-- an event wakes the agent and leaves the page live;
-- a state write waits until the agent reads it with `artifact_read`.
+Edits save automatically. Press **Alt+Enter** to tell the selected agent about
+your changes. A script can also ask to send a message under the permissions
+you set in **Agent messages**. The agent can read revisions with
+`artifact_read`, propose changes with `artifact_update` or withdraw the
+document with `artifact_close`.
 
-The agent pushes new state or a new version of the page with `artifact_update`,
-and takes it back with `artifact_close`.
-
-Before you see a page, aegis runs it in a hidden frame in your browser. A page
-that throws goes back to the agent with the error, so the agent fixes it and you
-only ever see a version that starts. Every page runs in its own sandboxed frame
-and can use the theme's colors and type.
+For a single HTML file, the agent can request `format="legacy_html"`. New
+HTML cards use block Canvas. Older cards keep their original behavior.
+See the [artifact guide](src/aegis/help/artifacts.md) for both formats.
 
 This is how an agent asks you to pick one of three layouts, tune a value and
 confirm it, explore a chart, or answer a question with more structure than a

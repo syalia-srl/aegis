@@ -126,13 +126,13 @@ me the URL. When I open it, I will run /setup.</code></pre>
 
     <article class="step" data-step="artifact">
       <h3>A page instead of a paragraph</h3>
-      <p>When a reply in prose would lose its structure, the agent writes a page. <code>artifact_create</code> gives it a working skeleton, the agent edits the HTML, and <code>artifact_send</code> runs the page in a hidden frame in your browser before you see it. A page that throws goes back to the agent with the error, so you only ever see one that starts.</p>
+      <p>By default, <code>artifact_create</code> gives the agent Markdown, CSS and JavaScript files. The agent publishes them with <code>artifact_send</code>. You can use the document in Interact, write in Edit or change the files in Source.</p>
       <p class="try">Pick a layout in the window.</p>
     </article>
 
     <article class="step" data-step="answer">
       <h3>The page answers the agent</h3>
-      <p>You click, drag, pick or type, and the page sends the result back. A submit wakes the agent and folds the page to one line. An event wakes it and leaves the page live. A state write waits until the agent reads it. The agent can push new state or a new version into a live page.</p>
+      <p>In Canvas, edits save automatically. Press Alt+Enter to notify the agent. Scripts can send messages with your permission. The layout picker shown here is an older HTML card that submits your choice and folds to one line.</p>
       <p>A page can also stay: docked beside the transcript, arranged in columns, moved to a second browser window, or shown as tabs on a phone, so the workplace grows with what its agents build.</p>
     </article>
 
@@ -567,8 +567,8 @@ progress: gh run view 4821 --json jobs -q '[.jobs[]|select(.status=="completed")
     <div>
       <h3 class="tgroup">Talking to you</h3>
       <dl class="tools">
-        <div><dt>artifact_create, artifact_send</dt><dd>Write a page from a working skeleton and put it in the transcript once it starts in your browser.</dd></div>
-        <div><dt>artifact_read, artifact_update, artifact_close</dt><dd>Read what the page kept, push new state or a new version into it, or take it back.</dd></div>
+        <div><dt>artifact_create, artifact_send</dt><dd>Create and publish a Canvas document or request a single HTML draft with <code>format="legacy_html"</code>.</dd></div>
+        <div><dt>artifact_read, artifact_update, artifact_close</dt><dd>Read the document, publish changes or withdraw it.</dd></div>
         <div><dt>turn_end</dt><dd>Say how the turn ended and offer up to three replies. It sets the mark on the tab and the line on the card.</dd></div>
         <div><dt>plan_update</dt><dd>Keep the plan where you can see it, timed per step, on the card and in the panel.</dd></div>
         <div><dt>file_send</dt><dd>Hand you a file: a card with a preview, Open and Download.</dd></div>
