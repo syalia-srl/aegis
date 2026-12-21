@@ -531,6 +531,9 @@ revision.
 In Source, keyboard deletion applies to the occurrence at your selection or
 caret. If two people delete different copies of the same words before autosave,
 both deletions apply. Deleting the same occurrence twice removes it once.
+Undo and Redo in Source follow the original edit when you move the caret
+or save between edits. If you undo the first of two identical phrases
+while someone deletes the second, both disappear.
 If two people replace the same word differently, use **Compare edits** to
 resolve the competing changes, even when one replacement adds only a suffix.
 This also applies to words you edit while an earlier save is pending.

@@ -1996,6 +1996,10 @@ when reading older revisions and receipts. The editor converts the ranges
 to UTF-16 offsets for the browser. When a deletion brings two insertions
 together, the editor sends one patch and keeps both pieces for later saves.
 Adjacent replacements retain their own boundaries.
+Source records inverse edits for the active textarea. Native Undo and Redo
+can group several inputs. The editor replays their ranges only when they
+reproduce the browser value. Without matching history, it keeps ambiguous
+occurrences together for comparison.
 Pending edits keep their original base until the owner reconciles them.
 This preserves the difference between replacing a word and appending a
 suffix, even when both produce identical text. For a merged save, the receipt also

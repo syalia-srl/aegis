@@ -1260,10 +1260,15 @@ export class CanvasV5Editor {
     textarea.setAttribute("aria-label", this.file);
     textarea.spellcheck = false;
     textarea.value = this.draft[this.file];
+    const undo = [], redo = [];
+    const inverse = (source, { start, end, text }) =>
+      ({ start, end: start + text.length, text: source.slice(start, end) });
+    let tracked = this.draft[this.file];
     select.onPick = (_event, file) => {
       this.capturePosition();
+      undo.length = redo.length = 0;
       this.file = file;
-      textarea.value = this.draft[this.file];
+      tracked = textarea.value = this.draft[this.file];
       textarea.setAttribute("aria-label", this.file);
       this.restorePosition();
     };
@@ -1297,6 +1302,37 @@ export class CanvasV5Editor {
       anchor = undefined;
       const old = this.draft[this.file], visible = lf(old), next = textarea.value;
       if (visible === next) return;
+      if (old !== tracked) undo.length = redo.length = 0;
+      const change = (edit) => {
+        undo.push(inverse(old, edit));
+        redo.length = 0;
+        this.change(this.file, edit);
+        tracked = this.draft[this.file];
+      };
+      if (event?.inputType === "historyUndo" || event?.inputType === "historyRedo") {
+        // Native history can group several inputs and move the caret. Only
+        // replay their exact ranges if they reconstruct the browser's value.
+        const [from, to] = event.inputType === "historyUndo" ? [undo, redo] : [redo, undo];
+        const edits = [];
+        let source = old;
+        while (from.length) {
+          const edit = from.pop();
+          edits.push(edit);
+          to.push(inverse(source, edit));
+          source = source.slice(0, edit.start) + edit.text + source.slice(edit.end);
+          if (lf(source) === next) {
+            this.applyChanges(this.file, edits);
+            tracked = source;
+            return;
+          }
+        }
+        // Untracked history must not guess which repeated occurrence changed.
+        to.length = 0;
+        const edit = difference(old, next);
+        tracked = old.slice(0, edit.start) + edit.text + old.slice(edit.end);
+        this.change(this.file, publicationEdit(old, tracked));
+        return;
+      }
       if (gesture && gesture.type === event?.inputType && /^delete.*(?:Backward|Forward)$/.test(gesture.type)) {
         const caret = textarea.selectionStart;
         const backward = gesture.type.endsWith("Backward");
@@ -1312,7 +1348,7 @@ export class CanvasV5Editor {
           // browser's range, including around surrogate pairs and CRLF.
           if (!edit.text && lf(old.slice(0, edit.start)).length === start &&
               lf(old.slice(0, edit.end)).length === end) {
-            this.change(this.file, edit);
+            change(edit);
             return;
           }
         }
@@ -1320,7 +1356,7 @@ export class CanvasV5Editor {
         // does not account for the snapshot.
         const edit = difference(old, next);
         const snapshot = old.slice(0, edit.start) + edit.text + old.slice(edit.end);
-        this.change(this.file, publicationEdit(old, snapshot));
+        change(publicationEdit(old, snapshot));
         return;
       }
       if (limit !== Infinity && gesture && gesture.type === event?.inputType &&
@@ -1335,12 +1371,12 @@ export class CanvasV5Editor {
           // text has the same suffix as the selected text.
           const edit = difference(old, next, start, false, tail);
           if (lf(old.slice(0, edit.start)).length === start && lf(old.slice(edit.end)).length === tail) {
-            this.change(this.file, edit);
+            change(edit);
             return;
           }
         }
       }
-      this.change(this.file, difference(old, next, limit));
+      change(difference(old, next, limit));
     };
     textarea.addEventListener("input", (event) => {
       if (!this.composing && !event.isComposing) sync(event);

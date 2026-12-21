@@ -5294,3 +5294,60 @@ def test_source_combinations_at_one_published_point(server, browser):  # noqa: F
         host_call(server, "canvas.source.read", address)["files"][md]
         == "firstsecond Fin"
     )
+
+
+@pytest.mark.parametrize("at", [0, 4], ids=["first", "second"])
+@pytest.mark.parametrize("action", ["undo-insert", "undo-typing", "redo-delete"])
+def test_source_native_history_deletes_authored_copy(server, browser, at, action):  # noqa: F811
+    redo = action == "redo-delete"
+    repeated = "cat cat Fin"
+    page, stage, field, address, writes, _ = open_source_race(
+        server, browser, repeated if redo else "cat Fin", False
+    )
+    md = "artifact.md"
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+    field.focus()
+    field.evaluate(
+        "(el, [a,b]) => el.setSelectionRange(a,b)", [at, at + 4 if redo else at]
+    )
+    if redo:
+        field.press("Delete")
+    elif action == "undo-typing":
+        field.press_sequentially("cat ")
+    else:
+        page.keyboard.insert_text("cat ")
+    expect(status).to_contain_text("Base revision 2 · Saved")
+    assert writes[0]["patches"][0]["start_byte"] == at
+    if redo:
+        field.press("End")
+        field.press("Control+z")
+        expect(status).to_contain_text("Base revision 3 · Saved")
+        assert writes[1]["patches"] == [
+            dict(file=md, start_byte=at, end_byte=at, text="cat ")
+        ]
+    expect(field).to_have_value(repeated)
+    base = 3 if redo else 2
+    page.clock.install()
+    page.clock.pause_at(page.evaluate("new Date(Date.now()+1000).toISOString()"))
+    field.press("End")
+    # Chromium may split sequential keystrokes into separate undo units.
+    for _ in range(len("cat ") if action == "undo-typing" else 1):
+        field.press("Control+Shift+z" if redo else "Control+z")
+        if field.input_value() == "cat Fin":
+            break
+    expect(field).to_have_value("cat Fin")
+    field.press("End")
+
+    def delete(start):
+        return dict(file=md, start_byte=start, end_byte=start + 4, text="")
+
+    host_call(
+        server,
+        "canvas.source.edit",
+        dict(**address, base=base, request_id=str(uuid4()), patches=[delete(4 - at)]),
+    )
+    expect(stage).to_have_attribute("data-published-revision", str(base + 1))
+    page.clock.resume()
+    expect(status).to_contain_text(f"Base revision {base + 2} · Saved")
+    assert writes[-1]["base"] == base and writes[-1]["patches"] == [delete(at)]
+    assert host_call(server, "canvas.source.read", address)["files"][md] == "Fin"
