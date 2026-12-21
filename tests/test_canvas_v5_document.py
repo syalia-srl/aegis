@@ -1107,3 +1107,49 @@ def test_snapshot_diff_proves_ordered_shared_matches_before_banded_search(monkey
     ]
     assert list(canvas_v5._stable_matches("a", "b", 2)) == []
     assert list(canvas_v5._stable_matches("ab", "ac", 1)) == []
+
+
+@pytest.mark.slow
+async def test_merged_receipt_uses_proposal_coordinates_on_replay(world):
+    owner = await world.spawn()
+    draft = await tool(owner, "create", title="Proposal coordinates")
+    host = {"log_id": owner.log_id, "artifact_id": draft["id"]}
+    md, css = "artifact.md", "artifact.css"
+    write(draft, md, "head a cat")
+    write(draft, css, "old")
+    await tool(owner, "send", id=draft["id"])
+
+    def patch(file, start, end, text):
+        return dict(file=file, start_byte=start, end_byte=end, text=text)
+
+    shared = patch(md, 5, 6, "an")
+    proposal = dict(
+        **host,
+        base=1,
+        request_id=request(),
+        include_changes=True,
+        patches=[patch(md, 0, 4, "🐈"), shared],
+    )
+    async with Browser(browser_node(world)) as browser:
+        value(
+            await browser.call(
+                "canvas.source.edit",
+                **host,
+                base=1,
+                request_id=request(),
+                patches=[shared, patch(md, 7, 10, "cats"), patch(css, 0, 3, "new")],
+            )
+        )
+        saved = value(await browser.call("canvas.source.edit", **proposal))
+        assert saved == {
+            "status": "ok",
+            "revision": 3,
+            "changes": {md: [[5, 8, "cats"]], css: [[0, 3, "new"]], "artifact.js": []},
+        }
+        assert (
+            value(await browser.call("canvas.source.read", **host))["files"][md]
+            == "🐈 an cats"
+        )
+    await world.restart()
+    async with Browser(browser_node(world)) as browser:
+        assert value(await browser.call("canvas.source.edit", **proposal)) == saved

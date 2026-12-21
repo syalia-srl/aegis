@@ -44,6 +44,7 @@ class HostRead(HostSource):
 
 
 class HostEdit(HostSource):
+    include_changes: bool = Field(False, strict=True)
     require_current: bool = Field(False, strict=True)
     base: int = POSITION
     request_id: UUID
@@ -260,8 +261,11 @@ def transact(session, p, author, operation, *, working=False):
     request = p.model_dump(
         mode="json", exclude={"owner", "log_id", "id", "artifact_id"}
     )
-    if isinstance(p, HostEdit) and not p.require_current:
-        request.pop("require_current")
+    if isinstance(p, HostEdit):
+        if not p.require_current:
+            request.pop("require_current")
+        if not p.include_changes:
+            request.pop("include_changes")
     identity = {"op": operation, "params": source.request_identity(request)}
     result = source.replay(doc, key, identity)
     if result is not None:
@@ -307,7 +311,14 @@ def transact(session, p, author, operation, *, working=False):
             raise OpError(
                 "bad_base", "Use the current published revision as the restore base"
             )
-        merged, conflicts, effective = source.merge(doc, base, proposal, proposal_hunks)
+        intervening = (
+            {}
+            if isinstance(p, HostEdit) and p.include_changes and base != revision
+            else None
+        )
+        merged, conflicts, effective = source.merge(
+            doc, base, proposal, proposal_hunks, intervening=intervening
+        )
         if conflicts:
             result = conflict(doc, base, conflicts)
             result["proposal"] = proposal
@@ -325,6 +336,8 @@ def transact(session, p, author, operation, *, working=False):
                 )
                 revision = item["id"]
             result = {"status": "ok", "revision": revision}
+            if intervening is not None:
+                result["changes"] = intervening
             if local:
                 try:
                     unchanged = source.capture(root, work) == proposal
@@ -399,6 +412,8 @@ def register(app):
     @r.op("canvas.source.edit", HostEdit, names=(("log_id", "session"),))
     async def source_edit(p: HostEdit, caller):
         """Publish UTF-8 byte ranges against the visible Canvas v5 revision.
+        With include_changes, a merged save returns intervening code-point
+        ranges relative to the submitted proposal. Replays return the same ranges.
         Resolve a conflict with new patches against the displayed current revision.
         """
         if caller.is_agent:

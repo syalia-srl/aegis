@@ -4934,13 +4934,23 @@ def test_source_recovers_after_rejected_autosave(server, browser):  # noqa: F811
 
 
 @pytest.mark.parametrize(
-    "original, local, remote_start, remote_text, expected",
+    "original, local, remote_start, remote_text, expected, held_edit",
     [
-        pytest.param("Café Café Fin", "", 6, "", "Fin", id="distinct-deletions"),
-        pytest.param("Café Café Fin", "", 0, "", "Café Fin", id="same-deletion"),
-        pytest.param("cat Fin", "cats", 0, "cats", "cats Fin", id="same-replacement"),
-        pytest.param("cat Fin", "dog", 0, "cats", None, id="conflicting-replacement"),
-        pytest.param("🐈 cat Fin", "dog", 5, "cats", None, id="owner-conflict"),
+        pytest.param("Café Café Fin", "", 6, "", "Fin", None, id="distinct-deletions"),
+        pytest.param("Café Café Fin", "", 0, "", "Café Fin", None, id="same-deletion"),
+        pytest.param(
+            "cat Fin", "cats", 0, "cats", "cats Fin", None, id="same-replacement"
+        ),
+        pytest.param(
+            "cat Fin", "dog", 0, "cats", None, None, id="conflicting-replacement"
+        ),
+        pytest.param(
+            "🐈 cat Fin", "dog", 5, "cats", None, "replacement", id="owner-conflict"
+        ),
+        pytest.param(
+            "cat Fin", "cats", 0, "cats", "cats Fin!", "append", id="merged-same"
+        ),
+        pytest.param("cat Fin", "dog", 0, "cats", None, "append", id="merged-conflict"),
     ],
 )
 def test_source_publication_before_autosave(
@@ -4951,10 +4961,11 @@ def test_source_publication_before_autosave(
     remote_start,
     remote_text,
     expected,
+    held_edit,
 ):
     page = browser.new_page()
     writes, held = [], []
-    in_flight = original.startswith("🐈")
+    suffix = "!" if held_edit == "append" else ""
 
     def proxy(ws):
         upstream = ws.connect_to_server()
@@ -4963,7 +4974,7 @@ def test_source_publication_before_autosave(
             message = json.loads(raw)
             if message.get("op") == "canvas.source.edit":
                 writes.append(message["params"])
-                if in_flight and len(writes) == 1:
+                if held_edit and len(writes) == 1:
                     held.append((upstream, raw))
                     return
             upstream.send(raw)
@@ -5008,6 +5019,11 @@ def test_source_publication_before_autosave(
     page.clock.install()
     page.clock.pause_at(page.evaluate("new Date(Date.now()+1000).toISOString()"))
     field.focus()
+    if suffix:
+        field.press("End")
+        page.keyboard.insert_text(suffix)
+        page.clock.run_for(400)
+        expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
     field.evaluate(
         """(el, text) => {
         const start = el.value.indexOf(text);
@@ -5020,8 +5036,8 @@ def test_source_publication_before_autosave(
     else:
         field.press("Delete")
     field.press("End")
-    expect(field).to_have_value(original.replace(selected, local, 1))
-    if in_flight:
+    expect(field).to_have_value(original.replace(selected, local, 1) + suffix)
+    if held_edit == "replacement":
         page.clock.run_for(400)
         expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
     remote = host_call(
@@ -5036,7 +5052,7 @@ def test_source_publication_before_autosave(
     )
     assert remote["revision"] == 2
     expect(stage).to_have_attribute("data-published-revision", "2")
-    if in_flight:
+    if held_edit:
         assert writes[0]["base"] == 1
         upstream, raw = held.pop()
         upstream.send(raw)
@@ -5049,9 +5065,10 @@ def test_source_publication_before_autosave(
         dialog = page.get_by_role("dialog", name="Compare edits")
         expect(dialog.locator("pre")).to_have_text([selected, local, remote_text])
         current = host_call(server, "canvas.source.read", address)
-        assert current["revision"] == 2 and current["files"][md] == prefix + "cats Fin"
+        assert current["revision"] == (3 if suffix else 2)
+        assert current["files"][md] == prefix + "cats Fin" + suffix
         dialog.get_by_role("button", name="Keep my edit").click()
-        if in_flight:
+        if held_edit:
             page.reload()
             stage.get_by_role("button", name="Source", exact=True).click()
             stage.get_by_role("button", name="Compare edits").click(timeout=5000)
@@ -5060,10 +5077,10 @@ def test_source_publication_before_autosave(
                 local
             )
         dialog.get_by_role("button", name="Apply resolution").click()
-        expect(status).to_contain_text("Base revision 3 · Saved")
+        expect(status).to_contain_text(f"Base revision {4 if suffix else 3} · Saved")
         assert (
             host_call(server, "canvas.source.read", address)["files"][md]
-            == prefix + "dog Fin"
+            == prefix + "dog Fin" + suffix
         )
         previous = host_call(
             server, "canvas.source.read", dict(**address, revision=2, changes_since=1)
@@ -5071,6 +5088,11 @@ def test_source_publication_before_autosave(
         assert previous["changes"][md] == [[len(prefix), len(prefix) + 3, "cats"]]
         return
     expect(status).to_contain_text("Base revision 3 · Saved")
-    assert [(w["base"], w["patches"]) for w in writes] == [(1, [patch(0, local)])]
+    if suffix:
+        assert len(writes) == 1
+        replay = host_call(server, "canvas.source.edit", writes[0])
+        assert replay["revision"] == 3 and replay["changes"][md] == [[0, 3, "cats"]]
+    else:
+        assert [(w["base"], w["patches"]) for w in writes] == [(1, [patch(0, local)])]
     expect(field).to_have_value(expected)
     assert host_call(server, "canvas.source.read", address)["files"][md] == expected

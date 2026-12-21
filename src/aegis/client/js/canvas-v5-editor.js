@@ -830,7 +830,7 @@ export class CanvasV5Editor {
       this.frozen = {
         basePieces,
         proposal: {
-          base: this.base, request_id: this.requestId(), patches,
+          base: this.base, request_id: this.requestId(), patches, include_changes: true,
           ...(this.guarded ? { require_current: true } : {}),
         },
         files: { ...snapshot }, version: cut?.version ?? this.editVersion,
@@ -911,12 +911,13 @@ export class CanvasV5Editor {
           return;
         }
         frozen.revision = result.revision;
+        frozen.changes = result.changes;
         this.persist();
       }
       const result = await this.saveCall("source.read", { revision: frozen.revision });
       if (result.revision !== frozen.revision) throw new Error("Unexpected saved revision");
       this.latest = Math.max(this.latest ?? 0, result.published_revision);
-      this.savedSnapshot = result;
+      this.savedSnapshot = { ...result, changes: frozen.changes };
       this.settleNoticeCuts(result.revision, frozen.version, false);
       this.retryPublication();
     } catch (error) {

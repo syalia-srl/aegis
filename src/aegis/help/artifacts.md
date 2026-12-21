@@ -530,6 +530,7 @@ caret. If two people delete different copies of the same words before autosave,
 both deletions apply. Deleting the same occurrence twice removes it once.
 If two people replace the same word differently, use **Compare edits** to
 resolve the competing changes, even when one replacement adds only a suffix.
+This also applies to words you edit while an earlier save is pending.
 An older proposal that conflicts with the deletion is rejected together
 with its other file changes.
 

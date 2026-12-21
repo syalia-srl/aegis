@@ -717,8 +717,14 @@ def published_changes(doc: dict, base: int, name: str) -> list[Hunk]:
 
 
 def merge(
-    doc: dict, base: int, proposed: dict, proposal_hunks: dict | None = None
+    doc: dict,
+    base: int,
+    proposed: dict,
+    proposal_hunks: dict | None = None,
+    *,
+    intervening: dict[str, list[Hunk]] | None = None,
 ) -> tuple[dict, list[dict], dict[str, list[Hunk]] | None]:
+    """Record accepted edits relative to the head and, if requested, the proposal."""
     original_files = revision(doc, base)["files"]
     current = revision(doc)
     if current["id"] == base:
@@ -732,19 +738,34 @@ def merge(
             proposed[name],
         )
         effective[name] = []
+        if intervening is not None:
+            intervening[name] = []
         if original == proposal and (
             proposal_hunks is None or not proposal_hunks[name]
         ):
             merged[name] = published
+            if intervening is not None:
+                intervening[name] = published_changes(doc, base, name)
             continue
         left = published_changes(doc, base, name)
         right = (
             diff(original, proposal) if proposal_hunks is None else proposal_hunks[name]
         )
-        offset = 0
+        offset = proposal_offset = 0
         for group in _groups(left, right):
             published_hunks = [h for h, side in group if side == 0]
             accepted = _reconcile(conflicts, name, original, group)
+            if intervening is not None:
+                # A shared replacement already appears in the frozen proposal.
+                # Only published-only ranges need to be applied on that side.
+                local = [h for h, side in group if side == 1]
+                if local:
+                    proposal_offset += _shift(local)
+                else:
+                    intervening[name].extend(
+                        (start + proposal_offset, end + proposal_offset, text)
+                        for start, end, text in published_hunks
+                    )
             if published_hunks:
                 offset += _shift(published_hunks)
             else:

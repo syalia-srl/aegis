@@ -550,12 +550,13 @@ class _canvas:
         log_id: str,
         artifact_id: str,
         revision: int | None = ...,
+        include_changes: bool = ...,
         require_current: bool = ...,
         base: int,
         request_id: str,
         patches: builtins.list[dict[str, Any]],
     ) -> Any:
-        """Publish UTF-8 byte ranges against the visible Canvas v5 revision. Resolve a conflict with new patches against the displayed current revision."""
+        """Publish UTF-8 byte ranges against the visible Canvas v5 revision. With include_changes, a merged save returns intervening code-point ranges relative to the submitted proposal. Replays return the same ranges. Resolve a conflict with new patches against the displayed current revision."""
     async def source_read(
         self,
         *,

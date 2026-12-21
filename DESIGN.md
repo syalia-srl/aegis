@@ -1992,10 +1992,13 @@ since its visible base. The owner returns the same code-point ranges it uses
 for merges. The editor converts them to UTF-16 offsets for the browser.
 Pending edits keep their original base until the owner reconciles them.
 This preserves the difference between replacing a word and appending a
-suffix, even when both produce identical text. When mapping later typing
-from a frozen proposal to its acknowledged snapshot, the editor uses bounded
-alignment and separates changes where every shortest alignment agrees on
-the intervening text. Unclear selection mappings defer adoption.
+suffix, even when both produce identical text. For a merged save, the receipt also
+carries the intervening edits in the frozen proposal's coordinates. The
+owner shifts those ranges through preceding local edits and omits shared
+replacements already present in the proposal. The editor keeps these ranges
+with the saved revision across retries and reloads so later typing compares
+against the original replacement boundaries. Older receipts without ranges
+use bounded snapshot alignment. Unclear selection mappings defer adoption.
 Overlapping source edits pause publication and offer a trusted text
 comparison. The person chooses the overlapping ranges while independent
 changes are carried forward. The owner checks the compared revision in the
