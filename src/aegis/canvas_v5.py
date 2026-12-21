@@ -398,7 +398,17 @@ def replay(doc: dict, key: str, identity: dict) -> dict | None:
         raise OpError(
             "request_reused", "This request ID already names a different operation"
         )
-    return prior["result"]
+    result = prior["result"]
+    if "changes" in result:
+        # Older receipts can contain separate insertions at a collapsed gap.
+        return {
+            **result,
+            "changes": {
+                name: _coalesce_insertions(hunks)
+                for name, hunks in result["changes"].items()
+            },
+        }
+    return result
 
 
 def remember(doc: dict, key: str, identity: dict, result: dict) -> None:
@@ -696,13 +706,18 @@ def _compose(
         end = max(h[1] for h, _ in group)
         next_offset = offset + _shift([h for h, side in group if side == 0])
         text = apply(parent, [h for h, side in group if side == 1], start, end)
-        # Successive inserts at either edge of inserted text can map back
-        # to one point. Compare their complete value in document order.
-        left, right = start + offset, end + next_offset
-        if result and left == right == result[-1][0] == result[-1][1]:
-            text = result.pop()[2] + text
-        result.append((left, right, text))
+        result.append((start + offset, end + next_offset, text))
         offset = next_offset
+    return _coalesce_insertions(result)
+
+
+def _coalesce_insertions(hunks: list[Hunk]) -> list[Hunk]:
+    """Keep document order when several inserts map to the same point."""
+    result: list[Hunk] = []
+    for start, end, text in hunks:
+        if result and start == end == result[-1][0] == result[-1][1]:
+            text = result.pop()[2] + text
+        result.append((start, end, text))
     return result
 
 
@@ -713,7 +728,9 @@ def published_changes(doc: dict, base: int, name: str) -> list[Hunk]:
         value = item["files"][name]
         stored = item.get("source_changes")
         step = (
-            diff(parent, value) if stored is None else [tuple(h) for h in stored[name]]
+            diff(parent, value)
+            if stored is None
+            else _coalesce_insertions(stored[name])
         )
         if step:
             changes = _compose(original, parent, changes, step) if changes else step
@@ -778,6 +795,10 @@ def merge(
                     (start + offset, end + offset, text)
                     for start, end, text in accepted
                 )
+        # A deletion on either side can collapse opposite-edge insertions.
+        effective[name] = _coalesce_insertions(effective[name])
+        if intervening is not None:
+            intervening[name] = _coalesce_insertions(intervening[name])
         merged[name] = apply(published, effective[name], 0, len(published))
     return merged, conflicts, effective
 

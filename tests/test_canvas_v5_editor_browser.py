@@ -5188,3 +5188,60 @@ def test_source_preserves_independent_replacements(server, browser, published): 
     assert current["revision"] == 4
     assert current["files"][md] == "y cats Fin!"
     assert current["files"][css] == "cats {}"
+
+
+@pytest.mark.parametrize("compare", [False, True])
+def test_source_insertions_across_remote_deletion(server, browser, compare):  # noqa: F811
+    page, stage, field, address, writes, held = open_source_race(
+        server, browser, "XFin", True
+    )
+    md = "artifact.md"
+
+    def patch(start, end, text):
+        return dict(file=md, start_byte=start, end_byte=end, text=text)
+
+    page.clock.install()
+    page.clock.pause_at(page.evaluate("new Date(Date.now()+1000).toISOString()"))
+    field.focus()
+    field.press("End")
+    page.keyboard.insert_text("!")
+    page.clock.run_for(400)
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    field.press("Home")
+    page.keyboard.insert_text("one ")
+    field.press("ArrowRight")
+    page.keyboard.insert_text("two ")
+    expect(field).to_have_value("one Xtwo Fin!")
+    remote = [patch(0, 1, "")]
+    expected = [patch(0, 0, "one two ")]
+    if compare:
+        # Keep a separate replacement when resolving an independent conflict.
+        field.press("ArrowRight")
+        field.press("Shift+ArrowRight")
+        page.keyboard.insert_text("I")
+        remote.append(patch(2, 3, "j"))
+        expected.append(patch(1, 2, "I"))
+    field.press("End")
+    host_call(
+        server,
+        "canvas.source.edit",
+        dict(**address, base=1, request_id=str(uuid4()), patches=remote),
+    )
+    expect(stage).to_have_attribute("data-published-revision", "2")
+    upstream, raw = held.pop()
+    upstream.send(raw)
+    page.clock.resume()
+    if compare:
+        stage.get_by_role("button", name="Compare edits").click(timeout=5000)
+        dialog = page.get_by_role("dialog", name="Compare edits")
+        expect(dialog.locator("pre")).to_have_text(["i", "I", "j"])
+        dialog.get_by_role("button", name="Keep my edit").click()
+        dialog.get_by_role("button", name="Apply resolution").click()
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
+        "Base revision 4 · Saved"
+    )
+    assert len(writes) == 2 and writes[1]["base"] == 3
+    assert writes[1]["patches"] == expected
+    final = "one two FIn!" if compare else "one two Fin!"
+    expect(field).to_have_value(final)
+    assert host_call(server, "canvas.source.read", address)["files"][md] == final

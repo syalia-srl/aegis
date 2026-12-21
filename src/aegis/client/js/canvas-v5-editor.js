@@ -151,7 +151,15 @@ function pieceEdits(original, pieces) {
     }
     // Equal characters in a replacement do not restore a removed anchor.
     if (original.slice(at, piece.start) !== text) {
-      patches.push({ start: at, end: piece.start, text, additions });
+      // A remote deletion can leave an empty slice between insertions.
+      // Send one patch at that point, retaining each piece for later cuts.
+      const last = patches.at(-1);
+      if (at === piece.start && last?.start === at && last.end === at) {
+        last.text += text;
+        last.additions.push(...additions);
+      } else {
+        patches.push({ start: at, end: piece.start, text, additions });
+      }
     }
     at = piece.end;
     text = "";

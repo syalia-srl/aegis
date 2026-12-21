@@ -1155,18 +1155,18 @@ async def test_merged_receipt_uses_proposal_coordinates_on_replay(world):
         assert value(await browser.call("canvas.source.edit", **proposal)) == saved
 
 
-@pytest.mark.parametrize("prepend", [False, True])
-async def test_composed_insertions_compete_as_one_range(world, prepend):
+@pytest.mark.parametrize("order", ["prepend", "append", "delete-first", "delete-last"])
+async def test_composed_insertions_compete_as_one_range(world, order):
     agent = await world.spawn()
     draft = await tool(agent, "create", title="Composed insertions")
     md = "artifact.md"
-    write(draft, md, "Fin")
+    write(draft, md, "XFin" if order.startswith("delete") else "Fin")
     await tool(agent, "send", id=draft["id"])
     address = {"log_id": agent.log_id, "artifact_id": draft["id"]}
 
     async with Browser(browser_node(world)) as browser:
 
-        async def insert(base, at, text, key=None):
+        async def edit(base, patches, key=None):
             return value(
                 await browser.call(
                     "canvas.source.edit",
@@ -1174,21 +1174,53 @@ async def test_composed_insertions_compete_as_one_range(world, prepend):
                     base=base,
                     request_id=key or request(),
                     include_changes=True,
-                    patches=[dict(file=md, start_byte=at, end_byte=at, text=text)],
+                    patches=[
+                        dict(file=md, start_byte=i, end_byte=j, text=text)
+                        for i, j, text in patches
+                    ],
                 )
             )
 
-        assert (await insert(1, 0, "two " if prepend else "one "))["revision"] == 2
-        second = await insert(2, 0, "one ") if prepend else await insert(2, 4, "two ")
-        assert second["revision"] == 3
+        async def insert(base, at, text, key=None):
+            return await edit(base, [(at, at, text)], key)
+
+        base = 1
+        combined = [[0, 0, "one two "]]
+        if order.startswith("delete"):
+            deletion = [(0, 1, "")]
+            additions = [(0, 0, "one "), (1, 1, "two ")]
+            first, second = (
+                (deletion, additions)
+                if order == "delete-first"
+                else (additions, deletion)
+            )
+            assert (await edit(1, first))["revision"] == 2
+            key = request()
+            saved = await edit(1, second, key)
+            assert saved["revision"] == 3
+            assert await edit(1, second, key) == saved
+            if order == "delete-last":
+                assert saved["changes"][md] == combined
+                current = value(await browser.call("canvas.source.read", **address))
+                assert current["files"][md] == "one two Fin"
+                return
+            assert saved["changes"][md] == [[4, 5, ""]]
+            base = 2
+        else:
+            prepend = order == "prepend"
+            assert (await insert(1, 0, "two " if prepend else "one "))["revision"] == 2
+            second_save = (
+                await insert(2, 0, "one ") if prepend else await insert(2, 4, "two ")
+            )
+            assert second_save["revision"] == 3
         state = value(
-            await browser.call("canvas.source.read", **address, changes_since=1)
+            await browser.call("canvas.source.read", **address, changes_since=base)
         )
         assert state["files"][md] == "one two Fin"
-        assert state["changes"][md] == [[0, 0, "one two "]]
+        assert state["changes"][md] == combined
 
         for part in ("one ", "two "):
-            different = await insert(1, 0, part)
+            different = await insert(base, 0, part)
             assert different["status"] == "conflict"
             assert different["conflicts"] == [
                 dict(
@@ -1201,11 +1233,25 @@ async def test_composed_insertions_compete_as_one_range(world, prepend):
             ]
 
         same_key, other_key = request(), request()
-        same = await insert(1, 0, "one two ", same_key)
+        same = await insert(base, 0, "one two ", same_key)
         assert same["status"] == "ok" and same["changes"][md] == []
-        other = await insert(1, 3, "!", other_key)
+        other = await insert(base, 3, "!", other_key)
         assert other["status"] == "ok" and other["changes"][md] == state["changes"][md]
-        assert await insert(1, 0, "one two ", same_key) == same
-        assert await insert(1, 3, "!", other_key) == other
+        assert await insert(base, 0, "one two ", same_key) == same
+        assert await insert(base, 3, "!", other_key) == other
         current = value(await browser.call("canvas.source.read", **address))
         assert current["files"][md] == "one two Fin!"
+
+
+def test_coincident_insertions_from_existing_ledger():
+    md = "artifact.md"
+    changes = {md: [[0, 0, "one "], [0, 0, "two "], [0, 1, "f"]]}
+    original = {"files": {md: "Fin"}}
+    published = {"files": {md: "one two fin"}, "source_changes": changes}
+    receipt = {"status": "ok", "revision": 2, "changes": changes}
+    doc = {"revisions": [original, published], "requests": {}}
+    canvas_v5.remember(doc, "key", {}, receipt)
+    expected = [(0, 0, "one two "), (0, 1, "f")]
+    assert canvas_v5.published_changes(doc, 1, md) == expected
+    assert canvas_v5.replay(doc, "key", {})["changes"][md] == expected
+    assert len(changes[md]) == 3

@@ -1991,7 +1991,11 @@ When newer source arrives, the editor reads the owner's composed changes
 since its visible base. The owner returns the same code-point ranges it uses
 for merges. Insertions that compose to one point in the base form a single
 range in published text order, including in merged save receipts. The
-editor converts the ranges to UTF-16 offsets for the browser.
+owner applies this rule after shifting either side through a deletion and
+when reading older revisions and receipts. The editor converts the ranges
+to UTF-16 offsets for the browser. When a deletion brings two insertions
+together, the editor sends one patch and keeps both pieces for later saves.
+Adjacent replacements retain their own boundaries.
 Pending edits keep their original base until the owner reconciles them.
 This preserves the difference between replacing a word and appending a
 suffix, even when both produce identical text. For a merged save, the receipt also
