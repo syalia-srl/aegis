@@ -1989,7 +1989,9 @@ typed changes can publish immediately with a fresh request ID. Notices at
 the rejected cut report the last confirmed revision and unpublished edits.
 When newer source arrives, the editor reads the owner's composed changes
 since its visible base. The owner returns the same code-point ranges it uses
-for merges. The editor converts them to UTF-16 offsets for the browser.
+for merges. Insertions that compose to one point in the base form a single
+range in published text order, including in merged save receipts. The
+editor converts the ranges to UTF-16 offsets for the browser.
 Pending edits keep their original base until the owner reconciles them.
 This preserves the difference between replacing a word and appending a
 suffix, even when both produce identical text. For a merged save, the receipt also

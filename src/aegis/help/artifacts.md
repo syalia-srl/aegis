@@ -532,6 +532,8 @@ both deletions apply. Deleting the same occurrence twice removes it once.
 If two people replace the same word differently, use **Compare edits** to
 resolve the competing changes, even when one replacement adds only a suffix.
 This also applies to words you edit while an earlier save is pending.
+When several saves insert text at the same place in your original version,
+Aegis compares the whole insertion. Identical text appears once.
 An older proposal that conflicts with the deletion is rejected together
 with its other file changes.
 

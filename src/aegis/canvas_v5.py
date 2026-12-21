@@ -696,7 +696,12 @@ def _compose(
         end = max(h[1] for h, _ in group)
         next_offset = offset + _shift([h for h, side in group if side == 0])
         text = apply(parent, [h for h, side in group if side == 1], start, end)
-        result.append((start + offset, end + next_offset, text))
+        # Successive inserts at either edge of inserted text can map back
+        # to one point. Compare their complete value in document order.
+        left, right = start + offset, end + next_offset
+        if result and left == right == result[-1][0] == result[-1][1]:
+            text = result.pop()[2] + text
+        result.append((left, right, text))
         offset = next_offset
     return result
 

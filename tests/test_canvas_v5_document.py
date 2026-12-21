@@ -1153,3 +1153,59 @@ async def test_merged_receipt_uses_proposal_coordinates_on_replay(world):
     await world.restart()
     async with Browser(browser_node(world)) as browser:
         assert value(await browser.call("canvas.source.edit", **proposal)) == saved
+
+
+@pytest.mark.parametrize("prepend", [False, True])
+async def test_composed_insertions_compete_as_one_range(world, prepend):
+    agent = await world.spawn()
+    draft = await tool(agent, "create", title="Composed insertions")
+    md = "artifact.md"
+    write(draft, md, "Fin")
+    await tool(agent, "send", id=draft["id"])
+    address = {"log_id": agent.log_id, "artifact_id": draft["id"]}
+
+    async with Browser(browser_node(world)) as browser:
+
+        async def insert(base, at, text, key=None):
+            return value(
+                await browser.call(
+                    "canvas.source.edit",
+                    **address,
+                    base=base,
+                    request_id=key or request(),
+                    include_changes=True,
+                    patches=[dict(file=md, start_byte=at, end_byte=at, text=text)],
+                )
+            )
+
+        assert (await insert(1, 0, "two " if prepend else "one "))["revision"] == 2
+        second = await insert(2, 0, "one ") if prepend else await insert(2, 4, "two ")
+        assert second["revision"] == 3
+        state = value(
+            await browser.call("canvas.source.read", **address, changes_since=1)
+        )
+        assert state["files"][md] == "one two Fin"
+        assert state["changes"][md] == [[0, 0, "one two "]]
+
+        for part in ("one ", "two "):
+            different = await insert(1, 0, part)
+            assert different["status"] == "conflict"
+            assert different["conflicts"] == [
+                dict(
+                    file=md,
+                    base_range=[0, 0],
+                    original="",
+                    published="one two ",
+                    proposed=part,
+                )
+            ]
+
+        same_key, other_key = request(), request()
+        same = await insert(1, 0, "one two ", same_key)
+        assert same["status"] == "ok" and same["changes"][md] == []
+        other = await insert(1, 3, "!", other_key)
+        assert other["status"] == "ok" and other["changes"][md] == state["changes"][md]
+        assert await insert(1, 0, "one two ", same_key) == same
+        assert await insert(1, 3, "!", other_key) == other
+        current = value(await browser.call("canvas.source.read", **address))
+        assert current["files"][md] == "one two Fin!"
