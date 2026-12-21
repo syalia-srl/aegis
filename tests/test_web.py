@@ -1275,6 +1275,7 @@ def test_the_worker_carries_the_build_and_a_client_edit_changes_it(
             os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
 
 
+@pytest.mark.slow
 def test_client_content_changes_the_build_with_identical_file_metadata(
     project, fake_claude
 ):
