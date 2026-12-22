@@ -2,7 +2,7 @@
 
 import pytest
 
-from aegis import artifacts, tables
+from aegis import tables
 from aegis.tables import TableError
 
 
@@ -74,12 +74,25 @@ def test_build_state_sources_are_exclusive():
         )
 
 
-def test_page_html_passes_artifact_check(tmp_path):
-    html = tables.page_html("Scores")
-    artifacts.check(html)
-    assert "/static/js/table-artifact.js" in html
-    path = tables.write_draft(tmp_path, "art-deadbeef", "Scores")
-    assert path.read_text() == html
+def test_sources_and_binding():
+    state = tables.build_state(
+        columns=["Code", {"id": "qty", "input": "number"}],
+        rows=[[" <x> ", 2]],
+        edit={"cells": ["qty"]},
+        markdown=None,
+        html_src=None,
+        submit_label="Done",
+    )
+    files = tables.sources("Scores", state)
+    assert "<td> &lt;x&gt; </td>" in files["md"]
+    assert "aegis.state(" in files["js"] and ".tbl-cell" in files["css"]
+    for row in [[" <x> ", "4"], ["Z", "4"], [" <x> ", "bad"]]:
+        response = dict(columns=state["columns"], rows=[row])
+        if row == [" <x> ", "4"]:
+            tables.validate_response(state, response, files["md"])
+        else:
+            with pytest.raises(TableError):
+                tables.validate_response(state, response, files["md"])
 
 
 def test_too_many_rows_refused():

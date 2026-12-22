@@ -108,14 +108,16 @@ Under the draft, say in one line what you removed.
 ## Show the draft
 
 Show the draft as a page, rendered the way GitHub will show it (see
-[artifacts](artifacts)): `artifact_create`, then write the title, the label,
-each field as a `### Label` heading in the order above with its Markdown
-rendered, and one line saying what you removed. Under it, put a notes box and
-two buttons, "File it" and "Change something", each calling `aegis.submit`
-with `{action, notes}`. Keep the exact Markdown you will file in a file
-beside the page: that file, not the page, is what goes to GitHub.
+[artifacts](artifacts)). Call `artifact_create` with `format="markdown"`.
+Write the title, label, each field under its heading and a line saying
+what you removed into artifact.md. Add a notes box and radio options
+"File it" and "Change something". Put styles in artifact.css. In artifact.js
+restore the selection and notes with `aegis.ready(({state}) => { … })`
+and call `aegis.state({response: {action, notes}})` on changes.
+Keep the exact Markdown for GitHub in a separate file. Ask the person to
+press Send to Agent. Require an explicit yes before filing.
 
-`artifact_send` it, then end your turn with `turn_end`, attention needs_you,
+Publish with `artifact_send(id=…, revision=0)`, then end your turn with `turn_end`, attention needs_you,
 and the replies "file it" and "change something". Do not repeat the draft
 in your message: the card stays in the transcript, and a person who opens your
 tab later sees it there. Any answer other than a yes, from the page or the chat, is an edit:

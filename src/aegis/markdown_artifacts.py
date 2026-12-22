@@ -13,7 +13,7 @@ from contextlib import contextmanager, closing
 from pathlib import Path
 from pydantic import BaseModel, Field
 
-from . import artifacts, attachments
+from . import artifacts, attachments, tables
 from .ops import OpError
 
 FILES = ("md", "css", "js")
@@ -125,7 +125,7 @@ def record(db, revision, value, review=False):
     return interaction(db)
 
 
-def publish(session, a, base, files=None, version=None):
+def publish(session, a, base, files=None, version=None, *, table=None):
     if base is None:
         raise OpError("bad_revision", "Specify the Markdown base revision")
     author = "person" if files is not None else "agent"
@@ -151,6 +151,12 @@ def publish(session, a, base, files=None, version=None):
         prior = interaction(db)
         if current != base or (version is not None and prior["version"] != version):
             return dict(error="conflict", base=base, current=current)
+        if table is not None:
+            db.execute("CREATE TABLE table_policy (binding TEXT)")
+            db.execute(
+                "INSERT INTO table_policy VALUES (?)",
+                (json.dumps(dict(columns=table["columns"], edit=table["edit"])),),
+            )
         if base and prior["version"]:
             review = prior["review"] or (
                 prior["state"] is not None and not compatible(snapshot(db, a), files)
@@ -210,6 +216,14 @@ def freeze(db, a, p, previous):
         "SELECT 1 FROM interactions WHERE revision=?", (p.revision,)
     ).fetchone():
         raise OpError("bad_version", "Specify the saved version")
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='table_policy'").fetchone():
+        binding = json.loads(
+            db.execute("SELECT binding FROM table_policy").fetchone()[0]
+        )
+        try:
+            tables.validate_response(binding, response, sources["md"])
+        except tables.TableError as error:
+            raise OpError(error.code, error.message) from error
     before = snapshot(db, a, previous)
     changes = ["artifact." + key for key in FILES if sources[key] != before[key]]
     text = f"Markdown {a.id}, revision {p.revision}, state {p.version}\n"

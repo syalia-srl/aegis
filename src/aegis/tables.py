@@ -2,13 +2,13 @@
 
 The agent passes columns and rows (or Markdown / HTML that parses to them)
 and an optional edit policy. This module validates that payload, builds the
-state the page runs from, and writes the draft HTML. Landing reuses the
-artifact board: same probe, card, dock and inbox as a free-form page.
+three sources and checks responses against the original edit policy.
 """
 
 from __future__ import annotations
 
 import html
+import json
 import re
 from html.parser import HTMLParser
 from pathlib import Path
@@ -20,9 +20,6 @@ COL_ID = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 # GFM table: header row, separator, then body rows.
 _MD_ROW = re.compile(r"^\|(.+)\|\s*$")
 _MD_SEP = re.compile(r"^\|[\s:\-|]+\|\s*$")
-SCRIPT_SRC = "/static/js/artifact.js"
-TABLE_SRC = "/static/js/table-artifact.js"
-STYLE_HREF = "/static/css/artifact.css"
 
 
 class TableError(Exception):
@@ -288,7 +285,8 @@ def _split_md_row(ln: str) -> list[str]:
 
 
 class _TableHTML(HTMLParser):
-    def __init__(self) -> None:
+    def __init__(self, *, exact=False) -> None:
+        self.exact = exact
         super().__init__(convert_charrefs=True)
         self.in_table = False
         self.in_cell = False
@@ -317,7 +315,8 @@ class _TableHTML(HTMLParser):
         elif not self.in_table:
             return
         elif t in ("th", "td") and self.in_cell:
-            self.row.append("".join(self.cell).strip())
+            value = "".join(self.cell)
+            self.row.append(value if self.exact else value.strip())
             self.in_cell = False
         elif t == "tr" and self.row:
             if self.header is None:
@@ -399,37 +398,79 @@ def build_state(
     return state
 
 
-def page_html(title: str) -> str:
-    t = html.escape(title)
-    return f"""\
-<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<title>{t}</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="{STYLE_HREF}">
-<script src="{SCRIPT_SRC}"></script>
-<script src="{TABLE_SRC}"></script>
-<body>
-<h2>{t}</h2>
+def sources(title: str, state: dict) -> dict[str, str]:
+    def cell(text):
+        return html.escape(text).replace("\n", "&#10;").replace("\r", "&#13;")
+
+    client = Path(__file__).parent / "client"
+    labels = "".join(f"<th>{cell(c['label'])}</th>" for c in state["columns"])
+    rows = "\n".join(
+        "<tr>" + "".join(f"<td>{cell(v)}</td>" for v in row) + "</tr>"
+        for row in state["rows"]
+    )
+    config = json.dumps(
+        dict(columns=state["columns"], edit=state["edit"]), ensure_ascii=False
+    )
+    return dict(
+        md=f"""# {re.sub(r"([^\w ])", r"\\\1", title)}
+
 <div id="tools" class="row tbl-tools"></div>
-<div id="wrap" class="tbl-wrap"></div>
+<div id="wrap" class="tbl-wrap">
+<table>
+<thead><tr>{labels}</tr></thead>
+<tbody>
+{rows}</tbody>
+</table>
+</div>
 <div id="foot" class="row tbl-foot"></div>
-<script>
-  // table-artifact.js calls aegis.state( and aegis.submit(; named here so
-  // artifacts.check sees an answer path in this file.
-  aegis.ready((state, theme) => aegisTable.mount(state, theme));
-</script>
-</body>
-</html>
-"""
+""",
+        css=(client / "css/artifact.css").read_text(),
+        js=(client / "js/table-artifact.js").read_text()
+        + f"\naegisTable.document({config});\n",
+    )
 
 
-def write_draft(state_root: Path, id: str, title: str) -> Path:
-    p = artifacts.draft_path(state_root, id)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(page_html(title), encoding="utf-8")
-    return p
+def validate_response(binding, response, source):
+    """Check the stored policy even when the document script was replaced."""
+
+    def require(ok):
+        if not ok:
+            raise TableError("table_policy", "Response violates the table edit policy")
+
+    require(isinstance(response, dict) and set(response) == {"columns", "rows"})
+    cols, rows = response["columns"], response["rows"]
+    require(isinstance(cols, list) and isinstance(rows, list))
+    require(cols == normalize_columns(cols))
+    require(rows == normalize_rows(rows, cols))
+    policy = binding["edit"] or {}
+    original = binding["columns"]
+    ids = [c["id"] for c in original]
+    keep = [c for c in cols if c["id"] in ids]
+    require(policy.get("remove_columns") or keep == original)
+    require(policy.get("add_columns") or cols == keep)
+    require(keep == [c for c in original if c in keep])
+    require(cols[: len(keep)] == keep)
+    editable = policy.get("cells", False)
+    locked = [
+        (j, ids.index(c["id"]))
+        for j, c in enumerate(keep)
+        if editable is not True and c["id"] not in (editable or [])
+    ]
+    # Source edits redefine initial cell values. Interactive edits may
+    # only drop existing rows in order and append new rows as permitted.
+    parser = _TableHTML(exact=True)
+    parser.feed(source)
+    parser.close()
+    prior = parser.rows
+    require(all(len(r) == len(original) for r in prior))
+    index = 0
+    for row in rows:
+        while index < len(prior) and any(row[j] != prior[index][k] for j, k in locked):
+            require(policy.get("remove_rows"))
+            index += 1
+        require(index < len(prior) or policy.get("add_rows"))
+        index += 1
+    require(index >= len(prior) or policy.get("remove_rows"))
 
 
 def columns_as_dicts(state: dict[str, Any]) -> list[dict[str, Any]]:

@@ -119,6 +119,11 @@ async function open(storage, call) {
       }
       status(accepted ? "Accepted" : "Saved r"+draft.revision);
     } catch (error) {
+      if (draft.pending[0]?.nonce && ["table_policy","bad_params"].includes(error.code)) {
+        model.invalid = true;
+        status(error.message+" Discard this request, correct the data and send again.");
+        return;
+      }
       model.error = error;
       status((draft.pending[0]?.nonce ? "Send failed: " : "Save failed: ")+error.message);
     } finally { busy = false; }
