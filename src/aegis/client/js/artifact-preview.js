@@ -30,7 +30,7 @@ class Fragment extends WidgetType {
       style.textContent = this.css + "\nbody{margin:0;display:flow-root;" + (this.block ? "" : "width:max-content;") + "}";
       body.before(style);
       if (!this.block) frame.width = body.scrollWidth;
-      frame.height = Math.ceil(body.getBoundingClientRect().height);
+      frame.style.height = Math.ceil(body.getBoundingClientRect().height) + "px";
       view.requestMeasure();
     };
     frame.srcdoc = '<!doctype html><meta http-equiv="Content-Security-Policy" ' +

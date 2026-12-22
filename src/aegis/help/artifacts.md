@@ -13,6 +13,9 @@ for shared editing, data exploration and questions that return answers.
 
 ## Edit and send
 
+Open the viewer or dock the card to fill the space below the toolbar.
+The document follows the pane as you resize it.
+
 Call `artifact_create` with `title="Report"`. Markdown is the default. Write the three
 absolute paths in `paths` (`md`, `css`, `js`), then call
 `artifact_send` with the id and `revision=0`. The three UTF-8 files together can use
