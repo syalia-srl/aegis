@@ -52,6 +52,8 @@ from ..cursor.stream import Parser as CursorParser
 from ..pi.stream import Parser as PiParser
 from ..opencode.stream import Parser as OpenCodeParser
 from ..web_agent.stream import Parser as WebParser
+from ..acp.profile import DEVIN
+from ..acp.stream import Parser as AcpParser
 from . import describe as d
 from .plan_clock import replan, switch
 from .wire import wire
@@ -64,6 +66,7 @@ PARSERS: dict[str, Any] = {
     "opencode": OpenCodeParser,
     "codex": CodexParser,
     "cursor": CursorParser,
+    "devin": lambda: AcpParser(DEVIN),
     "pi": PiParser,
     "web": WebParser,
 }

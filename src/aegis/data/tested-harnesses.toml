@@ -29,6 +29,15 @@ min = "2026.10.14"
 max = "2026.10.14"
 hint = "cursor-agent comes from Cursor's installer, not npm."
 
+[devin]
+# Measured on devin 3000.14.30821 (FINDINGS.md). The session tests run it
+# behind tests/fake_acp.py; min was exercised by hand against devin
+# 3000.14.30821.
+package = "devin"
+min = "3000.14.30821"
+max = "3000.14.30821"
+hint = "devin comes from https://docs.devin.ai/cli."
+
 [pi]
 # pi moved from @mariozechner/pi-coding-agent (stale at 0.73.1, no MCP) to
 # this package. min was exercised by hand against pi 1.5.0 (spec

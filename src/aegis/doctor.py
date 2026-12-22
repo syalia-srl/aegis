@@ -62,6 +62,7 @@ LABELS = {
     "opencode": "OpenCode",
     "codex": "Codex",
     "cursor": "Cursor Agent",
+    "devin": "Devin",
     "pi": "pi",
     "web-gemini": "Gemini web",
     "web-deepseek": "DeepSeek web",
@@ -114,6 +115,7 @@ async def _catalog(name: str, bins: dict[str, str], cwd: Path) -> Catalog:
         bins["codex"],
         bins["cursor"],
         bins.get("pi", "pi"),
+        bins.get("devin", "devin"),
     )
     spec = SpawnSpec(
         agent="doctor", model="", effort="", permission="read", cwd=cwd, harness=name
