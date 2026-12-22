@@ -2812,4 +2812,3 @@
 .aegis .markdown-edit .cm-editor{font-size:16px;min-height:180px}
 .aegis .markdown-stage input[type=file]{font:inherit;max-width:100%;min-width:0;color:var(--muted)}
 .aegis .markdown-stage input::file-selector-button{border:1px solid var(--rule);border-radius:var(--r);background:var(--surface);color:var(--ink);font:inherit;padding:5px 10px;cursor:pointer}
-.aegis .markdown-decision{overflow:auto;max-height:30vh;white-space:pre-wrap;overflow-wrap:anywhere}

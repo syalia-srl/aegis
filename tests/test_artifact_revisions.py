@@ -96,3 +96,44 @@ async def test_receipt_rejects_different_content(world):  # noqa: F811
         with pytest.raises(OpError) as err:
             await send(**changes)
         assert err.value.code == "nonce_conflict"
+
+
+@pytest.mark.parametrize(
+    "html", ["<input>", "<div><input></div>", "<label>Qty<input></label>"]
+)
+def test_prose_after_controls(html):
+    from aegis.markdown_artifacts import compatible
+
+    old = dict(md=html, js="program")
+    for prose in ("\nNotes", "\n\nExtra notes.", "\n\nMore\n\nText"):
+        assert compatible(old, old | dict(md=html + prose))
+    for changed in (
+        "<textarea>",
+        "<input id=x>",
+        "<label>Price<input></label>",
+        "<input",
+    ):
+        assert not compatible(old, old | dict(md=changed))
+
+
+def test_review_does_not_restore_an_answer_to_a_replaced_field(tmp_path):
+    from types import SimpleNamespace
+    from aegis.markdown_artifacts import database, current_interaction, freeze
+    from aegis.ops import OpError
+
+    a = SimpleNamespace(id="card", title="Test", status="live")
+    with database(tmp_path / "card.db") as db:
+        for i, name in enumerate(("price", "qty", "price"), 1):
+            db.execute(
+                "INSERT INTO sources VALUES (?,?, '', '', 'agent')",
+                (i, f'<input id="{name}">'),
+            )
+            db.execute(
+                "INSERT INTO interactions VALUES (?,?,?,?)",
+                (i, i, '{"response":{"price":9}}', i > 1),
+            )
+        saved = current_interaction(db, a)
+        assert saved == dict(state=None, version=4, review=False)
+        assert current_interaction(db, a) == saved
+        with pytest.raises(OpError, match="confirmed"):
+            freeze(db, a, SimpleNamespace(revision=3, version=3), 1)

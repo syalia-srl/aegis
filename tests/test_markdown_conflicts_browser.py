@@ -85,9 +85,9 @@ def test_update_mounted_card(server, page):  # noqa: F811
         "4"
     )
     publish(page, server, aid, "md", FORM, 2)
-    expect(page.locator(".markdown-decision")).to_contain_text('"qty": 4')
-    expect(page.locator(".markdown-run iframe")).to_have_count(0)
-    capture(page, "mounted-review")
+    expect(form(page)).to_have_id("qty")
+    expect(form(page)).to_have_value("2")
+    expect(page.locator(".markdown-decision")).to_have_count(0)
 
 
 def test_gesture_keeps_earlier_files_through_conflict(server, page):  # noqa: F811
@@ -132,9 +132,9 @@ def test_gesture_keeps_earlier_files_through_conflict(server, page):  # noqa: F8
 
 @pytest.mark.parametrize(
     ("choice", "expected"),
-    [("Apply my answers", "9"), ("Reuse answers", "4"), ("Reset answers", "2")],
+    [("Keep mine", "9"), ("Use published", "2")],
 )
-def test_review_stale_answers(server, page, choice, expected):  # noqa: F811
+def test_conflicting_answers(server, page, choice, expected):  # noqa: F811
     wire = Hold(page)
     aid = create(page, server, FORM, STYLE, PROGRAM)
     field = form(page)
@@ -148,33 +148,17 @@ def test_review_stale_answers(server, page, choice, expected):  # noqa: F811
     expect(field).to_have_value("9")
     wire.resume()
     expect(page.locator(".markdown-conflict")).to_contain_text("price")
-    click(page, "Keep mine")
-    decision = page.locator(".markdown-decision")
-    expect(decision).to_contain_text('"qty": 9')
     page.reload()
-    expect(decision).to_contain_text('"qty": 4')
-    expect(decision).to_contain_text('"qty": 9')
-    capture(page, "two-answers")
-    wire.op = "markdown.state"
-    page.get_by_role("button", name=choice, exact=True).evaluate(
-        "b=>{b.click(); b.click()}"
-    )
-    expect(page.locator(STATUS)).to_have_text("Saving…")
-    expect(decision).to_have_count(0)
-    wire.resume()
+    expect(page.locator(".markdown-conflict")).to_contain_text('"qty": 9')
+    click(page, choice)
+    expect(page.locator(".markdown-conflict")).to_have_count(0)
+    expect(form(page)).to_have_id("qty" if choice == "Keep mine" else "price")
     expect(form(page)).to_have_value(expected)
     page.reload()
     expect(form(page)).to_have_value(expected)
     expect(page.locator(".row.user")).to_have_count(3)
-    assert (
-        len(
-            [
-                m
-                for m in wire.calls
-                if m["op"] == "markdown.state" and m["params"].get("decision")
-            ]
-        )
-        == 1
+    assert not any(
+        "decision" in m["params"] for m in wire.calls if m["op"] == "markdown.state"
     )
     assert not any(m["op"] == "markdown.send" for m in wire.calls)
 

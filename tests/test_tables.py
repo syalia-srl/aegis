@@ -207,3 +207,44 @@ def test_grid_binding_uses_only_the_rendered_grid():
             tables.validate_response(
                 binding, dict(columns=binding["columns"], rows=binding["rows"]), invalid
             )
+
+
+def test_reconcile_by_locked_key_and_column_id():
+    binding = tables.build_state(
+        columns=["Product", "Cost", "Quantity", "Note"],
+        rows=[["Tea", "1", "2", ""], ["Coffee", "4", "8", ""]],
+        edit=dict(cells=["cost", "quantity", "note"], remove_columns=True),
+        markdown=None,
+        html_src=None,
+        submit_label="Done",
+    )
+    old = tables.sources("Cafe", binding)["md"]
+    state = dict(
+        response=dict(
+            columns=[binding["columns"][i] for i in [0, 2, 3]],
+            rows=[["Tea", "7", "hot"], ["Coffee", "9", "iced"]],
+        ),
+        view=dict(q="Tea", sort=dict(id="quantity", dir=1)),
+    )
+    renamed = old.replace("Quantity", "Units")
+    assert (
+        tables.reconcile(binding, old, renamed, state)["response"]["rows"]
+        == state["response"]["rows"]
+    )
+    new = renamed.replace(">2<", ">3<")
+    tea, coffee = [
+        line.split("</tr>")[0] for line in new.splitlines() if line.startswith("<tr>")
+    ]
+    new = new.replace(tea + "</tr>\n" + coffee, coffee + "</tr>\n" + tea)
+    result = tables.reconcile(binding, old, new, state)
+    assert result["view"] == state["view"]
+    assert result["response"]["columns"][1] == dict(id="quantity", label="Units")
+    assert result["response"]["rows"] == [["Coffee", "9", "iced"], ["Tea", "3", "hot"]]
+    tables.validate_response(binding, result["response"], new)
+    for replacement in ["Tea", "Juice"]:
+        changed = old.replace("Coffee", replacement)
+        rows = tables.reconcile(binding, old, changed, state)["response"]["rows"]
+        assert rows[1] == [replacement, "8", ""]
+        if replacement == "Tea":
+            assert rows[0] == ["Tea", "2", ""]
+    assert tables.reconcile(binding, old, old[: old.index("<tbody>")], state) is None

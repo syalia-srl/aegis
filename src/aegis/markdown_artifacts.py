@@ -6,9 +6,8 @@ are never populated from a read, nor overwritten by a browser autosave.
 
 import asyncio
 import json
-import re
 import sqlite3
-from typing import Any, Literal
+from typing import Any
 from contextlib import contextmanager, closing
 from pathlib import Path
 from pydantic import BaseModel, Field
@@ -29,7 +28,6 @@ class State(Ref):
     revision: int = Field(ge=1)
     version: int = Field(ge=0)
     value: Any
-    decision: Literal["reuse", "reset", "local"] | None = None
 
 
 class Save(Ref):
@@ -94,33 +92,85 @@ def interaction(db):
 
 
 def compatible(old, new):
-    # Only ordinary prose lines outside markup can change automatically.
-    # Reject even prose inside a multi-line HTML block or a code fence.
     if old["js"] != new["js"]:
         return False
     if old["md"] == new["md"]:
         return True
 
     def shape(text):
-        # Beyond the first markup line even plain text can belong to
-        # HTML, a fence or a link definition. Keep that suffix verbatim.
-        lines = text.splitlines(keepends=True)
-        for i, line in enumerate(lines):
-            if not line.strip():
-                continue
-            match = re.fullmatch(r"(#{1,6} |)([^\W\d_][\w ,.!?]*)(\r?\n?)", line)
-            if not match:
-                break
-            lines[i] = match[1] + "•" + match[3]
-        return lines
+        # Ignore plain Markdown paragraphs and heading text only outside
+        # controls. Keep labels, HTML blocks, code and nested text intact.
+        from html5lib import parseFragment
+        from markdown_it import MarkdownIt
+
+        md = MarkdownIt("commonmark", {"html": True})
+        tokens = md.parse(text)
+        for token in tokens:
+            if token.type in ("paragraph_open", "heading_open"):
+                token.attrSet("data-markdown-prose", "")
+        html = md.renderer.render(tokens, md.options, {})
+        root = parseFragment(html, namespaceHTMLElements=False, scripting=True)
+        keep = []
+        for node in root:
+            # Text after a complete block may still be part of the same
+            # Markdown HTML token. Only ignore it outside the element.
+            if node.tail and node.tail.startswith("\n"):
+                node.tail = None
+            if "data-markdown-prose" in node.attrib:
+                if node.tag == "p" and not len(node):
+                    continue
+                if not len(node):
+                    node.text = None
+                elif node[-1].tail and node[-1].tail.startswith("\n"):
+                    node[-1].tail = None
+            keep.append(node)
+        root[:] = keep
+        return [(n.tag, n.attrib, n.text, n.tail, len(n)) for n in root.iter()]
 
     return shape(old["md"]) == shape(new["md"])
 
 
-def record(db, revision, value, review=False):
+def binding_for(db):
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='table_policy'").fetchone():
+        return json.loads(db.execute("SELECT binding FROM table_policy").fetchone()[0])
+    return None
+
+
+def reconcile(binding, old, new, state):
+    if state is None or old["js"] != new["js"]:
+        return None
+    if binding and old["md"] != new["md"]:
+        return tables.reconcile(binding, old["md"], new["md"], state)
+    return state if compatible(old, new) else None
+
+
+def current_interaction(db, a):
+    prior = interaction(db)
+    if not prior["review"]:
+        return prior
+    # Older servers copied a blocked value forward across publications.
+    # Replay from its last confirmed source, leaving frozen versions intact.
+    row = db.execute(
+        "SELECT revision,value FROM interactions WHERE review=0 ORDER BY version DESC LIMIT 1"
+    ).fetchone()
+    latest = snapshot(db, a)["revision"]
+    value = None
+    if row:
+        binding = binding_for(db)
+        old, value = snapshot(db, a, row[0]), json.loads(row[1])
+        for revision in range(row[0] + 1, latest + 1):
+            new = snapshot(db, a, revision)
+            value = reconcile(binding, old, new, value)
+            old = new
+            if value is None:
+                break
+    return record(db, latest, value)
+
+
+def record(db, revision, value):
     db.execute(
         "INSERT INTO interactions (revision,value,review) VALUES (?,?,?)",
-        (revision, json.dumps(value, allow_nan=False), review),
+        (revision, json.dumps(value, allow_nan=False), False),
     )
     return interaction(db)
 
@@ -148,7 +198,7 @@ def publish(session, a, base, files=None, version=None, *, table=None):
         current = db.execute(
             "SELECT coalesce(max(revision),0) FROM sources"
         ).fetchone()[0]
-        prior = interaction(db)
+        prior = current_interaction(db, a)
         if current != base or (version is not None and prior["version"] != version):
             return dict(error="conflict", base=base, current=current)
         if table is not None:
@@ -158,10 +208,8 @@ def publish(session, a, base, files=None, version=None, *, table=None):
                 (json.dumps(dict(columns=table["columns"], edit=table["edit"])),),
             )
         if base and prior["version"]:
-            review = prior["review"] or (
-                prior["state"] is not None and not compatible(snapshot(db, a), files)
-            )
-            prior = record(db, base + 1, prior["state"], review)
+            value = reconcile(binding_for(db), snapshot(db, a), files, prior["state"])
+            prior = record(db, base + 1, value)
         elif not base and a.state is not None:
             prior = record(db, 1, a.state)
         db.execute(
@@ -216,13 +264,9 @@ def freeze(db, a, p, previous):
         "SELECT 1 FROM interactions WHERE revision=?", (p.revision,)
     ).fetchone():
         raise OpError("bad_version", "Specify the saved version")
-    if db.execute("SELECT 1 FROM sqlite_master WHERE name='table_policy'").fetchone():
-        binding = json.loads(
-            db.execute("SELECT binding FROM table_policy").fetchone()[0]
-        )
+    if binding := binding_for(db):
         try:
-            # A reset clears the interaction. Source and Rich Edit can send
-            # immediately, without mounting the script to seed the grid.
+            # A send from Source need not mount the grid first.
             response = tables.validate_response(
                 binding, response, sources["md"], from_source=state is None
             )
@@ -287,7 +331,8 @@ def register(app):
     async def read(p: Ref, caller):
         session, a = resolve(app, p, reading=True)
         with database(path_for(session, a)) as db:
-            return snapshot(db, a) | interaction(db)
+            db.execute("BEGIN IMMEDIATE")
+            return snapshot(db, a) | current_interaction(db, a)
 
     @app.registry.op("markdown.save", Save, names=(("log_id", "session"),))
     async def save(p: Save, caller):
@@ -303,27 +348,15 @@ def register(app):
             raise OpError("too_large", "State must fit in 64 KiB")
         with database(path_for(session, a)) as db:
             db.execute("BEGIN IMMEDIATE")
-            prior = interaction(db)
+            prior = current_interaction(db, a)
             if (
                 snapshot(db, a)["revision"] != p.revision
                 or p.version != prior["version"]
             ):
                 return {"error": "conflict"}
-            if prior["review"] != bool(p.decision):
-                raise OpError(
-                    "decision", "Choose whether to reuse or reset the previous answers"
-                )
-            value = p.value
-            if p.decision in ("reuse", "reset"):
-                value = prior["state"] if p.decision == "reuse" else None
-            elif (
-                value is None
-                and db.execute(
-                    "SELECT 1 FROM sqlite_master WHERE name='table_policy'"
-                ).fetchone()
-            ):
-                raise OpError("table_policy", "Use Reset answers to clear the table.")
-            return dict(revision=p.revision, **record(db, p.revision, value))
+            if p.value is None and binding_for(db):
+                raise OpError("table_policy", "A table requires a response.")
+            return dict(revision=p.revision, **record(db, p.revision, p.value))
 
     deliveries: dict[tuple[str, str], asyncio.Task] = {}
 

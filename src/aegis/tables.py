@@ -8,6 +8,7 @@ three sources and checks responses against the original edit policy.
 from __future__ import annotations
 
 import html
+from collections import Counter
 import json
 import re
 from html.parser import HTMLParser
@@ -482,11 +483,16 @@ def _source_grid(binding, source):
 def validate_response(binding, response, source, *, from_source=False):
     """Check the stored policy even when the document script was replaced."""
 
+    return _validate(
+        binding, response, *_source_grid(binding, source), from_source=from_source
+    )
+
+
+def _validate(binding, response, original, prior, *, from_source=False):
     def require(ok):
         if not ok:
             raise TableError("table_policy", "Response violates the table edit policy")
 
-    original, prior = _source_grid(binding, source)
     if from_source:
         require(response is None)
         response = dict(columns=original, rows=prior)
@@ -528,3 +534,72 @@ def columns_as_dicts(state: dict[str, Any]) -> list[dict[str, Any]]:
 def rows_as_objects(state: dict[str, Any]) -> list[dict[str, Any]]:
     ids = [c["id"] for c in state["columns"]]
     return [{cid: row[i] for i, cid in enumerate(ids)} for row in state["rows"]]
+
+
+def reconcile(binding, old, new, state):
+    """Apply saved edits only to cells unchanged between source grids."""
+    if not isinstance(state, dict):
+        return None
+    try:
+        columns, before = _source_grid(binding, old)
+        saved = _validate(binding, state.get("response"), columns, before)
+        current, after = _source_grid(binding, new)
+    except TableError:
+        # Source can be incomplete between keystrokes. Send still checks it.
+        return None
+
+    labels = {c["id"]: c for c in current}
+    cols = [labels.get(c["id"], c) for c in saved["columns"]]
+    rows = saved["rows"]
+    if before != after:
+        ids = [c["id"] for c in columns]
+        policy = binding["edit"] or {}
+        editable = policy.get("cells", False)
+        # Locked cells identify a row even when the source has reordered it.
+        # With all cells editable, use the first source field as the key.
+        locked = [
+            i
+            for i, cid in enumerate(ids)
+            if editable is not True and cid not in (editable or [])
+        ]
+        key = locked or [0]
+
+        def unique(rows, fields):
+            keys = [tuple(row[i] for i in fields) for row in rows]
+            counts = Counter(keys)
+            return {
+                k: row
+                for k, row in zip(keys, rows, strict=True)
+                if counts[k] == 1 and any(k)
+            }
+
+        positions = [ids.index(c["id"]) if c["id"] in ids else None for c in cols]
+        old_rows = unique(before, key)
+        new_rows = unique(after, key)
+        # Without row removal the original rows retain their positions in
+        # the saved response, even if a key was edited or hidden.
+        if not policy.get("remove_rows") or (
+            len(rows) == len(before) and not policy.get("add_rows")
+        ):
+            saved_rows = {
+                tuple(base[i] for i in key): row
+                for base, row in zip(before, rows, strict=False)
+            }
+        elif locked and all(i in positions for i in key):
+            saved_rows = unique(rows, [positions.index(i) for i in key])
+        else:
+            saved_rows = {}
+        merged = []
+        for row in after:
+            k = tuple(row[i] for i in key)
+            cells = [row[i] if i is not None else "" for i in positions]
+            if k in old_rows and k in new_rows and k in saved_rows:
+                for j, pos in enumerate(positions):
+                    if pos is None or old_rows[k][pos] == row[pos]:
+                        cells[j] = saved_rows[k][j]
+            merged.append(cells)
+        rows = merged
+    result = state | dict(response=dict(columns=cols, rows=rows))
+    if artifacts.json_size(result) > artifacts.MAX_STATE_BYTES:
+        return None
+    return result

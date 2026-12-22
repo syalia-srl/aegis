@@ -1,7 +1,7 @@
 import pytest
 from playwright.sync_api import expect
 from .test_browser import browser, page, server  # noqa: F401
-from .test_artifact_autosave_browser import capture, create, click, replace
+from .test_artifact_autosave_browser import create, click, replace
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
@@ -66,11 +66,10 @@ def test_state_versions_and_compatibility(server, page):  # noqa: F811
     expect(form(page)).to_have_value("4")
     click(page, "Source")
     replace(page, "md", FORM.replace("qty", "price"))
-    expect(page.locator(".markdown-decision")).to_contain_text('"qty": 4')
+    click(page, "Interactive")
+    expect(form(page)).to_have_id("price")
+    expect(form(page)).to_have_value("2")
     page.reload()
-    expect(page.locator(".markdown-decision")).to_contain_text('"qty": 4')
-    capture(page, "review")
-    click(page, "Reset answers")
     expect(form(page)).to_have_value("2")
     expect(page.locator(".row.user")).to_have_count(2)
 
@@ -80,7 +79,9 @@ def test_compatibility_requires_stable_fields():
 
     old = dict(md=FORM, css=STYLE, js=PROGRAM)
     assert compatible(old, old | dict(css="p{}"))
+    assert compatible(old, old | dict(md=FORM + "\n\nTrailing text."))
     for changes in (
+        dict(md=FORM.replace("Quantity", "Price")),
         dict(js=""),
         dict(md=FORM.replace("qty", "price")),
         dict(md=FORM.replace("<input", '<input type="number"')),
