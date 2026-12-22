@@ -475,9 +475,10 @@ structure the editor cannot change faithfully, it stays selected and
 Click or tap the space above or below a table or other HTML block to
 write there, even between a title and a table or between the table and
 the next paragraph. This works for Markdown tables and HTML tables,
-including a table immediately beside an HTML heading. If the block is
-the whole document, you can also
-press Ctrl+Home or Ctrl+End in Edit. Moving the cursor there leaves the
+including a table immediately beside a heading with an SVG icon. Inside
+a section or other HTML container, Edit saves the new text as an HTML
+paragraph in that container. If the block is the whole document, you
+can also press Ctrl+Home or Ctrl+End in Edit. Moving the cursor there leaves the
 source unchanged until you type.
 
 Typing completed Markdown emphasis or balanced HTML in Edit shows its

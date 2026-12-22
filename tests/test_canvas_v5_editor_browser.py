@@ -589,6 +589,17 @@ def test_write_around_standalone_html(server, browser, gesture, wrapper):  # noq
         ("<h1>Title</h1>", "<h2>Next</h2>", "adjacent"),
         ("<h1 data-note='x > y'>Title</h1>", "<p>Next</p>", "compact"),
         ("# Title", "## Next", "markdown"),
+        (
+            "<h1><svg width='16' height='16'><circle cx='8' cy='8' r='6'/></svg>Title</h1>",
+            "<h2>Next</h2>",
+            "compact",
+        ),
+        ("<section><h1>Title</h1>", "<h2>Next</h2></section>", "section"),
+        (
+            "<article><div><h1><svg width='16' height='16'><title>Icon</title><path d='M1 1'/></svg>Title</h1>",
+            "<p>Next</p></div></article>",
+            "nested",
+        ),
     ],
     ids=[
         "title",
@@ -597,13 +608,18 @@ def test_write_around_standalone_html(server, browser, gesture, wrapper):  # noq
         "adjacent-html",
         "compact-html",
         "markdown-table",
+        "svg-heading",
+        "section",
+        "nested-icon",
     ],
 )
 def test_write_between_table_and_text(server, browser, mobile, first, last, layout):  # noqa: F811
     table = "<table><tbody><tr><td>Cell</td></tr></tbody></table>"
     if layout == "markdown":
         table = "| Foo |\n| --- |\n| Cell |"
-    separator = {"adjacent": "\n", "compact": ""}.get(layout, "\n\n")
+    if layout == "nested":
+        table = table.replace("Cell", "<div><h3>Cell</h3><figure></figure></div>")
+    separator = {"html": "\n\n", "markdown": "\n\n", "adjacent": "\n"}.get(layout, "")
     original = first + separator + table + (separator + last if last else "")
     page, stage, field, address, writes, _ = open_source_race(
         server, browser, original, False, mobile=mobile
@@ -613,7 +629,11 @@ def test_write_between_table_and_text(server, browser, mobile, first, last, layo
     frame = stage.locator("iframe[data-canvas-editor]")
     body = frame.content_frame.locator("body")
     component = body.locator("table")
-    top = body.get_by_text("Title" if first != "First" else first, exact=True)
+    top = (
+        body.get_by_text("First", exact=True)
+        if first == "First"
+        else body.locator("h1")
+    )
     bottom = body.get_by_text("Next" if last != "Last" else last, exact=True)
 
     def place(above):
@@ -638,6 +658,8 @@ def test_write_between_table_and_text(server, browser, mobile, first, last, layo
 
     edit.click()
     expect(body).to_be_editable()
+    expect(component.locator("p")).to_have_count(0)
+    expect(body.locator("svg p")).to_have_count(0)
     place(True)
     if last:
         place(False)
@@ -652,11 +674,18 @@ def test_write_between_table_and_text(server, browser, mobile, first, last, layo
     expect(body.get_by_text("Intro", exact=True)).to_be_visible()
     if last:
         place(False)
-        page.keyboard.type("After")
+        if layout == "nested":
+            page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+            page.evaluate("navigator.clipboard.writeText('After')")
+            page.keyboard.press("Control+v")
+        else:
+            page.keyboard.type("After")
         expect(body.get_by_text("After", exact=True)).to_be_visible()
     expected = (
         first + "\n\nIntro\n\n" + table + ("\n\nAfter\n\n" + last if last else "")
     )
+    if layout in {"section", "nested"}:
+        expected = first + "<p>Intro</p>" + table + "<p>After</p>" + last
     source.click()
     expect(field).to_have_value(expected)
     expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("· Saved")
@@ -668,6 +697,11 @@ def test_write_between_table_and_text(server, browser, mobile, first, last, layo
     edit.click()
     expect(body.get_by_text("Intro", exact=True)).to_be_visible()
     expect(component.locator("td")).to_have_text("Cell")
+    expect(component.locator("p")).to_have_count(0)
+    if layout in {"section", "nested"}:
+        expect(body.locator("section > p, article > div > p").first).to_have_text(
+            "Intro"
+        )
     if last:
         expect(body.get_by_text("After", exact=True)).to_be_visible()
     source.click()

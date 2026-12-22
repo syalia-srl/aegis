@@ -8,6 +8,7 @@ const spelling = /&(?:#[xX][0-9a-fA-F]+|#\d+|[a-zA-Z][\w]*);|\\[!-/:-@[-`{-~]|[\
 const phrasing = new Set("abbr b bdi bdo cite code del dfn em i ins kbd mark q rp rt ruby s samp small span strong sub sup time u var".split(" "));
 const blocks = new Set("address article aside blockquote caption colgroup dd div dl dt figcaption figure footer h1 h2 h3 h4 h5 h6 header hgroup li main nav ol p pre section table tbody td tfoot th thead tr ul".split(" "));
 const voidTags = new Set(["br", "col", "hr", "wbr"]);
+const flowContainers = new Set("address article aside blockquote div footer header main nav section".split(" "));
 
 function completedHTML(doc, typed) {
   const stack = [];
@@ -124,11 +125,12 @@ export function projectSource(source, prefix, marker, blockCaret) {
   };
 
   function markup(raw, offset, block) {
-    // Raw-text elements and foreign content have different tokenization rules.
-    if (/<(?:script|style|template|textarea|title|xmp|iframe|noscript|svg|math|plaintext)\b/i.test(raw)) return raw;
+    // Raw-text elements have different tokenization rules.
+    if (/<(?:script|style|template|textarea|xmp|iframe|noscript|plaintext)\b/i.test(raw)) return raw;
     // Markdown can group several sibling elements into one HTML token.
-    // Only offer prose between complete outer blocks, never inside a table.
+    // Inside a flow container the new paragraph must itself be HTML.
     let stack = [];
+    const foreign = [];
     let previous;
     let cursor = 0;
     let output = "";
@@ -138,18 +140,36 @@ export function projectSource(source, prefix, marker, blockCaret) {
       if (!match) return raw;
       const value = match[0];
       const tag = /^<(\/?)([a-z][\w:-]*)/i.exec(value);
+      const name = tag?.[2].toLowerCase();
+      // Keep foreign subtrees byte-for-byte, including their titles and
+      // self-closing shapes. Their contents cannot supply editing anchors.
+      if (foreign.length || name === "svg" || name === "math") {
+        if (name === "svg" || name === "math") {
+          if (tag[1]) {
+            if (foreign.pop() !== name) return raw;
+          } else if (!/\/>$/.test(value)) foreign.push(name);
+        }
+        output += value;
+        previous = null;
+        cursor += value.length;
+        continue;
+      }
+      if (name === "title") return raw;
       if (tag && stack) {
-        const name = tag[2].toLowerCase();
         if (tag[1]) {
           if (stack.pop() !== name) stack = null;
-          else if (!stack.length) previous = { name, end: htmlLexeme.lastIndex };
+          else previous = { name, end: htmlLexeme.lastIndex };
         } else {
-          if (!stack.length && previous && blocks.has(name) && blocks.has(previous.name) &&
+          if (previous && blocks.has(name) && blocks.has(previous.name) &&
               (name === "table" || previous.name === "table" ||
-               name === "figure" || previous.name === "figure")) {
+               name === "figure" || previous.name === "figure") &&
+              stack.every((parent) => flowContainers.has(parent))) {
             const newline = raw.slice(previous.end, cursor).indexOf("\n");
-            const at = previous.end + newline + 1;
-            output += blank(offset + at, newline < 0 ? "\n\n" : "\n", "\n\n");
+            const at = offset + previous.end + newline + 1;
+            if (stack.length) {
+              output += blank(at, "<p>", "</p>");
+              spans.at(-1).blank.html = true;
+            } else output += blank(at, newline < 0 ? "\n\n" : "\n", "\n\n");
           }
           previous = null;
           if (!voidTags.has(name) && !/^(?:img|input|source|area|base|embed|link|meta|param|track)$/i.test(name)) {

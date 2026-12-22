@@ -1965,7 +1965,11 @@ or paragraph beside a component has its own source span, separate from the
 empty paragraph in the gap. A Markdown table includes all tokens through
 its closing tag. Within a single HTML token, Edit tracks element nesting
 to find the boundaries between a table or figure and its neighboring
-blocks. These empty paragraphs belong to the editing view.
+blocks. It skips SVG and MathML subtrees while retaining the source
+positions of their siblings. At the top level, typing in a gap inserts
+Markdown. Within ordinary flow containers it inserts an HTML paragraph
+inside the same parent. The editor excludes table internals from gap
+placement. Empty paragraphs belong to the editing view.
 If a tap leaves the caret in another paragraph, Edit maps the touch
 coordinates to a source position in the tapped paragraph. It preserves
 nonempty selections. Typing adds prose and

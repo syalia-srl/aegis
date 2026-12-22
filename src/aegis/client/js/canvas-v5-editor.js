@@ -2314,6 +2314,7 @@ export class CanvasV5Editor {
     const expected = this.rich.html.replace(this.markedRun(span), () =>
       span.blank ? `<p>${replacement}</p>` : replacement);
     const { before = "", after = "" } = span.blank ?? {};
+    if (span.blank?.html) text = replacement;
     if (this.action(doc, prefix, start.at, end.at, before + text + after, expected,
         start.at + before.length + text.length)) return;
     this.describe("refused");
@@ -2361,10 +2362,11 @@ export class CanvasV5Editor {
     let from = start.at, to = end.at, text = value, caret;
     let structural = false;
     if (span.blank && start.span === end.span) {
-      if (deletion || enter && span.blank.block) return;
-      const { before, after } = span.blank;
-      text = before + (enter ? "\n\n" : value) + after;
-      caret = from + before.length + (enter ? 2 : value.length);
+      const { before, after, html } = span.blank;
+      if (deletion || enter && (span.blank.block || html)) return;
+      const content = enter ? "\n\n" : html ? escape(value) : value;
+      text = before + content + after;
+      caret = from + before.length + content.length;
       structural = true;
     } else if (deletion && collapsed && start.at === end.at && paragraph?.ordinary) {
       const index = this.rich.paragraphs.indexOf(paragraph);
@@ -2408,7 +2410,9 @@ export class CanvasV5Editor {
     const validBlank = () => {
       const position = atCaret();
       const next = position && rich.nodes.get(position[0]);
-      return next?.paragraph?.ordinary && next.text.slice(0, position[1]).endsWith(value);
+      const paragraph = span.blank.html
+        ? next?.html && next.node.parentElement.localName === "p" : next?.paragraph?.ordinary;
+      return paragraph && next.text.slice(0, position[1]).endsWith(value);
     };
     const validInsertion = () => span.blank ? validBlank() : atCaret() && (structural || validText());
     if (!deletion && !enter && !span.html && (!validInsertion() || typing && value.includes("<"))) {
