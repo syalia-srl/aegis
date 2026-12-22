@@ -1,0 +1,1 @@
+Canvas Edit lets you write before and after a standalone button or canvas without changing its label or fallback text. Inline controls stay in the surrounding sentence. If you open Edit or Source during reload, it retries the initial read when the connection returns.

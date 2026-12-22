@@ -522,11 +522,32 @@ def test_person_edits_exact_sources_and_reopens(
 
 @pytest.mark.parametrize("gesture", ["keyboard", "click", "tap"])
 @pytest.mark.parametrize(
-    "wrapper",
-    ["{}", "  <figure>{}</figure>", "   <div data-note=' keep '>\r\n{}\r\n</div>  "],
-    ids=["table", "indented-figure", "indented-div"],
+    "wrapper, selector, label",
+    [
+        ("{}", "td", "Cell"),
+        ("  <figure>{}</figure>", "td", "Cell"),
+        ("   <div data-note=' keep '>\r\n{}\r\n</div>  ", "td", "Cell"),
+        ('<button id="run">Run</button>', "button", "Run"),
+        ('<canvas width="250" height="90">Chart</canvas>', "canvas", "Chart"),
+        ("<button><span>Run</span> **now**</button>", "button", "Run now"),
+    ],
+    ids=[
+        "table",
+        "indented-figure",
+        "indented-div",
+        "button",
+        "canvas",
+        "formatted-label",
+    ],
 )
-def test_write_around_standalone_html(server, browser, gesture, wrapper):  # noqa: F811
+def test_write_around_standalone_html(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    gesture,
+    wrapper,
+    selector,
+    label,
+):
     original = wrapper.format("<table><tbody><tr><td>Cell</td></tr></tbody></table>")
     page, stage, field, address, writes, _ = open_source_race(
         server, browser, original, False, mobile=gesture == "tap"
@@ -548,8 +569,8 @@ def test_write_around_standalone_html(server, browser, gesture, wrapper):  # noq
 
     edit.click()
     expect(body).to_be_editable()
-    expect(body.locator("td")).to_have_text("Cell")
-    expect(body.locator(":scope > p")).to_have_count(2)
+    expect(body.locator(selector)).to_have_text(label)
+    expect(body.locator(":scope > p > br:only-child")).to_have_count(2)
     place(before, "Control+Home")
     place(after, "Control+End")
     source.click()
@@ -573,10 +594,80 @@ def test_write_around_standalone_html(server, browser, gesture, wrapper):  # noq
     page.reload()
     edit.click()
     expect(before).to_have_text("Intro")
-    expect(body.locator("td")).to_have_text("Cell")
+    expect(body.locator(selector)).to_have_text(label)
     expect(after).to_have_text("After")
     source.click()
     expect(field).to_have_value(expected.replace("\r\n", "\n"))
+
+
+def test_edit_opens_before_reloaded_socket_is_ready(server, browser):  # noqa: F811
+    original = 'Intro\n\n<canvas width="250" height="90">Chart</canvas>\n\nAfter'
+    page, stage, field, address, _, _ = open_source_race(
+        server, browser, original, False
+    )
+    held = []
+
+    def delay_welcome(ws):
+        upstream = ws.connect_to_server()
+
+        def reply(raw):
+            if json.loads(raw).get("t") == "welcome":
+                held.append((ws, raw))
+            else:
+                ws.send(raw)
+
+        upstream.on_message(reply)
+
+    page.wait_for_function(
+        """({log_id, artifact_id}) => {
+          if (window.canvasCached) return true;
+          const open = indexedDB.open('aegis');
+          open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction(['fleet', 'transcripts']);
+            const fleet = tx.objectStore('fleet').get('home');
+            const transcript = tx.objectStore('transcripts').get(log_id);
+            tx.oncomplete = () => {
+              db.close();
+              window.canvasCached = fleet.result?.metas.some(m => m.key === log_id) &&
+                transcript.result?.entries.some(entry => entry.id === artifact_id);
+            };
+          };
+        }""",
+        arg=address,
+        polling=100,
+        timeout=9000,
+    )
+    page.route_web_socket("**/ws", delay_welcome)
+    page.reload()
+    stage.get_by_role("button", name="Edit", exact=True).click(timeout=5000)
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+    expect(status).to_contain_text("Could not read source")
+    assert len(held) == 1
+    ws, raw = held.pop()
+    ws.send(raw)
+    body = stage.frame_locator("iframe[data-canvas-editor]").locator("body")
+    expect(body).to_be_editable()
+    expect(body.locator("canvas")).to_have_text("Chart")
+    stage.get_by_role("button", name="Source", exact=True).click()
+    expect(field).to_have_value(original)
+    assert host_call(server, "canvas.source.read", address)["revision"] == 1
+
+
+def test_inline_components_stay_in_one_sentence(server, browser):  # noqa: F811
+    original = "<button>Run</button> then <button>Stop</button>"
+    page, stage, field, address, writes, _ = open_source_race(
+        server, browser, original, False
+    )
+    stage.get_by_role("button", name="Edit", exact=True).click()
+    body = stage.frame_locator("iframe[data-canvas-editor]").locator("body")
+    expect(body.locator(":scope > p")).to_have_count(1)
+    expect(body.locator("p > button")).to_have_text(["Run", "Stop"])
+    expect(body).to_have_text("Run then Stop")
+    stage.get_by_role("button", name="Source", exact=True).click()
+    expect(field).to_have_value(original)
+    assert not writes
+    assert host_call(server, "canvas.source.read", address)["revision"] == 1
 
 
 @pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])

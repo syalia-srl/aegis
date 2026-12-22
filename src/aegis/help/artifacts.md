@@ -64,7 +64,9 @@ routes. Use `file_send` for final presentations.
 
 Edit and Source save automatically. Pending changes are kept in this browser
 profile. When you reopen the same Canvas, choose Edit or Source to recover
-them, even offline. Saved appears after the server confirms the revision.
+them, even offline. If you open Edit or Source before the browser reconnects
+and there is no local draft, keep the editor open. It retries the initial read
+when the connection returns. Saved appears after the server confirms the revision.
 Clearing device storage also removes pending Canvas drafts. An editor left open
 in another window can still offer its text for copying.
 
@@ -476,8 +478,10 @@ Click or tap the space above or below a table or other HTML block to
 write there, even between a title and a table or between the table and
 the next paragraph. This works for Markdown tables and HTML tables,
 including a table immediately beside a heading with an SVG icon. You
-can also write above or below a chart or canvas element. Text in a
-form field inside a table stays in that field. Inside a section or
+can also write above or below a chart, a standalone button or a canvas
+element, even when it contains a label or fallback text. A button in the
+middle of a sentence stays in that sentence. Text in a form field inside
+a table stays in that field. Inside a section or
 other HTML container, Edit saves the new text as an HTML
 paragraph in that container. If the block is the whole document, you
 can also press Ctrl+Home or Ctrl+End in Edit. Moving the cursor there leaves the

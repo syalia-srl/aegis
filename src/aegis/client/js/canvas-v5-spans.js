@@ -18,6 +18,26 @@ function componentGap(left, right) {
   return blocks.has(left) && embedded.has(right) || embedded.has(left) && blocks.has(right);
 }
 
+// Labels and fallback content can span many Markdown tokens. The first
+// element must own the entire paragraph, including its matching close.
+function singleComponent(children, name) {
+  if (children[0]?.type !== "html_inline") return false;
+  if (htmlVoid.has(name) || name === "svg" && /\/>$/.test(children[0].content)) {
+    return children.length === 1;
+  }
+  let depth = 0;
+  for (const [index, child] of children.entries()) {
+    if (child.type !== "html_inline") continue;
+    const tag = /^<(\/?)([a-z][\w:-]*)/i.exec(child.content);
+    if (tag?.[2].toLowerCase() !== name) continue;
+    if (tag[1]) {
+      depth--;
+      if (depth === 0) return index === children.length - 1;
+    } else if (name !== "svg" || !/\/>$/.test(child.content)) depth++;
+  }
+  return false;
+}
+
 function completedHTML(doc, typed) {
   const stack = [];
   let outer, shape, supported;
@@ -218,27 +238,26 @@ export function projectSource(source, prefix, marker, blockCaret) {
     const inline = tokens[index + 1];
     const children = inline?.children;
     const embeddedRun = token.type === "paragraph_open" && embedded.has(tag) &&
-      children?.at(-1)?.type === "html_inline" &&
-      children.every((child) => child.type === "html_inline" || child.type === "text");
-    const sibling = embeddedRun && children.some(({ type, content }) =>
-      type === "html_inline" && blocks.has(/^<([a-z][\w:-]*)/i.exec(content)?.[1].toLowerCase()));
-    const standalone = sibling || embeddedRun && (children.length === 1 ||
-      children.length === 2 && children[1].content.toLowerCase() === "</" + tag + ">");
-    if (token.type === "html_block" || standalone) {
+      children?.at(-1)?.type === "html_inline";
+    const single = embeddedRun && singleComponent(children, tag);
+    const sibling = embeddedRun && !single &&
+      children.every((child) => child.type === "html_inline" || child.type === "text") &&
+      children.some(({ type, content }) => type === "html_inline" &&
+        blocks.has(/^<([a-z][\w:-]*)/i.exec(content)?.[1].toLowerCase()));
+    if (token.type === "html_block" || single || sibling) {
       const block = { start: positions[first], end: positions[first + raw.length] };
       authored.push(block);
-      const html = markup(standalone ? raw : line, first, block);
-      if (standalone) {
-        // Keep a lone component's paragraph for generated-content origins.
-        // A block sibling, however, cannot be nested inside that paragraph.
-        if (sibling) token.hidden = tokens[index + 2].hidden = true;
-        inline.children = [{ type: "html_inline", content: html }];
-      } else token.content = html;
+      // Keep Markdown's paragraph and formatting intact for a single
+      // component. A block sibling cannot be nested in that paragraph.
+      if (sibling) {
+        token.hidden = tokens[index + 2].hidden = true;
+        inline.children = [{ type: "html_inline", content: markup(raw, first, block) }];
+      } else if (!single) token.content = markup(line, first, block);
       // Markdown also classifies comments, metadata and ordinary HTML
       // paragraphs as blocks. They need no extra writing space above them.
       const component = tag && !["p", "script", "style", "template", "title", "link", "meta"].includes(tag);
       boundaries.push({
-        index, end: standalone ? index + 2 : index, first, last, component,
+        index, end: single || sibling ? index + 2 : index, first, last, component,
         caret: positions[first + raw.length] === blockCaret ? first + raw.length : undefined,
       });
       continue;

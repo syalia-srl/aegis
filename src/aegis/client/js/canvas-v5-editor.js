@@ -1016,6 +1016,10 @@ export class CanvasV5Editor {
       this.frozen.retried = true;
       this.saveError = null;
     }
+    // A cached transcript can open Edit before the first socket welcome.
+    if (reconnected && !this.base && this.active !== "interact" && this.message === "readError") {
+      this.read();
+    }
     this.describe();
     this.syncPublished();
     this.schedule();
