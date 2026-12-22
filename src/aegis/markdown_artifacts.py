@@ -4,6 +4,7 @@ A session owns the card. The draft paths are the agent's working copy and
 are never populated from a read, nor overwritten by a browser autosave.
 """
 
+import asyncio
 import json
 import re
 import sqlite3
@@ -12,7 +13,7 @@ from contextlib import contextmanager, closing
 from pathlib import Path
 from pydantic import BaseModel, Field
 
-from . import artifacts
+from . import artifacts, attachments
 from .ops import OpError
 
 FILES = ("md", "css", "js")
@@ -150,8 +151,10 @@ def publish(session, a, base, files=None, version=None):
         prior = interaction(db)
         if current != base or (version is not None and prior["version"] != version):
             return dict(error="conflict", base=base, current=current)
-        if base and (prior["state"] is not None or prior["review"]):
-            review = prior["review"] or not compatible(snapshot(db, a), files)
+        if base and prior["version"]:
+            review = prior["review"] or (
+                prior["state"] is not None and not compatible(snapshot(db, a), files)
+            )
             prior = record(db, base + 1, prior["state"], review)
         elif not base and a.state is not None:
             prior = record(db, 1, a.state)
@@ -173,6 +176,84 @@ def resolve(app, p):
     if not a.markdown:
         raise OpError("bad_format", "Expected a Markdown artifact")
     return session, a
+
+
+class Send(Ref):
+    nonce: str = Field(pattern=r"^[a-f0-9-]{36}$")
+    revision: int = Field(ge=1)
+    version: int = Field(ge=0)
+    attachments: list[str] = Field(max_length=attachments.MAX_FILES)
+
+
+def freeze(db, a, p, previous):
+    sources = snapshot(db, a, p.revision)
+    response = None
+    if p.version:
+        row = db.execute(
+            "SELECT value,review FROM interactions WHERE version=? AND revision=?",
+            (p.version, p.revision),
+        ).fetchone()
+        if not row or row[1]:
+            raise OpError("bad_version", "No confirmed answers for that revision")
+        state = json.loads(row[0])
+        if isinstance(state, dict):
+            response = state.get("response")
+    elif db.execute(
+        "SELECT 1 FROM interactions WHERE revision=?", (p.revision,)
+    ).fetchone():
+        raise OpError("bad_version", "Specify the saved version")
+    before = snapshot(db, a, previous)
+    changes = ["artifact." + key for key in FILES if sources[key] != before[key]]
+    text = f"Markdown {a.id}, revision {p.revision}, state {p.version}\n"
+    text += f"Read with artifact_read(id={a.id!r}, revision={p.revision})."
+    if changes:
+        text += "\nFiles changed since r" + str(previous) + ": " + ", ".join(changes)
+    if response is not None:
+        text += "\nResponse: " + json.dumps(response, ensure_ascii=False)
+    return dict(
+        **p.model_dump(exclude={"log_id"}),
+        accepted=False,
+        text=text,
+        changes=changes,
+        response=response,
+    )
+
+
+@contextmanager
+def receipts(session):
+    path = session.state_root / "markdown" / session.log_id / "receipts.db"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("""CREATE TABLE IF NOT EXISTS sends
+          (nonce TEXT PRIMARY KEY, artifact TEXT, revision INTEGER, receipt TEXT, accepted INTEGER)""")
+        yield db
+
+
+def reserve(session, a, p):
+    # The ordinary message lane scopes nonces to the session, not the card.
+    with receipts(session) as store:
+        row = store.execute(
+            "SELECT receipt,accepted FROM sends WHERE nonce=?", (p.nonce,)
+        ).fetchone()
+        if row:
+            receipt = json.loads(row[0])
+            if any(
+                receipt[k] != v for k, v in p.model_dump(exclude={"log_id"}).items()
+            ):
+                raise OpError(
+                    "nonce_conflict", "That request already names different content"
+                )
+            return receipt | dict(accepted=bool(row[1]))
+        previous = store.execute(
+            "SELECT coalesce(max(revision),1) FROM sends WHERE accepted AND artifact=? AND revision<=?",
+            (a.id, p.revision),
+        ).fetchone()[0]
+        with database(path_for(session, a)) as db:
+            receipt = freeze(db, a, p, previous)
+        store.execute(
+            "INSERT INTO sends VALUES(?,?,?,?,0)",
+            (p.nonce, a.id, p.revision, json.dumps(receipt)),
+        )
+        return receipt
 
 
 def register(app):
@@ -210,3 +291,40 @@ def register(app):
             if p.decision:
                 value = prior["state"] if p.decision == "reuse" else None
             return dict(revision=p.revision, **record(db, p.revision, value))
+
+    deliveries: dict[tuple[str, str], asyncio.Task] = {}
+
+    @app.registry.op("markdown.send", Send, names=(("log_id", "session"),))
+    async def send(p: Send, caller):
+        session, a = resolve(app, p)
+        receipt = reserve(session, a, p)
+        if receipt["accepted"]:
+            return receipt
+
+        async def deliver():
+            await app.registry.call(
+                "session.send",
+                dict(
+                    log_id=p.log_id,
+                    text=receipt["text"],
+                    canvas=True,
+                    nonce="md:" + p.nonce,
+                    attachments=receipt["attachments"],
+                ),
+                caller,
+            )
+            with receipts(session) as db:
+                db.execute("UPDATE sends SET accepted=1 WHERE nonce=?", (p.nonce,))
+            return receipt | dict(accepted=True)
+
+        key = (p.log_id, p.nonce)
+        if key not in deliveries:
+            task = deliveries[key] = asyncio.create_task(deliver())
+
+            def finished(f):
+                deliveries.pop(key, None)
+                if not f.cancelled():
+                    f.exception()
+
+            task.add_done_callback(finished)
+        return await asyncio.shield(deliveries[key])

@@ -353,4 +353,31 @@ then move the caret into the paragraph below to see the result. Source has
 tabs for Markdown, CSS and JavaScript. **Save locally** stores the three
 texts for the next visit in this browser at this address. Running the
 document again resets its controls. The prototype cannot send anything to
-an agent. Canvas remains the editor for session artifacts.
+an agent. Canvas remains the default for session artifacts.
+
+## Markdown integration preview
+
+Canvas remains the default. In a test session, call
+`artifact_create(title="Report", format="markdown")`. Write the three
+absolute paths in `paths` (`md`, `css`, `js`), then call
+`artifact_send(id=…, revision=0)`. The three UTF-8 files together can use
+256 KiB. Read the current revision with `artifact_read(id=…)` or pass
+`revision` to retrieve a published snapshot. Reading keeps the draft intact.
+To update, prepare **all three files** and call `artifact_update` with
+the base revision. On conflict, compare your files with the current
+snapshot and agree on the result before publishing against the new base.
+
+In the card, Interactive runs the JS file. Rich Edit and Source edit the
+same draft and save silently. A conflict displays both versions. Keep mine
+retries your draft against the version shown. Use published discards your
+local queue, including pending sends. Keep the tab open until the save
+finishes. Reloading that tab recovers the queue.
+
+In Interactive, use `aegis.ready(({state, theme}) => { … })` for startup,
+`aegis.state({response: {qty: 4}, view: {sort: "qty"}})` for a silent save
+(up to 64 KiB), and `aegis.onState(fn)` for confirmed values. Changes to
+the program or markup can require an explicit choice to reuse or reset
+previous answers. **Send to Agent** or Alt+Enter sends the revision,
+change summary, only the response from state, and any file selected in
+the host toolbar. Retry a failed send with **Retry**. Each new Send is a
+separate message.

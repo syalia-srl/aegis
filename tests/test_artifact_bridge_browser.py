@@ -1,7 +1,7 @@
 import pytest
 from playwright.sync_api import expect
 from .test_browser import browser, page, server  # noqa: F401
-from .test_artifact_autosave_browser import create, click, replace
+from .test_artifact_autosave_browser import capture, create, click, replace
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
@@ -69,6 +69,7 @@ def test_state_versions_and_compatibility(server, page):  # noqa: F811
     expect(page.locator(".markdown-decision")).to_contain_text('"qty": 4')
     page.reload()
     expect(page.locator(".markdown-decision")).to_contain_text('"qty": 4')
+    capture(page, "review")
     click(page, "Reset answers")
     expect(form(page)).to_have_value("2")
     expect(page.locator(".row.user")).to_have_count(2)
