@@ -27,7 +27,7 @@ class Fragment extends WidgetType {
       const body = frame.contentDocument?.body;
       if (!body) return;
       const style = body.ownerDocument.createElement("style");
-      style.textContent = this.css + "\nbody{margin:0;" + (this.block ? "" : "width:max-content;") + "}";
+      style.textContent = this.css + "\nbody{margin:0;display:flow-root;" + (this.block ? "" : "width:max-content;") + "}";
       body.before(style);
       if (!this.block) frame.width = body.scrollWidth;
       frame.height = Math.ceil(body.getBoundingClientRect().height);
