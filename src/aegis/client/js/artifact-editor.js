@@ -50,10 +50,15 @@ export function setPreview(view, extension) {
   view.dispatch({ effects: preview.reconfigure(extension) });
 }
 
-export async function artifactEditor(parent, files) {
+export async function artifactEditor(parent, files, onChange) {
   const views = {};
   for (const [file, text] of Object.entries(files)) {
-    const state = buffer(text, await language(langOf("artifact." + file)));
+    const state = buffer(text, [
+      await language(langOf("artifact." + file)),
+      EditorView.updateListener.of(update => {
+        if (update.docChanged) onChange?.();
+      }),
+    ]);
     const view = views[file] = new EditorView({ parent, state });
     view.dom.hidden = true;
   }

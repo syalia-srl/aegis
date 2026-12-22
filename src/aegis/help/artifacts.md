@@ -343,3 +343,14 @@ The person tunes a report's margin and watches the PDF change:
 4. When a turn headed `> from artifact:<id> · margin` arrives, render the PDF
    again with the new margin and `file_send` the same path. The pane under
    the controls shows the new version.
+
+## Standalone Markdown prototype
+
+From a source checkout, run `python3 -m http.server 8765 --bind 127.0.0.1`
+and open [the local example](http://127.0.0.1:8765/scripts/demo/markdown-artifact.html).
+In Interactive, add a sighting. In Rich Edit, tap the table to edit its HTML,
+then move the caret into the paragraph below to see the result. Source has
+tabs for Markdown, CSS and JavaScript. **Save locally** stores the three
+texts for the next visit in this browser at this address. Running the
+document again resets its controls. The prototype cannot send anything to
+an agent. Canvas remains the editor for session artifacts.

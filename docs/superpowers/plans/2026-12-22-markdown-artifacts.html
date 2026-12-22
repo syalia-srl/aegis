@@ -96,7 +96,7 @@ button{color:var(--ink);background:var(--raised);border:1px solid #494438;border
 h1{font-size:clamp(34px,4vw,47px)}h2{font-size:20px}
 @media(max-width:640px){.phases{grid-template-columns:1fr}.task{padding:0 10px}.state{grid-column:2}.task summary{grid-template-columns:22px minmax(0,1fr)}.task .paths{grid-column:1/-1}pre{font-size:12px;padding:10px}.task ol{padding-left:18px}}
 </style><body>
-<div class="chrome"><span class="tab">Aegis / Implementation plan</span><div class="st"><span class="pill">#1258</span><span class="pill">2026-12-22</span><span class="pill acc">Proposal</span></div></div><div class="wrap"><nav class="toc">
+<div class="chrome"><span class="tab">Aegis / Implementation plan</span><div class="st"><span class="pill">#1258</span><span class="pill">2026-12-22</span><span class="pill acc">Stage 1</span></div></div><div class="wrap"><nav class="toc">
 <a href="#s1">01 · Sequence</a>
 <a href="#s2">02 · Standalone editor</a>
 <a href="#s3">03 · Integration</a>
@@ -113,7 +113,7 @@ h1{font-size:clamp(34px,4vw,47px)}h2{font-size:20px}
 <a href="#s4">Cutover<span>08–10 · Migrate consumers and preserve history.</span></a>
 </div>
 <p>An artifact has three sources. <code>artifact.md</code> accepts arbitrary Markdown with HTML in place. Interactive applies <code>artifact.css</code> and <code>artifact.js</code> to the entire document. Rich Edit and Source share one draft. Interaction state is stored separately.</p>
-<p>Each task builds on the previous one. Run commands from the Aegis root. A plus sign marks a proposed file the task must create, including its tests. Commands describe verification after implementation. This plan has not run yet.</p>
+<p>Each task builds on the previous one. Run commands from the Aegis root. A plus sign marks a proposed file the task must create, including its tests. Commands describe verification after implementation. Stage 1 has a standalone implementation. Physical phone verification is pending.</p>
 <p>Work in a clean worktree off main with one reviewable delivery per stage. Reuse the bundled packages. For each failure keep the minimal input, observed result and a test that fails before the fix.</p>
 <p>Use local Chromium with <code>browser_slot()</code> as in <code>tests/test_browser.py:297</code> for browser tests. Save evidence per task. Validate the proposed choices in 03, 05, 06 and 10 in their respective stages.</p>
 <h2 id="s2"><span class="n">02</span>Standalone editor</h2>
@@ -149,7 +149,7 @@ bash scripts/vendor_codemirror/build.sh && uv run pytest -q tests/test_artifact_
 <li>Reveal all HTML on entry or when a selection crosses it. Render again on exit. Exercise cross-boundary selection, cut, move, multiline paste, undo and input composition. No cell outlines or buttons to add rows or paragraphs.</li>
 </ol><span class="verify">VERIFY</span><script type="text/plain" data-lang="bash"># Edit Markdown with live preview
 uv run pytest -o addopts= -q tests/test_artifact_preview_browser.py</script><p>Mouse, keyboard and touch reveal source in place. On exit the table changes and adjacent paragraphs remain intact.</p></details>
-<details class="task" id="task-4" data-state="pending" open><summary><span class="num">04</span><span>Test all modes without the Aegis server</span><span class="state"></span><small class="paths">+ scripts/demo/markdown-artifact.html · + src/aegis/client/js/artifact-runtime.js · + tests/test_artifact_modes_browser.py</small></summary><ol>
+<details class="task" id="task-4" data-state="done" open><summary><span class="num">04</span><span>Test all modes without the Aegis server</span><span class="state"></span><small class="paths">+ scripts/demo/markdown-artifact.html · + src/aegis/client/js/artifact-runtime.js · + tests/test_artifact_modes_browser.py</small></summary><ol>
 <li>Mount the prototype with local data. Interactive renders all Markdown and HTML with one stylesheet and one script in a single opaque-origin iframe, running artifact JS after DOM readiness. Test a button changing a chart in a different block.</li>
 <li>Repeat the sequence with keyboard and touch at 390 and 1440 px. Compare all three files with expected bytes at the start and after each action. Open in Interactive by default with prose on both sides of a table. Check CSS and JS.</li>
 <li>In Rich Edit type on both sides, enter the table, leave a tag incomplete, repair it, edit a cell in source and exit. Check the preview and prose. Cut and move the whole table. Undo and repeat with nested and inline HTML and literal HTML in a code fence.</li>
@@ -234,7 +234,14 @@ uv run pytest -o addopts= -q tests/test_artifact_cutover_browser.py && make lint
 <h3>Decisions for the prototype to validate</h3>
 <p>HTML boundaries when parsers disagree, fidelity of styles that depend on outside elements and phone caret entry. Interactive is the visual reference for the full document.</p>
 <h3>Departures from the spec</h3>
-<p>None confirmed. Rich Edit formatting, MCP signatures, state compatibility and older-client policy are implementation proposals. Restart recovery and rollback rehearsal are additional checks. If the contract changes, record the file, line, reason and effect here.</p>
+<p>Stage 1 decisions and remaining checks</p>
+<ul>
+<li><code>scripts/demo/markdown-artifact.html:95</code> uses browser local storage for one three-source snapshot. Save locally and reload in the same browser and origin. This tests reopening without a server. It provides no file export, synchronization or recovery after clearing browser data.</li>
+<li><code>src/aegis/client/js/artifact-preview.js:20</code> uses a sandbox with same-origin measurement and no scripts for passive fragments. The host measures a flow root to include child margins. A plain body clipped the demo button at 390 px. The Interactive frame alone runs JS and has an opaque origin. Styles depending on siblings can differ between these views.</li>
+<li><code>src/aegis/client/js/artifact-ranges.js:10</code> keeps ambiguous markup, implicit end tags and fragments crossing a code fence as source. The sibling fixture initially missed the second div on the next line. The scanner now follows whitespace within a single Markdown HTML token.</li>
+<li><code>tests/test_artifact_modes_browser.py:1</code> covers Chromium at both widths. Touch emulation and CDP composition do not verify a mobile keyboard. Port 8765 was already bound on the test host. We verified the same static command on loopback port 18765. Forward phone port 8765 to server 127.0.0.1:18765 and keep the URL from 04. Capture the three Source tabs, tap the table once, check keyboard and caret, drag selection handles across an edge, compose an accented word, undo and compare the tabs. Save locally and reload. Record device, keyboard, screenshots and exact source differences.</li>
+</ul>
+<p> Rich Edit formatting, MCP signatures, state compatibility and older-client policy are implementation proposals. Restart recovery and rollback rehearsal are additional checks. If the contract changes, record the file, line, reason and effect here.</p>
 </main></div><script>
  const tasks=Array.from(document.querySelectorAll('details.task'));
  const spanish=document.documentElement.lang==='es';
