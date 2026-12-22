@@ -154,7 +154,7 @@ li{margin:8px 0}ol{padding-left:22px}
 <p>If the table allows changing a quantity from 2 to 4 in Interactive, the 4 becomes saved interaction data that can be sent to the agent. The initial HTML keeps the 2. Editing the 2 in Rich Edit or Source changes the document. Table controls belong to the generated JavaScript.</p>
 <h2 id="s7"><span class="n">07</span>Interaction API</h2>
 <h3>Proposed window.aegis contract</h3>
-<p>The host stores interaction state separately from the three files. Only the Interactive page uses this API. Saved state identifies the artifact and its source revision. If the revision changes, retain the previous state without automatically applying it to a different structure.</p>
+<p>The host stores interaction state separately from the three files. Only the Interactive page uses this API. Saved state identifies the artifact and its source revision. Keep previous versions. On publication preserve answers across ordinary prose and CSS edits, and clear them for incompatible forms or changed scripts. In generated grids, changed source cells win. Preserve other edits by column id and unambiguous row identity. Switching to Interactive waits for the save and shows the result without a prompt. Concurrent writes still require explicit conflict resolution.</p>
 <ul>
 <li><code>aegis.ready(fn)</code> · Provides saved state and theme on startup.</li>
 <li><code>aegis.state(value)</code> · Saves a JSON value without waking the agent or modifying files.</li>
