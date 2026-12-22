@@ -435,7 +435,12 @@ The third caller names groups (`group_names.py`, #1047): the registry calls
 `group_changed` with a group's key whenever its open members change, and the
 agent `group_names:` names writes its name and title after a 15 s quiet, once
 per membership. A name a person or an agent chose is pinned in `groups.json`
-and keeps; the call then sets only the title.
+and keeps; the call then sets only the title. A group's page (`#g=`, #1262)
+is a mini Fleet for that task: open members as cards, archived members that
+still carry the group in a history list, and `group.get` for money and tokens
+spent across both. A person can ask for the name now (`group.autoname`,
+`GroupNames.suggest`): one call to the `group_names:` agent, else `btw:`'s,
+over the open and closed members, and the name overrides a pinned one.
 
 **An @ line leaves its tab.** A person's line that starts with `@name`
 (`commands.split_mentions`) never reaches the agent of the tab it was typed
