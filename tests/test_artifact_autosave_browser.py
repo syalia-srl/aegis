@@ -1,12 +1,21 @@
 """Markdown cards via a real session, fake Claude and the real MCP endpoint."""
 
 import json
+import os
 from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 from .test_browser import browser, page, server, spawn, turns_done  # noqa: F401
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
+
+
+def capture(pg, name):
+    if folder := os.environ.get("AEGIS_MD_SHOTS"):
+        pg.locator(".markdown-stage").evaluate(
+            "el=>el.scrollIntoView({block:'center'})"
+        )
+        pg.locator(".acard").screenshot(path=Path(folder) / f"{name}.png")
 
 
 def tool(pg, name, n, **args):
@@ -81,6 +90,8 @@ def test_stale_draft_survives_reload(server, page):  # noqa: F811
         expect(other.locator(".markdown-conflict")).to_contain_text("First")
         expect(other.locator(".markdown-conflict")).to_contain_text("Second")
         other.reload()
+    expect(other.locator(".markdown-conflict")).to_contain_text("Second")
+    capture(other, "conflict")
     click(other, "Keep mine")
     expect(other.locator(".markdown-stage [role=status]")).to_have_text("Saved r3")
     other.close()

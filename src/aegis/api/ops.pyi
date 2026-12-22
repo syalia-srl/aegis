@@ -722,12 +722,35 @@ class _markdown:
         *,
         log_id: str,
         artifact_id: str,
+        version: int = ...,
         revision: int,
         md: str,
         css: str,
         js: str,
     ) -> Any:
         """markdown.save"""
+    async def send(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        nonce: str,
+        revision: int,
+        version: int,
+        attachments: builtins.list[str],
+    ) -> Any:
+        """markdown.send"""
+    async def state(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        revision: int,
+        version: int,
+        value: Any,
+        decision: Literal["reuse", "reset"] | None = ...,
+    ) -> Any:
+        """markdown.state"""
 
 class _mcp:
     async def test(self, *, entry: dict[str, Any]) -> Any:

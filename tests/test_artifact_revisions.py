@@ -66,3 +66,33 @@ def test_unpublished_write_is_invisible(tmp_path):
         raise OSError("failed before commit")
     with database(path) as db:
         assert db.execute("SELECT md FROM sources").fetchall() == [("a",)]
+
+
+async def test_receipt_rejects_different_content(world):  # noqa: F811
+    from uuid import uuid4
+    from aegis.ops import OpError
+
+    a = await world.spawn()
+    draft = ok(await turn(a, mcp("artifact_create", title="Test", format="markdown")))
+    aid = draft["id"]
+    ok(await turn(a, mcp("artifact_send", id=aid, revision=0)))
+    params = dict(
+        log_id=a.log_id,
+        artifact_id=aid,
+        revision=1,
+        version=0,
+        nonce=str(uuid4()),
+        attachments=[],
+    )
+
+    async def send(**changes):
+        return await world.app.registry.call(
+            "markdown.send", params | changes, Caller("user")
+        )
+
+    receipt = await send()
+    assert receipt["accepted"] and await send() == receipt
+    for changes in (dict(revision=2), dict(version=1), dict(attachments=["else"])):
+        with pytest.raises(OpError) as err:
+            await send(**changes)
+        assert err.value.code == "nonce_conflict"

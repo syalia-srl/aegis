@@ -360,6 +360,7 @@ export function markdownStage(stage, id) {
   const key = keyNow();
   const invoke = (op, params) => call(op, {...params, artifact_id:id}, key);
   import("./markdown-card.js")
-    .then(({mountMarkdown}) => mountMarkdown(stage, "aegis.md."+key+"."+id, invoke))
+    .then(({mountMarkdown}) => mountMarkdown(stage, "aegis.md."+key+"."+id, invoke,
+      file => stageFile((op, params) => call(op, params, key), waitOnline, file, file.name)))
     .catch(error => { stage.textContent = error.message; });
 }

@@ -25,18 +25,42 @@ async function open(storage, call) {
     model.update();
   }
   function enqueue(item) {
-    draft.pending.push(item);
-    persist();
+    // Replace only unsent drafts of the same kind after the last barrier.
+    const last = draft.pending.at(-1);
+    if (draft.pending.length > 1 && !last.decision && !item.decision &&
+        ((item.files && last.files) || ("value" in item && "value" in last)))
+      draft.pending.pop();
+    if (item.decision) draft.pending.unshift(item);
+    else draft.pending.push(item);
+    try { persist(); }
+    catch {
+      model.error = new Error("Browser storage full");
+      status("Draft in memory only. Free browser storage before reloading.");
+      return;
+    }
     flush();
   }
   async function flush() {
     if (busy || model.conflict || model.error) return;
     busy = true;
+    let accepted = false;
     try {
       while (draft.pending.length) {
         const item = draft.pending[0];
-        status("Saving…");
+        status(item.nonce ? "Sending…" : "Saving…");
         const base = {revision:draft.revision, version:draft.version};
+        if (item.nonce) {
+          if (draft.review) {
+            status("Check answers before sending");
+            return;
+          }
+          await call("markdown.send", {...base, ...item});
+          draft.pending.shift();
+          persist();
+          accepted = true;
+          continue;
+        }
+        accepted = false;
         const saved = item.files
           ? await call("markdown.save", {...base, ...item.files})
           : await call("markdown.state", {...base, ...item});
@@ -53,10 +77,10 @@ async function open(storage, call) {
         draft.pending.shift();
         persist();
       }
-      status("Saved r"+draft.revision);
+      status(accepted ? "Accepted" : "Saved r"+draft.revision);
     } catch (error) {
       model.error = error;
-      status("Save failed: "+error.message);
+      status((draft.pending[0]?.nonce ? "Send failed: " : "Save failed: ")+error.message);
     } finally { busy = false; }
   }
   flush();
@@ -71,7 +95,7 @@ function button(label, fn) {
   return b;
 }
 
-export async function mountMarkdown(stage, storage, call) {
+export async function mountMarkdown(stage, storage, call, upload) {
   stage.classList.add("markdown-stage");
   const controls = document.createElement("div");
   controls.className = "canvas-controls";
@@ -96,11 +120,58 @@ export async function mountMarkdown(stage, storage, call) {
   md.dispatch({selection:{anchor:md.state.doc.length}});
   let mode, frame, capability;
   model.retire?.();
+  const captures = new Map();
+  function capture(fn) {
+    if (!frame) return fn();
+    const request = crypto.randomUUID();
+    captures.set(request, fn);
+    frame.contentWindow.postMessage({action:"capture", request}, "*");
+    setTimeout(() => {
+      if (captures.delete(request)) status.textContent = "Capture failed. Try again.";
+    }, 3000);
+  }
+  let attachment, uploading;
+  const picker = document.createElement("input");
+  picker.type = "file";
+  picker.setAttribute("aria-label", "Attach to next send");
+  picker.onchange = async () => {
+    if (!picker.files.length) return;
+    submit.disabled = picker.disabled = uploading = true;
+    try {
+      attachment = await upload(picker.files[0]);
+      status.textContent = "Attached: "+picker.files[0].name;
+    } catch (error) {
+      status.textContent = error.message;
+      picker.value = "";
+      picker.disabled = false;
+    } finally { uploading = false; submit.disabled = Boolean(model.conflict || draft.review || model.error); }
+  };
+  function send() {
+    if (uploading || model.conflict || draft.review || model.error) return;
+    const attachments = attachment ? [attachment] : [];
+    attachment = null;
+    picker.value = "";
+    picker.disabled = false;
+    model.enqueue({nonce:crypto.randomUUID(),attachments});
+  }
   function receive(event) {
     if (!frame?.isConnected || event.source !== frame.contentWindow) return;
     const message = event.data;
     if (message?.action === "ready" && !capability) capability = message.capability;
     if (!capability || message?.capability !== capability) return;
+    // A capture follows its state proposals on the same postMessage queue.
+    // Refuse to send or unmount if the host did not receive that exact value.
+    if (["shortcut","captured"].includes(message.action) &&
+        JSON.stringify(message.value) !== JSON.stringify(draft.state)) {
+      status.textContent = "State changed during capture. Try again.";
+      return;
+    }
+    if (message.action === "shortcut" && document.activeElement === frame) send();
+    if (message.action === "captured") {
+      const fn = captures.get(message.request);
+      captures.delete(message.request);
+      fn?.();
+    }
     if (message.action === "state") {
       draft.state = message.value;
       model.enqueue({value: message.value});
@@ -114,7 +185,17 @@ export async function mountMarkdown(stage, storage, call) {
     frame = interactive(draft.files, {state:draft.state,theme:themeVars()});
     run.append(frame);
   }
+  let composing = false, deferred;
+  edit.addEventListener("compositionstart", () => composing = true);
+  edit.addEventListener("compositionend", () => {
+    composing = false;
+    if (deferred) setTimeout(() => { deferred?.(); deferred = null; }, 0);
+  });
   function show(next, file="md") {
+    if (composing) {
+      deferred = () => show(next, file);
+      return;
+    }
     mode = next;
     frame = capability = null;
     tabs.hidden = mode !== "Source";
@@ -129,11 +210,22 @@ export async function mountMarkdown(stage, storage, call) {
     else editor.show(file, mode === "Rich Edit" ? livePreview(draft.files.css) : []);
   }
   for (const mode of ["Interactive","Rich Edit","Source"])
-    controls.append(button(mode, () => show(mode)));
-  controls.append(status);
+    controls.append(button(mode, () => capture(() => show(mode))));
+  const submit = button("Send to Agent", event => {
+    if (event.isTrusted && event.currentTarget.isConnected) capture(send);
+  });
+  stage.addEventListener("keydown", event => {
+    if (event.isTrusted && event.altKey && event.key === "Enter" && !event.repeat &&
+        stage.contains(document.activeElement)) {
+      event.preventDefault();
+      capture(send);
+    }
+  }, true);
+  controls.append(submit, status, picker);
   for (const file of Object.keys(draft.files))
     tabs.append(button("artifact."+file, () => show("Source", file)));
   model.update = () => {
+    submit.disabled = Boolean(uploading || model.conflict || draft.review || model.error);
     status.textContent = model.status;
     notice.replaceChildren();
     if (model.error) notice.append(button("Retry", () => {
@@ -141,7 +233,7 @@ export async function mountMarkdown(stage, storage, call) {
       model.flush();
     }));
     if (!model.conflict) {
-      if (draft.review && !draft.pending.length) {
+      if (draft.review && (!draft.pending.length || draft.pending[0].nonce)) {
         const previous = document.createElement("pre");
         previous.className = "markdown-decision";
         previous.textContent = "Structure changed. Previous answers: "+JSON.stringify(draft.state,null,2);
@@ -159,11 +251,13 @@ export async function mountMarkdown(stage, storage, call) {
     notice.append(compare, button("Keep mine", () => {
       draft.revision = remote.revision;
       draft.version = remote.version;
-      const stateOnly = !draft.pending[0].files;
-      if (stateOnly) draft.files = filesOf(remote);
-      draft.pending = [];
+      // Rebase the retained queue only by explicit choice. Never discard a
+      // queued delivery or bind old controls to someone else's program.
+      if (!draft.pending[0].files && JSON.stringify(filesOf(remote)) !== JSON.stringify(draft.files))
+        draft.pending.unshift({files:draft.files});
+      else if (draft.pending[0].files) draft.state = remote.state;
       model.conflict = null;
-      model.enqueue(stateOnly ? {value:draft.state} : {files:draft.files});
+      model.flush();
     }), button("Use published", () => {
       sessionStorage.removeItem(storage);
       location.reload();
