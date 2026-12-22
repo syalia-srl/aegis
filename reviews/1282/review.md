@@ -37,3 +37,11 @@ tests and their passing records. The rollback test boots the previous wheel
 on a copy and compares the original Markdown databases byte for byte.
 Chromium phone-width evidence does not establish keyboard and selection
 behavior on physical hardware. No constitutional violation found.
+
+## Help page follow-up
+
+I reviewed f809309c after the help page check failed. It moves the existing
+introduction ahead of the first section without changing any heading.
+All 13 help page tests passed. I rebuilt and installed the wheel offline
+and compared 567 installed package files against the tested installation.
+Only help/artifacts.md changed. The constitutional findings still apply.
