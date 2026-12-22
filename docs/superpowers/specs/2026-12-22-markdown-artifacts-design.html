@@ -84,6 +84,8 @@ li{margin:8px 0}ol{padding-left:22px}
 <a href="#s3">03 · Architecture</a>
 <a href="#s4">04 · Acceptance</a>
 <a href="#s5">05 · Transcript</a>
+<a href="#s6">06 · Tables</a>
+<a href="#s7">07 · Interaction API</a>
 </nav><main>
 <small>AEGIS / SPEC</small><h1>Markdown artifacts</h1>
 <p class="lede">An artifact is an arbitrary Markdown document with HTML rendered in place, one stylesheet and one script. This format replaces the existing Artifacts system entirely.</p>
@@ -124,6 +126,11 @@ li{margin:8px 0}ol{padding-left:22px}
 <li>Return to Interactive and verify that the edited version runs. Save and reopen without losing changes.</li>
 </ol>
 <h2 id="s5"><span class="n">05</span>Transcript</h2>
+<h3>How the agent chooses what to show</h3>
+<p><strong>Message for conversation.</strong> Use a Markdown reply to explain something, show code or compare data in a table the reader can read and copy in chat.</p>
+<p><strong>File for delivery.</strong> Use <code>file_send</code> when the result the person wants to keep is the file itself. This includes a PDF, a set of images, a CSV or a standalone HTML file with JavaScript.</p>
+<p><strong>Artifact for shared work.</strong> Use <code>artifact_create</code> and <code>artifact_send</code> for a document both parties edit, a form that returns answers, an exploratory chart or a simulation with controls. All use the same format and three modes.</p>
+<h3>What changes in the client</h3>
 <p>Client inventory at <code>2c329d4b</code>. The registry in <code>src/aegis/client/js/entries.js</code> contains 25 entry types. The replacement directly affects the contents of <code>artifact</code>. The table groups all 25 types. Migration decisions are proposals.</p>
 <table class="tbl"><thead><tr><th>Entry</th><th>Proposed scope</th></tr></thead><tbody>
 <tr><td><code>artifact</code></td><td>Replace the HTML draft and Canvas block editor. Keep the card, id, sending, reading, closing and docking. Historical artifacts must remain readable without changing stored data.</td></tr>
@@ -135,11 +142,28 @@ li{margin:8px 0}ol{padding-left:22px}
 <tr><td><code>approval</code>, <code>secret</code>, <code>secret_request</code>, <code>sign_in</code>, <code>claude_login</code>, <code>chrome_request</code>, <code>web_connection</code></td><td>Keep permissions, secrets, authentication and browser access in the trusted Aegis interface.</td></tr>
 <tr><td><code>config</code>, <code>knowledge</code>, <code>gc</code></td><td>Keep configuration changes, knowledge management and data cleanup.</td></tr>
 </tbody></table>
-<h3>Three ways to show a table</h3>
-<p>A table in a reply remains chat Markdown. An HTML table in an artifact follows the three modes. The <code>table_send</code> tool already creates an artifact. Keep it as a generator of three files for tables with search, filters, sorting, copying and optional data editing in Interactive. The generic editor needs no table-specific behavior.</p>
-<h3>What the three files alone cannot do</h3>
-<p>Today a table can return edited rows to the agent. A form can collect a response. Retain an explicit host channel to persist state and deliver authorized data separately from source revisions. Before retiring Canvas verify response delivery, retry without duplication, annotations, attachments and reopening historical data.</p>
-<p>The viewer, docked panes, browser and repository file editor remain client services. HTML delivered via <code>file_send</code> can run JS and remains a downloadable file. An artifact has an identity and revisions shared with the agent.</p>
+<p>The viewer, docking, windows, browser and repository file editor remain client services. The same artifact can open in its card, the viewer or a pane without creating independent copies.</p>
+<h2 id="s6"><span class="n">06</span>Tables</h2>
+<p>A chat table remains Markdown. An HTML table written inside artifact.md follows normal Rich Edit rules. For working with data, keep <code>table_send</code> as a shortcut that generates a standard artifact.</p>
+<ul>
+<li><code>artifact.md</code> · Includes the HTML table with its headers and initial data.</li>
+<li><code>artifact.css</code> · Styles the table and controls.</li>
+<li><code>artifact.js</code> · Implements search, filtering, sorting, copying and data edits allowed by the edit parameter.</li>
+</ul>
+<p>The agent can supply columns and rows, a Markdown table or an HTML table. The generator preserves column types and the editing policy. It returns an artifact id for the usual read, update and close tools.</p>
+<p>If the table allows changing a quantity from 2 to 4 in Interactive, the 4 becomes saved interaction data that can be sent to the agent. The initial HTML keeps the 2. Editing the 2 in Rich Edit or Source changes the document. Table controls belong to the generated JavaScript.</p>
+<h2 id="s7"><span class="n">07</span>Interaction API</h2>
+<h3>Proposed window.aegis contract</h3>
+<p>The host stores interaction state separately from the three files. Only the Interactive page uses this API. Saved state identifies the artifact and its source revision. If the revision changes, retain the previous state without automatically applying it to a different structure.</p>
+<ul>
+<li><code>aegis.ready(fn)</code> · Provides saved state and theme on startup.</li>
+<li><code>aegis.state(value)</code> · Saves a JSON value without waking the agent or modifying files.</li>
+<li><code>aegis.onState(fn)</code> · Receives state changes published by the host.</li>
+</ul>
+<h3>Send to agent</h3>
+<p>The person presses Send or Alt+Enter. Aegis waits for pending saves and delivers the id, revision, response data and authorized attachments to the agent. A form can return selected options. A table returns columns and rows. The host controls delivery and reuses the request id on retry.</p>
+<h3>Cutover test</h3>
+<p>Create a table with table_send, edit a quantity in Interactive and reopen it. Verify that the quantity persists, all three files are unchanged and the agent has received no message. Send, simulate a lost network response and retry. The agent must receive the data exactly once. Before retiring Canvas, also verify forms, annotations, attachments and historical artifact access.</p>
 </main></div><script>
  const links=[...document.querySelectorAll('nav a')];
  function follow(){const here=links.filter(a=>document.querySelector(a.hash).getBoundingClientRect().top<120).pop()||links[0];links.forEach(a=>a.classList.toggle('on',a===here))}
