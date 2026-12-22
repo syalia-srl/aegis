@@ -1,3 +1,4 @@
+import { themeVars } from "./artifacts.js";
 import { artifactEditor } from "./artifact-editor.js";
 import { interactive } from "./artifact-runtime.js";
 import { livePreview } from "./artifact-preview.js";
@@ -10,6 +11,7 @@ const filesOf = ({md, css, js}) => ({md, css, js});
 async function open(storage, call) {
   const remote = await call("markdown.read", {});
   const draft = JSON.parse(sessionStorage.getItem(storage)) || {
+    version: remote.version, state: remote.state, review: remote.review,
     revision: remote.revision, files: filesOf(remote), pending: [],
   };
   let busy = false;
@@ -34,13 +36,20 @@ async function open(storage, call) {
       while (draft.pending.length) {
         const item = draft.pending[0];
         status("Saving…");
-        const saved = await call("markdown.save", {revision: draft.revision, ...item.files});
+        const base = {revision:draft.revision, version:draft.version};
+        const saved = item.files
+          ? await call("markdown.save", {...base, ...item.files})
+          : await call("markdown.state", {...base, ...item});
         if (saved.error === "conflict") {
           model.conflict = await call("markdown.read", {});
           status("Conflict");
           return;
         }
         draft.revision = saved.revision;
+        draft.version = saved.version;
+        draft.review = saved.review;
+        if (item.decision) draft.state = saved.state;
+        if (!item.files) model.notify?.(saved.state);
         draft.pending.shift();
         persist();
       }
@@ -85,7 +94,29 @@ export async function mountMarkdown(stage, storage, call) {
   });
   const md = editor.show("md");
   md.dispatch({selection:{anchor:md.state.doc.length}});
-  function show(mode, file="md") {
+  let mode, frame, capability;
+  model.retire?.();
+  function receive(event) {
+    if (!frame?.isConnected || event.source !== frame.contentWindow) return;
+    const message = event.data;
+    if (message?.action === "ready" && !capability) capability = message.capability;
+    if (!capability || message?.capability !== capability) return;
+    if (message.action === "state") {
+      draft.state = message.value;
+      model.enqueue({value: message.value});
+    }
+  }
+  window.addEventListener("message", receive);
+  model.retire = () => window.removeEventListener("message", receive);
+  model.notify = value => frame?.contentWindow?.postMessage({action:"saved",value}, "*");
+  function launch() {
+    if (mode !== "Interactive" || frame || draft.review || draft.pending.some(x => x.files)) return;
+    frame = interactive(draft.files, {state:draft.state,theme:themeVars()});
+    run.append(frame);
+  }
+  function show(next, file="md") {
+    mode = next;
+    frame = capability = null;
     tabs.hidden = mode !== "Source";
     edit.hidden = mode === "Interactive";
     run.hidden = !edit.hidden;
@@ -94,7 +125,7 @@ export async function mountMarkdown(stage, storage, call) {
     for (const b of tabs.children)
       b.setAttribute("aria-pressed", b.textContent === "artifact." + file);
     run.replaceChildren();
-    if (!run.hidden) run.append(interactive(draft.files));
+    if (!run.hidden) launch();
     else editor.show(file, mode === "Rich Edit" ? livePreview(draft.files.css) : []);
   }
   for (const mode of ["Interactive","Rich Edit","Source"])
@@ -109,16 +140,30 @@ export async function mountMarkdown(stage, storage, call) {
       model.error = null;
       model.flush();
     }));
-    if (!model.conflict) return;
+    if (!model.conflict) {
+      if (draft.review && !draft.pending.length) {
+        const previous = document.createElement("pre");
+        previous.className = "markdown-decision";
+        previous.textContent = "Structure changed. Previous answers: "+JSON.stringify(draft.state,null,2);
+        notice.append(previous,
+          button("Reuse answers", () => model.enqueue({decision:"reuse",value:null})),
+          button("Reset answers", () => model.enqueue({decision:"reset",value:null})));
+      }
+      launch();
+      return;
+    }
     const remote = model.conflict;
     const compare = document.createElement("pre");
     compare.className = "markdown-conflict";
-    compare.textContent = JSON.stringify({mine:draft.files, published:filesOf(remote)}, null, 2);
+    compare.textContent = JSON.stringify({mine:draft.files, state:draft.state, published:remote}, null, 2);
     notice.append(compare, button("Keep mine", () => {
       draft.revision = remote.revision;
+      draft.version = remote.version;
+      const stateOnly = !draft.pending[0].files;
+      if (stateOnly) draft.files = filesOf(remote);
       draft.pending = [];
       model.conflict = null;
-      model.enqueue({files:draft.files});
+      model.enqueue(stateOnly ? {value:draft.state} : {files:draft.files});
     }), button("Use published", () => {
       sessionStorage.removeItem(storage);
       location.reload();
