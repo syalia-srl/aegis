@@ -1,0 +1,13 @@
+{
+  "artifact_id": "art-87716146",
+  "nonce": "319dd134-233f-49f0-af0a-91311c6973d8",
+  "revision": 1,
+  "version": 1,
+  "attachments": [],
+  "accepted": true,
+  "text": "Markdown art-87716146, revision 1, state 1\nRead with artifact_read(id='art-87716146', revision=1).\nResponse: {\"qty\": 4}",
+  "changes": [],
+  "response": {
+    "qty": 4
+  }
+}
