@@ -5,6 +5,13 @@ Claude's flags were measured in the legacy driver
 ``--system-prompt`` stop that call going agentic, while OpenCode and Codex use
 their non-interactive, read-only commands. Each caller names its agent under
 its own key in ``.aegis.yaml``; nothing defaults (agents.py).
+
+``parse`` keeps an answer only when it validates against the call's schema.
+Claude Code is given that schema with ``--json-schema``. Codex is given it as
+a file with ``--output-schema``, which ``run`` writes into the call's working
+directory before the child starts. OpenCode's one-shot command has no schema
+flag this CLI honors, and a free model answers in prose unless the prompt asks
+for the object, so ``message`` appends that request for OpenCode and Codex.
 """
 
 from __future__ import annotations
@@ -113,15 +120,70 @@ def argv(
             "--sandbox",
             "read-only",
             "--skip-git-repo-check",
+            "--output-schema",
+            _schema_name(schema),
             "-",  # the prompt is read from stdin
         ]
     raise ValueError(f"unsupported one-shot harness: {harness}")
 
 
-def message(system: str, prompt: str, harness: str = "claude-code") -> str:
+def _schema_name(schema: type[BaseModel]) -> str:
+    """The schema file Codex reads, relative to the one-shot working directory."""
+    return f".oneshot-{schema.__name__}.json"
+
+
+def _asks_for_json(schema: type[BaseModel]) -> str:
+    """What a harness with no schema of its own needs in order to answer parse."""
+    return (
+        "Reply with one JSON object and nothing else: no markdown fence, no prose. "
+        "The object must match this schema:\n"
+        + json.dumps(schema.model_json_schema(), ensure_ascii=False)
+    )
+
+
+def message(
+    system: str,
+    prompt: str,
+    harness: str = "claude-code",
+    schema: type[BaseModel] | None = None,
+) -> str:
     """What ``run`` writes on stdin: Claude Code takes the system prompt as a
-    flag, the others read it at the head of the message."""
-    return prompt if harness == "claude-code" else f"{system}\n\n{prompt}"
+    flag, the others read it at the head of the message. OpenCode and Codex
+    also get the schema, because ``parse`` drops an answer that is not its
+    object and OpenCode has no flag that asks for one."""
+    text = prompt if harness == "claude-code" else f"{system}\n\n{prompt}"
+    if harness == "claude-code" or schema is None:
+        return text
+    return f"{text}\n\n{_asks_for_json(schema)}"
+
+
+def _strict_schema(node):
+    """A schema Codex will accept: every object closed, every property required.
+
+    Codex rejects ``--output-schema`` unless ``additionalProperties`` is false,
+    and its strict mode wants each property named in ``required``. A field with
+    a default is optional in the model's own schema, and the answer still
+    carries it.
+    """
+    if isinstance(node, list):
+        return [_strict_schema(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    out = {key: _strict_schema(value) for key, value in node.items()}
+    if "properties" in out:
+        out["required"] = list(out["properties"])
+        out["additionalProperties"] = False
+    return out
+
+
+def _write_schema(cwd: Path, argv: list[str], schema: type[BaseModel] | None) -> None:
+    """Put the schema where Codex's ``--output-schema`` will read it."""
+    if schema is None or "--output-schema" not in argv:
+        return
+    path = cwd / argv[argv.index("--output-schema") + 1]
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{id(schema)}.tmp")
+    tmp.write_text(json.dumps(_strict_schema(schema.model_json_schema())))
+    tmp.replace(path)
 
 
 def _json_values(stdout: str) -> list[dict]:
@@ -237,11 +299,13 @@ async def run(
     cwd: Path,
     timeout: float,
     prompt: str,
+    schema: type[BaseModel] | None = None,
 ) -> str:
     """stdout of one call (launch.py). A cancelled caller kills its claude:
     one left running would keep billing. The child inherits the server's
     environment, sign-in included, unchanged."""
     cwd.mkdir(parents=True, exist_ok=True)
+    _write_schema(cwd, argv, schema)
     env = {**os.environ, "MAX_THINKING_TOKENS": "0"}
     try:
         proc = await launch.child(

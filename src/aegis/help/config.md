@@ -564,7 +564,10 @@ tasks run.
 `recap:` with `agent:` names an agent that writes a short recap when a person
 returns to a tab with a long unread stretch. The agent may use Claude Code,
 OpenCode or Codex; the call is one-shot and read-only, with no tools or project
-instructions. Without it, recaps are off. A cheap, fast agent is enough.
+instructions. Claude Code receives the answer schema as a flag, Codex receives
+it as a file, and OpenCode is asked in the prompt for that JSON object, because
+an answer that is not that object is dropped. Without it, recaps are off. A
+cheap, fast agent is enough.
 
 A recap is one quiet line in the transcript, the latest like the older ones,
 with the model and its cost in its tooltip. It says what the session needs from
@@ -580,8 +583,11 @@ neither a session's recap nor a run's is written.
 
 `btw:` with `agent:` names an agent that answers `/btw` side questions. It reads
 up to the last ten turns of the session, about 32,000
-tokens, and the side notes asked before. Without it, `/btw` says which line to
-add. A side note may need more model than a recap, so the two keys are separate.
+tokens, and the side notes asked before. The answer uses the same schema rules
+as a recap: Claude Code receives the schema as a flag, Codex receives it as a
+file, and OpenCode is asked in the prompt for that JSON object. Without it,
+`/btw` says which line to add. A side note may need more model than a recap, so
+the two keys are separate.
 
 ## Group names
 
