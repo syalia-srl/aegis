@@ -201,7 +201,7 @@ class Send(Ref):
 
 def freeze(db, a, p, previous):
     sources = snapshot(db, a, p.revision)
-    response = None
+    state = response = None
     if p.version:
         row = db.execute(
             "SELECT value,review FROM interactions WHERE version=? AND revision=?",
@@ -221,7 +221,11 @@ def freeze(db, a, p, previous):
             db.execute("SELECT binding FROM table_policy").fetchone()[0]
         )
         try:
-            tables.validate_response(binding, response, sources["md"])
+            # A reset clears the interaction. Source and Rich Edit can send
+            # immediately, without mounting the script to seed the grid.
+            response = tables.validate_response(
+                binding, response, sources["md"], from_source=state is None
+            )
         except tables.TableError as error:
             raise OpError(error.code, error.message) from error
     before = snapshot(db, a, previous)
@@ -312,6 +316,13 @@ def register(app):
             value = p.value
             if p.decision in ("reuse", "reset"):
                 value = prior["state"] if p.decision == "reuse" else None
+            elif (
+                value is None
+                and db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='table_policy'"
+                ).fetchone()
+            ):
+                raise OpError("table_policy", "Use Reset answers to clear the table.")
             return dict(revision=p.revision, **record(db, p.revision, value))
 
     deliveries: dict[tuple[str, str], asyncio.Task] = {}

@@ -1834,7 +1834,11 @@ widths because the person will look at both.
 HTML table in the source, copies the packaged stylesheet and embeds the
 grid program from `client/js/table-artifact.js`. A separate SQLite row
 holds the edit policy. The server validates the frozen response against
-that policy and the source revision. Search, filters and sorting stay in
+that policy and the source revision. Markdown rendering followed by HTML5
+parsing selects the same single `table.tbl-data` as Interactive. The source
+supplies headings and initial rows, including on a send immediately after
+a reset. Column ids, types and permissions stay bound to the original
+schema. Search, filters and sorting stay in
 interaction state. Only columns and rows enter the response.
 
 **The Markdown editor prototype runs separately.** The static demo

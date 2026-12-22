@@ -285,8 +285,7 @@ def _split_md_row(ln: str) -> list[str]:
 
 
 class _TableHTML(HTMLParser):
-    def __init__(self, *, exact=False) -> None:
-        self.exact = exact
+    def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.in_table = False
         self.in_cell = False
@@ -316,7 +315,7 @@ class _TableHTML(HTMLParser):
             return
         elif t in ("th", "td") and self.in_cell:
             value = "".join(self.cell)
-            self.row.append(value if self.exact else value.strip())
+            self.row.append(value.strip())
             self.in_cell = False
         elif t == "tr" and self.row:
             if self.header is None:
@@ -427,20 +426,76 @@ def sources(title: str, state: dict) -> dict[str, str]:
     )
 
 
-def validate_response(binding, response, source):
+def _source_grid(binding, source):
+    """Match Interactive's table.tbl-data after Markdown and HTML parsing."""
+    # A literal table in a fence or raw text element isn't an interactive grid.
+    from html5lib import parse
+    from markdown_it import MarkdownIt
+
+    rendered = MarkdownIt("commonmark", {"html": True}).render(source)
+    doc = parse(rendered, namespaceHTMLElements=False, scripting=True)
+    grids = [t for t in doc.iter("table") if "tbl-data" in t.get("class", "").split()]
+    columns = binding["columns"]
+
+    def check(ok):
+        if not ok:
+            raise TableError(
+                "table_policy",
+                f"In Source, restore one table.tbl-data with one header row and {len(columns)} cells per row, without merged cells.",
+            )
+
+    check(len(grids) == 1)
+    grid = grids[0]
+    check(
+        len(grid.findall("thead/tr")) == 1
+        and len(grid.findall("tbody")) == 1
+        and grid.find("tfoot") is None
+    )
+
+    def cells(row, tag):
+        items = [c for c in row if isinstance(c.tag, str)]
+        check(
+            len(items) == len(columns)
+            and all(
+                c.tag == tag and "colspan" not in c.attrib and "rowspan" not in c.attrib
+                for c in items
+            )
+        )
+        return ["".join(c.itertext()) for c in items]
+
+    labels = cells(grid.find("thead/tr"), "th")
+    check(all(label.strip() for label in labels))
+    columns = [
+        col | dict(label=label.strip())
+        for col, label in zip(columns, labels, strict=True)
+    ]
+    rows = [cells(row, "td") for row in grid.findall("tbody/tr")]
+    try:
+        normalize_rows(rows, columns)
+    except TableError as e:
+        raise TableError(
+            "table_policy", "Correct the initial values in Source. " + e.message
+        ) from e
+    return columns, rows
+
+
+def validate_response(binding, response, source, *, from_source=False):
     """Check the stored policy even when the document script was replaced."""
 
     def require(ok):
         if not ok:
             raise TableError("table_policy", "Response violates the table edit policy")
 
+    original, prior = _source_grid(binding, source)
+    if from_source:
+        require(response is None)
+        response = dict(columns=original, rows=prior)
     require(isinstance(response, dict) and set(response) == {"columns", "rows"})
     cols, rows = response["columns"], response["rows"]
     require(isinstance(cols, list) and isinstance(rows, list))
     require(cols == normalize_columns(cols))
     require(rows == normalize_rows(rows, cols))
     policy = binding["edit"] or {}
-    original = binding["columns"]
     ids = [c["id"] for c in original]
     keep = [c for c in cols if c["id"] in ids]
     require(policy.get("remove_columns") or keep == original)
@@ -455,11 +510,6 @@ def validate_response(binding, response, source):
     ]
     # Source edits redefine initial cell values. Interactive edits may
     # only drop existing rows in order and append new rows as permitted.
-    parser = _TableHTML(exact=True)
-    parser.feed(source)
-    parser.close()
-    prior = parser.rows
-    require(all(len(r) == len(original) for r in prior))
     index = 0
     for row in rows:
         while index < len(prior) and any(row[j] != prior[index][k] for j, k in locked):
@@ -468,6 +518,7 @@ def validate_response(binding, response, source):
         require(index < len(prior) or policy.get("add_rows"))
         index += 1
     require(index >= len(prior) or policy.get("remove_rows"))
+    return response
 
 
 def columns_as_dicts(state: dict[str, Any]) -> list[dict[str, Any]]:
