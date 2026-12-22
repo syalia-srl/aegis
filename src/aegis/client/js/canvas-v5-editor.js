@@ -147,6 +147,19 @@ function difference(old, next, limit = Infinity, exact = false, tailLimit = Infi
   return { start, end: old.length - tail, text: after.slice(first, after.length - last).join("") };
 }
 
+// A textarea displays a standalone CR and an LF as separate breaks. If
+// an edit brings them together, spell the second break as CRLF so they
+// stay distinct without widening the original source selection.
+function separateBreaks(before, text, after) {
+  const separate = (left, right) => left === "\r" && right === "\n" ? "\r" : "";
+  return separate(before, text[0]) + text + separate(text.at(-1) ?? before, after);
+}
+
+function textareaEdit(old, next, limit, tailLimit) {
+  const { start, end, text } = difference(old, next, limit, false, tailLimit);
+  return { start, end, text: separateBreaks(old[start - 1], text, old[end]) };
+}
+
 // Strings are unanchored text from snapshot alignment or an older draft.
 // Authored text keeps its own identity when sliced or stored for recovery.
 const inserted = (piece) => typeof piece === "string" || piece.text !== undefined;
@@ -306,12 +319,8 @@ function bulkEdits(old, visible, next) {
     // to restore the spelling of line endings inside a repeated phrase.
     const delta = difference(prior, gap.text);
     const prefix = prior.slice(0, delta.start), suffix = prior.slice(delta.end);
-    // Joining a standalone CR to an LF would collapse two displayed breaks
-    // into one. Spell the second break as CRLF at that new boundary.
-    const separate = (left, right) => left === "\r" && right === "\n" ? "\r" : "";
     const before = prefix.at(-1) ?? old[start - 1], after = suffix[0] ?? old[end];
-    const text = prefix + separate(before, delta.text[0]) + delta.text +
-      separate(delta.text.at(-1) ?? before, after) + suffix;
+    const text = prefix + separateBreaks(before, delta.text, after) + suffix;
     const inferred = delta.start === delta.end ||
       (text.length > prior.length && (delta.start > 0 || delta.end < prior.length));
     return { start, end, text, inferred };
@@ -1281,7 +1290,7 @@ export class CanvasV5Editor {
         this.button(actions, "keepPublished", () => { field.value = group.published; set(group.published); });
         const sync = () => {
           const old = choice.value ?? "";
-          const { start, end, text } = difference(old, field.value);
+          const { start, end, text } = textareaEdit(old, field.value);
           set(old.slice(0, start) + text + old.slice(end));
         };
         field.addEventListener("compositionstart", () => {
@@ -1499,7 +1508,7 @@ export class CanvasV5Editor {
         }
         // Untracked history must not guess which repeated occurrence changed.
         to.length = 0;
-        const edit = difference(old, next);
+        const edit = textareaEdit(old, next);
         tracked = old.slice(0, edit.start) + edit.text + old.slice(edit.end);
         this.change(this.file, publicationEdit(old, tracked));
         return;
@@ -1514,10 +1523,10 @@ export class CanvasV5Editor {
         const end = selected || backward ? gesture.end : start + visible.length - next.length;
         if (gesture.value === visible && start === caret && caret === textarea.selectionEnd &&
             end > start && next === visible.slice(0, start) + visible.slice(end)) {
-          const edit = difference(old, next, start);
+          const edit = textareaEdit(old, next, start);
           // Check that translating through whole source units retained the
           // browser's range, including around surrogate pairs and CRLF.
-          if (!edit.text && lf(old.slice(0, edit.start)).length === start &&
+          if (lf(old.slice(0, edit.start)).length === start &&
               lf(old.slice(0, edit.end)).length === end) {
             change(edit);
             return;
@@ -1525,7 +1534,7 @@ export class CanvasV5Editor {
         }
         // Keep ambiguous occurrences in the changed range if the gesture
         // does not account for the snapshot.
-        const edit = difference(old, next);
+        const edit = textareaEdit(old, next);
         const snapshot = old.slice(0, edit.start) + edit.text + old.slice(edit.end);
         change(publicationEdit(old, snapshot));
         return;
@@ -1541,7 +1550,7 @@ export class CanvasV5Editor {
             (!composed || next.slice(start, caret) === event.data)) {
           // A verified selection owns both boundaries, even when the new
           // text has the same suffix as the selected text.
-          const edit = difference(old, next, start, false, tail);
+          const edit = textareaEdit(old, next, start, tail);
           if (lf(old.slice(0, edit.start)).length === start && lf(old.slice(edit.end)).length === tail) {
             change(edit);
             return;
@@ -1552,7 +1561,7 @@ export class CanvasV5Editor {
         // If the commit cannot be verified, cover both the starting
         // selection and all ambiguous occurrences in the final snapshot.
         const tail = gesture ? visible.length - gesture.end : Infinity;
-        const edit = difference(old, next, limit, false, tail);
+        const edit = textareaEdit(old, next, limit, tail);
         const snapshot = old.slice(0, edit.start) + edit.text + old.slice(edit.end);
         const aligned = publicationEdit(old, snapshot);
         const start = Math.min(edit.start, aligned.start);
@@ -1566,7 +1575,7 @@ export class CanvasV5Editor {
         if (inputType === "insertFromPaste" && gesture?.start === 0 && gesture.end === visible.length) {
           undo.at(-1).pasteSize = edits.length;
         }
-      } else change(difference(old, next, limit));
+      } else change(textareaEdit(old, next, limit));
     };
     textarea.addEventListener("input", (event) => {
       if (!this.composing && !event.isComposing) sync(event);

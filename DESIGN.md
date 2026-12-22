@@ -1984,10 +1984,11 @@ changes it aligns words and separators, then tries whole lines if the
 search exceeds its budget. It keeps only matches shared by every shortest
 edit path within that budget. Unresolved regions stay together for
 comparison. Source maps the gaps back to the original offsets, preserving
-unchanged internal line endings. If an edit brings a standalone CR next
-to an LF, spelling the second break as CRLF keeps both breaks visible.
-Applying the gaps from right to left
-keeps earlier coordinates valid. Undo records the whole paste as a group.
+unchanged internal line endings. Deletion, typing, paste and comparison
+use the same rule when an edit brings a standalone CR next to an LF.
+Spelling the second break as CRLF keeps both breaks visible without
+widening the edit range. Applying the gaps from right to left keeps
+earlier coordinates valid. Undo records the whole paste as a group.
 If Chromium redoes only the deletion over a trailing newline, the editor
 replays the verified group and its inverse from that history. The draft piece and
 outgoing patch for an inferred insertion carry `inferred: true`, including

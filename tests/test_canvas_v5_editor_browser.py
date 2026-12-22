@@ -6277,3 +6277,45 @@ def test_source_paste_keeps_separate_line_breaks(
     page.reload()
     stage.get_by_role("button", name="Source", exact=True).click()
     expect(field).to_have_value(pasted)
+
+
+@pytest.mark.parametrize(
+    "original,caret,key,end,text",
+    [
+        pytest.param("a\rX\nb", 2, "Delete", 3, "\r", id="delete"),
+        pytest.param("a\rX\nb", 3, "Backspace", 3, "\r", id="backspace"),
+        pytest.param("a\rb", 2, "Enter", 2, "\r\n", id="enter"),
+        pytest.param("a\rb", 2, "Control+v", 2, "\r\n", id="paste"),
+    ],
+)
+def test_source_input_keeps_separate_line_breaks(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    original,
+    caret,
+    key,
+    end,
+    text,
+):
+    page, stage, field, address, writes, _ = open_source_race(
+        server, browser, original, False
+    )
+    md = "artifact.md"
+    field.focus()
+    if key == "Control+v":
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        page.evaluate("text => navigator.clipboard.writeText(text)", "\n")
+    field.evaluate("(el, caret) => el.setSelectionRange(caret,caret)", caret)
+    field.press(key)
+    expect(field).to_have_value("a\n\nb")
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
+        "Base revision 2 · Saved"
+    )
+    current = host_call(server, "canvas.source.read", address)
+    assert current["files"][md].encode() == b"a\r\r\nb"
+    assert len(writes) == 1 and writes[0]["patches"] == [
+        dict(file=md, start_byte=2, end_byte=end, text=text)
+    ]
+    page.reload()
+    stage.get_by_role("button", name="Source", exact=True).click()
+    expect(field).to_have_value("a\n\nb")
