@@ -5015,7 +5015,7 @@ def open_source_race(
     stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
     stage.get_by_role("button", name="Source", exact=True).click()
     field = stage.get_by_role("textbox", name=md, exact=True)
-    expect(field).to_have_value(original.replace("\r\n", "\n"))
+    expect(field).to_have_value(original.replace("\r\n", "\n").replace("\r", "\n"))
     address = {"log_id": lid, "artifact_id": aid}
 
     return page, stage, field, address, writes, held
@@ -5903,6 +5903,15 @@ def test_source_unchanged_selection_and_later_caret_append(server, browser):  # 
     )
 
 
+def paste_source(page, field, text):
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    field.focus()
+    page.evaluate("text => navigator.clipboard.writeText(text)", text)
+    field.press("Control+a")
+    field.press("Control+v")
+    expect(field).to_have_value(text)
+
+
 @pytest.mark.parametrize(
     "local_first", [False, True], ids=["remote-first", "local-first"]
 )
@@ -5932,12 +5941,7 @@ def test_source_paste_repeated_phrase(
     )
     md = "artifact.md"
     status = stage.locator(".canvas-v5-editor [aria-live]")
-    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
-    field.focus()
-    page.evaluate("text => navigator.clipboard.writeText(text)", new + "Fin\n")
-    field.press("Control+a")
-    field.press("Control+v")
-    expect(field).to_have_value(new + "Fin\n")
+    paste_source(page, field, new + "Fin\n")
     expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
     expected = dict(file=md, start_byte=0, end_byte=len(old), text=new)
     if insert:
@@ -6095,3 +6099,181 @@ def test_large_source_save_preserves_independent_gaps(server, browser):  # noqa:
     assert current["files"][md] == "é" * 500 + "ü" + "é" * 524
     expect(field).to_have_value(current["files"][md])
     assert len(writes) == 1
+
+
+@pytest.mark.parametrize(
+    "local_first", [False, True], ids=["remote-first", "local-first"]
+)
+@pytest.mark.parametrize("insert", [False, True], ids=["remove", "duplicate"])
+def test_source_paste_repeated_phrase_with_another_change(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    local_first,
+    insert,
+):
+    original, local, other = (
+        ("cat Fin", "cat cat End", "cat cat Fin")
+        if insert
+        else ("cat cat Fin", "cat End", "cat Fin")
+    )
+    page, stage, field, address, writes, held = open_source_race(
+        server, browser, original + "\r\n", True
+    )
+    md = "artifact.md"
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+    paste_source(page, field, local + "\n")
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    expected = dict(file=md, start_byte=0, end_byte=len(original), text=local)
+    if insert:
+        expected["inferred"] = True
+    assert writes[0]["patches"] == [expected]
+
+    def publish():
+        return host_call(
+            server,
+            "canvas.source.edit",
+            dict(
+                **address,
+                base=1,
+                request_id=str(uuid4()),
+                patches=[
+                    dict(
+                        file=md,
+                        start_byte=0,
+                        end_byte=0 if insert else 4,
+                        text="cat " if insert else "",
+                    )
+                ],
+            ),
+        )
+
+    if not local_first:
+        assert publish()["revision"] == 2
+        expect(stage).to_have_attribute("data-published-revision", "2")
+    upstream, raw = held.pop()
+    upstream.send(raw)
+    if local_first:
+        expect(status).to_contain_text("Base revision 2 · Saved")
+        result = publish()
+        assert result["status"] == "conflict"
+        assert result["conflicts"] == [
+            dict(
+                file=md,
+                base_range=[0, len(original)],
+                original=original,
+                published=local,
+                proposed=other,
+            )
+        ]
+    else:
+        stage.get_by_role("button", name="Compare edits").click(timeout=5000)
+        dialog = page.get_by_role("dialog", name="Compare edits")
+        expect(dialog.locator("pre")).to_have_text([original, local, other])
+        current = host_call(server, "canvas.source.read", address)
+        assert current["revision"] == 2 and current["files"][md] == other + "\r\n"
+        dialog.get_by_role("button", name="Keep my edit").click()
+        dialog.get_by_role("button", name="Apply resolution").click()
+        expect(status).to_contain_text("Base revision 3 · Saved")
+    current = host_call(server, "canvas.source.read", address)
+    assert current["revision"] == (2 if local_first else 3)
+    assert current["files"][md] == local + "\r\n"
+
+
+@pytest.mark.parametrize("concurrent", [False, True], ids=["exact", "concurrent"])
+def test_source_paste_preserves_internal_line_endings(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    concurrent,
+):
+    middle = "keep 🐈" if concurrent else "keep"
+    original = f"cat\r\n{middle}\r\nfin\r\n"
+    page, stage, field, address, writes, held = open_source_race(
+        server, browser, original, "all"
+    )
+    md = "artifact.md"
+    paste_source(page, field, f"dog\n{middle}\nend\n")
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    at = len(f"cat\r\n{middle}\r\n".encode())
+    assert writes[0]["patches"] == [
+        dict(file=md, start_byte=0, end_byte=3, text="dog"),
+        dict(file=md, start_byte=at, end_byte=at + 3, text="end"),
+    ]
+    if concurrent:
+        remote = host_call(
+            server,
+            "canvas.source.edit",
+            dict(
+                **address,
+                base=1,
+                request_id=str(uuid4()),
+                patches=[dict(file=md, start_byte=5, end_byte=9, text="kept")],
+            ),
+        )
+        assert remote["revision"] == 2
+        expect(stage).to_have_attribute("data-published-revision", "2")
+        middle = "kept 🐈"
+    upstream, raw = held.pop()
+    upstream.send(raw)
+    revision = 3 if concurrent else 2
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
+        f"Base revision {revision} · Saved"
+    )
+    current = host_call(server, "canvas.source.read", address)
+    assert current["revision"] == revision
+    assert current["files"][md].encode() == f"dog\r\n{middle}\r\nend\r\n".encode()
+    expect(field).to_have_value(f"dog\n{middle}\nend\n")
+    assert len(writes) == 1
+
+
+def test_dense_paste_undo_restores_source_spans(server, browser):  # noqa: F811
+    original = "cat " * 150 + "start\r\nkeep\r\nfinish\r\n"
+    pasted = "dog " * 150 + "begin\nkeep\nend\n"
+    page, stage, field, address, writes, _ = open_source_race(
+        server, browser, original, False
+    )
+    page.clock.install()
+    page.clock.pause_at(page.evaluate("new Date(Date.now()+1000).toISOString()"))
+    paste_source(page, field, pasted)
+    for _ in range(2):
+        field.press("Control+z")
+        expect(field).to_have_value(original.replace("\r\n", "\n"))
+        page.clock.run_for(420)
+        assert not writes
+        field.press("Control+Shift+z")
+        expect(field).to_have_value(pasted)
+    page.clock.resume()
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
+        "Base revision 2 · Saved"
+    )
+    current = host_call(server, "canvas.source.read", address)
+    assert current["files"]["artifact.md"] == pasted.replace("\n", "\r\n")
+    assert len(writes) == 1 and len(writes[0]["patches"]) == 2
+
+
+@pytest.mark.parametrize(
+    "original,pasted,expected",
+    [
+        pytest.param("☃\r\n\r🐈", "☃\n\n\n", "☃\r\n\r\r\n", id="new-break"),
+        pytest.param("a\rX\nb", "a\n\nb", "a\r\r\nb", id="joined-breaks"),
+    ],
+)
+def test_source_paste_keeps_separate_line_breaks(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    original,
+    pasted,
+    expected,
+):
+    page, stage, field, address, writes, _ = open_source_race(
+        server, browser, original, False
+    )
+    paste_source(page, field, pasted)
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
+        "Base revision 2 · Saved"
+    )
+    current = host_call(server, "canvas.source.read", address)
+    assert current["files"]["artifact.md"].encode() == expected.encode()
+    assert len(writes) == 1
+    page.reload()
+    stage.get_by_role("button", name="Source", exact=True).click()
+    expect(field).to_have_value(pasted)

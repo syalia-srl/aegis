@@ -1978,11 +1978,18 @@ boundaries. A typed character also replaces the full range after Select All,
 even if it matches the first or last character of the old text. Later
 keystrokes extend that replacement. When the editor coalesces changes,
 only surviving source slices anchor the ranges to the base revision.
-Bulk whole-field replacements use snapshot differences to preserve line
-endings. When a repeated phrase allows several placements of a single
-insertion or deletion, Source keeps the range covering all placements.
-It compares visible text in both directions and keeps the original line
-endings of surviving source units inside that range. The draft piece and
+Bulk whole-field replacements compare visible text in both directions.
+For a single insertion or deletion Source aligns characters. For mixed
+changes it aligns words and separators, then tries whole lines if the
+search exceeds its budget. It keeps only matches shared by every shortest
+edit path within that budget. Unresolved regions stay together for
+comparison. Source maps the gaps back to the original offsets, preserving
+unchanged internal line endings. If an edit brings a standalone CR next
+to an LF, spelling the second break as CRLF keeps both breaks visible.
+Applying the gaps from right to left
+keeps earlier coordinates valid. Undo records the whole paste as a group.
+If Chromium redoes only the deletion over a trailing newline, the editor
+replays the verified group and its inverse from that history. The draft piece and
 outgoing patch for an inferred insertion carry `inferred: true`, including
 when the range spans repeated text. A verified caret insertion keeps its explicit position.
 Omitting the flag on ordinary edits preserves existing request identities.

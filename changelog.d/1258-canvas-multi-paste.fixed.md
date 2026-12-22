@@ -1,0 +1,1 @@
+Canvas preserves unchanged internal line endings when you paste several changes into Source. Repeated phrases stay together for comparison, and Redo restores a verified paste if Chromium clears the field.

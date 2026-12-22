@@ -281,29 +281,52 @@ function publicationEdit(before, after) {
   return { start, end, text: after.slice(start, after.length - tail) };
 }
 
-// A whole-field paste may insert or remove any copy of a repeated phrase.
-// Find all possible placements in textarea coordinates, then restore the
-// original spelling of unchanged source units inside the widened range.
-function bulkEdit(old, visible, next) {
+// Match complete words in a mixed paste so a shared letter inside two
+// changed words cannot split a comparison. With dense rewrites, try whole
+// lines before treating the selection as one unresolved replacement.
+const bulkWords = (text) => text.match(/[\p{L}\p{M}\p{N}_]+|[\s\S]/gu) ?? [];
+const bulkLines = (text) => text.match(/[^\n]+|\n/g) ?? [];
+
+function bulkEdits(old, visible, next) {
   const edit = difference(old, next);
-  if (!old || (edit.start !== edit.end && edit.text)) return edit;
-  if (edit.start === edit.end) edit.inferred = true;
-  const span = publicationEdit(visible, next);
-  if (span.start === span.end || !span.text) return edit;
-  const { start, end } = difference(old, next, span.start, false, visible.length - span.end);
-  const text = old.slice(start, edit.start) + edit.text + old.slice(edit.end, end);
-  return { start, end, text, inferred: edit.inferred };
+  if (!old) return [edit];
+  const mixed = edit.start !== edit.end && !!edit.text;
+  const lines = () => publicationEdits(visible, next, bulkLines,
+    () => [{ start: 0, end: visible.length, text: next }]);
+  const gaps = publicationEdits(visible, next, mixed ? bulkWords : sourceUnits,
+    mixed ? lines : () => [publicationEdit(visible, next)]);
+  // Textarea offsets count UTF-16 units with each CRLF displayed as one LF.
+  // Apply edits from the end so earlier coordinates stay valid for Undo.
+  const at = old === visible ? null : offsets(old.match(/\r\n|[\s\S]/g) ?? []);
+  return gaps.reverse().map((gap) => {
+    const start = at ? at[gap.start] : gap.start;
+    const end = at ? at[gap.end] : gap.end;
+    const prior = old.slice(start, end);
+    // Keep the entire ambiguous range as one edit. Use matching edges only
+    // to restore the spelling of line endings inside a repeated phrase.
+    const delta = difference(prior, gap.text);
+    const prefix = prior.slice(0, delta.start), suffix = prior.slice(delta.end);
+    // Joining a standalone CR to an LF would collapse two displayed breaks
+    // into one. Spell the second break as CRLF at that new boundary.
+    const separate = (left, right) => left === "\r" && right === "\n" ? "\r" : "";
+    const before = prefix.at(-1) ?? old[start - 1], after = suffix[0] ?? old[end];
+    const text = prefix + separate(before, delta.text[0]) + delta.text +
+      separate(delta.text.at(-1) ?? before, after) + suffix;
+    const inferred = delta.start === delta.end ||
+      (text.length > prior.length && (delta.start > 0 || delta.end < prior.length));
+    return { start, end, text, inferred };
+  });
 }
 
 // Keep a match only when every shortest insertion/deletion path uses
 // the same pair at that match rank. Ambiguous repeats stay in a single gap.
 // Bound the diagonal band and its total size so a publication cannot tie
 // up the editor. Outside that budget the conservative outer range still works.
-function publicationEdits(before, after) {
-  const left = sourceUnits(before), right = sourceUnits(after);
+function publicationEdits(before, after, units = sourceUnits,
+  fallback = () => [publicationEdit(before, after)]) {
+  const left = units(before), right = units(after);
   const n = left.length, m = right.length;
   const band = Math.max(0, Math.min(128, Math.floor((2000000 / (n + 1) - 1) / 2)));
-  const fallback = () => [publicationEdit(before, after)];
   if (!band || Math.abs(n - m) > band) return fallback();
 
   const width = 2 * band + 1;
@@ -1420,7 +1443,9 @@ export class CanvasV5Editor {
       edge = Infinity;
       anchor = undefined;
       const old = this.draft[this.file], visible = lf(old), next = textarea.value;
-      if (visible === next) {
+      const history = inputType === "historyUndo" ? undo : inputType === "historyRedo" ? redo : null;
+      const previous = history?.at(-1);
+      if (visible === next && !previous?.repairPaste) {
         // Typing "xy" over a selected "x" starts with a no-op. Keep its
         // selection for the next keystroke without creating a dirty draft.
         if (inputType === "insertText" && gesture?.type === inputType &&
@@ -1440,23 +1465,34 @@ export class CanvasV5Editor {
         coordinateSource = source;
         basis = Symbol();
       }
-      const change = (edit) => {
+      const change = (...edits) => {
         redo.length = 0;
-        this.applyChanges(this.file, [edit], undo, basis);
+        this.applyChanges(this.file, edits, undo, basis);
         tracked = this.draft[this.file];
       };
-      if (inputType === "historyUndo" || inputType === "historyRedo") {
+      if (history) {
         // Native history can group several inputs and move the caret. Only
         // replay their exact ranges if they reconstruct the browser's value.
-        const [from, to] = inputType === "historyUndo" ? [undo, redo] : [redo, undo];
+        const to = history === undo ? redo : undo;
         const edits = [];
         let source = old;
-        while (from.length) {
-          const edit = from.pop();
+        while (history.length) {
+          const edit = history.pop();
           edits.push(edit);
           source = source.slice(0, edit.start) + edit.text + source.slice(edit.end);
-          if (lf(source) === next) {
+          // Chromium can redo only the deletion half of a whole-field paste
+          // over a trailing newline. Once verified, use the same group for
+          // its inverse too: native history still expects the empty field.
+          const paste = edits.length === previous.pasteSize;
+          const repair = paste && (previous.repairPaste ||
+            (history === redo && !next && source && visible.endsWith("\n")));
+          if (repair || lf(source) === next) {
+            if (repair) textarea.value = source;
             this.applyChanges(this.file, edits, to, basis);
+            if (paste) {
+              to.at(-1).pasteSize = edits.length;
+              to.at(-1).repairPaste = !!repair;
+            }
             tracked = source;
             return;
           }
@@ -1524,7 +1560,13 @@ export class CanvasV5Editor {
         change({ start, end, text: snapshot.slice(start, snapshot.length - (old.length - end)) });
         return;
       }
-      change(limit === Infinity ? bulkEdit(old, visible, next) : difference(old, next, limit));
+      if (limit === Infinity) {
+        const edits = bulkEdits(old, visible, next);
+        change(...edits);
+        if (inputType === "insertFromPaste" && gesture?.start === 0 && gesture.end === visible.length) {
+          undo.at(-1).pasteSize = edits.length;
+        }
+      } else change(difference(old, next, limit));
     };
     textarea.addEventListener("input", (event) => {
       if (!this.composing && !event.isComposing) sync(event);

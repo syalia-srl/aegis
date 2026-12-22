@@ -543,6 +543,10 @@ When you paste over the entire source, repeated words can make it unclear
 which copy you added or removed. Aegis compares all possible positions.
 If you paste `cat Fin` over `cat cat Fin` while someone deletes the first
 `cat `, the saved result is `cat Fin`.
+If the paste also changes `Fin` to `End`, use **Compare edits** to choose
+between the published text and the full pasted change. Unchanged lines
+between edits keep their original line endings and can still accept
+independent changes.
 Undo and Redo in Source follow the original edit when you move the caret
 or save between edits. If you undo the first of two identical phrases
 while someone deletes the second, both disappear.
