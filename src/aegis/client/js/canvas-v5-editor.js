@@ -1327,8 +1327,15 @@ export class CanvasV5Editor {
       textarea.setAttribute("aria-label", this.file);
       this.restorePosition();
     };
-    let edge = Infinity, anchor;
+    let edge = Infinity, anchor, retyped;
+    const forgetSelection = () => { retyped = undefined; };
+    textarea.addEventListener("blur", forgetSelection);
+    textarea.addEventListener("pointerdown", forgetSelection);
+    textarea.addEventListener("keydown", (event) => {
+      if (/^(Arrow|Home|End|Page)/.test(event.key)) forgetSelection();
+    });
     textarea.addEventListener("compositionstart", () => {
+      forgetSelection();
       const { selectionStart, selectionEnd, value } = textarea;
       anchor = { type: "insertCompositionText", start: selectionStart, end: selectionEnd, value };
       edge = selectionStart;
@@ -1347,6 +1354,15 @@ export class CanvasV5Editor {
     textarea.addEventListener("beforeinput", (event) => {
       if (this.composing || event.isComposing) return;
       const { selectionStart, selectionEnd, value } = textarea;
+      const prior = retyped;
+      forgetSelection();
+      if (prior && event.inputType === "insertText" && prior.value === value &&
+          prior.pieces === this.pieces[this.file] &&
+          prior.end === selectionStart && selectionStart === selectionEnd) {
+        edge = prior.start;
+        anchor = prior;
+        return;
+      }
       // Whole-field replacements preserve equal outer text and line endings.
       // An insertion found between those edges has no verified caret.
       edge = selectionStart === 0 && selectionEnd === value.length ? Infinity : selectionStart;
@@ -1359,7 +1375,17 @@ export class CanvasV5Editor {
       edge = Infinity;
       anchor = undefined;
       const old = this.draft[this.file], visible = lf(old), next = textarea.value;
-      if (visible === next) return;
+      if (visible === next) {
+        // Typing "xy" over a selected "x" starts with a no-op. Keep its
+        // selection for the next keystroke without creating a dirty draft.
+        if (inputType === "insertText" && gesture?.type === inputType &&
+            gesture.value === visible && gesture.start < gesture.end &&
+            event.data === visible.slice(gesture.start, gesture.end) &&
+            textarea.selectionStart === gesture.end && textarea.selectionEnd === gesture.end) {
+          retyped = { ...gesture, pieces: this.pieces[this.file] };
+        }
+        return;
+      }
       if (old !== tracked) undo.length = redo.length = 0;
       // Pieces address the frozen proposal during a save, then the saved file.
       // An unchanged acknowledgement keeps those coordinates. A new source
@@ -1460,7 +1486,12 @@ export class CanvasV5Editor {
     textarea.addEventListener("input", (event) => {
       if (!this.composing && !event.isComposing) sync(event);
     });
-    textarea.addEventListener("selectionchange", () => this.retryPublication());
+    textarea.addEventListener("selectionchange", () => {
+      if (retyped && (textarea.selectionStart !== retyped.end || textarea.selectionEnd !== retyped.end)) {
+        forgetSelection();
+      }
+      this.retryPublication();
+    });
     this.surface.append(select, textarea);
     this.restorePosition();
     if (this.focusSource) {

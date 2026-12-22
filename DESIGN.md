@@ -1981,6 +1981,10 @@ insertion, its draft piece and outgoing Source patch carry `inferred: true`.
 The owner compares this point with touching replacements just as it does
 for a work copy. A verified caret insertion keeps its explicit position.
 Omitting the flag on ordinary edits preserves existing request identities.
+If a keystroke reproduces the selected text exactly, Source remembers
+the selection without changing the draft. The next typed character at the
+same caret can extend that replacement while its source pieces still match.
+Moving the caret or leaving the field ends the typing sequence.
 The trusted editor coalesces source edits and freezes one byte-range proposal at a time against
 the visible base. Later edits stay anchored to the frozen files until the host
 acknowledges and reads the exact revision. When a notice freezes an earlier

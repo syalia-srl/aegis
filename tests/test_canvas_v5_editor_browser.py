@@ -5768,3 +5768,107 @@ def test_source_select_all_and_caret_insertions(
         "dogs" if caret else local if local_first else remote
     )
     assert len(writes) == 1
+
+
+@pytest.mark.parametrize(
+    "local_first", [False, True], ids=["remote-first", "local-first"]
+)
+@pytest.mark.parametrize("whole", [False, True], ids=["selection", "select-all"])
+@pytest.mark.parametrize("same", [False, True], ids=["conflict", "same"])
+def test_source_typing_over_identical_character(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    local_first,
+    whole,
+    same,
+):
+    initial, suffix = ("a", "") if whole else ("x", " = 0")
+    local = initial + ("b" if whole else "y")
+    other = local if same else "z"
+    page, stage, field, address, writes, held = open_source_race(
+        server, browser, initial + suffix, "all"
+    )
+    md = "artifact.md"
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+
+    def patch(text):
+        return dict(file=md, start_byte=0, end_byte=1, text=text)
+
+    def publish():
+        return host_call(
+            server,
+            "canvas.source.edit",
+            dict(
+                **address,
+                base=1,
+                request_id=str(uuid4()),
+                patches=[patch(other)],
+            ),
+        )
+
+    field.focus()
+    if whole:
+        field.press("Control+a")
+    else:
+        field.evaluate("el => el.setSelectionRange(0, 1)")
+    page.keyboard.type(local)
+    expect(field).to_have_value(local + suffix)
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    if not local_first:
+        assert publish()["revision"] == 2
+        expect(stage).to_have_attribute("data-published-revision", "2")
+    upstream, raw = held.pop()
+    upstream.send(raw)
+    if local_first:
+        expect(status).to_contain_text("Base revision 2 · Saved")
+        result = publish()
+        if same:
+            assert result["revision"] == 3
+        else:
+            assert result["status"] == "conflict"
+            assert result["conflicts"] == [
+                dict(
+                    file=md,
+                    base_range=[0, 1],
+                    original=initial,
+                    published=local,
+                    proposed=other,
+                )
+            ]
+    elif same:
+        expect(status).to_contain_text("Base revision 3 · Saved")
+    else:
+        stage.get_by_role("button", name="Compare edits").click(timeout=5000)
+        dialog = page.get_by_role("dialog", name="Compare edits")
+        expect(dialog.locator("pre")).to_have_text([initial, local, other])
+    current = host_call(server, "canvas.source.read", address)
+    assert current["files"][md] == (local if local_first else other) + suffix
+    assert current["revision"] == (3 if same else 2)
+    assert [(w["base"], w["patches"]) for w in writes] == [(1, [patch(local)])]
+
+
+def test_source_unchanged_selection_and_later_caret_append(server, browser):  # noqa: F811
+    page, stage, field, address, writes, held = open_source_race(
+        server, browser, "x", "all"
+    )
+    page.clock.install()
+    page.clock.pause_at(page.evaluate("new Date(Date.now()+1000).toISOString()"))
+    field.press("Control+a")
+    page.keyboard.type("x")
+    page.clock.run_for(500)
+    assert not writes
+    assert host_call(server, "canvas.source.read", address)["revision"] == 1
+    field.press("Home")
+    field.press("End")
+    page.keyboard.type("y")
+    page.clock.run_for(400)
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    assert writes[0]["patches"] == [
+        dict(file="artifact.md", start_byte=1, end_byte=1, text="y")
+    ]
+    page.clock.resume()
+    upstream, raw = held.pop()
+    upstream.send(raw)
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
+        "Base revision 2 · Saved"
+    )
