@@ -1841,7 +1841,30 @@ inert HTML previews. Interactive creates a fresh opaque-origin frame for the
 whole document. Only the three buffers enter local storage. The demo has no
 agent bridge and no entry in the application.
 
-**New artifacts open a collaborative Canvas.** The artifact record versions the
+**The Markdown integration is opt-in.** Only explicit Markdown creation
+selects the three-file card. The session board owns its lifecycle.
+`markdown_artifacts.py` stores immutable source revisions and interaction
+versions in SQLite under the session's state directory. A revision check
+and the three texts commit together. The agent's editable files stay
+separate from published snapshots. Incompatible source edits mark answers
+for review and preserve the old version. Agent publications notify the
+existing card through an `artifact_markdown` transcript record. An idle card
+reloads the snapshot. A focused editor or pending write keeps its base and
+shows the new revision until the person loads it or resolves a conflict.
+
+`markdown-card.js` orders pending edits and human send requests in tab
+storage. Each send keeps its own files and state. Conflict recovery replays
+the queue from its confirmed source. A changed snapshot requires a new
+gesture. Pending answers and saved answers remain separate until the
+person chooses which to apply. Only Interactive has a scriptable, opaque frame. Its parser-first
+bootstrap posts state, capture confirmations and trusted keyboard events
+in order. The host checks the active window and its capability. The
+session-scoped receipt binds a request to file revisions, answer version
+and staged attachments before ordinary session delivery. The transcript
+also records the message nonce, so a restart between acceptance and receipt
+confirmation can replay the request without repeating the message.
+
+**By default, new artifacts open a collaborative Canvas.** The artifact record versions the
 experience, so records without a Canvas version still use the original bridge.
 Canvas stores attributed, revisioned edits in a per-artifact document.
 Transcript notifications carry the revision, and mounted editors use it to
