@@ -1,0 +1,34 @@
+Markdown artifacts | stage 3
+The runs used Playwright Chromium with browser_slot and a local fake agent.
+The server was started from each wheel in its own virtual environment.
+
+1. History. The closed HTML and Canvas links returned stored sources
+   through the link after restart. Canvas prose, note and attachment rows
+   survived. A Markdown draft moved through card, viewer and dock and
+   retained undo. A second browser published while the editor had focus.
+2. Grid. Changed Tea from 2 to 4, reloaded and compared all sources.
+   Sorted by Product, filtered quantities above 5 and read the actual
+   clipboard. CSV contained only Coffee,8 below its two headers.
+   Corrected Cafe to Café and edited CSS. The r3 send was accepted once
+   across a lost acknowledgment. Interactive shows 4 and Rich Edit shows 2.
+3. Installed wheel. A title alone produced three paths. Missing revision
+   and legacy markdown were refused, preserving the draft. Rich Edit changed
+   the title. Interactive state survived restart and one message carried 4.
+   External browser requests were blocked. No external asset was needed.
+4. Downgrade. Built the previous wheel from 52e3a7a5. Loaded earlier HTML
+   and Canvas sessions, then created a Markdown session. Booted the earlier
+   wheel over a separate copy, created another Canvas, and checked all
+   original Markdown databases byte for byte.
+
+Physical phone check pending. On a private test instance open the installed
+candidate through loopback forwarding. With the fake harness, send
+/mcp table_send {"title":"Cafe","columns":["Product",{"id":"qty","label":"Quantity","input":"number"}],"rows":[["Tea",2],["Coffee",8]],"edit":{"cells":["qty"]}}
+Record the device, browser, keyboard and screen size. Verify the table in
+Interactive. Type 4, wait for Saved, reload and confirm 4 without a message.
+Compare the original HTML in Source. In Rich Edit tap once on the table and
+check keyboard and caret. Drag a selection across a boundary, compose Café,
+enter prose above and below, undo and compare the three sources. Verify empty
+focus changes no bytes. Return to Interactive, attach a test file and tap
+Send to Agent. Check one message with the revision, rows and attachment.
+Record screenshots and exact source differences. Stop on lost content or
+duplicate delivery. Keep the candidate data intact and roll back on a copy.
