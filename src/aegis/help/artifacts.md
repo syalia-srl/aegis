@@ -479,9 +479,10 @@ write there, even between a title and a table or between the table and
 the next paragraph. This works for Markdown tables and HTML tables,
 including a table immediately beside a heading with an SVG icon. You
 can also write above or below a chart, a standalone button or a canvas
-element, even when it contains a label or fallback text. A button in the
-middle of a sentence stays in that sentence. Text in a form field inside
-a table stays in that field. Inside a section or
+element, even when it contains a label or fallback text. A row of controls
+stays together when you write above or below it. A button in the middle
+of a sentence stays in that sentence. Text in a form field inside a table
+stays in that field. Inside a section or
 other HTML container, Edit saves the new text as an HTML
 paragraph in that container. If the block is the whole document, you
 can also press Ctrl+Home or Ctrl+End in Edit. Moving the cursor there leaves the

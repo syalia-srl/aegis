@@ -268,7 +268,7 @@ def test_person_edits_exact_sources_and_reopens(
     click(control("Edit"))
     expect(stage.locator("[data-canvas-frame]")).to_be_hidden()
     edit = stage.frame_locator("[data-canvas-editor]")
-    paragraph = edit.locator("p:not(:has(button))").first
+    paragraph = edit.locator("p").filter(has_text=re.compile(r"^Repeat")).first
     caption = edit.locator("figcaption")
     expect(caption).to_have_css("color", "rgb(20, 90, 50)")
     expect(edit.locator("#result")).to_be_empty()
@@ -530,6 +530,14 @@ def test_person_edits_exact_sources_and_reopens(
         ('<button id="run">Run</button>', "button", "Run"),
         ('<canvas width="250" height="90">Chart</canvas>', "canvas", "Chart"),
         ("<button><span>Run</span> **now**</button>", "button", "Run now"),
+        ("<button>Yes</button> <button>No</button>", "button", ["Yes", "No"]),
+        (
+            "<button id='guest'>First gesture</button><output id='result'></output>",
+            "button",
+            "First gesture",
+        ),
+        ("<button>Yes</button>\r\n<button>No</button>", "button", ["Yes", "No"]),
+        ("<input type='range'>\r\n<output>42</output>", "output", "42"),
     ],
     ids=[
         "table",
@@ -538,6 +546,10 @@ def test_person_edits_exact_sources_and_reopens(
         "button",
         "canvas",
         "formatted-label",
+        "control-row",
+        "control-output",
+        "multiline-controls",
+        "range-output",
     ],
 )
 def test_write_around_standalone_html(
@@ -571,6 +583,10 @@ def test_write_around_standalone_html(
     expect(body).to_be_editable()
     expect(body.locator(selector)).to_have_text(label)
     expect(body.locator(":scope > p > br:only-child")).to_have_count(2)
+    if selector == "button":
+        expect(body.locator(":scope > p:has(button)")).to_have_count(1)
+    if selector == "output":
+        expect(body.locator("input + output")).to_have_count(1)
     place(before, "Control+Home")
     place(after, "Control+End")
     source.click()

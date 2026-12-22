@@ -9,7 +9,7 @@ const phrasing = new Set("abbr b bdi bdo cite code del dfn em i ins kbd mark q r
 const blocks = new Set("address article aside blockquote caption colgroup dd div dl dt figcaption figure footer h1 h2 h3 h4 h5 h6 header hgroup li main nav ol p pre section table tbody td tfoot th thead tr ul".split(" "));
 const voidTags = new Set(["br", "col", "hr", "wbr"]);
 const flowContainers = new Set("address article aside blockquote div footer header main nav section".split(" "));
-const embedded = new Set("audio button canvas img input meter picture progress select svg textarea video".split(" "));
+const embedded = new Set("audio button canvas img input meter output picture progress select svg textarea video".split(" "));
 const htmlVoid = new Set([...voidTags, ..."area base embed img input link meta param source track".split(" ")]);
 
 function componentGap(left, right) {
@@ -18,24 +18,27 @@ function componentGap(left, right) {
   return blocks.has(left) && embedded.has(right) || embedded.has(left) && blocks.has(right);
 }
 
-// Labels and fallback content can span many Markdown tokens. The first
-// element must own the entire paragraph, including its matching close.
-function singleComponent(children, name) {
-  if (children[0]?.type !== "html_inline") return false;
-  if (htmlVoid.has(name) || name === "svg" && /\/>$/.test(children[0].content)) {
-    return children.length === 1;
-  }
+// Labels and fallback content can span many Markdown tokens. Only
+// whitespace and line breaks may separate components in the same row.
+function componentRow(children) {
+  let outer;
   let depth = 0;
-  for (const [index, child] of children.entries()) {
-    if (child.type !== "html_inline") continue;
-    const tag = /^<(\/?)([a-z][\w:-]*)/i.exec(child.content);
-    if (tag?.[2].toLowerCase() !== name) continue;
-    if (tag[1]) {
-      depth--;
-      if (depth === 0) return index === children.length - 1;
-    } else if (name !== "svg" || !/\/>$/.test(child.content)) depth++;
+  for (const { type, content } of children) {
+    if (type !== "html_inline") {
+      if (depth || type === "softbreak" || type === "hardbreak" ||
+          type === "text" && !content.trim()) continue;
+      return false;
+    }
+    const tag = /^<(\/?)([a-z][\w:-]*)/i.exec(content);
+    const name = tag?.[2].toLowerCase();
+    if (!depth) {
+      if (!embedded.has(name) || tag[1]) return false;
+      outer = name;
+    }
+    if (name !== outer || htmlVoid.has(name) || name === "svg" && /\/>$/.test(content)) continue;
+    depth += tag[1] ? -1 : 1;
   }
-  return false;
+  return depth === 0;
 }
 
 function completedHTML(doc, typed) {
@@ -239,25 +242,25 @@ export function projectSource(source, prefix, marker, blockCaret) {
     const children = inline?.children;
     const embeddedRun = token.type === "paragraph_open" && embedded.has(tag) &&
       children?.at(-1)?.type === "html_inline";
-    const single = embeddedRun && singleComponent(children, tag);
-    const sibling = embeddedRun && !single &&
+    const row = embeddedRun && componentRow(children);
+    const sibling = embeddedRun && !row &&
       children.every((child) => child.type === "html_inline" || child.type === "text") &&
       children.some(({ type, content }) => type === "html_inline" &&
         blocks.has(/^<([a-z][\w:-]*)/i.exec(content)?.[1].toLowerCase()));
-    if (token.type === "html_block" || single || sibling) {
+    if (token.type === "html_block" || row || sibling) {
       const block = { start: positions[first], end: positions[first + raw.length] };
       authored.push(block);
-      // Keep Markdown's paragraph and formatting intact for a single
-      // component. A block sibling cannot be nested in that paragraph.
+      // Keep the row in one formatted paragraph. Block siblings must
+      // instead render outside the paragraph.
       if (sibling) {
         token.hidden = tokens[index + 2].hidden = true;
         inline.children = [{ type: "html_inline", content: markup(raw, first, block) }];
-      } else if (!single) token.content = markup(line, first, block);
+      } else if (!row) token.content = markup(line, first, block);
       // Markdown also classifies comments, metadata and ordinary HTML
       // paragraphs as blocks. They need no extra writing space above them.
       const component = tag && !["p", "script", "style", "template", "title", "link", "meta"].includes(tag);
       boundaries.push({
-        index, end: single || sibling ? index + 2 : index, first, last, component,
+        index, end: row || sibling ? index + 2 : index, first, last, component,
         caret: positions[first + raw.length] === blockCaret ? first + raw.length : undefined,
       });
       continue;

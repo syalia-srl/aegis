@@ -1970,9 +1970,10 @@ the closing tag, retaining source positions outside those elements.
 After prose is inserted, Markdown can parse a canvas and its siblings
 as an inline run. Edit keeps the same boundaries for that HTML and
 retains a lone canvas's paragraph for generated-content attribution.
-For an embedded element to occupy a paragraph on its own, its matching
-closing tag must end the paragraph. Labels, formatting and fallback text
-inside that pair belong to the component. Void elements need no close.
+A paragraph of embedded controls gets a single pair of outer writing
+positions. Only whitespace and line breaks may separate the controls.
+Labels, formatting and fallback text inside a matching pair of tags belong
+to that component. Void elements need no close.
 The script-disabled editor sizes empty canvases from their width and
 height attributes so their fallback boxes still occupy space. At the top level, typing in a gap inserts
 Markdown. Within ordinary flow containers it inserts an HTML paragraph
