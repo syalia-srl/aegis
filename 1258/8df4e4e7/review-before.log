@@ -1,0 +1,9 @@
+table_policy: Response violates the table edit policy Discard this request, correct the data and send again.
+0 messages
+table_policy: Response violates the table edit policy Discard this request, correct the data and send again.
+0 messages
+Source header: Units, Interactive: Product	Quantity
+
+Accepted
+['13:09Markdown art-e8db9cd6, revision 2, state 4\nRead with artifact_read(id=\'art-e8db9cd6\', revision=2).\nFiles changed since r1: artifact.md\nResponse: {"columns": [{"id": "product", "label": "Product"}, {"id": "qty", "label": "Quantity", "input": "number"}], "rows": [["Tea", "2"], ["Coffee", "8"]]}\n']
+1 messages

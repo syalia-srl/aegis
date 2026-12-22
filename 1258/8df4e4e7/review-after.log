@@ -1,0 +1,9 @@
+Accepted
+1 messages
+Accepted
+1 messages
+Source header: Units, Interactive: Product	Units
+
+Accepted
+['13:13Markdown art-cf4396f9, revision 2, state 4\nRead with artifact_read(id=\'art-cf4396f9\', revision=2).\nFiles changed since r1: artifact.md\nResponse: {"columns": [{"id": "product", "label": "Product"}, {"id": "qty", "label": "Units", "input": "number"}], "rows": [["Tea", "2"], ["Coffee", "8"]]}\n']
+1 messages
