@@ -73,6 +73,8 @@ class Ops:
     @property
     def link(self) -> _link: ...
     @property
+    def markdown(self) -> _markdown: ...
+    @property
     def mcp(self) -> _mcp: ...
     @property
     def memory(self) -> _memory: ...
@@ -185,7 +187,12 @@ class _artifact:
     async def close(self, *, id: str, label: str | None = ...) -> Any:
         """Withdraw a page; the card collapses to `label`. A draft never sent is simply discarded."""
     async def create(
-        self, *, title: str, caption: str | None = ..., state: Any = ...
+        self,
+        *,
+        format: Literal["canvas", "markdown"] = ...,
+        title: str,
+        caption: str | None = ...,
+        state: Any = ...,
     ) -> Any:
         """Create a draft HTML component for a collaborative Canvas. Writes a working skeleton and returns its path and text. Edit the file, then call artifact_send. The host provides Markdown, annotations and Send to Agent. Use window.aegis.ready(fn) to receive component state and theme, aegis.state(value) to persist controls silently, and aegis.onState(fn) to receive updates. The host sends human messages after a deliberate gesture. Use file_send for final presentations. With the skeleton stylesheet, use the host theme tokens as given and use button.secondary for secondary actions."""
     async def emit(
@@ -213,11 +220,21 @@ class _artifact:
     ) -> Any:
         """artifact.probed"""
     async def read(
-        self, *, id: str, since: int = ..., through: int | None = ...
+        self,
+        *,
+        id: str,
+        revision: int | None = ...,
+        since: int = ...,
+        through: int | None = ...,
     ) -> Any:
         """Read an artifact and its Canvas document, revision, component state and attributed edits. Pass since for operations after a known revision and through for the snapshot at a captured revision. Historical artifacts return their original state and events."""
     async def send(
-        self, *, id: str, markdown: str = ..., dock: str | None = ...
+        self,
+        *,
+        id: str,
+        revision: int | None = ...,
+        markdown: str = ...,
+        dock: str | None = ...,
     ) -> Any:
         """Open a collaborative Canvas in the transcript. Pass markdown to seed the document, and dock to place it beside the transcript. A watching browser probes the sandboxed component before it lands. A page that throws is refused with page_error. A result with started null landed without a completed probe."""
     async def state(self, *, log_id: str, artifact_id: str, state: Any = ...) -> Any:
@@ -696,6 +713,21 @@ class _link:
         """The servers this one links, with their state; never their tokens."""
     async def remove(self, *, name: str) -> Any:
         """link.remove"""
+
+class _markdown:
+    async def read(self, *, log_id: str, artifact_id: str) -> Any:
+        """markdown.read"""
+    async def save(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        revision: int,
+        md: str,
+        css: str,
+        js: str,
+    ) -> Any:
+        """markdown.save"""
 
 class _mcp:
     async def test(self, *, entry: dict[str, Any]) -> Any:

@@ -179,6 +179,7 @@ class Artifact:
     title: str
     status: str = "draft"  # draft | live | submitted | closed
     canvas_version: int = 0
+    markdown: bool = False
     file_id: str | None = None
     name: str = "index.html"
     caption: str | None = None
@@ -275,6 +276,7 @@ class Board:
                 "state": a.state,
                 "started": started,
                 "canvas_version": a.canvas_version,
+                "markdown": a.markdown,
             }
         )
 
@@ -425,6 +427,7 @@ class Board:
             self.items[e["id"]] = Artifact(
                 id=e["id"],
                 title=e["title"],
+                markdown=d.get("markdown", False),
                 canvas_version=d.get("canvas_version") or 0,
                 status=e["status"],
                 file_id=d.get("file_id"),

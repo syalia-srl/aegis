@@ -1120,6 +1120,7 @@ class Fold:
                 file_id=rec.get("file_id"),
                 url=files.url(str(rec.get("file_id")), str(rec.get("name"))),
                 started=rec.get("started"),
+                markdown=rec.get("markdown", False),
                 canvas_version=rec.get("canvas_version") or 0,
             )
             status = old["status"] if old else "live"
