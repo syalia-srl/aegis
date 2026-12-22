@@ -1858,6 +1858,20 @@ export class CanvasV5Editor {
       // Blank margins at the ends of rendered lines can hit an ancestor.
       if (point && point.span.node.parentElement?.contains(hit)) return { range, point };
     };
+    // A mobile tap can reach a paragraph while Chromium leaves the caret
+    // in the previous one. Only repair a collapsed selection outside the
+    // hit paragraph, and only at a verified source position.
+    doc.addEventListener("click", (event) => {
+      if (!event.isTrusted || event.pointerType !== "touch" || event.defaultPrevented ||
+          !available() || gesture || event.shiftKey) return;
+      const paragraph = event.target.closest("p");
+      const range = this.selected(doc);
+      if (!paragraph || !range?.collapsed || paragraph.contains(range.startContainer)) return;
+      const point = caret(event.clientX, event.clientY)?.point;
+      if (point && paragraph.contains(point.span.node)) {
+        doc.getSelection().collapse(point.span.node, point.offset);
+      }
+    });
     const destination = (event) => {
       const target = caret(event.clientX, event.clientY);
       if (!target) return;

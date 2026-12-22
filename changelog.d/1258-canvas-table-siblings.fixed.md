@@ -1,0 +1,1 @@
+Canvas Edit lets you write on either side of Markdown tables and between an HTML table and a neighboring heading, even when their tags share a line. On touch screens, tapping back into a paragraph moves the caret there even if the browser leaves it in the previous paragraph.

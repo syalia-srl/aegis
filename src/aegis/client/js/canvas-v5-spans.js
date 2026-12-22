@@ -116,9 +116,20 @@ export function projectSource(source, prefix, marker, blockCaret) {
     return `<!--${marker}:${index}-->` + md.utils.escapeHtml(text);
   };
 
+  // Empty paragraphs are caret positions in the same editing body. Each
+  // position owns only the separators needed to materialize ordinary prose.
+  const blank = (at, before = "", after = "", block = false) => {
+    const index = spans.push({ text: "", offsets: [positions[at]], blank: { before, after, block } }) - 1;
+    return `<p ${marker}="${index}"><br></p>`;
+  };
+
   function markup(raw, offset, block) {
     // Raw-text elements and foreign content have different tokenization rules.
     if (/<(?:script|style|template|textarea|title|xmp|iframe|noscript|svg|math|plaintext)\b/i.test(raw)) return raw;
+    // Markdown can group several sibling elements into one HTML token.
+    // Only offer prose between complete outer blocks, never inside a table.
+    let stack = [];
+    let previous;
     let cursor = 0;
     let output = "";
     while (cursor < raw.length) {
@@ -126,6 +137,26 @@ export function projectSource(source, prefix, marker, blockCaret) {
       const match = htmlLexeme.exec(raw);
       if (!match) return raw;
       const value = match[0];
+      const tag = /^<(\/?)([a-z][\w:-]*)/i.exec(value);
+      if (tag && stack) {
+        const name = tag[2].toLowerCase();
+        if (tag[1]) {
+          if (stack.pop() !== name) stack = null;
+          else if (!stack.length) previous = { name, end: htmlLexeme.lastIndex };
+        } else {
+          if (!stack.length && previous && blocks.has(name) && blocks.has(previous.name) &&
+              (name === "table" || previous.name === "table" ||
+               name === "figure" || previous.name === "figure")) {
+            const newline = raw.slice(previous.end, cursor).indexOf("\n");
+            const at = previous.end + newline + 1;
+            output += blank(offset + at, newline < 0 ? "\n\n" : "\n", "\n\n");
+          }
+          previous = null;
+          if (!voidTags.has(name) && !/^(?:img|input|source|area|base|embed|link|meta|param|track)$/i.test(name)) {
+            stack.push(name);
+          }
+        }
+      } else if (value.trim()) previous = null;
       if (value.startsWith("<") || !value.trim()) output += value;
       else {
         const text = md.utils.unescapeAll(value.replace(/\\/g, "&#92;"));
@@ -158,6 +189,13 @@ export function projectSource(source, prefix, marker, blockCaret) {
         index, end: index, first, last, component,
         caret: positions[first + raw.length] === blockCaret ? first + raw.length : undefined,
       });
+      continue;
+    }
+    if (token.type === "table_open") {
+      // Render the complete table before adding the next gap.
+      let end = index + 1;
+      while (tokens[end].level) end++;
+      boundaries.push({ index, end, first, last, component: true });
       continue;
     }
     const inline = tokens[index + 1];
@@ -260,12 +298,6 @@ export function projectSource(source, prefix, marker, blockCaret) {
     }];
   }
 
-  // Empty paragraphs are caret positions in the same editing body. Each
-  // position owns only the separators needed to materialize ordinary prose.
-  const blank = (at, before = "", after = "", block = false) => {
-    const index = spans.push({ text: "", offsets: [positions[at]], blank: { before, after, block } }) - 1;
-    return `<p ${marker}="${index}"><br></p>`;
-  };
   let output = "";
   let previous;
   let index = 0;

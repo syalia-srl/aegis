@@ -1962,7 +1962,13 @@ into a separate inert frame and validates direct text changes against mapped
 source spans. Edit uses Markdown's HTML block boundaries to offer writable
 space around components, including tables and indented figures. A heading
 or paragraph beside a component has its own source span, separate from the
-empty paragraph in the gap. These empty paragraphs belong to the editing view. Typing adds prose and
+empty paragraph in the gap. A Markdown table includes all tokens through
+its closing tag. Within a single HTML token, Edit tracks element nesting
+to find the boundaries between a table or figure and its neighboring
+blocks. These empty paragraphs belong to the editing view.
+If a tap leaves the caret in another paragraph, Edit maps the touch
+coordinates to a source position in the tapped paragraph. It preserves
+nonempty selections. Typing adds prose and
 its separators outside the original source range.
 A selection move validates the reordered projection before
 changing the draft, and retains source anchors between its removal and
