@@ -85,11 +85,15 @@ function decorate(state, ranges, css) {
     decorations.push(Decoration.mark({ class: "art-" + style }).range(from, to));
   }
 
-  for (const { from, to } of ranges) {
+  for (const { from, to, fragment, rawBlock } of ranges) {
     if (selected(from, to)) continue;
     const block = doc.lineAt(from).from === from && doc.lineAt(to).to === to;
-    const text = doc.sliceString(from, to);
-    const html = block ? artifactMarkdown.render(text) : artifactMarkdown.renderInline(text);
+    // Markdown-it emits HTML blocks verbatim, even inside a blockquote.
+    // Reparse only inline Markdown and elements spanning multiple tokens.
+    let html = fragment;
+    if (!rawBlock) {
+      html = block ? artifactMarkdown.render(fragment) : artifactMarkdown.renderInline(fragment);
+    }
     hide(from, to, new Fragment(from, html, css, block), block);
   }
 

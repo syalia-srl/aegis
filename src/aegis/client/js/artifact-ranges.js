@@ -53,15 +53,26 @@ export function htmlRanges(text) {
   const lines = [0];
   for (const match of text.matchAll(/\n/g)) lines.push(match.index + 1);
   lines.push(text.length);
-  const candidates = new Set(), blocks = new Set(), barriers = [];
+  const candidates = new Set(), blocks = new Map(), barriers = [];
+  const prefixes = new Map();
   for (const token of artifactMarkdown.parse(text, {})) {
     if (!token.map) continue;
     const [start, end] = token.map.map(n => lines[n]);
+    // Count only quote markers belonging to actual Markdown containers.
+    // A literal ">" in raw HTML (or after the last marker) is content.
+    if (token.type === "blockquote_open") {
+      for (let line = token.map[0]; line < token.map[1]; line++) {
+        const offset = lines[line];
+        const prefix = prefixes.get(offset) ?? "";
+        const marker = /^ {0,3}>[ \t]?/.exec(text.slice(offset + prefix.length));
+        if (marker) prefixes.set(offset, prefix + marker[0]);
+      }
+    }
     if (token.type === "fence" || token.type === "code_block") barriers.push(start);
     if (token.type === "html_block") {
       const first = text.indexOf("<", start);
       for (let i = first; i >= 0 && i < end; i = text.indexOf("<", i + 1))
-        blocks.add(i);
+        blocks.set(i, end);
       if (blocks.has(first)) candidates.add(first);
     }
     if (token.type === "inline") {
@@ -77,18 +88,31 @@ export function htmlRanges(text) {
     }
   }
   const ranges = [];
-  const eligible = new Set([...blocks, ...candidates]);
+  const eligible = new Set([...blocks.keys(), ...candidates]);
+  // Keep the scanner in original UTF-16 coordinates even when a quote
+  // continues inside a tag. Remove the same markers only for display.
+  const scan = prefixes.size
+    ? text.replace(/^.*$/gm, (line, offset) => {
+        const n = prefixes.get(offset)?.length ?? 0;
+        return " ".repeat(n) + line.slice(n);
+      })
+    : text;
   let consumed = 0;
   for (let from of [...candidates].sort((a,b) => a-b)) {
     if (from < consumed || text.startsWith("</", from)) continue;
     const limit = barriers.find(i => i > from) ?? text.length;
     do {
-      const to = elementEnd(text, from, limit, eligible);
+      const to = elementEnd(scan, from, limit, eligible);
       if (!to) break;
-      ranges.push({ from, to });
+      const fragment = text.slice(from, to).replace(/^.*$/gm, (line, offset) =>
+        line.slice(prefixes.get(from + offset)?.length ?? 0));
+      ranges.push({ from, to, fragment, rawBlock: to <= blocks.get(from) });
       consumed = to;
-      from = to;
-      while (/\s/.test(text[from])) from++;
+      // Prose between siblings stays in CodeMirror. Advance only after a
+      // complete element so an unfinished parent never exposes its children.
+      from = text.indexOf("<", to);
+      while (blocks.has(from) && !/[a-z!/?]/i.test(text[from + 1]))
+        from = text.indexOf("<", from + 1);
     } while (blocks.has(from));
   }
   return ranges;
