@@ -748,7 +748,7 @@ class _markdown:
         revision: int,
         version: int,
         value: Any,
-        decision: Literal["reuse", "reset"] | None = ...,
+        decision: Literal["reuse", "reset", "local"] | None = ...,
     ) -> Any:
         """markdown.state"""
 

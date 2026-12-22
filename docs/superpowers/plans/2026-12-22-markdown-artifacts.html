@@ -242,6 +242,12 @@ uv run pytest -o addopts= -q tests/test_artifact_cutover_browser.py && make lint
 <li><code>src/aegis/client/js/artifact-runtime.js:33</code> installs the bootstrap in the opaque source document, since there is no server HTML preview URL. Its three methods and keyboard capture stay separate from the historical bridge. <code>src/aegis/markdown_artifacts.py:231</code> reserves a session-wide receipt and reuses the ordinary session message nonce. Canvas creation and table delivery stay unchanged.</li>
 <li><code>tests/test_artifact_delivery_browser.py:64</code> reads the simulated agent's raw MCP reply. Rendering that reply as Markdown consumed escaped quotes in JavaScript. Chromium viewport checks at 1440 and 390 pixels leave physical keyboard and touch verification pending.</li>
 </ul>
+<p>Stage 2 review corrections</p>
+<ul>
+<li><code>src/aegis/client/js/markdown-card.js:47</code> replays a conflict from the confirmed source. Using the latest editor text had put a later heading into an earlier send. Line 88 checks the frozen files and state before delivery. A mismatch requires a new gesture.</li>
+<li><code>src/aegis/client/js/markdown-card.js:62</code> resolves a blocked local proposal with a single explicit choice. Previously that proposal hid the review buttons after a field rename. Pending and saved answers now remain visible across reload.</li>
+<li><code>src/aegis/markdown_artifacts.py:169</code> records agent publication on the existing card. <code>src/aegis/client/js/markdown-card.js:273</code> refreshes idle cards and protects focused controls and pending work. Previously the card kept the old revision indefinitely.</li>
+</ul>
 <p>Stage 1 decisions and remaining checks</p>
 <ul>
 <li><code>scripts/demo/markdown-artifact.html:95</code> uses browser local storage for one three-source snapshot. Save locally and reload in the same browser and origin. This tests reopening without a server. It provides no file export, synchronization or recovery after clearing browser data.</li>

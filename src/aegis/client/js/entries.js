@@ -2493,6 +2493,7 @@ export function artifactStage(e, { base = fileBase } = {}) {
   const stage = el("div", "stage html");
   stage.classList.toggle("phone", phoneIds.has(e.id));
   if (e.detail.markdown) {
+    stage.dataset.published = e.detail.markdown_revision || 1;
     if (e.status === "live") markdownStage(stage, e.id);
     return stage;
   }
@@ -2545,7 +2546,14 @@ const UPDATERS = {
         ? null
         : node.querySelector("iframe[data-artifact]");
     if (!card || card.dataset.status !== e.status) return false;
-    if (e.detail?.markdown) return true;
+    if (e.detail?.markdown) {
+      const stage = card.querySelector(".stage");
+      if (stage && e.detail.markdown_revision) {
+        stage.dataset.published = e.detail.markdown_revision;
+        stage.dispatchEvent(new Event("markdown-published"));
+      }
+      return true;
+    }
     if (lined ? !card.querySelector(".held") : !frame) return false;
     // A new caption, a new title or a new page (a resend) remounts the card.
     if (card.dataset.md !== (e.md || "")) {

@@ -1847,10 +1847,16 @@ selects the three-file card. The session board owns its lifecycle.
 versions in SQLite under the session's state directory. A revision check
 and the three texts commit together. The agent's editable files stay
 separate from published snapshots. Incompatible source edits mark answers
-for review and preserve the old version.
+for review and preserve the old version. Agent publications notify the
+existing card through an `artifact_markdown` transcript record. An idle card
+reloads the snapshot. A focused editor or pending write keeps its base and
+shows the new revision until the person loads it or resolves a conflict.
 
 `markdown-card.js` orders pending edits and human send requests in tab
-storage. Only Interactive has a scriptable, opaque frame. Its parser-first
+storage. Each send keeps its own files and state. Conflict recovery replays
+the queue from its confirmed source. A changed snapshot requires a new
+gesture. Pending answers and saved answers remain separate until the
+person chooses which to apply. Only Interactive has a scriptable, opaque frame. Its parser-first
 bootstrap posts state, capture confirmations and trusted keyboard events
 in order. The host checks the active window and its capability. The
 session-scoped receipt binds a request to file revisions, answer version
