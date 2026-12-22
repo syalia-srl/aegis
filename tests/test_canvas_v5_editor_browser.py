@@ -580,6 +580,83 @@ def test_write_around_standalone_html(server, browser, gesture, wrapper):  # noq
 
 
 @pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
+@pytest.mark.parametrize(
+    "first,last",
+    [("# Title", ""), ("# Title", "## Next"), ("First", "Last")],
+    ids=["title", "headings", "prose"],
+)
+def test_write_between_table_and_text(server, browser, mobile, first, last):  # noqa: F811
+    table = "<table><tbody><tr><td>Cell</td></tr></tbody></table>"
+    tail = "\n\n" + last if last else ""
+    original = first + "\n\n" + table + tail
+    page, stage, field, address, writes, _ = open_source_race(
+        server, browser, original, False, mobile=mobile
+    )
+    edit = stage.get_by_role("button", name="Edit", exact=True)
+    source = stage.get_by_role("button", name="Source", exact=True)
+    frame = stage.locator("iframe[data-canvas-editor]")
+    body = frame.content_frame.locator("body")
+    component = body.locator("table")
+    top = body.get_by_text("Title" if first.startswith("#") else first, exact=True)
+    bottom = body.get_by_text("Next" if last.startswith("#") else last, exact=True)
+
+    def place(above):
+        # Keep the physical midpoint above the fixed conversation controls.
+        frame.evaluate("el => el.scrollIntoView({block: 'center'})")
+        component.scroll_into_view_if_needed()
+        box = component.bounding_box()
+        neighbor = (top if above else bottom).bounding_box()
+        start, end = (neighbor, box) if above else (box, neighbor)
+        assert start["y"] + start["height"] < end["y"]
+        x = box["x"] + 16
+        y = (start["y"] + start["height"] + end["y"]) / 2
+        if mobile:
+            page.touchscreen.tap(x, y)
+        else:
+            page.mouse.click(x, y)
+        assert body.evaluate("""body => {
+            const doc = body.ownerDocument;
+            const node = doc.getSelection().anchorNode;
+            return doc.hasFocus() && node?.nodeName === "P" && !node.textContent;
+        }""")
+
+    edit.click()
+    expect(body).to_be_editable()
+    place(True)
+    if last:
+        place(False)
+    source.click()
+    expect(field).to_have_value(original)
+    assert not writes
+    assert host_call(server, "canvas.source.read", address)["revision"] == 1
+
+    edit.click()
+    place(True)
+    page.keyboard.type("Intro")
+    expect(body.get_by_text("Intro", exact=True)).to_be_visible()
+    if last:
+        place(False)
+        page.keyboard.type("After")
+        expect(body.get_by_text("After", exact=True)).to_be_visible()
+    expected = first + "\n\nIntro\n\n" + table + ("\n\nAfter" + tail if last else "")
+    source.click()
+    expect(field).to_have_value(expected)
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("· Saved")
+    assert (
+        host_call(server, "canvas.source.read", address)["files"]["artifact.md"]
+        == expected
+    )
+    page.reload()
+    edit.click()
+    expect(body.get_by_text("Intro", exact=True)).to_be_visible()
+    expect(component).to_have_text("Cell")
+    if last:
+        expect(body.get_by_text("After", exact=True)).to_be_visible()
+    source.click()
+    expect(field).to_have_value(expected)
+
+
+@pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
 def test_continuous_authored_writing(server, browser, mobile):  # noqa: F811
     page = browser.new_page(
         viewport={"width": 390 if mobile else 1280, "height": 844},
@@ -727,10 +804,13 @@ def test_continuous_authored_writing(server, browser, mobile):  # noqa: F811
                 pytest.fail("The caret did not reach the end of the paragraph")
             page.keyboard.press("Enter")
             page.keyboard.type("Before")
-            expect(edit.locator("p:has(+ figure)")).to_have_text("Before")
+            # The caret paragraphs stay between the authored prose and the figure.
+            expect(edit.locator("p:has(+ figure) > br")).to_have_count(1)
+            expect(edit.locator("p:has(+ p + figure)")).to_have_text("Before")
             gesture(edit.locator("figure + p").first)
             page.keyboard.type("After")
-            expect(edit.locator("figure + p").first).to_have_text("After")
+            expect(edit.locator("figure + p > br")).to_have_count(1)
+            expect(edit.locator("figure + p + p")).to_have_text("After")
             expected["artifact.md"] = (
                 header
                 + rich.replace("**Repeat**", f"**{bold.text_content()}**").replace(
@@ -746,7 +826,7 @@ def test_continuous_authored_writing(server, browser, mobile):  # noqa: F811
         expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("Saved")
         assert read()["files"] == expected
         if index == 2:
-            before = edit.locator("p:has(+ figure)")
+            before = edit.locator("p:has(+ p + figure)")
             gesture(before)
             page.keyboard.press("End")
             page.keyboard.type(" again")
@@ -764,8 +844,9 @@ def test_continuous_authored_writing(server, browser, mobile):  # noqa: F811
         expect(control("Interact")).to_have_attribute("aria-pressed", "true")
         gesture(control("Edit"))
         if index == 2:
-            expect(edit.locator("p:has(+ figure)")).to_have_text("Before again")
-            expect(edit.locator("figure + p").first).to_have_text("After")
+            expect(edit.locator("p:has(+ p + figure)")).to_have_text("Before again")
+            expect(edit.locator("figure + p > br")).to_have_count(1)
+            expect(edit.locator("figure + p + p")).to_have_text("After")
         else:
             expect(edit.locator("p").last).to_have_text("Final")
         assert read()["files"] == expected

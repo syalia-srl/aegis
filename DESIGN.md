@@ -1960,8 +1960,9 @@ execution and discards a mapping when its text changes. Transfers use the
 same view and restore its reading coordinate after reflow. Edit projects authored markup
 into a separate inert frame and validates direct text changes against mapped
 source spans. Edit uses Markdown's HTML block boundaries to offer writable
-space around standalone components, including tables and indented figures.
-These empty paragraphs belong to the editing view. Typing adds prose and
+space around components, including tables and indented figures. A heading
+or paragraph beside a component has its own source span, separate from the
+empty paragraph in the gap. These empty paragraphs belong to the editing view. Typing adds prose and
 its separators outside the original source range.
 A selection move validates the reordered projection before
 changing the draft, and retains source anchors between its removal and

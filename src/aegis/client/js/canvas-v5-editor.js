@@ -1672,6 +1672,10 @@ export class CanvasV5Editor {
       const caretStyle = doc.createElement("style");
       caretStyle.textContent = `
         :where([${this.marker}-prose]) { white-space: break-spaces; }
+        /* Use the gap itself for the caret instead of adding a paragraph's margins. */
+        [${this.marker}-gap] { margin-block: 0; line-height: 1; }
+        [${this.marker}-prose]:has(+ [${this.marker}-gap]) { margin-bottom: 0; }
+        [${this.marker}-gap] + [${this.marker}-prose] { margin-top: 0; }
         button[${this.marker}-generated] {
           all: revert !important;
           display: block !important;
@@ -2050,6 +2054,7 @@ export class CanvasV5Editor {
       const span = rich.spans[Number(node.getAttribute(this.marker))];
       if (!span?.blank && !span?.edge) continue;
       node.removeAttribute(this.marker);
+      if (span.blank?.gap) node.setAttribute(this.marker + "-gap", "");
       span.node = node;
       if (span.edge) {
         span.node = doc.createTextNode("");

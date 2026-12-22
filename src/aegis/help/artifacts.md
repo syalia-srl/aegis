@@ -472,8 +472,9 @@ captions. The application pauses while you edit. If a selection crosses a
 structure the editor cannot change faithfully, it stays selected and
 **Open Source** is available.
 
-Click or tap the space above or below a standalone table or other HTML
-block to write there. If the block is the whole document, you can also
+Click or tap the space above or below a table or other HTML block to
+write there, even between a title and a table or between the table and
+the next paragraph. If the block is the whole document, you can also
 press Ctrl+Home or Ctrl+End in Edit. Moving the cursor there leaves the
 source unchanged until you type.
 

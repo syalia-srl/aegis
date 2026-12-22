@@ -278,11 +278,12 @@ export function projectSource(source, prefix, marker, blockCaret) {
         output += blank(at, "", normalized[at + 1] === "\n" ? "" : "\n");
       }
     }
-    // A standalone HTML block can be a table, an indented figure or
-    // another component. Reuse an existing empty line when available.
-    if (output.length === beforeGap && (block.component && !previous?.paragraph ||
-        previous?.component && !block.paragraph)) {
+    // The gap has its own caret even beside editable prose or a heading.
+    // Reuse a source blank or the caret after a just-completed HTML block.
+    if ((block.component || previous?.component) &&
+        output.length === beforeGap && previous?.caret === undefined) {
       output += blank(block.first, previous && !gap ? "\n" : "", "\n\n");
+      if (previous?.paragraph || block.paragraph) spans.at(-1).blank.gap = true;
     }
     output += md.renderer.render(tokens.slice(index, block.end + 1), md.options, {});
     if (block.caret !== undefined) {
