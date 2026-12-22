@@ -1371,3 +1371,61 @@ async def test_restore_requires_the_displayed_published_revision(world):
         current = value(await browser.call("canvas.source.read", **address))
         assert current["files"] == original["files"]
         assert current["history"][-1]["restored_from"] == 1
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        "%YAML 1.3",
+        'styles: replace\nbad: "\\U00110000"',
+        "key: " + "[" * 1200,
+    ],
+    ids=["unsupported-version", "invalid-escape", "excessive-nesting"],
+)
+async def test_unsupported_header_is_literal_and_correctable(world, fields):
+    owner = await world.spawn()
+    draft = await tool(owner, "create", title="Unsupported header")
+    md = "artifact.md"
+    original = f"---\n{fields}\n---\nHello"
+    write(draft, md, original)
+    sent = await tool(owner, "send", id=draft["id"], request_id=request())
+    assert sent["revision"] == 1
+    address = {"log_id": owner.log_id, "artifact_id": draft["id"]}
+    async with Browser(browser_node(world)) as browser:
+        source = value(await browser.call("canvas.source.read", **address))
+        assert source["files"][md] == original
+        assert source["presentation"] == {"start_byte": 0, "styles": "extend"}
+        _, mounted = await start(browser, address)
+        assert mounted["presentation"] == {"markdown": original, "styles": "extend"}
+        initial = value(await call(browser, "messages", address))
+        automatic = value(
+            await call(
+                browser,
+                "message.settings",
+                address,
+                version=initial["version"],
+                permission="automatic",
+            )
+        )
+        assert automatic["permission"] == "automatic"
+        edited = value(
+            await browser.call(
+                "canvas.source.edit",
+                **address,
+                base=1,
+                request_id=request(),
+                patches=[
+                    dict(
+                        file=md,
+                        start_byte=0,
+                        end_byte=len(original.encode()),
+                        text="Hello",
+                    )
+                ],
+            )
+        )
+        assert edited == {"status": "ok", "revision": 2}
+        current = value(await browser.call("canvas.source.read", **address))
+        assert current["files"][md] == "Hello"
+        after = value(await call(browser, "messages", address))
+        assert after["permission"] == "manual" and after["behavior"] == 2

@@ -420,6 +420,9 @@ place, choose **Reload Canvas** to start it with all three files.
 Markdown can embed HTML and SVG. The YAML field `styles: replace` omits the
 default document stylesheet. The default `styles: extend` loads it before the
 artifact's styles. The toolbar uses the Aegis theme.
+If Canvas cannot parse the front matter, it treats the header as part of
+the Markdown and keeps the default styles. You can fix it in Source.
+After changing the header, check the script messaging permission again.
 
 The isolated app supports common DOM selectors, element and text creation,
 attributes, form values, layout and style reads, native events, timers, SVG

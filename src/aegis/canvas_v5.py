@@ -205,7 +205,9 @@ def markdown_header(markdown: str) -> tuple[str, dict[object, object]]:
     try:
         # The base loader reads scalars as strings and avoids arbitrary tags.
         fields = YAML(typ="base", pure=True).load(header[1])
-    except YAMLError:
+    except (YAMLError, AssertionError, ValueError, RecursionError):
+        # The base loader can also reject a version directive, an invalid
+        # Unicode escape or excessive nesting outside its YAML error types.
         return "", {}
     return header[0], fields if isinstance(fields, dict) else {}
 
