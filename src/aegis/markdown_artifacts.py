@@ -136,12 +136,35 @@ def binding_for(db):
     return None
 
 
-def reconcile(binding, old, new, state):
-    if state is None or old["js"] != new["js"]:
+def reconcile(db, binding, old, new, state):
+    if not binding:
+        return state if state is not None and compatible(old, new) else None
+
+    # A partial source must expose no old answers to Interactive or Send.
+    # Keep one private baseline across saves, even if an invalid numeric
+    # grid mounts and writes its own state before the next keystroke.
+    db.execute("CREATE TABLE IF NOT EXISTS table_repair (revision INTEGER, value TEXT)")
+    if old["js"] != new["js"]:
+        db.execute("DELETE FROM table_repair")
         return None
-    if binding and old["md"] != new["md"]:
-        return tables.reconcile(binding, old["md"], new["md"], state)
-    return state if compatible(old, new) else None
+    repair = db.execute(
+        "SELECT md,value FROM table_repair JOIN sources USING(revision)"
+    ).fetchone()
+    if not repair and old["md"] == new["md"]:
+        return state
+    try:
+        grid = tables.source_grid(binding, new["md"])
+    except tables.TableError:
+        if not repair and state is not None:
+            db.execute(
+                "INSERT INTO table_repair VALUES (?,?)",
+                (old["revision"], json.dumps(state, allow_nan=False)),
+            )
+        return None
+    if repair:
+        db.execute("DELETE FROM table_repair")
+        return tables.reconcile_grid(binding, repair[0], grid, json.loads(repair[1]))
+    return tables.reconcile_grid(binding, old["md"], grid, state)
 
 
 def current_interaction(db, a):
@@ -160,9 +183,9 @@ def current_interaction(db, a):
         old, value = snapshot(db, a, row[0]), json.loads(row[1])
         for revision in range(row[0] + 1, latest + 1):
             new = snapshot(db, a, revision)
-            value = reconcile(binding, old, new, value)
+            value = reconcile(db, binding, old, new, value)
             old = new
-            if value is None:
+            if value is None and not binding:
                 break
     return record(db, latest, value)
 
@@ -208,8 +231,16 @@ def publish(session, a, base, files=None, version=None, *, table=None):
                 (json.dumps(dict(columns=table["columns"], edit=table["edit"])),),
             )
         if base and prior["version"]:
-            value = reconcile(binding_for(db), snapshot(db, a), files, prior["state"])
+            binding = binding_for(db)
+            old = snapshot(db, a)
+            value = reconcile(db, binding, old, files, prior["state"])
             prior = record(db, base + 1, value)
+            # A queued Send can follow this local save, including a partial
+            # step on the way to a repair. Never authorize a state reset.
+            if binding and (
+                value is not None or db.execute("SELECT 1 FROM table_repair").fetchone()
+            ):
+                prior["reconciled"] = True
         elif not base and a.state is not None:
             prior = record(db, 1, a.state)
         db.execute(

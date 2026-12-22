@@ -248,3 +248,37 @@ def test_reconcile_by_locked_key_and_column_id():
         if replacement == "Tea":
             assert rows[0] == ["Tea", "2", ""]
     assert tables.reconcile(binding, old, old[: old.index("<tbody>")], state) is None
+
+
+@pytest.mark.parametrize(
+    "saved,expected",
+    [
+        (
+            [["Tea", "2"], ["Coffee", "9"], ["Juice", "1"]],
+            [["Tea", "3"], ["Coffee", "9"], ["Juice", "1"]],
+        ),
+        ([["Tea", "2"]], [["Tea", "3"]]),
+        ([["Tea", "2"], ["Juice", "1"]], [["Tea", "3"], ["Juice", "1"]]),
+        (
+            [["Tea", "2"], ["Coffee", "9"], ["Coffee", "1"]],
+            [["Tea", "3"], ["Coffee", "8"]],
+        ),
+    ],
+)
+def test_reconcile_row_edits(saved, expected):
+    binding = tables.build_state(
+        columns=["Product", "Quantity"],
+        rows=[["Tea", 2], ["Coffee", 8]],
+        edit=dict(cells=["quantity"], add_rows=True, remove_rows=True),
+        markdown=None,
+        html_src=None,
+        submit_label="Done",
+    )
+    old = tables.sources("Cafe", binding)["md"]
+    new = old.replace(">2<", ">3<")
+    state = dict(response=dict(columns=binding["columns"], rows=saved))
+    result = tables.reconcile(binding, old, new, state)
+    assert result["response"]["rows"] == expected
+    tables.validate_response(binding, result["response"], new)
+    binding["edit"].update(add_rows=False, remove_rows=False)
+    assert tables.reconcile(binding, old, new, state) is None

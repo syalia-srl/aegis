@@ -82,14 +82,18 @@ visible data. Send returns columns and rows. Changing 2 to 4 in Interactive
 preserves the original HTML. To change the initial value edit artifact.md
 in Rich Edit or Source. Switch to Interactive to see saved changes.
 If you changed the same cell in both places, the new source value wins.
-Other edits follow uniquely identifiable rows. If the rows cannot be
-matched safely, those cells start from source. You can also send directly
-from either editor. The server checks the response against the policy
+Other edits follow uniquely identifiable rows. If you added or removed a
+row in Interactive, editing another row in Source keeps that change when
+the rows can be matched safely. Ambiguous rows use the source values.
+You can send directly from either editor. Send waits for pending saves
+and excludes edits made after you pressed the button. The server checks the response against the policy
 on Send. Renaming a header keeps the column id, type and edit
 permission. Keep one table with the `tbl-data` class, one header row and
 the original number and order of columns. Other tables and fenced examples
 are separate. If the grid is invalid, discard the failed send, correct the
-markup in Source, wait for Saved and send again.
+markup or value in Source, wait for Saved and send again. If an autosave
+caught an incomplete table or number, repairing it restores compatible
+edits and view settings, even after reload. Changing the script clears them.
 
 ## Theme tokens
 

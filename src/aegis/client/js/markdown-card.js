@@ -56,6 +56,8 @@ async function open(storage, call) {
   function keep() {
     if (busy || !model.conflict) return;
     const remote = model.conflict;
+    // A replay has a different base. Require the exact captured snapshot.
+    for (const item of draft.pending) delete item.reconcile;
     // Replay the old base, then the original queue. draft.files can already
     // include edits made *after* a gesture waiting in that queue.
     const original = draft.confirmed.files;
@@ -83,7 +85,9 @@ async function open(storage, call) {
         status(item.nonce ? "Sending…" : "Saving…");
         const base = {revision:draft.revision, version:draft.version};
         if (item.nonce) {
-          if (!same(item.snapshot, draft.confirmed)) {
+          const reconciled = item.reconcile?.version === base.version &&
+            same(item.snapshot.files, draft.confirmed.files);
+          if (!reconciled && !same(item.snapshot, draft.confirmed)) {
             model.invalid = true;
             status("Content changed. Discard this request and send again.");
             return;
@@ -102,6 +106,21 @@ async function open(storage, call) {
           model.conflict = await call("markdown.read", {});
           status("Conflict");
           return;
+        }
+        // Only a local grid save can advance a captured answer. Follow
+        // its exact input through consecutive saves, never a later edit.
+        if (item.files && saved.reconciled) {
+          let files = item.files;
+          for (const next of draft.pending) {
+            if ("value" in next) break;
+            if (next.files) files = next.files;
+            if (!next.reconcile || !same(next.snapshot.files, files)) continue;
+            const matches = next.reconcile.version == null
+              ? same(next.snapshot.state, draft.confirmed.state)
+              : next.reconcile.version === base.version;
+            if (matches) next.reconcile.version = saved.version;
+            else delete next.reconcile;
+          }
         }
         draft.revision = saved.revision;
         draft.version = saved.version;
@@ -199,7 +218,8 @@ export async function mountMarkdown(stage, storage, call, upload) {
     picker.value = "";
     picker.disabled = false;
     const snapshot = {files:draft.files, state:draft.state};
-    model.enqueue({nonce:crypto.randomUUID(),attachments,snapshot});
+    const reconcile = draft.pending.some(item => item.files) ? {} : null;
+    model.enqueue({nonce:crypto.randomUUID(),attachments,snapshot,reconcile});
   }
   function receive(event) {
     if (!frame?.isConnected || event.source !== frame.contentWindow) return;

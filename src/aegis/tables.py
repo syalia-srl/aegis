@@ -427,7 +427,7 @@ def sources(title: str, state: dict) -> dict[str, str]:
     )
 
 
-def _source_grid(binding, source):
+def source_grid(binding, source):
     """Match Interactive's table.tbl-data after Markdown and HTML parsing."""
     # A literal table in a fence or raw text element isn't an interactive grid.
     from html5lib import parse
@@ -484,7 +484,7 @@ def validate_response(binding, response, source, *, from_source=False):
     """Check the stored policy even when the document script was replaced."""
 
     return _validate(
-        binding, response, *_source_grid(binding, source), from_source=from_source
+        binding, response, *source_grid(binding, source), from_source=from_source
     )
 
 
@@ -538,14 +538,21 @@ def rows_as_objects(state: dict[str, Any]) -> list[dict[str, Any]]:
 
 def reconcile(binding, old, new, state):
     """Apply saved edits only to cells unchanged between source grids."""
+    try:
+        grid = source_grid(binding, new)
+    except TableError:
+        return None
+    return reconcile_grid(binding, old, grid, state)
+
+
+def reconcile_grid(binding, old, grid, state):
     if not isinstance(state, dict):
         return None
+    current, after = grid
     try:
-        columns, before = _source_grid(binding, old)
+        columns, before = source_grid(binding, old)
         saved = _validate(binding, state.get("response"), columns, before)
-        current, after = _source_grid(binding, new)
     except TableError:
-        # Source can be incomplete between keystrokes. Send still checks it.
         return None
 
     labels = {c["id"]: c for c in current}
@@ -567,15 +574,17 @@ def reconcile(binding, old, new, state):
         def unique(rows, fields):
             keys = [tuple(row[i] for i in fields) for row in rows]
             counts = Counter(keys)
-            return {
+            return counts, {
                 k: row
                 for k, row in zip(keys, rows, strict=True)
                 if counts[k] == 1 and any(k)
             }
 
         positions = [ids.index(c["id"]) if c["id"] in ids else None for c in cols]
-        old_rows = unique(before, key)
-        new_rows = unique(after, key)
+        old_keys, old_rows = unique(before, key)
+        new_keys, new_rows = unique(after, key)
+        removed = set()
+        added = []
         # Without row removal the original rows retain their positions in
         # the saved response, even if a key was edited or hidden.
         if not policy.get("remove_rows") or (
@@ -585,21 +594,38 @@ def reconcile(binding, old, new, state):
                 tuple(base[i] for i in key): row
                 for base, row in zip(before, rows, strict=False)
             }
+            if policy.get("add_rows"):
+                added = rows[len(before) :]
         elif locked and all(i in positions for i in key):
-            saved_rows = unique(rows, [positions.index(i) for i in key])
+            saved_keys, saved_rows = unique(rows, [positions.index(i) for i in key])
+            # A duplicate key is ambiguous, not evidence of deletion.
+            removed = old_rows.keys() - saved_keys.keys()
+            if policy.get("add_rows"):
+                added = [
+                    row
+                    for k, row in saved_rows.items()
+                    if k not in old_keys and k not in new_keys
+                ]
         else:
             saved_rows = {}
         merged = []
         for row in after:
             k = tuple(row[i] for i in key)
+            if k in removed and k in new_rows and old_rows[k] == row:
+                continue
             cells = [row[i] if i is not None else "" for i in positions]
             if k in old_rows and k in new_rows and k in saved_rows:
                 for j, pos in enumerate(positions):
                     if pos is None or old_rows[k][pos] == row[pos]:
                         cells[j] = saved_rows[k][j]
             merged.append(cells)
-        rows = merged
-    result = state | dict(response=dict(columns=cols, rows=rows))
+        rows = merged + added
+    response = dict(columns=cols, rows=rows)
+    try:
+        _validate(binding, response, current, after)
+    except TableError:
+        return None
+    result = state | dict(response=response)
     if artifacts.json_size(result) > artifacts.MAX_STATE_BYTES:
         return None
     return result

@@ -1859,7 +1859,13 @@ changes. A different program or incompatible form starts with empty state.
 Generated grids use the stored policy and both source grids. They match
 columns by id and rows by unique locked values (the first source column
 when all are editable). Changed cells and ambiguous rows take source
-values. This also works for immutable copies of older grid programs.
+values. Where policy permits, an unchanged row deleted in Interactive
+stays deleted and uniquely identifiable additions follow the source rows.
+A malformed grid publishes empty state. A private SQLite row retains the
+previous source revision number and interaction until repair. A program
+change clears that row. Repair validates the old response, merges against
+the repaired grid and validates the result. This also works for immutable
+copies of older grid programs.
 A pending review from an older server is replayed from the last confirmed
 version on first access. Frozen sends still refer to the original versions.
 Agent publications notify the existing card through an `artifact_markdown` transcript record. An idle card
@@ -1867,8 +1873,11 @@ reloads the snapshot. A focused editor or pending write keeps its base and
 shows the new revision until the person loads it or resolves a conflict.
 
 `markdown-card.js` orders pending edits and human send requests in tab
-storage. Each send keeps its own files and state. Conflict recovery replays
-the queue from its confirmed source. A changed snapshot requires a new
+storage. Each send keeps its own files and state. While local grid saves
+are pending, the client can follow the captured state through consecutive
+server reconciliations to a specific interaction version. The files must
+still match the gesture. Conflict recovery drops this allowance and replays
+the queue from its confirmed source. A changed snapshot then requires a new
 gesture. Only competing writes require a choice between the local
 draft and the published version. Interactive waits for queued source
 saves before mounting with the confirmed state.

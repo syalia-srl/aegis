@@ -137,3 +137,52 @@ def test_review_does_not_restore_an_answer_to_a_replaced_field(tmp_path):
         assert current_interaction(db, a) == saved
         with pytest.raises(OpError, match="confirmed"):
             freeze(db, a, SimpleNamespace(revision=3, version=3), 1)
+
+
+@pytest.mark.parametrize("change_script", [False, True])
+def test_table_repair_history(tmp_path, change_script):
+    from types import SimpleNamespace
+    from aegis import tables
+    from aegis.markdown_artifacts import database, path_for, publish
+
+    session = SimpleNamespace(state_root=tmp_path, log_id="test")
+    table = tables.build_state(
+        columns=["Product", dict(label="Quantity", input="number")],
+        rows=[["Tea", 2], ["Coffee", 8]],
+        edit=dict(cells=["quantity"]),
+        markdown=None,
+        html_src=None,
+        submit_label="Done",
+    )
+    files = tables.sources("Cafe", table)
+    original = dict(
+        response=dict(columns=table["columns"], rows=[["Tea", "6"], ["Coffee", "9"]]),
+        view=dict(q="e"),
+    )
+    card = SimpleNamespace(id="card", title="Cafe", state=original, status="live")
+    publish(session, card, 0, files, table=table)
+    path = path_for(session, card)
+    with database(path) as db:
+        history = db.execute("SELECT * FROM interactions").fetchall()
+    partial = files | dict(md=files["md"].replace("<td>2</td>", ""))
+    assert publish(session, card, 1, partial)["state"] is None
+    invalid = files | dict(md=files["md"].replace(">2<", ">-<"))
+    if change_script:
+        invalid["js"] += "// changed"
+    assert publish(session, card, 2, invalid)["state"] is None
+    repaired = files | dict(md=files["md"].replace(">2<", ">3<"))
+    result = publish(session, card, 3, repaired)["state"]
+    if change_script:
+        assert result is None
+    else:
+        assert result["view"] == original["view"]
+        assert result["response"]["rows"] == [["Tea", "3"], ["Coffee", "9"]]
+        assert publish(session, card, 4, files)["state"]["response"]["rows"] == [
+            ["Tea", "2"],
+            ["Coffee", "9"],
+        ]
+    with database(path) as db:
+        assert (
+            db.execute("SELECT * FROM interactions WHERE revision=1").fetchall()
+            == history
+        )
