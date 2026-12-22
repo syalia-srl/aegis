@@ -56,6 +56,11 @@
   }
 
   function persist(state) {
+    if (state.markdown) {
+      const {columns, rows, q, sort, hidden, colq} = state;
+      aegis.state({response:{columns, rows}, view:{q, sort, hidden, colq}});
+      return;
+    }
     aegis.state({
       columns: state.columns,
       rows: state.rows,
@@ -598,6 +603,7 @@
         const inp = el("input", "tbl-cell");
         inp.type = "text";
         inp.inputMode = "decimal";
+        inp.size = 7;
         inp.value = cells[j] ?? "";
         inp.dataset.pos = `${vr}:${j}`;
         inp.setAttribute("aria-label", label);
@@ -794,7 +800,7 @@
         chips.append(clear);
       }
       foot.append(chips);
-      if (state.edit && !document.documentElement.hasAttribute("data-canvas")) {
+      if (!state.markdown && state.edit && !document.documentElement.hasAttribute("data-canvas")) {
         const go = el("button", "tbl-done", state.submit_label);
         go.type = "button";
         go.onclick = () =>
@@ -803,7 +809,7 @@
       }
     };
 
-    aegis.onState((next) => {
+    if (!state.markdown) aegis.onState((next) => {
       if (!next || typeof next !== "object") return;
       Object.assign(state, next);
       draw();
@@ -811,5 +817,42 @@
     draw();
   }
 
-  window.aegisTable = { mount };
+  function mountDocument(config) {
+    aegis.ready(({state,theme}) => {
+      for (const [key,value] of Object.entries(theme))
+        document.documentElement.style.setProperty(key, value);
+      const grids = document.querySelectorAll("table.tbl-data");
+      const table = grids[0];
+      const width = config.columns.length;
+      const valid = (row, tag) => row.cells.length === width &&
+        Array.from(row.cells).every(cell => cell.localName === tag &&
+          !cell.hasAttribute("colspan") && !cell.hasAttribute("rowspan"));
+      if (grids.length !== 1 || table.tHead?.rows.length !== 1 ||
+          table.tBodies.length !== 1 || table.tFoot || !valid(table.tHead.rows[0], "th") ||
+          Array.from(table.tHead.rows[0].cells).some(cell => !cell.textContent.trim()) ||
+          Array.from(table.tBodies[0].rows).some(row => !valid(row, "td"))) {
+        document.body.prepend(el("p", "", "In Source, restore one table.tbl-data with one header row and " +
+          width + " cells per row, without merged cells."));
+        return;
+      }
+      const columns = config.columns.map((col, i) =>
+        ({...col, label: table.tHead.rows[0].cells[i].textContent.trim()}));
+      const tools = el("div", "row tbl-tools");
+      const wrap = el("div", "tbl-wrap");
+      const foot = el("div", "row tbl-foot");
+      tools.id = "tools";
+      wrap.id = "wrap";
+      foot.id = "foot";
+      const rows = Array.from(table.tBodies[0].rows, row =>
+        Array.from(row.cells, cell => cell.textContent));
+      table.replaceWith(tools, wrap, foot);
+      const data = {...config, columns, rows, ...state?.view, ...state?.response, markdown:true};
+      // Explicitly reused data keeps its values, not the old header text.
+      const current = new Map(columns.map(col => [col.id, col]));
+      data.columns = data.columns.map(col => current.get(col.id) ?? col);
+      mount(data);
+      if (!state || JSON.stringify(data.columns) !== JSON.stringify(state.response?.columns)) persist(data);
+    });
+  }
+  window.aegisTable = { mount, document: mountDocument };
 })();

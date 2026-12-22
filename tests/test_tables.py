@@ -2,7 +2,7 @@
 
 import pytest
 
-from aegis import artifacts, tables
+from aegis import tables
 from aegis.tables import TableError
 
 
@@ -74,12 +74,25 @@ def test_build_state_sources_are_exclusive():
         )
 
 
-def test_page_html_passes_artifact_check(tmp_path):
-    html = tables.page_html("Scores")
-    artifacts.check(html)
-    assert "/static/js/table-artifact.js" in html
-    path = tables.write_draft(tmp_path, "art-deadbeef", "Scores")
-    assert path.read_text() == html
+def test_sources_and_binding():
+    state = tables.build_state(
+        columns=["Code", {"id": "qty", "input": "number"}],
+        rows=[[" <x> ", 2]],
+        edit={"cells": ["qty"]},
+        markdown=None,
+        html_src=None,
+        submit_label="Done",
+    )
+    files = tables.sources("Scores", state)
+    assert "<td> &lt;x&gt; </td>" in files["md"]
+    assert "aegis.state(" in files["js"] and ".tbl-cell" in files["css"]
+    for row in [[" <x> ", "4"], ["Z", "4"], [" <x> ", "bad"]]:
+        response = dict(columns=state["columns"], rows=[row])
+        if row == [" <x> ", "4"]:
+            tables.validate_response(state, response, files["md"])
+        else:
+            with pytest.raises(TableError):
+                tables.validate_response(state, response, files["md"])
 
 
 def test_too_many_rows_refused():
@@ -150,3 +163,47 @@ def test_build_state_carries_inputs_into_the_state():
     )
     assert st["columns"][0]["options"] == ["flash", "pro"]
     assert st["edit"]["add_rows"] is True
+
+
+def test_grid_binding_uses_only_the_rendered_grid():
+    binding = tables.build_state(
+        columns=["Product", dict(id="qty", label="Quantity", input="number")],
+        rows=[["Tea", 2]],
+        edit=dict(cells=["qty"]),
+        markdown=None,
+        html_src=None,
+        submit_label="Done",
+    )
+    md = tables.sources("Cafe", binding)["md"]
+    current = md.replace("Quantity", "Units").replace(">2<", ">3<")
+    source = f"~~~html\n{md}~~~\n\n{current}"
+    expected = dict(
+        columns=[
+            dict(id="product", label="Product"),
+            dict(id="qty", label="Units", input="number"),
+        ],
+        rows=[["Tea", "3"]],
+    )
+    tables.validate_response(binding, expected, source)
+    for wrong in [
+        None,
+        {},
+        expected | dict(rows=[["Coffee", "4"]]),
+        expected | dict(rows=[["Tea", "bad"]]),
+        expected | dict(columns=binding["columns"]),
+        expected | dict(rows=[["Tea"]]),
+    ]:
+        with pytest.raises(TableError):
+            tables.validate_response(binding, wrong, source)
+    for invalid in [
+        md + md,
+        f"```html\n{md}```",
+        md.replace("<th>Quantity</th>", ""),
+        md.replace("<td>2</td>", ""),
+        md.replace("<td>2", "<td colspan='2'>2"),
+        md.replace(">2<", ">bad<"),
+    ]:
+        with pytest.raises(TableError, match="Source"):
+            tables.validate_response(
+                binding, dict(columns=binding["columns"], rows=binding["rows"]), invalid
+            )

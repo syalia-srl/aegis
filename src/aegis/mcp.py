@@ -321,24 +321,7 @@ permission arms one with commands (sh steps or probes). A workflow's own \
 nodes cannot arm one."""
 
 ARTIFACTS = """\
-When the person has to choose among things that must be seen, tune values, \
-answer a question whose answer has structure, or play with an explanation, \
-show them a page instead of asking in prose: artifact_create writes a working \
-skeleton and returns its path; edit it with your Edit tool; artifact_send lands \
-it in the transcript after running it hidden in their browser (when they have \
-the transcript open; `started: null` when it landed untried, with `watching` \
-false when no browser had it on screen and true when one did not answer within \
-3 s), and refuses a \
-page that throws, so edit and send again until it lands. Lay every page out \
-for a desktop and a phone alike: the person sees it at both widths, on a phone \
-or through the Phone width button on its bar. Only then write your \
-message, which may refer to the card above it, and end the turn with \
-turn_end(needs_you) when the page asks something. The caption is the one line \
-they read before the card; a lesson whose text belongs beside its controls \
-carries it inside the page. Their answer reaches you as a user turn headed \
-`> from artifact:<id> · submit|<event>|error · …` with the JSON in a code \
-block; artifact_read gives you the page's state at any time without waking \
-anyone.
+Use a message for conversation, code or a static Markdown table. Use file_send for a file the person will keep, including standalone HTML. Use an artifact for shared editing, data exploration or returning answers. Call artifact_create with title and format="markdown". Write the three paths returned in paths (artifact.md with inline HTML, artifact.css and artifact.js), then artifact_send with id and revision=0. Design for desktop and phone. In Interactive, aegis.ready(({state,theme}) => { ... }) restores controls. aegis.state({response,view}) saves silently. Only the person's Send to Agent or Alt+Enter delivers response and authorized attachments as a message. End with turn_end(needs_you) for a question. Read the exact files with artifact_read(id, revision). Before artifact_update, prepare all three files against that base revision and resolve any conflict with the person.
 
 """
 

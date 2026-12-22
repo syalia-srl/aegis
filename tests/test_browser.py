@@ -38,8 +38,20 @@ def _free_port() -> int:
 # Some browser cases assert the historical bridge contract. Their isolated
 # server writes the old artifact record shape, while the shipped client and
 # websocket handlers still do the rendering and delivery.
-HISTORICAL_ARTIFACTS = """
+CANVAS_DRAFTS = """
 import runpy
+from aegis import artifacts, markdown_artifacts
+
+def old_draft(session, artifact):
+    artifact.markdown = False
+    path = artifacts.write_draft(session.drafts, artifact.id, artifact.title)
+    return dict(id=artifact.id, path=str(path), html=path.read_text())
+
+markdown_artifacts.draft = old_draft
+"""
+HISTORICAL_ARTIFACTS = (
+    CANVAS_DRAFTS
+    + """
 from aegis.artifacts import Board
 
 land = Board.land
@@ -51,9 +63,13 @@ def historical(self, artifact, *args, **kwargs):
 Board.land = historical
 runpy.run_module("aegis", run_name="__main__")
 """
+)
 
 
 class Server:
+    executable = sys.executable
+    canvas = False
+
     def __init__(
         self, root: Path, claude: str, opencode: str | None = None, *, historical=False
     ):
@@ -85,8 +101,18 @@ class Server:
     def start(self) -> "Server":
         self.proc = subprocess.Popen(
             [
-                sys.executable,
-                *(["-c", HISTORICAL_ARTIFACTS] if self.historical else ["-m", "aegis"]),
+                self.executable,
+                *(
+                    ["-c", HISTORICAL_ARTIFACTS]
+                    if self.historical
+                    else [
+                        "-c",
+                        CANVAS_DRAFTS
+                        + 'runpy.run_module("aegis", run_name="__main__")',
+                    ]
+                    if self.canvas
+                    else ["-m", "aegis"]
+                ),
                 "serve",
                 "--root",
                 str(self.root),
@@ -165,6 +191,15 @@ def server(tmp_path: Path, fake_claude: str, fake_opencode: str):
     (tmp_path / ".aegis.yaml").write_text(CONFIG)
     s = Server(tmp_path, fake_claude, fake_opencode).start()
     yield s
+    s.stop()
+
+
+@pytest.fixture
+def canvas_server(tmp_path: Path, fake_claude: str, fake_opencode: str):
+    (tmp_path / ".aegis.yaml").write_text(CONFIG)
+    s = Server(tmp_path, fake_claude, fake_opencode)
+    s.canvas = True
+    yield s.start()
     s.stop()
 
 
@@ -2584,19 +2619,19 @@ def test_an_artifact_lands_when_its_page_starts_and_a_click_reaches_the_agent(
     assert page.errors == []
 
 
-def test_a_page_that_throws_fails_the_send_and_shows_no_card(server, page):
-    page.goto(server.url)
+def test_a_page_that_throws_fails_the_send_and_shows_no_card(canvas_server, page):
+    page.goto(canvas_server.url)
     page.wait_for_selector("#a2[data-view=fleet]")
     spawn(page)
     # An inline script's error, raised before the handshake.
     _, said = _artifact(
-        page, server, ("<script>nope();</script>", "aegis.state({});"), 0
+        page, canvas_server, ("<script>nope();</script>", "aegis.state({});"), 0
     )
     assert said.startswith("mcp error: page_error") and "nope is not defined" in said
     assert page.locator(".row.artifact").count() == 0
     page.locator("#probes iframe").wait_for(state="detached")
     # An error inside ready(), after the handshake, is caught by the grace window.
-    _, said = _artifact(page, server, ("", "aegis.state({}); later();"), 2)
+    _, said = _artifact(page, canvas_server, ("", "aegis.state({}); later();"), 2)
     assert said.startswith("mcp error: page_error") and "later is not defined" in said
     assert page.locator(".row.artifact").count() == 0
     assert [
@@ -2605,15 +2640,15 @@ def test_a_page_that_throws_fails_the_send_and_shows_no_card(server, page):
 
 
 def test_agent_state_is_pushed_without_reloading_the_frame_and_a_remounted_frame_starts_in_the_new_theme(
-    server, page
+    canvas_server, page
 ):
     """The theme is picked in Settings, which unmounts the transcript, so the
     frame comes back remounted in the new theme; artifacts.theme(), which
     pushes a theme into a live frame, has no path from the page today."""
-    page.goto(server.url)
+    page.goto(canvas_server.url)
     page.wait_for_selector("#a2[data-view=fleet]")
     spawn(page)
-    aid, _ = _artifact(page, server, PICK, 0)
+    aid, _ = _artifact(page, canvas_server, PICK, 0)
     inner = page.frame_locator(f"iframe[data-artifact={aid}]")
     inner.locator("#st").filter(has_text="{}").wait_for()
     page.evaluate(
@@ -2635,11 +2670,11 @@ def test_agent_state_is_pushed_without_reloading_the_frame_and_a_remounted_frame
     assert page.errors == []
 
 
-def test_a_resend_swaps_the_frame_in_place(server, page):
-    page.goto(server.url)
+def test_a_resend_swaps_the_frame_in_place(canvas_server, page):
+    page.goto(canvas_server.url)
     page.wait_for_selector("#a2[data-view=fleet]")
     spawn(page)
-    aid, _ = _artifact(page, server, PICK, 0)
+    aid, _ = _artifact(page, canvas_server, PICK, 0)
     frame = f"iframe[data-artifact={aid}]"
     page.frame_locator(frame).locator("#st").filter(has_text="{}").wait_for()
     before = page.get_attribute(frame, "src")

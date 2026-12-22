@@ -48,10 +48,14 @@ which projects, the skills that matter, the loops and jobs. No proposals yet.
 
 ## Propose
 
-Send one artifact (`artifact_create`, then `artifact_send`) with a row per
+Call `artifact_create` with `format="markdown"`. Write the rows into
+artifact.md, styles into artifact.css and behavior into artifact.js.
+Restore selections with `aegis.ready(({state}) => { … })` and save
+`aegis.state({response: {keys}})` as the selections change. Publish with
+`artifact_send(id=…, revision=0)`. Ask the person to press Send to Agent.
+Include one row per
 proposal, grouped by kind. Each row says what you found, what it becomes and
-the evidence, with a checkbox, and the page ends with one submit that returns
-the ticked keys. Leave out what the record says was applied, and a declined
+the evidence, with a checkbox. Leave out what the record says was applied, and a declined
 key unless its evidence has at least doubled. End your turn needs_you.
 
 | found | becomes |
@@ -151,7 +155,7 @@ Apply in this order, after the rest of the page's rows:
    row's key. A memory you drafted
    from a notebook is not a file: save it with `memory_save` and `asked:
    true`. The ticks are the person's approval, so in the turn their
-   submit began each item is saved approved and one card lists them with
+   message began each item is saved approved and one card lists them with
    an Undo each. Call it in that turn: in any other (a queue task, a
    handoff, a monitor's wake) each item is only proposed, with its own
    card for the person to approve. Read the answer: a refused row (a name

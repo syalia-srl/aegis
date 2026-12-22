@@ -17,7 +17,7 @@ from .test_browser import (  # noqa: F401
     _artifact,
     browser,
     page,
-    server,
+    canvas_server as server,
     set_theme,
     spawn,
 )

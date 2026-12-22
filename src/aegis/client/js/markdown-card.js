@@ -119,6 +119,11 @@ async function open(storage, call) {
       }
       status(accepted ? "Accepted" : "Saved r"+draft.revision);
     } catch (error) {
+      if (draft.pending[0]?.nonce && ["table_policy","bad_params"].includes(error.code)) {
+        model.invalid = true;
+        status(error.message+" Discard this request, correct the data and send again.");
+        return;
+      }
       model.error = error;
       status((draft.pending[0]?.nonce ? "Send failed: " : "Save failed: ")+error.message);
     } finally { busy = false; }
@@ -151,13 +156,20 @@ export async function mountMarkdown(stage, storage, call, upload) {
   if (!sessions.has(storage)) sessions.set(storage, open(storage, call));
   const model = await sessions.get(storage);
   const {draft} = model;
-  const editor = await artifactEditor(edit, draft.files, () => {
+  if (!stage.isConnected) return;
+  // Move the existing CodeMirror views to retain selection, composition and undo.
+  const editor = await (model.editor ??= artifactEditor(edit, draft.files, () => {
     draft.files = editor.files();
     model.enqueue({files: draft.files});
     if (model.conflict) model.update();
-  });
-  const md = editor.show("md");
-  md.dispatch({selection:{anchor:md.state.doc.length}});
+  }));
+  if (!stage.isConnected) return;
+  if (model.edit) edit.append(...model.edit.childNodes);
+  else {
+    const md = editor.show("md");
+    md.dispatch({selection:{anchor:md.state.doc.length}});
+  }
+  model.edit = edit;
   let mode, frame, capability;
   model.retire?.();
   const captures = new Map();
@@ -170,26 +182,26 @@ export async function mountMarkdown(stage, storage, call, upload) {
       if (captures.delete(request)) status.textContent = "Capture failed. Try again.";
     }, 3000);
   }
-  let attachment, uploading;
+
   const picker = document.createElement("input");
   picker.type = "file";
   picker.setAttribute("aria-label", "Attach to next send");
   picker.onchange = async () => {
     if (!picker.files.length) return;
-    submit.disabled = picker.disabled = uploading = true;
+    submit.disabled = picker.disabled = model.uploading = true;
     try {
-      attachment = await upload(picker.files[0]);
-      status.textContent = "Attached: "+picker.files[0].name;
+      model.attachment = await upload(picker.files[0]);
+      model.attachmentName = picker.files[0].name;
     } catch (error) {
-      status.textContent = error.message;
+      model.status = error.message;
       picker.value = "";
       picker.disabled = false;
-    } finally { uploading = false; submit.disabled = Boolean(model.conflict || model.invalid || draft.review || model.error); }
+    } finally { model.uploading = false; model.update(); }
   };
   function send() {
-    if (uploading || model.conflict || model.invalid || draft.review || model.error) return;
-    const attachments = attachment ? [attachment] : [];
-    attachment = null;
+    if (model.uploading || model.conflict || model.invalid || draft.review || model.error) return;
+    const attachments = model.attachment ? [model.attachment] : [];
+    model.attachment = null;
     picker.value = "";
     picker.disabled = false;
     const snapshot = {files:draft.files, state:draft.state};
@@ -239,7 +251,8 @@ export async function mountMarkdown(stage, storage, call, upload) {
       deferred = () => show(next, file);
       return;
     }
-    mode = next;
+    model.mode = mode = next;
+    model.file = file;
     frame = capability = null;
     tabs.hidden = mode !== "Source";
     edit.hidden = mode === "Interactive";
@@ -273,7 +286,7 @@ export async function mountMarkdown(stage, storage, call, upload) {
   function published() {
     const revision = Number(stage.dataset.published);
     if (revision <= draft.revision || !stage.isConnected) return;
-    if (draft.pending.length || captures.size || composing || uploading || attachment ||
+    if (draft.pending.length || captures.size || composing || model.uploading || model.attachment ||
         stage.contains(document.activeElement)) {
       model.update();
       return;
@@ -281,7 +294,7 @@ export async function mountMarkdown(stage, storage, call, upload) {
     refresh();
   }
   function refresh() {
-    if (draft.pending.length || captures.size || composing || uploading || attachment) return;
+    if (draft.pending.length || captures.size || composing || model.uploading || model.attachment) return;
     model.retire();
     sessions.delete(storage);
     stage.replaceChildren();
@@ -289,13 +302,14 @@ export async function mountMarkdown(stage, storage, call, upload) {
   }
   stage.addEventListener("markdown-published", published, {signal});
   model.update = () => {
-    submit.disabled = Boolean(uploading || model.conflict || model.invalid || draft.review || model.error);
-    status.textContent = model.status;
+    submit.disabled = Boolean(model.uploading || model.conflict || model.invalid || draft.review || model.error);
+    picker.disabled = Boolean(model.uploading || model.attachment);
+    status.textContent = model.attachment ? "Attached: "+model.attachmentName : model.status;
     notice.replaceChildren();
     const revision = Number(stage.dataset.published);
     if (revision > draft.revision && !model.conflict) {
       status.textContent = "Published r"+revision+" · editing r"+draft.revision;
-      if (!draft.pending.length && !uploading && !attachment)
+      if (!draft.pending.length && !model.uploading && !model.attachment)
         notice.append(button("Load published", refresh));
     }
     if (model.invalid) notice.append(button("Discard send", model.cancel));
@@ -334,6 +348,6 @@ export async function mountMarkdown(stage, storage, call, upload) {
     }));
   };
   model.update();
-  show("Interactive");
+  show(model.mode || "Interactive", model.file);
   published();
 }

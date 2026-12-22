@@ -13,7 +13,7 @@ from contextlib import contextmanager, closing
 from pathlib import Path
 from pydantic import BaseModel, Field
 
-from . import artifacts, attachments
+from . import artifacts, attachments, tables
 from .ops import OpError
 
 FILES = ("md", "css", "js")
@@ -125,7 +125,7 @@ def record(db, revision, value, review=False):
     return interaction(db)
 
 
-def publish(session, a, base, files=None, version=None):
+def publish(session, a, base, files=None, version=None, *, table=None):
     if base is None:
         raise OpError("bad_revision", "Specify the Markdown base revision")
     author = "person" if files is not None else "agent"
@@ -151,6 +151,12 @@ def publish(session, a, base, files=None, version=None):
         prior = interaction(db)
         if current != base or (version is not None and prior["version"] != version):
             return dict(error="conflict", base=base, current=current)
+        if table is not None:
+            db.execute("CREATE TABLE table_policy (binding TEXT)")
+            db.execute(
+                "INSERT INTO table_policy VALUES (?)",
+                (json.dumps(dict(columns=table["columns"], edit=table["edit"])),),
+            )
         if base and prior["version"]:
             review = prior["review"] or (
                 prior["state"] is not None and not compatible(snapshot(db, a), files)
@@ -171,13 +177,17 @@ def publish(session, a, base, files=None, version=None):
     return dict(id=a.id, revision=base + 1, **(prior if author == "person" else {}))
 
 
-def resolve(app, p):
+def resolve(app, p, *, reading=False):
     session = app.sessions.open(p.log_id)
     try:
-        a = session.artifacts.live(p.artifact_id)
+        a = (
+            session.artifacts.get(p.artifact_id)
+            if reading
+            else session.artifacts.live(p.artifact_id)
+        )
     except artifacts.ArtifactError as e:
         raise OpError(e.code, e.message) from e
-    if not a.markdown:
+    if not a.markdown or a.status == "draft":
         raise OpError("bad_format", "Expected a Markdown artifact")
     return session, a
 
@@ -191,7 +201,7 @@ class Send(Ref):
 
 def freeze(db, a, p, previous):
     sources = snapshot(db, a, p.revision)
-    response = None
+    state = response = None
     if p.version:
         row = db.execute(
             "SELECT value,review FROM interactions WHERE version=? AND revision=?",
@@ -206,6 +216,18 @@ def freeze(db, a, p, previous):
         "SELECT 1 FROM interactions WHERE revision=?", (p.revision,)
     ).fetchone():
         raise OpError("bad_version", "Specify the saved version")
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='table_policy'").fetchone():
+        binding = json.loads(
+            db.execute("SELECT binding FROM table_policy").fetchone()[0]
+        )
+        try:
+            # A reset clears the interaction. Source and Rich Edit can send
+            # immediately, without mounting the script to seed the grid.
+            response = tables.validate_response(
+                binding, response, sources["md"], from_source=state is None
+            )
+        except tables.TableError as error:
+            raise OpError(error.code, error.message) from error
     before = snapshot(db, a, previous)
     changes = ["artifact." + key for key in FILES if sources[key] != before[key]]
     text = f"Markdown {a.id}, revision {p.revision}, state {p.version}\n"
@@ -263,7 +285,7 @@ def reserve(session, a, p):
 def register(app):
     @app.registry.op("markdown.read", Ref, names=(("log_id", "session"),))
     async def read(p: Ref, caller):
-        session, a = resolve(app, p)
+        session, a = resolve(app, p, reading=True)
         with database(path_for(session, a)) as db:
             return snapshot(db, a) | interaction(db)
 
@@ -294,6 +316,13 @@ def register(app):
             value = p.value
             if p.decision in ("reuse", "reset"):
                 value = prior["state"] if p.decision == "reuse" else None
+            elif (
+                value is None
+                and db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='table_policy'"
+                ).fetchone()
+            ):
+                raise OpError("table_policy", "Use Reset answers to clear the table.")
             return dict(revision=p.revision, **record(db, p.revision, value))
 
     deliveries: dict[tuple[str, str], asyncio.Task] = {}
