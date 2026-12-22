@@ -1974,9 +1974,11 @@ Source keeps the exact strings beside the textarea so that its
 line-ending conversion cannot rewrite untouched bytes. Directional deletion uses
 its verified selection and resulting caret to locate the removed source range.
 A verified insertion over a partial selection preserves both replacement
-boundaries. When the editor coalesces changes, only surviving source slices
-anchor the ranges to the base revision. It uses snapshot differences for a
-whole-field replacement. If matching the unchanged edges leaves a point
+boundaries. A typed character also replaces the full range after Select All,
+even if it matches the first or last character of the old text. Later
+keystrokes extend that replacement. When the editor coalesces changes,
+only surviving source slices anchor the ranges to the base revision.
+Bulk whole-field replacements use snapshot differences to preserve line endings. If matching the unchanged edges leaves a point
 insertion, its draft piece and outgoing Source patch carry `inferred: true`.
 The owner compares this point with touching replacements just as it does
 for a work copy. A verified caret insertion keeps its explicit position.

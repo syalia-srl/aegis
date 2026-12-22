@@ -5773,18 +5773,34 @@ def test_source_select_all_and_caret_insertions(
 @pytest.mark.parametrize(
     "local_first", [False, True], ids=["remote-first", "local-first"]
 )
-@pytest.mark.parametrize("whole", [False, True], ids=["selection", "select-all"])
-@pytest.mark.parametrize("same", [False, True], ids=["conflict", "same"])
-def test_source_typing_over_identical_character(
+@pytest.mark.parametrize(
+    "initial,suffix,local,start,end,text",
+    [
+        pytest.param("x", " = 0", "xy", 0, 1, "z", id="conflict-selection"),
+        pytest.param("x", " = 0", "xy", 0, 1, "xy", id="same-selection"),
+        pytest.param("a", "", "ab", 0, 1, "z", id="conflict-select-all"),
+        pytest.param("a", "", "ab", 0, 1, "ab", id="same-select-all"),
+        pytest.param("cat", "", "tiger", 2, 3, "b", id="last-letter"),
+        pytest.param("cat", "", "tiger", 0, 3, "t", id="first-keystroke"),
+        pytest.param("cat", "", "tiger", 0, 3, "tiger", id="same-suffix"),
+        pytest.param("cat", "", "car", 0, 1, "b", id="first-letter"),
+        pytest.param("cat", "", "car", 0, 3, "car", id="same-prefix"),
+        pytest.param("cat", "", "cats", 1, 2, "u", id="inside-selection"),
+    ],
+)
+def test_source_typing_over_selection(
     server,  # noqa: F811
     browser,  # noqa: F811
     local_first,
-    whole,
-    same,
+    initial,
+    suffix,
+    local,
+    start,
+    end,
+    text,
 ):
-    initial, suffix = ("a", "") if whole else ("x", " = 0")
-    local = initial + ("b" if whole else "y")
-    other = local if same else "z"
+    other = initial[:start] + text + initial[end:]
+    same = local == other
     page, stage, field, address, writes, held = open_source_race(
         server, browser, initial + suffix, "all"
     )
@@ -5792,7 +5808,7 @@ def test_source_typing_over_identical_character(
     status = stage.locator(".canvas-v5-editor [aria-live]")
 
     def patch(text):
-        return dict(file=md, start_byte=0, end_byte=1, text=text)
+        return dict(file=md, start_byte=0, end_byte=len(initial), text=text)
 
     def publish():
         return host_call(
@@ -5802,12 +5818,12 @@ def test_source_typing_over_identical_character(
                 **address,
                 base=1,
                 request_id=str(uuid4()),
-                patches=[patch(other)],
+                patches=[dict(file=md, start_byte=start, end_byte=end, text=text)],
             ),
         )
 
     field.focus()
-    if whole:
+    if not suffix:
         field.press("Control+a")
     else:
         field.evaluate("el => el.setSelectionRange(0, 1)")
@@ -5829,7 +5845,7 @@ def test_source_typing_over_identical_character(
             assert result["conflicts"] == [
                 dict(
                     file=md,
-                    base_range=[0, 1],
+                    base_range=[0, len(initial)],
                     original=initial,
                     published=local,
                     proposed=other,

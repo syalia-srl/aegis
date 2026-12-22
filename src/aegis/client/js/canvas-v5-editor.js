@@ -1363,9 +1363,12 @@ export class CanvasV5Editor {
         anchor = prior;
         return;
       }
-      // Whole-field replacements preserve equal outer text and line endings.
-      // An insertion found between those edges has no verified caret.
-      edge = selectionStart === 0 && selectionEnd === value.length ? Infinity : selectionStart;
+      // A typed character replaces the full selection, even if it matches
+      // its first or last character. Only bulk input needs to recover
+      // unchanged outer text and line endings from a whole-field snapshot.
+      const typed = event.inputType === "insertText" && /^.$/u.test(event.data);
+      const whole = selectionStart === 0 && selectionEnd === value.length;
+      edge = whole && !typed ? Infinity : selectionStart;
       anchor = { type: event.inputType, start: selectionStart, end: selectionEnd, value };
     });
     const sync = (event) => {

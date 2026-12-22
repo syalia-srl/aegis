@@ -549,6 +549,9 @@ This also applies to words you edit while an earlier save is pending.
 When you use Select All to replace the source, Aegis preserves unchanged
 line endings. Replacing `cat` with `cats` this way competes with a change
 to `cat`. Typing `s` at the end with no selection inserts it separately.
+If you select all of `cat` and type `tiger`, the first `t` replaces
+the selection. A concurrent change to the last letter of `cat` therefore
+needs comparison.
 If you select `x` and type `xy`, Source compares the whole replacement
 even though the first keystroke repeats the selected character. Typing
 only `x` leaves the revision unchanged. Move the caret to start a separate edit.
