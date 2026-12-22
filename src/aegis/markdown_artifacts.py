@@ -171,13 +171,17 @@ def publish(session, a, base, files=None, version=None):
     return dict(id=a.id, revision=base + 1, **(prior if author == "person" else {}))
 
 
-def resolve(app, p):
+def resolve(app, p, *, reading=False):
     session = app.sessions.open(p.log_id)
     try:
-        a = session.artifacts.live(p.artifact_id)
+        a = (
+            session.artifacts.get(p.artifact_id)
+            if reading
+            else session.artifacts.live(p.artifact_id)
+        )
     except artifacts.ArtifactError as e:
         raise OpError(e.code, e.message) from e
-    if not a.markdown:
+    if not a.markdown or a.status == "draft":
         raise OpError("bad_format", "Expected a Markdown artifact")
     return session, a
 
@@ -263,7 +267,7 @@ def reserve(session, a, p):
 def register(app):
     @app.registry.op("markdown.read", Ref, names=(("log_id", "session"),))
     async def read(p: Ref, caller):
-        session, a = resolve(app, p)
+        session, a = resolve(app, p, reading=True)
         with database(path_for(session, a)) as db:
             return snapshot(db, a) | interaction(db)
 

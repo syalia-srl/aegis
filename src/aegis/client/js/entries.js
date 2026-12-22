@@ -1,4 +1,4 @@
-import { markdownStage } from "./artifacts.js";
+import { markdownStage, savedDocument } from "./artifacts.js";
 // One renderer per entry kind: render(entry) -> Node.
 //
 // Every fact in an entry (glyph, title, summary, status, what collapses) was
@@ -2314,6 +2314,7 @@ const RENDERERS = {
     const view = iconButton(el("button", "btn primary view"), "expand", t("entries.file.open"));
     view.addEventListener("click", () => (opts.open || opener)({ artifact: e.id }));
     if (e.status === "live") acts.append(view, dockButton(e.id, t), popButton(e.id, t));
+    else if (det.markdown) acts.append(view);
     else {
       const open = iconButton(el("a", "btn open"), "open", t("entries.file.openTab"));
       open.href = fileUrl(det.url, opts.base);
@@ -2495,6 +2496,7 @@ export function artifactStage(e, { base = fileBase } = {}) {
   if (e.detail.markdown) {
     stage.dataset.published = e.detail.markdown_revision || 1;
     if (e.status === "live") markdownStage(stage, e.id);
+    else savedDocument(stage, e.id, "markdown");
     return stage;
   }
   const f = el("iframe");
@@ -2506,6 +2508,7 @@ export function artifactStage(e, { base = fileBase } = {}) {
   f.dataset.status = e.status;
   f.dataset.stateRev = String(e.detail.state_rev); // the state it starts with
   stage.append(f);
+  if (e.detail.canvas_version && e.status !== "live") savedDocument(stage, e.id, "canvas");
   if (e.detail.canvas_version && e.status === "live") mountCanvas(stage, f, e, markdown);
   return stage;
 }

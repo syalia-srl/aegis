@@ -38,9 +38,13 @@ def document_path(app, session, artifact_id: str):
     return app.roots.state_root / "canvas" / session.log_id / f"{artifact_id}.json"
 
 
-def live_canvas(app, session, artifact_id: str):
+def canvas_path(app, session, artifact_id: str, *, reading=False):
     try:
-        artifact = session.artifacts.live(artifact_id)
+        artifact = (
+            session.artifacts.get(artifact_id)
+            if reading
+            else session.artifacts.live(artifact_id)
+        )
     except artifacts.ArtifactError as e:
         raise OpError(e.code, e.message) from e
     if not artifact.canvas_version:
@@ -49,7 +53,7 @@ def live_canvas(app, session, artifact_id: str):
 
 
 def apply_edit(app, session, artifact_id, revision, nonce, by, edit):
-    path = live_canvas(app, session, artifact_id)
+    path = canvas_path(app, session, artifact_id)
     previous = canvas.load(path)["revision"]
     result = canvas.apply(path, revision, nonce, by, edit)
     if result["revision"] != previous:
@@ -69,7 +73,9 @@ def register_canvas_ops(app):
 
     @registry.op("canvas.read", CanvasRead, names=(("log_id", "session"),))
     async def read(p: CanvasRead, caller):
-        path = live_canvas(app, app.sessions.open(p.log_id), p.artifact_id)
+        path = canvas_path(
+            app, app.sessions.open(p.log_id), p.artifact_id, reading=True
+        )
         return canvas.snapshot(canvas.load(path), p.since)
 
     @registry.op("canvas.edit", CanvasEdit, names=(("log_id", "session"),))
@@ -84,7 +90,7 @@ def register_canvas_ops(app):
     @registry.op("canvas.send", CanvasSend, names=(("log_id", "session"),))
     async def send(p: CanvasSend, caller):
         session = app.sessions.open(p.log_id)
-        path = live_canvas(app, session, p.artifact_id)
+        path = canvas_path(app, session, p.artifact_id)
         key = (p.log_id, p.artifact_id, p.nonce)
         doc = canvas.load(path)
         receipt = doc["sends"].get(p.nonce)
