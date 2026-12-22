@@ -38,3 +38,14 @@ the recorded Alt+Enter retry receipt against both source revisions.
 No constitutional discrepancy found. The browser checks use Chromium.
 A physical phone's keyboard and selection handles remain unverified.
 Historical migration and switching the default are outside this review.
+
+## Follow-up through d2188e59
+
+I checked the three CI fixes after the initial review. The extracted iframe
+bootstrap has the same function body byte for byte. The keyboard rule still
+covers the host runtime and only exempts named sandbox scripts alongside
+the host registry. The policy tests supply a valid request nonce and treat
+artifact IDs as local to the session already named by log_id, matching the
+server lookup in resolve. The change leaves the production policy and
+nonce validation intact. The site stylesheet matches the client copy.
+These changes do not alter the conclusions above.
