@@ -83,6 +83,17 @@ def test_an_unsupported_harness_is_disabled_but_not_an_error(tmp_path):
     assert a.error is None and not a.enabled
 
 
+def test_a_devin_agent_is_enabled(tmp_path):
+    (a,) = load_agents(
+        write(
+            tmp_path,
+            "agents:\n  d: {harness: devin, model: swe-2-flash-medium, effort: high, permission: full}\n",
+        )
+    )
+    assert a.error is None and a.enabled
+    assert a.harness == "devin"
+
+
 def test_priming_is_optional_and_never_listed(tmp_path):
     agents = by_name(
         write(
@@ -125,6 +136,7 @@ def test_model_suggestions_are_the_models_agents_name_without_duplicates(tmp_pat
         "opencode": ["opencode-go/x"],
         "codex": [],
         "cursor": [],
+        "devin": [],
         "pi": [],
         "web-gemini": [],
         "web-deepseek": [],
