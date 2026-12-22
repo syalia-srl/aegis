@@ -3,6 +3,8 @@
 
 import json
 import os
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 import pytest
 from playwright.sync_api import expect
@@ -152,3 +154,97 @@ def test_annotation_and_attachment(server, page):
     expect(msg).to_have_count(1)
     for text in ("figure A", "Check this", "figure.txt"):
         expect(msg).to_contain_text(text)
+
+
+def edit_grid(pg, srv, mode, change):
+    result = table(pg, srv)
+    expect(
+        pg.frame_locator(".markdown-run iframe").get_by_label("Quantity, row 1")
+    ).to_have_value("2")
+    click(pg, mode)
+    original = Path(result["paths"]["md"]).read_text()
+    source = change(original)
+    if mode == "Source":
+        replace(pg, "md", source)
+    else:
+        pg.locator(".markdown-edit iframe").locator("..").click()
+        pg.locator(".markdown-edit .cm-content:visible").focus()
+        pg.keyboard.press("Control+a")
+        pg.keyboard.insert_text(source)
+    expect(pg.locator(".markdown-stage [role=status]")).to_have_text("Saved r2")
+    click(pg, "Reset answers")
+    expect(pg.locator(".markdown-decision")).to_have_count(0)
+    return original
+
+
+def check_grid_send(pg, srv, qty="3", label="Quantity"):
+    click(pg, "Send to Agent")
+    expect(pg.locator(".markdown-stage [role=status]")).to_have_text("Accepted")
+    turns_done(pg, 2)
+    msg = pg.locator(".row.user", has_text="Markdown art-")
+    expect(msg).to_have_count(1)
+    expected = dict(
+        columns=[
+            dict(id="product", label="Product"),
+            dict(id="qty", label=label, input="number"),
+        ],
+        rows=[["Tea", qty], ["Coffee", "8"]],
+    )
+    assert json.loads(msg.inner_text().split("Response: ")[1]) == expected
+    (path,) = (srv.root / ".aegis/state/markdown").glob("*/receipts.db")
+    with closing(sqlite3.connect(path)) as db:
+        (receipt,) = db.execute("SELECT receipt FROM sends WHERE accepted=1").fetchall()
+    assert json.loads(receipt[0])["response"] == expected
+
+
+@pytest.mark.parametrize("mode", ["Source", "Rich Edit"])
+def test_send_after_reset_without_interactive(server, page, mode):
+    edit_grid(page, server, mode, lambda s: s.replace("<td>2</td>", "<td>3</td>"))
+    check_grid_send(page, server)
+
+
+def test_other_tables_and_fenced_grid(server, page):
+    extra = "<table><tr><th>Note</th></tr><tr><td>Other</td></tr></table>\n\n"
+    edit_grid(
+        page,
+        server,
+        "Source",
+        lambda s: (
+            extra
+            + "\n```html\n"
+            + s
+            + "\n```\n\n"
+            + s.replace("<td>2</td>", "<td>3</td>")
+            + extra
+        ),
+    )
+    click(page, "Interactive")
+    qty = page.frame_locator(".markdown-run iframe").get_by_label("Quantity, row 1")
+    expect(qty).to_have_value("3")
+    qty.fill("4")
+    check_grid_send(page, server, "4")
+
+
+def test_source_header_and_receipt(server, page):
+    edit_grid(page, server, "Source", lambda s: s.replace(">Quantity<", ">Units<"))
+    click(page, "Interactive")
+    frame = page.frame_locator(".markdown-run iframe")
+    expect(frame.locator("thead")).to_contain_text("Units")
+    expect(frame.get_by_label("Units, row 1")).to_have_value("2")
+    check_grid_send(page, server, "2", "Units")
+
+
+def test_invalid_grid_recovery(server, page):
+    original = edit_grid(page, server, "Source", lambda s: s.replace("<td>2</td>", ""))
+    click(page, "Interactive")
+    expect(page.frame_locator(".markdown-run iframe").locator("body")).to_contain_text(
+        "Source"
+    )
+    click(page, "Send to Agent")
+    expect(page.locator(".markdown-stage [role=status]")).to_contain_text("Source")
+    expect(page.locator(".row.user")).to_have_count(1)
+    click(page, "Discard send")
+    click(page, "Source")
+    replace(page, "md", original)
+    expect(page.locator(".markdown-stage [role=status]")).to_have_text("Saved r3")
+    check_grid_send(page, server, "2")

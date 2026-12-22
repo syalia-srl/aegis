@@ -84,7 +84,13 @@ Search, filters, sort and hidden columns persist in view. Copy exports
 visible data. Send returns columns and rows. Changing 2 to 4 in Interactive
 preserves the original HTML. To change the initial value edit artifact.md
 in Rich Edit or Source. Review old answers before reuse. The server checks
-the response against the policy on Send. Fix invalid values before sending.
+the response against the policy on Send. After **Reset answers** you can
+send directly from Source or Rich Edit. The response uses the saved HTML
+headers and rows. Renaming a header keeps the column id, type and edit
+permission. Keep one table with the `tbl-data` class, one header row and
+the original number and order of columns. Other tables and fenced examples
+are separate. If the grid is invalid, discard the failed send, correct the
+markup in Source, wait for Saved and send again.
 
 ## Theme tokens
 

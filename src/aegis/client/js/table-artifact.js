@@ -821,8 +821,22 @@
     aegis.ready(({state,theme}) => {
       for (const [key,value] of Object.entries(theme))
         document.documentElement.style.setProperty(key, value);
-      const table = document.querySelector("table.tbl-data");
-      if (!table) return;
+      const grids = document.querySelectorAll("table.tbl-data");
+      const table = grids[0];
+      const width = config.columns.length;
+      const valid = (row, tag) => row.cells.length === width &&
+        Array.from(row.cells).every(cell => cell.localName === tag &&
+          !cell.hasAttribute("colspan") && !cell.hasAttribute("rowspan"));
+      if (grids.length !== 1 || table.tHead?.rows.length !== 1 ||
+          table.tBodies.length !== 1 || table.tFoot || !valid(table.tHead.rows[0], "th") ||
+          Array.from(table.tHead.rows[0].cells).some(cell => !cell.textContent.trim()) ||
+          Array.from(table.tBodies[0].rows).some(row => !valid(row, "td"))) {
+        document.body.prepend(el("p", "", "In Source, restore one table.tbl-data with one header row and " +
+          width + " cells per row, without merged cells."));
+        return;
+      }
+      const columns = config.columns.map((col, i) =>
+        ({...col, label: table.tHead.rows[0].cells[i].textContent.trim()}));
       const tools = el("div", "row tbl-tools");
       const wrap = el("div", "tbl-wrap");
       const foot = el("div", "row tbl-foot");
@@ -832,9 +846,12 @@
       const rows = Array.from(table.tBodies[0].rows, row =>
         Array.from(row.cells, cell => cell.textContent));
       table.replaceWith(tools, wrap, foot);
-      const data = {...config, rows, ...state?.view, ...state?.response, markdown:true};
+      const data = {...config, columns, rows, ...state?.view, ...state?.response, markdown:true};
+      // Explicitly reused data keeps its values, not the old header text.
+      const current = new Map(columns.map(col => [col.id, col]));
+      data.columns = data.columns.map(col => current.get(col.id) ?? col);
       mount(data);
-      if (!state) persist(data);
+      if (!state || JSON.stringify(data.columns) !== JSON.stringify(state.response?.columns)) persist(data);
     });
   }
   window.aegisTable = { mount, document: mountDocument };

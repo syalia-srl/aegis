@@ -163,3 +163,47 @@ def test_build_state_carries_inputs_into_the_state():
     )
     assert st["columns"][0]["options"] == ["flash", "pro"]
     assert st["edit"]["add_rows"] is True
+
+
+def test_grid_binding_uses_only_the_rendered_grid():
+    binding = tables.build_state(
+        columns=["Product", dict(id="qty", label="Quantity", input="number")],
+        rows=[["Tea", 2]],
+        edit=dict(cells=["qty"]),
+        markdown=None,
+        html_src=None,
+        submit_label="Done",
+    )
+    md = tables.sources("Cafe", binding)["md"]
+    current = md.replace("Quantity", "Units").replace(">2<", ">3<")
+    source = f"~~~html\n{md}~~~\n\n{current}"
+    expected = dict(
+        columns=[
+            dict(id="product", label="Product"),
+            dict(id="qty", label="Units", input="number"),
+        ],
+        rows=[["Tea", "3"]],
+    )
+    tables.validate_response(binding, expected, source)
+    for wrong in [
+        None,
+        {},
+        expected | dict(rows=[["Coffee", "4"]]),
+        expected | dict(rows=[["Tea", "bad"]]),
+        expected | dict(columns=binding["columns"]),
+        expected | dict(rows=[["Tea"]]),
+    ]:
+        with pytest.raises(TableError):
+            tables.validate_response(binding, wrong, source)
+    for invalid in [
+        md + md,
+        f"```html\n{md}```",
+        md.replace("<th>Quantity</th>", ""),
+        md.replace("<td>2</td>", ""),
+        md.replace("<td>2", "<td colspan='2'>2"),
+        md.replace(">2<", ">bad<"),
+    ]:
+        with pytest.raises(TableError, match="Source"):
+            tables.validate_response(
+                binding, dict(columns=binding["columns"], rows=binding["rows"]), invalid
+            )
