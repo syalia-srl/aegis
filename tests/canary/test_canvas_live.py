@@ -15,7 +15,13 @@ async def test_canvas_steers_before_the_next_dependent_action(canary):
             "CANARY-CANVAS-OPEN",
             [
                 Call(
-                    "table_send", {"title": "Inputs", "columns": ["Input"], "rows": []}
+                    "table_send",
+                    {
+                        "title": "Inputs",
+                        "columns": ["Input"],
+                        "rows": [[""]],
+                        "edit": True,
+                    },
                 ),
                 Say("Table opened"),
             ],
@@ -52,25 +58,28 @@ async def test_canvas_steers_before_the_next_dependent_action(canary):
     call = canary.app.registry.call
     params = {"log_id": session.log_id, "artifact_id": card["id"]}
     await call(
-        "canvas.edit",
+        "markdown.state",
         params
-        | {
-            "since": 0,
-            "nonce": "00000000-0000-0000-0000-000000000001",
-            "edit": {
-                "kind": "text",
-                "block": "intro",
-                "text": "CANARY-CANVAS-CORRECTION",
-            },
-        },
+        | dict(
+            revision=1,
+            version=0,
+            value=dict(
+                response=dict(
+                    columns=[dict(id="input", label="Input")],
+                    rows=[["CANARY-CANVAS-CORRECTION"]],
+                )
+            ),
+        ),
     )
     sent = await call(
-        "canvas.send",
+        "markdown.send",
         params
-        | {
-            "revision": 1,
-            "nonce": "00000000-0000-0000-0000-000000000002",
-        },
+        | dict(
+            revision=1,
+            version=1,
+            attachments=[],
+            nonce="00000000-0000-0000-0000-000000000002",
+        ),
     )
     assert sent["accepted"] and session.status == "working"
     await until(lambda: session.status == "idle", timeout=60, what="the corrected turn")

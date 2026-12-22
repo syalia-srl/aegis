@@ -25,15 +25,12 @@ def capture(pg, name):
         pg.screenshot(path=Path(folder) / f"{name}.png")
 
 
-def test_table_canvas_saves_markdown_on_phone_and_sends_from_the_host(server, page):  # noqa: F811
+def test_old_canvas_saves_markdown_on_phone(server, page):  # noqa: F811
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(server.url)
     page.wait_for_selector("#a2[data-view=fleet]")
     spawn(page)
-    params = json.dumps({"title": "Scores", "columns": ["Name"], "rows": [["Ada"]]})
-    page.locator("#input").fill(f"/mcp table_send {params}")
-    page.locator("#input").press("Enter")
-    turns_done(page, 1)
+    _artifact(page, server, ("<div>Scores</div>", "aegis.state({});"), 0)
     stage = page.locator(".canvas-stage")
     intro = stage.get_by_role("textbox", name="Markdown block intro")
     outro = stage.get_by_role("textbox", name="Markdown block outro")
@@ -46,7 +43,7 @@ def test_table_canvas_saves_markdown_on_phone_and_sends_from_the_host(server, pa
     capture(page, "canvas-phone")
     outro.press("Alt+Enter")
     expect(stage.get_by_role("status")).to_have_text("Accepted")
-    turns_done(page, 2)
+    turns_done(page, 3)
     page.reload()
     expect(intro).to_have_value("# Scores\n\n- Review")
     expect(outro).to_have_value(code)

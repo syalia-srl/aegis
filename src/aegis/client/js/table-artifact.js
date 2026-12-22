@@ -56,6 +56,11 @@
   }
 
   function persist(state) {
+    if (state.markdown) {
+      const {columns, rows, q, sort, hidden, colq} = state;
+      aegis.state({response:{columns, rows}, view:{q, sort, hidden, colq}});
+      return;
+    }
     aegis.state({
       columns: state.columns,
       rows: state.rows,
@@ -598,6 +603,7 @@
         const inp = el("input", "tbl-cell");
         inp.type = "text";
         inp.inputMode = "decimal";
+        inp.size = 7;
         inp.value = cells[j] ?? "";
         inp.dataset.pos = `${vr}:${j}`;
         inp.setAttribute("aria-label", label);
@@ -794,7 +800,7 @@
         chips.append(clear);
       }
       foot.append(chips);
-      if (state.edit && !document.documentElement.hasAttribute("data-canvas")) {
+      if (!state.markdown && state.edit && !document.documentElement.hasAttribute("data-canvas")) {
         const go = el("button", "tbl-done", state.submit_label);
         go.type = "button";
         go.onclick = () =>
@@ -803,7 +809,7 @@
       }
     };
 
-    aegis.onState((next) => {
+    if (!state.markdown) aegis.onState((next) => {
       if (!next || typeof next !== "object") return;
       Object.assign(state, next);
       draw();
@@ -811,5 +817,17 @@
     draw();
   }
 
-  window.aegisTable = { mount };
+  function mountDocument(config) {
+    aegis.ready(({state,theme}) => {
+      for (const [key,value] of Object.entries(theme))
+        document.documentElement.style.setProperty(key, value);
+      const table = document.querySelector("#wrap table");
+      const rows = Array.from(table.tBodies[0].rows, row =>
+        Array.from(row.cells, cell => cell.textContent));
+      const data = {...config, rows, ...state?.view, ...state?.response, markdown:true};
+      mount(data);
+      if (!state) persist(data);
+    });
+  }
+  window.aegisTable = { mount, document: mountDocument };
 })();
