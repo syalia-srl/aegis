@@ -2064,7 +2064,7 @@ blocks native scripts and inline handlers while the iframe supports native
 Canvas 2D bitmap rendering. It loads the default
 document sheet before author styles unless YAML requests replace. The
 owner treats malformed or unsupported front matter as literal Markdown,
-including unsupported version directives, invalid Unicode escapes and
+including unsupported version directives, invalid Unicode escapes, unhashable keys and
 excessive nesting. The same parser determines the presentation offset
 and checks whether a correction can keep Automatic permission. The host
 keeps one controller per owner, server and artifact in each tab and transfers

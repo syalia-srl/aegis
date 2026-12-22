@@ -1379,8 +1379,9 @@ async def test_restore_requires_the_displayed_published_revision(world):
         "%YAML 1.3",
         'styles: replace\nbad: "\\U00110000"',
         "key: " + "[" * 1200,
+        "? [[a]]\n: foo",
     ],
-    ids=["unsupported-version", "invalid-escape", "excessive-nesting"],
+    ids=["unsupported-version", "invalid-escape", "excessive-nesting", "nested-key"],
 )
 async def test_unsupported_header_is_literal_and_correctable(world, fields):
     owner = await world.spawn()
