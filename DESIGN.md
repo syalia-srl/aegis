@@ -1959,7 +1959,11 @@ other Source files. The Interact host pairs authored text nodes before
 execution and discards a mapping when its text changes. Transfers use the
 same view and restore its reading coordinate after reflow. Edit projects authored markup
 into a separate inert frame and validates direct text changes against mapped
-source spans. A selection move validates the reordered projection before
+source spans. Edit uses Markdown's HTML block boundaries to offer writable
+space around standalone components, including tables and indented figures.
+These empty paragraphs belong to the editing view. Typing adds prose and
+its separators outside the original source range.
+A selection move validates the reordered projection before
 changing the draft, and retains source anchors between its removal and
 insertion. The Edit frame captures the pointer for that gesture and uses
 the same authored mapping for its origin and destination. During a gesture, the

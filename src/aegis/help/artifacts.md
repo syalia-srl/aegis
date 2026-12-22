@@ -472,6 +472,11 @@ captions. The application pauses while you edit. If a selection crosses a
 structure the editor cannot change faithfully, it stays selected and
 **Open Source** is available.
 
+Click or tap the space above or below a standalone table or other HTML
+block to write there. If the block is the whole document, you can also
+press Ctrl+Home or Ctrl+End in Edit. Moving the cursor there leaves the
+source unchanged until you type.
+
 Typing completed Markdown emphasis or balanced HTML in Edit shows its
 formatting. An HTML block can start in its own paragraph. Incomplete markup stays visible as text. Use
 **Undo interpretation** or Ctrl+Z (Command+Z on macOS) to restore its literal

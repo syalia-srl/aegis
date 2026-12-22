@@ -520,6 +520,65 @@ def test_person_edits_exact_sources_and_reopens(
     assert not outside
 
 
+@pytest.mark.parametrize("gesture", ["keyboard", "click", "tap"])
+@pytest.mark.parametrize(
+    "wrapper",
+    ["{}", "  <figure>{}</figure>", "   <div data-note=' keep '>\r\n{}\r\n</div>  "],
+    ids=["table", "indented-figure", "indented-div"],
+)
+def test_write_around_standalone_html(server, browser, gesture, wrapper):  # noqa: F811
+    original = wrapper.format("<table><tbody><tr><td>Cell</td></tr></tbody></table>")
+    page, stage, field, address, writes, _ = open_source_race(
+        server, browser, original, False, mobile=gesture == "tap"
+    )
+    edit = stage.get_by_role("button", name="Edit", exact=True)
+    source = stage.get_by_role("button", name="Source", exact=True)
+    body = stage.frame_locator("iframe[data-canvas-editor]").locator("body")
+    before = body.locator(":scope > p:first-child")
+    after = body.locator(":scope > p:last-child")
+
+    def place(paragraph, key):
+        if gesture == "keyboard":
+            body.focus()
+            page.keyboard.press(key)
+        elif gesture == "tap":
+            paragraph.tap()
+        else:
+            paragraph.click()
+
+    edit.click()
+    expect(body).to_be_editable()
+    expect(body.locator("td")).to_have_text("Cell")
+    expect(body.locator(":scope > p")).to_have_count(2)
+    place(before, "Control+Home")
+    place(after, "Control+End")
+    source.click()
+    expect(field).to_have_value(original.replace("\r\n", "\n"))
+    assert not writes
+    assert host_call(server, "canvas.source.read", address)["revision"] == 1
+
+    edit.click()
+    place(before, "Control+Home")
+    page.keyboard.type("Intro")
+    expect(before).to_have_text("Intro")
+    place(after, "Control+End")
+    page.keyboard.type("After")
+    expect(after).to_have_text("After")
+    expected = "Intro\n\n" + original + "\n\nAfter"
+    source.click()
+    expect(field).to_have_value(expected.replace("\r\n", "\n"))
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("· Saved")
+    current = host_call(server, "canvas.source.read", address)
+    assert current["files"]["artifact.md"].encode() == expected.encode()
+    page.reload()
+    edit.click()
+    expect(before).to_have_text("Intro")
+    expect(body.locator("td")).to_have_text("Cell")
+    expect(after).to_have_text("After")
+    source.click()
+    expect(field).to_have_value(expected.replace("\r\n", "\n"))
+
+
 @pytest.mark.parametrize("mobile", [False, True], ids=["desktop", "phone"])
 def test_continuous_authored_writing(server, browser, mobile):  # noqa: F811
     page = browser.new_page(
@@ -4963,8 +5022,13 @@ def open_source_race(
     *,
     hold_comparison=False,
     notices=None,
+    mobile=False,
 ):
-    page = browser.new_page()
+    page = browser.new_page(
+        viewport={"width": 390, "height": 844} if mobile else None,
+        is_mobile=mobile,
+        has_touch=mobile,
+    )
     writes, held = [], []
 
     def proxy(ws):

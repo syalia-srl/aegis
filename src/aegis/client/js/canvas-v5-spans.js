@@ -150,8 +150,12 @@ export function projectSource(source, prefix, marker, blockCaret) {
       const block = { start: positions[first], end: positions[first + raw.length] };
       authored.push(block);
       token.content = markup(line, first, block);
+      // Markdown also classifies comments, metadata and ordinary HTML
+      // paragraphs as blocks. They need no extra writing space above them.
+      const tag = /^<([a-z][\w:-]*)/i.exec(raw.trimStart())?.[1].toLowerCase();
+      const component = tag && !["p", "script", "style", "template", "title", "link", "meta"].includes(tag);
       boundaries.push({
-        index, end: index, first, last, figure: /^<figure\b/i.test(raw),
+        index, end: index, first, last, component,
         caret: positions[first + raw.length] === blockCaret ? first + raw.length : undefined,
       });
       continue;
@@ -268,13 +272,16 @@ export function projectSource(source, prefix, marker, blockCaret) {
   for (const block of boundaries) {
     const start = previous?.last ?? 0;
     const gap = normalized.slice(start, block.first);
+    const beforeGap = output.length;
     if (/^\n*$/.test(gap)) {
       for (let at = start + (previous ? 1 : 0); at < block.first; at += 2) {
         output += blank(at, "", normalized[at + 1] === "\n" ? "" : "\n");
       }
     }
-    if (block.figure && !previous?.paragraph && gap.length < 2 ||
-        previous?.figure && !block.paragraph && gap.length < 2) {
+    // A standalone HTML block can be a table, an indented figure or
+    // another component. Reuse an existing empty line when available.
+    if (output.length === beforeGap && (block.component && !previous?.paragraph ||
+        previous?.component && !block.paragraph)) {
       output += blank(block.first, previous && !gap ? "\n" : "", "\n\n");
     }
     output += md.renderer.render(tokens.slice(index, block.end + 1), md.options, {});
@@ -287,7 +294,7 @@ export function projectSource(source, prefix, marker, blockCaret) {
   }
   output += md.renderer.render(tokens.slice(index), md.options, {});
   const last = previous?.last ?? 0;
-  if ((!previous || previous.figure || !previous.paragraph || normalized.length > last) &&
+  if ((!previous?.paragraph || normalized.length > last) &&
       (previous?.caret === undefined || last < normalized.length)) {
     const start = previous ? last + (previous.paragraph ? 1 : 0) : 0;
     for (let at = Math.min(start, normalized.length); at <= normalized.length; at += 2) {
