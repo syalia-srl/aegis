@@ -137,7 +137,7 @@ uv run pytest -q tests/test_artifact_ranges.py</script><p>The heading after the 
 <li>Track original separators (LF, CRLF or mixed) alongside edits and restore them on undo. New lines inherit a neighboring separator or default to LF. Edit before a table, move it and undo. Compare all three files byte for byte after every operation, including no-op mode changes.</li>
 </ol><span class="verify">VERIFY</span><script type="text/plain" data-lang="bash"># Share text and history
 bash scripts/vendor_codemirror/build.sh && uv run pytest -q tests/test_artifact_buffers.py && uv run pytest -o addopts= -q tests/test_files_browser.py</script><p>Switch modes ten times, edit one file and undo. All three original files must match byte for byte.</p></details>
-<details class="task" id="task-3" data-state="doing" open><summary><span class="num">03</span><span>Edit Markdown with live preview</span><span class="state"></span><small class="paths">+ src/aegis/client/js/artifact-preview.js · + tests/test_artifact_preview_browser.py</small></summary><ol>
+<details class="task" id="task-3" data-state="done" open><summary><span class="num">03</span><span>Edit Markdown with live preview</span><span class="state"></span><small class="paths">+ src/aegis/client/js/artifact-preview.js · + tests/test_artifact_preview_browser.py</small></summary><ol>
 <li>Proposed Rich Edit fixture. At rest show a heading without #, a bullet list, bold and italic text, link label, monospace code and a local image with alt text on failure.<script type="text/plain" data-lang="markdown"># Report
 
 - **Total** *today* [notes](#notes) `qty`
