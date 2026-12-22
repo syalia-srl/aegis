@@ -1,3 +1,4 @@
+import { markdownStage } from "./artifacts.js";
 // One renderer per entry kind: render(entry) -> Node.
 //
 // Every fact in an entry (glyph, title, summary, status, what collapses) was
@@ -2491,6 +2492,10 @@ export function phoneButton(id, t = en) {
 export function artifactStage(e, { base = fileBase } = {}) {
   const stage = el("div", "stage html");
   stage.classList.toggle("phone", phoneIds.has(e.id));
+  if (e.detail.markdown) {
+    if (e.status === "live") markdownStage(stage, e.id);
+    return stage;
+  }
   const f = el("iframe");
   f.setAttribute("sandbox", "allow-scripts");
   f.loading = "lazy";
@@ -2540,6 +2545,7 @@ const UPDATERS = {
         ? null
         : node.querySelector("iframe[data-artifact]");
     if (!card || card.dataset.status !== e.status) return false;
+    if (e.detail?.markdown) return true;
     if (lined ? !card.querySelector(".held") : !frame) return false;
     // A new caption, a new title or a new page (a resend) remounts the card.
     if (card.dataset.md !== (e.md || "")) {

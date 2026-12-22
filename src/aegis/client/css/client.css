@@ -2802,3 +2802,11 @@
 .aegis .canvas-comment-row{flex:1 1 16rem;min-width:0;overflow-wrap:anywhere}
 .aegis .canvas-stage.phone .canvas-component{width:min(390px,100%);margin-inline:auto}
 .aegis .acard:has(>.canvas-stage){overflow:clip}
+
+.aegis .stage.markdown-stage{display:block;min-width:0;overflow:auto}
+.aegis .markdown-stage [hidden]{display:none!important}
+.aegis .markdown-stage .btn[aria-pressed=true]{color:var(--on-accent);background:var(--accent)}
+.aegis .markdown-edit,.aegis .markdown-conflict{padding:10px;overflow:auto;max-height:48vh}
+.aegis .markdown-conflict{white-space:pre-wrap;overflow-wrap:anywhere}
+.aegis .markdown-stage .markdown-run iframe{display:block;width:100%;height:38vh;background:white;border:0}
+.aegis .markdown-edit .cm-editor{font-size:16px;min-height:180px}
