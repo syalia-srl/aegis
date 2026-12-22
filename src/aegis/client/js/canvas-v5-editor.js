@@ -124,7 +124,13 @@ const pieceLength = (piece) => pieceText(piece)?.length ?? piece.end - piece.sta
 
 const includePoints = { leading: true, trailing: true };
 
-function slices(pieces, from, to, { cut, leading, trailing } = {}) {
+// A deletion can leave two source boundaries at one visible caret. Keep
+// its left boundary before any text typed back into the emptied range.
+function sourceSpan(start, end, before) {
+  return start === end && before ? { start, end, before: true } : { start, end };
+}
+
+function slices(pieces, from, to, { cut, leading, trailing, deleting } = {}) {
   const result = [];
   let at = 0;
   for (const piece of pieces) {
@@ -142,7 +148,10 @@ function slices(pieces, from, to, { cut, leading, trailing } = {}) {
       const keep = (leading || from < at) && (trailing || at < to);
       if (cut || (!length && keep)) {
         const point = piece.start + start;
-        result.push({ start: point, end: point });
+        let before = piece.before;
+        if (deleting && !trailing && at === to) before = true;
+        if (deleting && !leading && at === from) before = false;
+        result.push(sourceSpan(point, point, before));
       }
     }
     at += length;
@@ -207,7 +216,7 @@ function piecesAfterCut(original, frozen, later) {
       const span = origin.spans[origin.index];
       if (piece.start === end && span.start <= end && end <= span.end) {
         const point = span.at + end - span.start;
-        return [{ start: point, end: point }];
+        return [sourceSpan(point, point, piece.before)];
       }
       if (span.start >= end) break;
       if (span.end > cursor) {
@@ -323,7 +332,7 @@ function rebaseFile(original, published, draft, pieces, remote) {
       takeRemote();
     }
     if (remote[index]?.start < end) return;
-    next.push({ start: at, end: start + remoteShift }, ...local.additions);
+    next.push(sourceSpan(at, start + remoteShift, !local.text), ...local.additions);
     at = end + remoteShift;
     localShift += shift(local);
   }
@@ -396,7 +405,7 @@ function resolvedFile(published, groups) {
   let at = 0;
   for (const { start, end, text, additions } of groups) {
     if (text === published.slice(start, end)) continue;
-    pieces.push({ start: at, end: start }, ...(additions ?? [text]));
+    pieces.push(sourceSpan(at, start, !text), ...(additions ?? [text]));
     at = end;
   }
   pieces.push({ start: at, end: published.length });
@@ -419,7 +428,7 @@ function piecesFor(source, value) {
     // These gaps came from snapshots. Refine their shared edges before
     // building pieces, while no event anchors claim the changed text.
     const delta = publicationEdit(source.slice(start, end), text);
-    pieces.push({ start: at, end: start + delta.start }, delta.text);
+    pieces.push(sourceSpan(at, start + delta.start, !delta.text), delta.text);
     at = start + delta.end;
   }
   pieces.push({ start: at, end: source.length });
@@ -738,13 +747,21 @@ export class CanvasV5Editor {
       // either neighboring slice as well can repeat a deletion on Undo.
       // Consecutive Undo deletions of saved keystrokes form one deletion.
       const cut = !restored && start < end && !(edit.basis && !text);
-      // Typing at a separator extends the preceding edit. Leave the
-      // separator on the right so the following replacement stays separate.
       const leading = !restored && start === end;
+      const deleting = cut && !text;
+      const left = slices(pieces, 0, start, { cut, leading: true, deleting });
+      const right = slices(pieces, end, source.length, { cut, leading, trailing: true, deleting });
+      // Ordinarily typing extends the preceding edit. At a deletion, put
+      // the new text between its boundaries instead of before both.
+      if (leading && right[0]?.before) {
+        let count = 1;
+        while (right[count]?.before) count++;
+        left.push(...right.splice(0, count));
+      }
       this.pieces[file] = [
-        ...slices(pieces, 0, start, { cut, leading: true }),
+        ...left,
         ...(restored ?? (text ? [{ origin: this.requestId(), start: 0, text }] : [])),
-        ...slices(pieces, end, source.length, { cut, leading, trailing: true }),
+        ...right,
       ];
       this.draft[file] = source.slice(0, start) + text + source.slice(end);
     }

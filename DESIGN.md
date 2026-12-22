@@ -1998,6 +1998,9 @@ together, the editor sends one patch and keeps both pieces for later saves.
 When adjacent replacements leave no source characters between them, the
 editor retains their shared source position as an empty span. This keeps
 the two ranges independent through autosave, comparison and Undo.
+When a replacement is erased, the editor marks the empty source span on
+its left. Typing again puts text after that span and before the right
+boundary, so the owner receives one replacement of the original range.
 Insertions at the same position still combine into one patch, as do
 consecutive Undo deletions of saved keystrokes.
 Source saves both selection edges before input method composition begins.

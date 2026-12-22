@@ -545,6 +545,8 @@ changing the first one, even while other edits are waiting to save.
 If two people replace the same word differently, use **Compare edits** to
 resolve the competing changes, even when one replacement adds only a suffix.
 This also applies to words you edit while an earlier save is pending.
+If you erase a replacement and retype it before autosave, Source still
+compares the whole word. Identical replacements appear once.
 When you use an input method to replace selected text, Source keeps the
 whole selection. For example, replacing 本 with 日本 competes with an edit
 to 本 even though the last character stays the same.

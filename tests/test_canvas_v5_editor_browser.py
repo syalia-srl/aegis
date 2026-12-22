@@ -5559,3 +5559,92 @@ def test_source_adjacent_replacements_keep_their_ranges(
     expected = remote + "Y Fin"
     expect(field).to_have_value(expected)
     assert host_call(server, "canvas.source.read", address)["files"][md] == expected
+
+
+@pytest.mark.parametrize(
+    "local_first", [False, True], ids=["remote-first", "local-first"]
+)
+@pytest.mark.parametrize("other", ["dog", "fox"], ids=["same", "different"])
+@pytest.mark.parametrize("at_end", [False, True], ids=["start", "end-adjacent"])
+def test_source_retyped_replacement_keeps_its_range(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    local_first,
+    other,
+    at_end,
+):
+    original = "Acat" if at_end else "cat Fin"
+    page, stage, field, address, writes, held = open_source_race(
+        server, browser, original, True
+    )
+    md = "artifact.md"
+    at = original.index("cat")
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+
+    def patch(start, end, text):
+        return dict(file=md, start_byte=start, end_byte=end, text=text)
+
+    def publish():
+        return host_call(
+            server,
+            "canvas.source.edit",
+            dict(
+                **address,
+                base=1,
+                request_id=str(uuid4()),
+                patches=[patch(at, at + 3, other)],
+            ),
+        )
+
+    page.clock.install()
+    page.clock.pause_at(page.evaluate("new Date(Date.now()+1000).toISOString()"))
+    field.focus()
+    expected = []
+    if at_end:
+        field.evaluate("el => el.setSelectionRange(0, 1)")
+        page.keyboard.insert_text("X")
+        expected.append(patch(0, 1, "X"))
+    field.evaluate("(el, i) => el.setSelectionRange(i, i + 3)", at)
+    page.keyboard.insert_text("d")
+    field.press("Backspace")
+    expect(field).to_have_value("X" if at_end else " Fin")
+    page.keyboard.insert_text("dog")
+    field.press("End")
+    page.clock.run_for(400)
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    assert writes[0]["patches"] == expected + [patch(at, at + 3, "dog")]
+    if not local_first:
+        assert publish()["revision"] == 2
+        expect(stage).to_have_attribute("data-published-revision", "2")
+    page.clock.resume()
+    upstream, raw = held.pop()
+    upstream.send(raw)
+    if local_first:
+        expect(status).to_contain_text("Base revision 2 · Saved")
+        result = publish()
+        if other == "dog":
+            assert result["revision"] == 3
+        else:
+            assert result["status"] == "conflict"
+            assert result["conflicts"] == [
+                dict(
+                    file=md,
+                    base_range=[at, at + 3],
+                    original="cat",
+                    published="dog",
+                    proposed="fox",
+                )
+            ]
+    elif other != "dog":
+        stage.get_by_role("button", name="Compare edits").click(timeout=5000)
+        dialog = page.get_by_role("dialog", name="Compare edits")
+        expect(dialog.locator("pre")).to_have_text(["cat", "dog", "fox"])
+        dialog.get_by_role("button", name="Keep published").click()
+        dialog.get_by_role("button", name="Apply resolution").click()
+        expect(status).to_contain_text("Saved")
+    else:
+        expect(status).to_contain_text("Base revision 3 · Saved")
+        assert len(writes) == 1
+    final = "dog" if local_first else other
+    current = host_call(server, "canvas.source.read", address)
+    assert current["files"][md] == ("X" + final if at_end else final + " Fin")
