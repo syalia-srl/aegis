@@ -172,14 +172,56 @@ def edit_grid(pg, srv, mode, change):
         pg.keyboard.press("Control+a")
         pg.keyboard.insert_text(source)
     expect(pg.locator(".markdown-stage [role=status]")).to_have_text("Saved r2")
-    click(pg, "Reset answers")
     expect(pg.locator(".markdown-decision")).to_have_count(0)
     return original
 
 
-def check_grid_send(pg, srv, qty="3", label="Quantity"):
+@pytest.mark.parametrize("mode", ["Source", "Rich Edit"])
+def test_switch_with_save_pending(server, page, mode):
+    from .test_markdown_conflicts_browser import Hold
+
+    wire = Hold(page)
+    result = table(page, server)
+    frame = page.frame_locator(".markdown-run iframe")
+    qty = frame.get_by_label("Quantity, row 1")
+    expect(qty).to_have_value("2")
+    qty.fill("6")
+    frame.get_by_label("Quantity, row 2").fill("9")
+    click(page, mode)
+    wire.op = "markdown.save"
+    source = Path(result["paths"]["md"]).read_text().replace("<td>2</td>", "<td>3</td>")
+    if mode == "Rich Edit":
+        page.locator(".markdown-edit iframe").locator("..").click()
+        page.locator(".markdown-edit .cm-content:visible").focus()
+        page.keyboard.press("Control+a")
+        page.keyboard.insert_text(source)
+    else:
+        replace(page, "md", source)
+    click(page, "Interactive")
+    wire.resume()
+    expect(page.locator(".markdown-stage [role=status]")).to_have_text("Saved r2")
+    expect(page.locator(".markdown-decision")).to_have_count(0)
+    expect(qty).to_have_value("3")
+    expect(frame.get_by_label("Quantity, row 2")).to_have_value("9")
+    if mode == "Rich Edit" and (folder := os.getenv("AEGIS_MD_SHOTS")):
+        for width in (1440, 390):
+            page.set_viewport_size(dict(width=width, height=920))
+            page.locator(".markdown-stage").screenshot(
+                path=Path(folder) / f"sync-{width}.png"
+            )
+    page.reload()
+    expect(qty).to_have_value("3")
+    expect(page.locator(".row.user")).to_have_count(1)
+    check_grid_send(page, server, coffee="9")
+
+
+def check_grid_send(pg, srv, qty="3", label="Quantity", coffee="8"):
     click(pg, "Send to Agent")
     expect(pg.locator(".markdown-stage [role=status]")).to_have_text("Accepted")
+    verify_grid_delivery(pg, srv, qty, label, coffee)
+
+
+def verify_grid_delivery(pg, srv, qty, label, coffee):
     turns_done(pg, 2)
     msg = pg.locator(".row.user", has_text="Markdown art-")
     expect(msg).to_have_count(1)
@@ -188,9 +230,13 @@ def check_grid_send(pg, srv, qty="3", label="Quantity"):
             dict(id="product", label="Product"),
             dict(id="qty", label=label, input="number"),
         ],
-        rows=[["Tea", qty], ["Coffee", "8"]],
+        rows=[["Tea", qty], ["Coffee", coffee]],
     )
     assert json.loads(msg.inner_text().split("Response: ")[1]) == expected
+    (prompts,) = (srv.root / "fake-home").glob("*.prompts")
+    delivered = [json.loads(line) for line in prompts.read_text().splitlines()]
+    assert len(delivered) == 2
+    assert json.loads(delivered[-1].split("Response: ")[1]) == expected
     (path,) = (srv.root / ".aegis/state/markdown").glob("*/receipts.db")
     with closing(sqlite3.connect(path)) as db:
         (receipt,) = db.execute("SELECT receipt FROM sends WHERE accepted=1").fetchall()
@@ -198,7 +244,7 @@ def check_grid_send(pg, srv, qty="3", label="Quantity"):
 
 
 @pytest.mark.parametrize("mode", ["Source", "Rich Edit"])
-def test_send_after_reset_without_interactive(server, page, mode):
+def test_send_after_save_without_interactive(server, page, mode):
     edit_grid(page, server, mode, lambda s: s.replace("<td>2</td>", "<td>3</td>"))
     check_grid_send(page, server)
 
@@ -248,3 +294,148 @@ def test_invalid_grid_recovery(server, page):
     replace(page, "md", original)
     expect(page.locator(".markdown-stage [role=status]")).to_have_text("Saved r3")
     check_grid_send(page, server, "2")
+
+
+def test_open_legacy_pending_grid(server, page):
+    result = table(page, server)
+    frame = page.frame_locator(".markdown-run iframe")
+    frame.get_by_label("Quantity, row 2").fill("9")
+    click(page, "Source")
+    expect(page.locator(".markdown-stage [role=status]")).to_have_text("Saved r1")
+    (path,) = (server.root / ".aegis/state/markdown").glob(f"*/{result['id']}.db")
+    with closing(sqlite3.connect(path)) as db, db:
+        md, css, js = db.execute("SELECT md,css,js FROM sources").fetchone()
+        # A previous build stored the program in the source snapshot.
+        js += "\n// legacy grid"
+        db.execute("UPDATE sources SET js=?", (js,))
+        for revision in (2, 3):
+            md = md.replace("<td>2</td>", "<td>3</td>") + "\nMore prose\n"
+            db.execute(
+                "INSERT INTO sources VALUES (?,?,?,?, 'person')",
+                (revision, md, css, js),
+            )
+            db.execute(
+                "INSERT INTO interactions (revision,value,review) SELECT ?,value,1 FROM interactions ORDER BY version DESC LIMIT 1",
+                (revision,),
+            )
+        history = db.execute("SELECT * FROM interactions").fetchall()
+    page.reload()
+    expect(frame.get_by_label("Quantity, row 1")).to_have_value("3")
+    expect(frame.get_by_label("Quantity, row 2")).to_have_value("9")
+    page.reload()
+    expect(frame.get_by_label("Quantity, row 1")).to_have_value("3")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT * FROM interactions").fetchall()[:-1] == history
+        assert db.execute("SELECT DISTINCT js FROM sources").fetchall() == [(js,)]
+    check_grid_send(page, server, coffee="9")
+
+
+@pytest.mark.parametrize("partial", ["", "<td>-</td>"])
+def test_repair_after_partial_autosave(server, page, partial):
+    result = table(page, server)
+    source = Path(result["paths"]["md"]).read_text()
+    frame = page.frame_locator(".markdown-run iframe")
+    tea = frame.get_by_label("Quantity, row 1")
+    coffee = frame.get_by_label("Quantity, row 2")
+    tea.fill("6")
+    coffee.fill("9")
+    frame.locator(".tbl-search").fill("e")
+    status = page.locator(".markdown-stage [role=status]")
+
+    def rich_save(cell, revision):
+        click(page, "Rich Edit")
+        page.locator(".markdown-edit iframe").locator("..").click()
+        page.locator(".markdown-edit .cm-content:visible").focus()
+        page.keyboard.press("Control+a")
+        page.keyboard.insert_text(source.replace("<td>2</td>", cell))
+        expect(status).to_have_text(f"Saved r{revision}")
+
+    rich_save(partial, 2)
+    page.reload()
+    if partial:
+        expect(tea).to_have_value("-")
+        expect(coffee).to_have_value("8")
+    else:
+        expect(frame.locator("body")).to_contain_text("Source")
+    click(page, "Send to Agent")
+    expect(status).to_contain_text("Source")
+    click(page, "Discard send")
+    rich_save("<td>3</td>", 3)
+    click(page, "Interactive")
+    expect(page.locator(".markdown-decision")).to_have_count(0)
+    expect(tea).to_have_value("3")
+    expect(coffee).to_have_value("9")
+    expect(frame.locator(".tbl-search")).to_have_value("e")
+    if not partial and (folder := os.getenv("AEGIS_MD_SHOTS")):
+        for width in (1440, 390):
+            page.set_viewport_size(dict(width=width, height=920))
+            page.locator(".markdown-stage").screenshot(
+                path=Path(folder) / f"repair-{width}.png", animations="disabled"
+            )
+    expect(page.locator(".row.user")).to_have_count(1)
+    check_grid_send(page, server, coffee="9")
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_send_during_grid_save(server, page, partial):
+    from .test_markdown_conflicts_browser import Hold
+
+    wire = Hold(page)
+    result = table(page, server)
+    source = Path(result["paths"]["md"]).read_text()
+    frame = page.frame_locator(".markdown-run iframe")
+    frame.get_by_label("Quantity, row 2").fill("9")
+    click(page, "Rich Edit")
+    status = page.locator(".markdown-stage [role=status]")
+    expect(status).to_have_text("Saved r1")
+    wire.op = "markdown.save"
+    page.locator(".markdown-edit iframe").locator("..").click()
+
+    def edit(n):
+        page.locator(".markdown-edit .cm-content:visible").focus()
+        page.keyboard.press("Control+a")
+        page.keyboard.insert_text(source.replace("<td>2</td>", f"<td>{n}</td>"))
+
+    if partial:
+        edit("-")
+        expect(status).to_have_text("Saving…")
+    edit(3)
+    expect(status).to_have_text("Saving…")
+    click(page, "Send to Agent")
+    nonce = page.evaluate("""() => Object.values(sessionStorage)
+        .filter(v => v.includes('"nonce"')).map(v => JSON.parse(v))
+        .find(v => v.pending).pending.find(p => p.nonce).nonce""")
+    edit(5)
+    wire.resume()
+    revision = 3 if partial else 2
+    expect(status).to_have_text(f"Saved r{revision + 1}")
+    verify_grid_delivery(page, server, "3", "Quantity", "9")
+    (sent,) = [m["params"] for m in wire.calls if m["op"] == "markdown.send"]
+    assert sent["nonce"] == nonce and sent["revision"] == revision
+    click(page, "Interactive")
+    expect(frame.get_by_label("Quantity, row 1")).to_have_value("5")
+
+
+def test_grid_send_cannot_follow_conflict(server, page):
+    from .test_markdown_conflicts_browser import Hold
+
+    wire = Hold(page)
+    result = table(page, server)
+    source = Path(result["paths"]["md"]).read_text()
+    frame = page.frame_locator(".markdown-run iframe")
+    frame.get_by_label("Quantity, row 2").fill("9")
+    click(page, "Source")
+    status = page.locator(".markdown-stage [role=status]")
+    expect(status).to_have_text("Saved r1")
+    wire.op = "markdown.save"
+    replace(page, "md", source.replace(">2<", ">3<"))
+    click(page, "Send to Agent")
+    Path(result["paths"]["css"]).write_text("p{}")
+    tool(page, "update", 2, id=result["id"], revision=1)
+    wire.resume()
+    expect(page.locator(".markdown-conflict")).to_be_visible()
+    click(page, "Keep mine")
+    expect(status).to_contain_text("Content changed")
+    page.reload()
+    expect(status).to_contain_text("Content changed")
+    assert not any(m["op"] == "markdown.send" for m in wire.calls)
