@@ -112,82 +112,129 @@ h1{font-size:clamp(34px,4vw,47px)}h2{font-size:20px}
 <a href="#s3">Integration<span>05–07 · Save, recover and send a revision.</span></a>
 <a href="#s4">Cutover<span>08–10 · Migrate consumers and preserve history.</span></a>
 </div>
+<p>An artifact has three sources. <code>artifact.md</code> accepts arbitrary Markdown with HTML in place. Interactive applies <code>artifact.css</code> and <code>artifact.js</code> to the entire document. Rich Edit and Source share one draft. Interaction state is stored separately.</p>
 <p>Each task builds on the previous one. Run commands from the Aegis root. A plus sign marks a proposed file the task must create, including its tests. Commands describe verification after implementation. This plan has not run yet.</p>
 <p>Work in a clean worktree off main with one reviewable delivery per stage. Reuse the bundled packages. For each failure keep the minimal input, observed result and a test that fails before the fix.</p>
+<p>Use local Chromium with <code>browser_slot()</code> as in <code>tests/test_browser.py:297</code> for browser tests. Save evidence per task. Validate the proposed choices in 03, 05, 06 and 10 in their respective stages.</p>
 <h2 id="s2"><span class="n">02</span>Standalone editor</h2>
 <p>Deliver a local page with Interactive by default, Rich Edit and Source. Keep the Aegis backend, migration, specialized tables and agent communication out of this stage. Include an ordinary HTML table in the example.</p>
 <details class="task" id="task-1" data-state="pending" open><summary><span class="num">01</span><span>Establish HTML boundaries</span><span class="state"></span><small class="paths">+ tests/fixtures/markdown-artifacts/ · + src/aegis/client/js/artifact-ranges.js · + tests/test_artifact_ranges.py</small></summary><ol>
 <li>Create fixtures with expected source ranges. Cover a textarea with blank lines followed by a heading, nested and consecutive divs, inline HTML, tables, quotes, fenced code and incomplete tags.</li>
-<li>Use the Interactive markdown-it tokens as the block authority. Map lines to text positions. Use Lezer for styling only. Treat adjacent elements as a single range when the renderer groups them.</li>
-<li>Detect fragments split by blank lines. Require a verified mapping before hiding text. Keep ambiguous input visible as source. If valid input requires author-added delimiters, revisit the design.</li>
+<li>Use the same markdown-it settings as Interactive to find candidates. Lezer supplies styling. Verify boundaries in the original text with a position-aware HTML tokenizer that understands comments, raw text and void elements. A token can include extra prose or cover only part of an element.</li>
+<li>Check the two inputs below. In the first, decorate only the table and leave After visible even when the token covers both lines. In the second, cover the whole div despite split tokens. Verify the boundaries of adjacent siblings. Group them only if Interactive renders them as a single unit. Keep both sides of inline HTML visible.<script type="text/plain" data-lang="markdown"><table><tr><td>2</td></tr></table>
+After</script><script type="text/plain" data-lang="markdown"><div>
+
+x
+
+</div></script></li>
+<li>Keep ambiguous or incomplete input editable as source. Revisit the model if a valid fixture requires new delimiters or remains permanently in source form.</li>
 </ol><span class="verify">VERIFY</span><script type="text/plain" data-lang="bash"># Establish HTML boundaries
 uv run pytest -q tests/test_artifact_ranges.py</script><p>The heading after the textarea stays visible. No range hides adjacent text or executes fenced HTML.</p></details>
 <details class="task" id="task-2" data-state="pending" open><summary><span class="num">02</span><span>Share text and history</span><span class="state"></span><small class="paths">scripts/vendor_codemirror/entries/core.js · src/aegis/client/js/editor.js · + src/aegis/client/js/artifact-editor.js · + tests/test_artifact_buffers.py</small></summary><ol>
 <li>Export StateField, Decoration, WidgetType and required APIs from the shared CodeMirror bundle. Rebuild and check that the file editor still works.</li>
 <li>Use one state per file. Toggle the Markdown extension on the same instance for Rich Edit and Source. Preserve cursor, selection, history and pending composition.</li>
-<li>Keep the original when untouched. Test LF, CRLF and mixed files. Track untouched line endings and restore them on save. Undo must return the initial bytes.</li>
+<li>Use <code>state.doc.line(n)</code> and UTF-16 columns for ranges. In <code>a\r\nb\r\nc</code> line three starts at 4 in the editor and 6 in the source. Also test an emoji before a table.</li>
+<li>Track original separators (LF, CRLF or mixed) alongside edits and restore them on undo. New lines inherit a neighboring separator or default to LF. Edit before a table, move it and undo. Compare all three files byte for byte after every operation, including no-op mode changes.</li>
 </ol><span class="verify">VERIFY</span><script type="text/plain" data-lang="bash"># Share text and history
-bash scripts/vendor_codemirror/build.sh && uv run pytest -q tests/test_artifact_buffers.py</script><p>Switch modes ten times, edit one file and undo. All three original files must match byte for byte.</p></details>
+bash scripts/vendor_codemirror/build.sh && uv run pytest -q tests/test_artifact_buffers.py && uv run pytest -o addopts= -q tests/test_files_browser.py</script><p>Switch modes ten times, edit one file and undo. All three original files must match byte for byte.</p></details>
 <details class="task" id="task-3" data-state="pending" open><summary><span class="num">03</span><span>Edit Markdown with live preview</span><span class="state"></span><small class="paths">+ src/aegis/client/js/artifact-preview.js · + tests/test_artifact_preview_browser.py</small></summary><ol>
-<li>Style Markdown and reveal delimiters on edit. Replace only verified HTML ranges using Decoration.replace in a StateField. Render previews with CSS, scripts disabled and no agent access.</li>
-<li>Handle clicks and taps on the container. Use pointer-events: none on the preview iframe. On entry, remove the decoration and focus source text. Down and Up enter at the beginning and end. Preserve extended selection with Shift.</li>
-<li>On exit render the updated fragment. Exercise cross-block selection, multiline paste, undo, mobile keyboard and composition. No cell editors or insertion buttons.</li>
+<li>Proposed Rich Edit fixture. At rest show a heading without #, a bullet list, bold and italic text, link label, monospace code and a local image with alt text on failure.<script type="text/plain" data-lang="markdown"># Report
+
+- **Total** *today* [notes](#notes) `qty`
+
+![Plot](plot.png)</script></li>
+<li>Entering <code>Total</code> shows <code>**Total**</code>. Entering the link or image reveals its URL too. Reveal heading and list markers when editing the prefix. Keep the rest formatted. Hide delimiters on exit without rewriting text.</li>
+<li>Style Markdown and reveal delimiters on edit. Replace only verified HTML ranges using <code>Decoration.replace</code> in a StateField. Render previews with CSS, scripts disabled and no agent access.</li>
+<li>Handle clicks and taps on the container. Use pointer-events: none on the preview iframe. On entry, remove the decoration and focus source text. Left and Right enter at the near edge. Down and Up enter at the beginning and end. Preserve extended selection with Shift.</li>
+<li>Reveal all HTML on entry or when a selection crosses it. Render again on exit. Exercise cross-boundary selection, cut, move, multiline paste, undo and input composition. No cell outlines or buttons to add rows or paragraphs.</li>
 </ol><span class="verify">VERIFY</span><script type="text/plain" data-lang="bash"># Edit Markdown with live preview
 uv run pytest -o addopts= -q tests/test_artifact_preview_browser.py</script><p>Mouse, keyboard and touch reveal source in place. On exit the table changes and adjacent paragraphs remain intact.</p></details>
 <details class="task" id="task-4" data-state="pending" open><summary><span class="num">04</span><span>Test all modes without the Aegis server</span><span class="state"></span><small class="paths">+ scripts/demo/markdown-artifact.html · + src/aegis/client/js/artifact-runtime.js · + tests/test_artifact_modes_browser.py</small></summary><ol>
-<li>Mount the prototype with local data. Interactive renders all Markdown and HTML with one stylesheet and one script in a single isolated iframe. Test a button changing a chart in a different block.</li>
-<li>Test at 390 and 1440 px and on a physical phone. Change a cell by editing HTML source in Rich Edit. Change CSS and JS in Source. Return to Interactive and run. Ensure that generated DOM never enters the source.</li>
-<li>Deliver a reproducible example with screenshots and an exact diff. For manual testing serve the repository directory on localhost only and open /scripts/demo/markdown-artifact.html.</li>
+<li>Mount the prototype with local data. Interactive renders all Markdown and HTML with one stylesheet and one script in a single opaque-origin iframe, running artifact JS after DOM readiness. Test a button changing a chart in a different block.</li>
+<li>Repeat the sequence with keyboard and touch at 390 and 1440 px. Compare all three files with expected bytes at the start and after each action. Open in Interactive by default with prose on both sides of a table. Check CSS and JS.</li>
+<li>In Rich Edit type on both sides, enter the table, leave a tag incomplete, repair it, edit a cell in source and exit. Check the preview and prose. Cut and move the whole table. Undo and repeat with nested and inline HTML and literal HTML in a code fence.</li>
+<li>In Source replace the table with a <code>&lt;details&gt;</code> element. Return to Rich Edit and edit it in place. Change CSS and JS in their tabs. Return to Interactive, run, save and reopen the three local sources. Runtime DOM changes must never enter them.</li>
+<li>From the root run <code>python3 -m http.server 8765 --bind 127.0.0.1</code>. On a physical phone use SSH local forwarding from port 8765 to 127.0.0.1:8765 on the serving machine. Open <code>http://127.0.0.1:8765/scripts/demo/markdown-artifact.html</code>. Test one-tap focus and keyboard opening, selection handles and composition. Attach screenshots and exact diffs.</li>
 </ol><span class="verify">VERIFY</span><script type="text/plain" data-lang="bash"># Test all modes without the Aegis server
 uv run pytest -o addopts= -q tests/test_artifact_modes_browser.py</script><p>JS errors leave editing available. The touch keyboard opens on entry into HTML and the page retains cursor position.</p></details>
 <div class="gate"><b>EXIT CRITERION · 1</b>Hand over the prototype for hands-on testing. Stop if text disappears, unrelated prose is hidden or Markdown must be reconstructed from the DOM. Resolve the model before server work.</div>
 <h2 id="s3"><span class="n">03</span>Integration</h2>
 <p>Integrate the proven editor into Aegis. Keep the current format as the default until the third delivery. Activate the new format through test fixtures during development.</p>
-<details class="task" id="task-5" data-state="pending" open><summary><span class="num">05</span><span>Save a complete revision</span><span class="state"></span><small class="paths">src/aegis/artifacts.py · src/aegis/artifact_ops.py · + tests/test_artifact_revisions.py</small></summary><ol>
-<li>Create artifact.md, artifact.css and artifact.js in the agent working copy. Create, read and update through artifact_create, artifact_send, artifact_read and artifact_update. Preserve id, owning session and closed status.</li>
+<details class="task" id="task-5" data-state="pending" open><summary><span class="num">05</span><span>Save a complete revision</span><span class="state"></span><small class="paths">src/aegis/artifacts.py · src/aegis/artifact_ops.py · src/aegis/api/ops.pyi · tests/test_library.py · + tests/test_artifact_revisions.py · + tests/test_artifact_autosave_browser.py</small></summary><ol>
+<li>Proposed MCP contract. Create a session draft with id, title, revision 0 and three absolute editable paths. In this example the agent writes <code># Report</code> to Markdown and leaves CSS and JS empty. <code>artifact_send</code> publishes the card. <code>artifact_update</code> publishes changes to the same card. Reading a revision returns all three texts without touching the draft. Preserve ownership and closed status.<script type="text/plain" data-lang="text">artifact_create({title:"Report", format:"markdown"})
+→ {id:"a", revision:0, paths:{md:"/work/a/artifact.md",
+   css:"/work/a/artifact.css", js:"/work/a/artifact.js"}}
+
+artifact_send({id:"a", revision:0})
+→ {id:"a", revision:1}
+
+artifact_read({id:"a", revision:1})
+→ {id:"a", revision:1, title:"Report", closed:false,
+   md:"# Report", css:"", js:""}
+
+artifact_update({id:"a", revision:1})
+→ {error:"conflict", base:1, current:2}
+
+artifact_read({id:"a", revision:2})
+→ {id:"a", revision:2, title:"Report", closed:false,
+   md:"# Results", css:"", js:""}</script></li>
+<li>In the example the person edits the Markdown heading while the agent edits CSS. Show both versions on conflict. If the person chooses the new heading and the agent’s CSS, prepare that exact three-file draft and call <code>artifact_update({id:"a", revision:2})</code>. Expect <code>{id:"a", revision:3}</code>. Verify revision 1 is intact.</li>
 <li>Validate the three texts before publishing one revision. Each write names its base revision. If another author published first, return a conflict, keep both versions and require an explicit choice.</li>
+<li>Autosave all three texts as an atomic revision. Edit all three without pressing Save, wait for acknowledgement and reopen. Check id, title, revision and all source bytes. Assert zero agent messages.</li>
+<li>Update MCP signatures and regenerate <code>ops.pyi</code> in the same change as the registry. Repeat if it changes again in 09 or 10.</li>
 <li>Keep the local draft until save confirmation. Test disconnect, reload, two writers and failure between writing and publishing. Allow reading an earlier revision by id.</li>
 </ol><span class="verify">VERIFY</span><script type="text/plain" data-lang="bash"># Save a complete revision
-uv run pytest -q tests/test_artifact_revisions.py</script><p>A reader sees either the previous revision or the complete new revision. A conflict preserves the local draft without merging characters.</p></details>
+make ops-stubs && uv run pytest -o addopts= -q tests/test_artifact_revisions.py tests/test_artifact_autosave_browser.py tests/test_library.py::test_the_committed_stub_matches_the_registry</script><p>A reader sees either the previous revision or the complete new revision. A conflict preserves the local draft without merging characters.</p></details>
 <details class="task" id="task-6" data-state="pending" open><summary><span class="num">06</span><span>Isolate execution and version interaction data</span><span class="state"></span><small class="paths">src/aegis/web.py · src/aegis/client/js/artifact.js · src/aegis/client/js/artifacts.js · + tests/test_artifact_bridge_browser.py</small></summary><ol>
-<li>Run JS only in Interactive in an opaque-origin frame. Verify the sending instance and allow only authorized operations. Invalidate the old window when replacing the program. Verify Rich Edit and Source have no executable bridge.</li>
-<li>Implement ready, state and onState. Separate the JSON response from presentation preferences. Save a distinct state version linked to artifact id and source revision. Reject stale writes from another tab.</li>
-<li>Keep compatible data through prose and CSS edits. If structure changes and compatibility is uncertain, retain a recoverable copy and require a decision before resetting data. An incompatible migration never deletes the earlier answer.</li>
+<li>Run artifact JS only in Interactive, in a fresh opaque-origin window for each program. The host checks the active window, assigns the id and ignores retired instances. Rich Edit and Source have no executable bridge.</li>
+<li>Limit <code>window.aegis</code> to <code>ready(fn)</code> for initial state and theme, <code>state(value)</code> for JSON and <code>onState(fn)</code> for host updates. Test all three and reject submit, emit and upload. An HTML button can only propose state to the host.</li>
+<li>Exercise proposed state <code>{response:{qty:4}, view:{sort:"qty"}}</code>. Send only <code>response</code> as answer data. Share one queue per artifact across views. Confirm the source revision before binding a separate state version to it. Reject stale writes from another tab and retain its draft.</li>
+<li>Conservative proposal. Carry answers through CSS or prose-only edits when JS, embedded HTML and Markdown structure remain unchanged. Match fields by stable key and type. Never infer identity by position. If a key, type, HTML or JS changes or compatibility is uncertain, keep a recoverable copy and require a decision before reuse or reset. Test renaming <code>qty</code> to <code>price</code>.</li>
 </ol><span class="verify">VERIFY</span><script type="text/plain" data-lang="bash"># Isolate execution and version interaction data
 uv run pytest -o addopts= -q tests/test_artifact_bridge_browser.py</script><p>A value of 4 survives an accent correction, CSS edit and reload. A retired frame cannot overwrite it or send messages.</p></details>
 <details class="task" id="task-7" data-state="pending" open><summary><span class="num">07</span><span>Freeze the contents of each send</span><span class="state"></span><small class="paths">src/aegis/canvas_ops.py · src/aegis/client/js/canvas-doc.js · src/aegis/client/js/canvas-shortcut.js · + tests/test_artifact_delivery_browser.py</small></summary><ol>
-<li>Reuse the queue, receipts and verified Alt+Enter gesture. Before sending or removing a frame capture pending state without waiting for the next animation frame. Keep subsequent edits behind the send.</li>
+<li>Accept only Aegis Send or Alt+Enter verified by Aegis code installed before document JS. Check trusted gesture, focus and active instance. Post each state change immediately on the same queue as the shortcut, without waiting for <code>requestAnimationFrame</code>.</li>
+<li>Capture state at the shortcut event inside the iframe. For the host button or a mode change, request the active frame’s latest state and wait for confirmation before unmounting. Queue later edits behind the capture. Wait for the captured source and state saves. On failure retain the draft and attempt, surface the failure and deliver nothing.</li>
 <li>On Send, freeze revision, state version, response, source changes and authorized attachments. Use ordinary session messages. If only text changed, deliver the reference and change summary. The agent must be able to retrieve all three exact sources.</li>
+<li>Delay and then fail each save independently. Expect zero messages while pending or failed. Also test source-only delivery and sending while the agent is busy.</li>
 <li>Bind the persistent receipt to that content and request id. Retry the same delivery after losing confirmation and restarting the server. Reject a reused id with different data.</li>
 </ol><span class="verify">VERIFY</span><script type="text/plain" data-lang="bash"># Freeze the contents of each send
-uv run pytest -o addopts= -q tests/test_artifact_delivery_browser.py tests/test_artifacts_e2e.py</script><p>Change 2 to 4, send within the frame, lose the acknowledgement, change to 7 and retry. Exactly one message containing 4 is accepted. The 7 remains pending. Repeat with an immediate mode switch.</p></details>
+uv run pytest -o addopts= -q tests/test_artifact_delivery_browser.py tests/test_artifacts_e2e.py</script><p>Change 2 to 4, press Alt+Enter before the next animation frame, lose the acknowledgement, change to 7 and retry. Exactly one message containing 4 is accepted. The 7 remains pending. Repeat with host Send and an immediate mode switch.</p></details>
 <div class="gate"><b>EXIT CRITERION · 2</b>Exercise a real Aegis session with a simulated agent. Create over MCP, edit, save silently, send and read the received revision. Attach sources and receipt without private data.</div>
 <h2 id="s4"><span class="n">04</span>Cutover</h2>
 <details class="task" id="task-8" data-state="pending" open><summary><span class="num">08</span><span>Preserve history and views</span><span class="state"></span><small class="paths">src/aegis/artifacts.py · src/aegis/canvas.py · src/aegis/client/js/entries.js · src/aegis/client/js/viewer.js · + tests/test_artifact_history_browser.py</small></summary><ol>
 <li>Prepare live and closed fixtures for original HTML and Canvas artifacts, including prose, comments, state and attachments. Retain readers for both formats without bulk conversion.</li>
+<li>Compare all 25 entries in <code>entries.js</code> at base 2c329d4b. Only <code>artifact</code> content changes. In chat check that raw HTML stays disabled and Markdown tables remain copyable. Keep permissions, approvals and secrets in Aegis.</li>
+<li>Test grouped <code>file_send</code> cards and downloads. Cover images, PDF, standalone HTML, Markdown, text, audio, video and download of other types. Preserve browser, windows and repository file editor.</li>
 <li>Open the same identity in card, viewer and dock. Check focus, draft and revision when moving. Test history after restart and from a linked session. Preserve reading and export of original source.</li>
 </ol><span class="verify">VERIFY</span><script type="text/plain" data-lang="bash"># Preserve history and views
 uv run pytest -o addopts= -q tests/test_artifact_history_browser.py tests/test_files.py</script><p>Each record reopens with its human contributions and closed status. Files sent through file_send remain downloadable.</p></details>
-<details class="task" id="task-9" data-state="pending" open><summary><span class="num">09</span><span>Migrate tables and callers</span><span class="state"></span><small class="paths">src/aegis/tables.py · src/aegis/client/js/table-artifact.js · src/aegis/mcp.py · src/aegis/api/ · src/aegis/help/ · tests/test_artifacts_e2e.py</small></summary><ol>
+<details class="task" id="task-9" data-state="pending" open><summary><span class="num">09</span><span>Migrate tables and callers</span><span class="state"></span><small class="paths">src/aegis/tables.py · src/aegis/client/js/table-artifact.js · src/aegis/mcp.py · src/aegis/api/ · src/aegis/help/ · tests/test_artifacts_e2e.py · + tests/test_artifact_table_browser.py</small></summary><ol>
 <li>Make table_send generate three files from rows, Markdown or HTML. Preserve search, filtering, sorting, copying, types and Interactive edit policy. Validate binding restrictions on the server.</li>
+<li>In one browser test create an editable table with <code>table_send</code>. Read by id. Check headers and initial quantity 2 in the HTML of <code>artifact.md</code>. Record all three sources. Change 2 to 4 in Interactive and reopen. Require visible 4, three unchanged files and zero messages. Send, lose the acknowledgement and retry. Expect exactly one response with columns, rows and 4.</li>
+<li>Separately edit the 2 in Rich Edit and Source. Markdown must change. Check update and close with the same id. Also reload and send a saved 4 together with an accent correction and a CSS edit.</li>
 <li>Deliver columns and rows as the response. Persist presentation preferences separately. Also test a form, an annotation and an attachment. Keep table actions inside the generated artifact.</li>
+<li>Document and test the agent’s choice. Use a message for conversation, code or a static table. Use <code>file_send</code> to deliver a file, including standalone HTML. Use an artifact for shared editing, data exploration or returning answers.</li>
 <li>Update MCP and SDK contracts, help and examples for feedback, setup and consolidate. Replace one-path and submit instructions with the three-source contract and human-authorized sending.</li>
 </ol><span class="verify">VERIFY</span><script type="text/plain" data-lang="bash"># Migrate tables and callers
-uv run pytest -q tests/test_tables.py tests/test_artifacts_e2e.py tests/test_mcp_primer.py</script><p>A table and form return structured data once. Static chat tables and file cards retain their behavior.</p></details>
+uv run pytest -o addopts= -q tests/test_artifact_table_browser.py tests/test_tables.py tests/test_artifacts_e2e.py tests/test_mcp_primer.py</script><p>A table and form return structured data once. Static chat tables and file cards retain their behavior.</p></details>
 <details class="task" id="task-10" data-state="pending" open><summary><span class="num">10</span><span>Switch the default format</span><span class="state"></span><small class="paths">src/aegis/artifact_ops.py · src/aegis/client/js/artifacts.js · DESIGN.md · changelog.d/ · + tests/test_artifact_cutover_browser.py</small></summary><ol>
-<li>Switch new creations to Markdown. Remove the block editor from the new path. Retain historical access. Document the response to older clients and check permissions.</li>
+<li>Require passing 08 and 09 end to end for tables, forms, annotations, attachments and history before switching. Make Markdown the default for new creation and remove the block editor from that path. Preserve historical access and permissions.</li>
+<li>Proposed older-client policy. Title-only creation returns three paths. Reject a publish request lacking a revision or using the old <code>markdown</code> field on a new draft. Explain the client upgrade and retain the unpublished draft. Test both requests and reading historical records.</li>
 <li>Install the candidate wheel in a clean environment and exercise creation, editing, sending and reopening without a CDN. Repeat on desktop and phone. Rehearse rollback on a data copy containing all three formats.</li>
 <li>Review the final diff, record evidence and obtain the independent review required by the repository. Verify CI for the reviewed commit before merging.</li>
 </ol><span class="verify">VERIFY</span><script type="text/plain" data-lang="bash"># Switch the default format
 uv run pytest -o addopts= -q tests/test_artifact_cutover_browser.py && make lint-docs && uv build --wheel</script><p>The wheel contains the editor and dependencies. Attach the install log and manual checks. Building the package alone does not establish a successful cutover.</p></details>
 <div class="gate"><b>EXIT CRITERION · 3</b>Test with historical data before retiring old creation. On content loss or duplicate delivery, suspend the switch, preserve new records unchanged and restore the old creation path.</div>
 <h2 id="s5"><span class="n">05</span>Completion</h2>
+<h3>Spec coverage</h3>
+<p>§01 Modes → 02–04 · §02 Rich Edit → 01–04 · §03 Architecture → 01–07 · §04 Acceptance → 01–05 · §05 Transcript → 08–10 · §06 Tables → 09 · §07 API and delivery → 06–10.</p>
 <h3>How to avoid another series of patches</h3>
 <p>For a failure, record a reproduction and demonstrate that the test detects it. If the same class of loss recurs after a fix, stop and revisit the model. Separate optional improvements from delivery blockers. No automatic review loops.</p>
 <h3>Decisions for the prototype to validate</h3>
-<p>HTML boundaries when parsers disagree, fidelity of styles that depend on outside elements and phone caret entry. Integration must define how to determine compatible state without losing answers after source changes.</p>
+<p>HTML boundaries when parsers disagree, fidelity of styles that depend on outside elements and phone caret entry. Interactive is the visual reference for the full document.</p>
 <h3>Departures from the spec</h3>
-<p>None confirmed. Range authority, independent state versioning and pre-send capture are proposals from review. If implementation requires a contract change, record the file, line, reason and effect here.</p>
+<p>None confirmed. Rich Edit formatting, MCP signatures, state compatibility and older-client policy are implementation proposals. Restart recovery and rollback rehearsal are additional checks. If the contract changes, record the file, line, reason and effect here.</p>
 </main></div><script>
  const tasks=Array.from(document.querySelectorAll('details.task'));
  const spanish=document.documentElement.lang==='es';
