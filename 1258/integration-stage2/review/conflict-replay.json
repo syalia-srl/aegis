@@ -1,0 +1,33 @@
+{
+  "sent": {
+    "id": "art-261a7aaf",
+    "title": "Report",
+    "closed": false,
+    "revision": 3,
+    "md": "# Cafe\n\n<label>Quantity <input id=\"qty\" value=\"2\"></label>\n<output></output>",
+    "css": "body{padding:1em;font:18px system-ui;color:#234849;background:#f5fbf8}\ninput{font:inherit;width:4em;padding:.35em;border:1px solid #599870;border-radius:6px}",
+    "js": "\nconst input = document.querySelector(\"input\");\naegis.ready(({state,theme}) => {\n  if (!theme) throw Error(\"missing theme\");\n  input.value = state?.response?.qty ?? 2;\n  input.oninput = () => aegis.state({response:{qty:Number(input.value)}, view:{sort:\"qty\"}});\n  document.body.dataset.ready = \"yes\";\n});\naegis.onState(s => document.querySelector(\"output\").value = String(s?.response?.qty));\n"
+  },
+  "later": {
+    "id": "art-261a7aaf",
+    "title": "Report",
+    "closed": false,
+    "revision": 4,
+    "md": "# Later\n\n<label>Quantity <input id=\"qty\" value=\"2\"></label>\n<output></output>",
+    "css": "body{padding:1em;font:18px system-ui;color:#234849;background:#f5fbf8}\ninput{font:inherit;width:4em;padding:.35em;border:1px solid #599870;border-radius:6px}",
+    "js": "\nconst input = document.querySelector(\"input\");\naegis.ready(({state,theme}) => {\n  if (!theme) throw Error(\"missing theme\");\n  input.value = state?.response?.qty ?? 2;\n  input.oninput = () => aegis.state({response:{qty:Number(input.value)}, view:{sort:\"qty\"}});\n  document.body.dataset.ready = \"yes\";\n});\naegis.onState(s => document.querySelector(\"output\").value = String(s?.response?.qty));\n"
+  },
+  "receipt": {
+    "artifact_id": "art-261a7aaf",
+    "nonce": "bc4899e8-d61f-4e17-96ac-8764dc5c69e7",
+    "revision": 3,
+    "version": 1,
+    "attachments": [],
+    "accepted": true,
+    "text": "Markdown art-261a7aaf, revision 3, state 1\nRead with artifact_read(id='art-261a7aaf', revision=3).\nResponse: {\"qty\": 4}",
+    "changes": [],
+    "response": {
+      "qty": 4
+    }
+  }
+}
