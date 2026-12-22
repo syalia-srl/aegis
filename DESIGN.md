@@ -1834,6 +1834,13 @@ agent passes columns and rows (or Markdown/HTML) and an optional edit policy;
 aegis writes the draft and lands it in one call, so filter/search/sort (and
 edits the policy allows) do not need a hand-rolled artifact.
 
+**The Markdown editor prototype runs separately.** The static demo
+(`scripts/demo/markdown-artifact.html`) keeps three CodeMirror buffers and
+records line separators with undo history. Rich Edit uses source offsets for
+inert HTML previews. Interactive creates a fresh opaque-origin frame for the
+whole document. Only the three buffers enter local storage. The demo has no
+agent bridge and no entry in the application.
+
 **New artifacts open a collaborative Canvas.** The artifact record versions the
 experience, so records without a Canvas version still use the original bridge.
 Canvas stores attributed, revisioned edits in a per-artifact document.
