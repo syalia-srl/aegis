@@ -364,3 +364,31 @@ export function markdownStage(stage, id) {
       file => stageFile((op, params) => call(op, params, key), waitOnline, file, file.name)))
     .catch(error => { stage.textContent = error.message; });
 }
+
+// Ended documents have no executable bridge or editor. Keep the saved
+// contributions visible even when the HTML component no longer runs.
+export async function savedDocument(stage, id, format) {
+  const view = document.createElement("details");
+  const title = document.createElement("summary");
+  title.textContent = "Saved document";
+  view.open = true;
+  view.style.overflow = "auto";
+  view.append(title);
+  stage.prepend(view);
+  try {
+    const data = await call(format+".read", {artifact_id:id}, keyNow());
+    if (format === "markdown") {
+      for (const key of ["md","css","js"]) {
+        const link = document.createElement("a");
+        link.download = link.textContent = "artifact."+key;
+        link.href = "data:text/plain;charset=utf-8,"+encodeURIComponent(data[key]);
+        view.append(link, " ");
+      }
+    }
+    const pre = document.createElement("pre");
+    pre.style.whiteSpace = "pre-wrap";
+    pre.textContent = (data.md ?? data.blocks.map(b=>b.text).join("\n"))+"\n"+
+      JSON.stringify({state:data.state, comments:data.comments},null,2);
+    view.append(pre);
+  } catch (error) { view.append(error.message); }
+}

@@ -202,7 +202,7 @@ uv run pytest -o addopts= -q tests/test_artifact_bridge_browser.py</script><p>A 
 uv run pytest -o addopts= -q tests/test_artifact_delivery_browser.py tests/test_artifacts_e2e.py</script><p>Change 2 to 4, press Alt+Enter before the next animation frame, lose the acknowledgement, change to 7 and retry. Exactly one message containing 4 is accepted. The 7 remains pending. Repeat with host Send and an immediate mode switch.</p></details>
 <div class="gate"><b>EXIT CRITERION · 2</b>Exercise a real Aegis session with a simulated agent. Create over MCP, edit, save silently, send and read the received revision. Attach sources and receipt without private data.</div>
 <h2 id="s4"><span class="n">04</span>Cutover</h2>
-<details class="task" id="task-8" data-state="pending" open><summary><span class="num">08</span><span>Preserve history and views</span><span class="state"></span><small class="paths">src/aegis/artifacts.py · src/aegis/canvas.py · src/aegis/client/js/entries.js · src/aegis/client/js/viewer.js · + tests/test_artifact_history_browser.py</small></summary><ol>
+<details class="task" id="task-8" data-state="done" open><summary><span class="num">08</span><span>Preserve history and views</span><span class="state"></span><small class="paths">src/aegis/artifacts.py · src/aegis/canvas.py · src/aegis/client/js/entries.js · src/aegis/client/js/viewer.js · + tests/test_artifact_history_browser.py</small></summary><ol>
 <li>Prepare live and closed fixtures for original HTML and Canvas artifacts, including prose, comments, state and attachments. Retain readers for both formats without bulk conversion.</li>
 <li>Compare all 25 entries in <code>entries.js</code> at base 2c329d4b. Only <code>artifact</code> content changes. In chat check that raw HTML stays disabled and Markdown tables remain copyable. Keep permissions, approvals and secrets in Aegis.</li>
 <li>Test grouped <code>file_send</code> cards and downloads. Cover images, PDF, standalone HTML, Markdown, text, audio, video and download of other types. Preserve browser, windows and repository file editor.</li>
@@ -234,6 +234,8 @@ uv run pytest -o addopts= -q tests/test_artifact_cutover_browser.py && make lint
 <h3>Decisions for the prototype to validate</h3>
 <p>HTML boundaries when parsers disagree, fidelity of styles that depend on outside elements and phone caret entry. Interactive is the visual reference for the full document.</p>
 <h3>Departures from the spec</h3>
+<h4>Stage 3 decisions and checks</h4>
+<p>src/aegis/client/js/viewer.js:175 no longer assumes the iframe exists synchronously. Previously Open left a blank viewer. src/aegis/client/js/markdown-card.js:156 retains CodeMirror views across card, viewer and dock so undo, selection and the draft follow the document. src/aegis/client/js/artifacts.js:370 exposes saved contributions on closed Canvas and Markdown cards with read-only operations. No conversion. The 25 renderers at 2c329d4b differ only for artifacts. The history and file checks passed in Chromium (37 tests including file units).</p>
 <p>Stage 2 decisions and remaining checks</p>
 <ul>
 <li><code>src/aegis/markdown_artifacts.py:59</code> uses SQLite transactions per artifact and bounds each three-file snapshot at 256 KiB. A failed transaction leaves the previous revision readable. The board keeps ownership and closed status. As with Canvas, unpublished agent drafts do not survive a process restart.</li>
