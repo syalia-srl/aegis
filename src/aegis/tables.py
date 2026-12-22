@@ -414,15 +414,12 @@ def sources(title: str, state: dict) -> dict[str, str]:
     return dict(
         md=f"""# {re.sub(r"([^\w ])", r"\\\1", title)}
 
-<div id="tools" class="row tbl-tools"></div>
-<div id="wrap" class="tbl-wrap">
-<table>
+<table class="tbl-data">
 <thead><tr>{labels}</tr></thead>
 <tbody>
 {rows}</tbody>
 </table>
-</div>
-<div id="foot" class="row tbl-foot"></div>
+
 """,
         css=(client / "css/artifact.css").read_text(),
         js=(client / "js/table-artifact.js").read_text()

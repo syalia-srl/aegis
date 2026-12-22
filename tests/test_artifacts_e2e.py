@@ -38,13 +38,15 @@ PAGE = (
 )
 
 
-async def test_create_send_read_update_close(world, tmp_path):
+def old_draft(session, title="T", caption=None, state=None):
+    a = session.artifacts.create(title, caption, state)
+    path = artifacts.draft_path(session.drafts, a.id)
+    return dict(id=a.id, path=str(path), html=path.read_text())
+
+
+async def test_historical_send_read_update_close(world, tmp_path):
     a = await world.spawn()
-    made = ok(
-        await turn(
-            a, mcp("artifact_create", title="Pick", caption="Pick one", state={"n": 0})
-        )
-    )
+    made = old_draft(a, "Pick", "Pick one", {"n": 0})
     assert made["id"].startswith("art-") and made["html"] == artifacts.skeleton("Pick")
     path = tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
     assert made["path"] == str(path) and path.read_text() == made["html"]
@@ -99,7 +101,7 @@ async def test_create_send_read_update_close(world, tmp_path):
 
 async def test_plain_html_is_imported_even_without_widget_integration(world, tmp_path):
     a = await world.spawn()
-    made = ok(await turn(a, mcp("artifact_create", title="T")))
+    made = old_draft(a)
     Path(made["path"]).write_text('<h1 id="title">Title</h1><p>Body</p>')
     ok(await turn(a, mcp("artifact_send", id=made["id"])))
     got = ok(await turn(a, mcp("artifact_read", id=made["id"])))
@@ -113,7 +115,7 @@ async def test_a_failed_probe_deletes_the_snapshot_and_lands_nothing(
 ):
     monkeypatch.setattr(artifacts, "PROBE_TIMEOUT_S", 2.0)
     a = await world.spawn()
-    made = ok(await turn(a, mcp("artifact_create", title="T")))
+    made = old_draft(a)
     (
         tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
     ).write_text(PAGE)
@@ -169,7 +171,7 @@ async def test_a_probe_nobody_answers_says_a_browser_was_watching(
 ):
     monkeypatch.setattr(artifacts, "PROBE_TIMEOUT_S", 0.2)
     a = await world.spawn()
-    made = ok(await turn(a, mcp("artifact_create", title="T")))
+    made = old_draft(a)
     (
         tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
     ).write_text(PAGE)
@@ -182,7 +184,7 @@ async def test_a_probe_nobody_answers_says_a_browser_was_watching(
 
 async def landed(world, tmp_path, page=PAGE):
     a = await world.spawn()
-    made = ok(await turn(a, mcp("artifact_create", title="T")))
+    made = old_draft(a)
     # Recreate a historical artifact record with the unversioned Board API.
     draft = Path(made["path"])
     draft.write_text(page)
@@ -401,7 +403,7 @@ async def test_a_probes_error_is_truncated_in_the_failed_send(
 ):
     monkeypatch.setattr(artifacts, "PROBE_TIMEOUT_S", 2.0)
     a = await world.spawn()
-    made = ok(await turn(a, mcp("artifact_create", title="T")))
+    made = old_draft(a)
     (
         tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
     ).write_text(PAGE)
