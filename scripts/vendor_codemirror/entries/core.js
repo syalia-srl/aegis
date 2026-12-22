@@ -11,3 +11,7 @@ export {
   indentUnit,
 } from "@codemirror/language";
 export { tags } from "@lezer/highlight";
+export { StateField, StateEffect } from "@codemirror/state";
+export { Decoration, WidgetType } from "@codemirror/view";
+export { history, historyKeymap, defaultKeymap, invertedEffects, undo, redo } from "@codemirror/commands";
+export { syntaxTree, ensureSyntaxTree } from "@codemirror/language";
