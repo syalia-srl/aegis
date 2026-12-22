@@ -7,12 +7,11 @@ hints:
   - Use Send to Agent or Alt+Enter in the document to send your changes.
 ---
 
-
-## Edit and send
-
 Use a message for conversation, code and static Markdown tables. Use
 `file_send` for deliverables including standalone HTML. Use an artifact
 for shared editing, data exploration and questions that return answers.
+
+## Edit and send
 
 Call `artifact_create` with `title="Report"`. Markdown is the default. Write the three
 absolute paths in `paths` (`md`, `css`, `js`), then call
