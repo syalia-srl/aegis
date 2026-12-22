@@ -32,18 +32,16 @@ local queue, including pending sends. Keep the tab open until the save
 finishes. Reloading that tab recovers the queue.
 
 When the agent publishes, a clean card refreshes automatically. A focused
-editor keeps your place and offers **Load published**. If the structure
-changed while your answers were pending, compare both versions. Choose
-**Apply my answers** for the pending value, **Reuse answers** for the
-saved value, or **Reset answers** to start over. If that changes a queued
+editor keeps your place and offers **Load published**. If a conflict changes a queued
 send, use **Discard send**, check the result, select any attachment again
 and press **Send to Agent** to authorize a new message.
 
 In Interactive, use `aegis.ready(({state, theme}) => { … })` for startup,
 `aegis.state({response: {qty: 4}, view: {sort: "qty"}})` for a silent save
-(up to 64 KiB), and `aegis.onState(fn)` for confirmed values. Changes to
-the program or markup can require an explicit choice to reuse or reset
-previous answers. **Send to Agent** or Alt+Enter sends the revision,
+(up to 64 KiB), and `aegis.onState(fn)` for confirmed values. Ordinary prose
+and CSS edits keep form answers. Changing a field, its label or the script
+starts the form with fresh state. Older versions stay in history.
+**Send to Agent** or Alt+Enter sends the revision,
 change summary, only the response from state, and any file selected in
 the host toolbar. Retry a failed send with **Retry**. Each new Send is a
 separate message.
@@ -85,14 +83,20 @@ and enable add_rows, remove_rows, add_columns or remove_columns as needed.
 Search, filters, sort and hidden columns persist in view. Copy exports
 visible data. Send returns columns and rows. Changing 2 to 4 in Interactive
 preserves the original HTML. To change the initial value edit artifact.md
-in Rich Edit or Source. Review old answers before reuse. The server checks
-the response against the policy on Send. After **Reset answers** you can
-send directly from Source or Rich Edit. The response uses the saved HTML
-headers and rows. Renaming a header keeps the column id, type and edit
+in Rich Edit or Source. Switch to Interactive to see saved changes.
+If you changed the same cell in both places, the new source value wins.
+Other edits follow uniquely identifiable rows. If you added or removed a
+row in Interactive, editing another row in Source keeps that change when
+the rows can be matched safely. Ambiguous rows use the source values.
+You can send directly from either editor. Send waits for pending saves
+and excludes edits made after you pressed the button. The server checks the response against the policy
+on Send. Renaming a header keeps the column id, type and edit
 permission. Keep one table with the `tbl-data` class, one header row and
 the original number and order of columns. Other tables and fenced examples
 are separate. If the grid is invalid, discard the failed send, correct the
-markup in Source, wait for Saved and send again.
+markup or value in Source, wait for Saved and send again. If an autosave
+caught an incomplete table or number, repairing it restores compatible
+edits and view settings, even after reload. Changing the script clears them.
 
 ## Theme tokens
 

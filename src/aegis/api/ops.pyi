@@ -741,14 +741,7 @@ class _markdown:
     ) -> Any:
         """markdown.send"""
     async def state(
-        self,
-        *,
-        log_id: str,
-        artifact_id: str,
-        revision: int,
-        version: int,
-        value: Any,
-        decision: Literal["reuse", "reset", "local"] | None = ...,
+        self, *, log_id: str, artifact_id: str, revision: int, version: int, value: Any
     ) -> Any:
         """markdown.state"""
 

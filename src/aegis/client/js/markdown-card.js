@@ -11,13 +11,22 @@ const filesOf = ({md, css, js}) => ({md, css, js});
 // Never advance the base of an unacknowledged draft on reload.
 async function open(storage, call) {
   const remote = await call("markdown.read", {});
-  const draft = JSON.parse(sessionStorage.getItem(storage)) || {
-    version: remote.version, state: remote.state, review: remote.review,
+  const local = JSON.parse(sessionStorage.getItem(storage));
+  // Older tabs may have queued a review choice ahead of a real edit.
+  // Never mount the blocked state. Keep actual edits for conflict recovery.
+  if (local?.pending[0]?.decision) local.pending.shift();
+  const draft = local?.pending.length ? local : {
+    version: remote.version, state: remote.state,
     confirmed: {files:filesOf(remote), state:remote.state},
     revision: remote.revision, files: filesOf(remote), pending: [],
   };
+  if (draft.review) {
+    draft.state = null;
+    delete draft.review;
+  }
+  if (local && !draft.pending.length) sessionStorage.removeItem(storage);
   let busy = false;
-  const model = {draft, status: "", update: () => {}, enqueue, flush, keep, decide, cancel};
+  const model = {draft, status: "", update: () => {}, enqueue, flush, keep, cancel};
   function persist() {
     if (draft.pending.length) sessionStorage.setItem(storage, JSON.stringify(draft));
     else sessionStorage.removeItem(storage);
@@ -29,7 +38,7 @@ async function open(storage, call) {
   function enqueue(item) {
     // Replace only unsent drafts of the same kind after the last barrier.
     const last = draft.pending.at(-1);
-    if (draft.pending.length > 1 && !last.decision && !item.decision &&
+    if (draft.pending.length > 1 &&
         ((item.files && last.files) || ("value" in item && "value" in last)))
       draft.pending.pop();
     draft.pending.push(item);
@@ -47,22 +56,17 @@ async function open(storage, call) {
   function keep() {
     if (busy || !model.conflict) return;
     const remote = model.conflict;
+    // A replay has a different base. Require the exact captured snapshot.
+    for (const item of draft.pending) delete item.reconcile;
     // Replay the old base, then the original queue. draft.files can already
     // include edits made *after* a gesture waiting in that queue.
     const original = draft.confirmed.files;
     draft.revision = remote.revision;
     draft.version = remote.version;
-    draft.review = remote.review;
     draft.confirmed = {files:filesOf(remote), state:remote.state};
     if (!draft.pending[0].files && !same(original, draft.confirmed.files))
       draft.pending.unshift({files:original});
     model.conflict = null;
-    resume();
-  }
-  function decide(decision) {
-    if (busy || !draft.review || draft.pending[0]?.decision) return;
-    const value = decision === "local" ? draft.pending[0].value : null;
-    draft.pending.unshift({decision, value});
     resume();
   }
   function cancel() {
@@ -78,14 +82,12 @@ async function open(storage, call) {
     try {
       while (draft.pending.length) {
         const item = draft.pending[0];
-        if (draft.review && !item.files && !item.decision) {
-          status("Check answers before continuing");
-          return;
-        }
         status(item.nonce ? "Sending…" : "Saving…");
         const base = {revision:draft.revision, version:draft.version};
         if (item.nonce) {
-          if (!same(item.snapshot, draft.confirmed)) {
+          const reconciled = item.reconcile?.version === base.version &&
+            same(item.snapshot.files, draft.confirmed.files);
+          if (!reconciled && !same(item.snapshot, draft.confirmed)) {
             model.invalid = true;
             status("Content changed. Discard this request and send again.");
             return;
@@ -105,14 +107,25 @@ async function open(storage, call) {
           status("Conflict");
           return;
         }
+        // Only a local grid save can advance a captured answer. Follow
+        // its exact input through consecutive saves, never a later edit.
+        if (item.files && saved.reconciled) {
+          let files = item.files;
+          for (const next of draft.pending) {
+            if ("value" in next) break;
+            if (next.files) files = next.files;
+            if (!next.reconcile || !same(next.snapshot.files, files)) continue;
+            const matches = next.reconcile.version == null
+              ? same(next.snapshot.state, draft.confirmed.state)
+              : next.reconcile.version === base.version;
+            if (matches) next.reconcile.version = saved.version;
+            else delete next.reconcile;
+          }
+        }
         draft.revision = saved.revision;
         draft.version = saved.version;
-        draft.review = saved.review;
         draft.confirmed = {files:item.files ?? draft.confirmed.files, state:saved.state};
         draft.pending.shift();
-        // A decision resolves the blocked local proposal in the same commit.
-        if (item.decision && draft.pending[0] && "value" in draft.pending[0])
-          draft.pending.shift();
         if (!draft.pending.some(x => "value" in x)) draft.state = saved.state;
         if (!item.files) model.notify?.(saved.state);
         persist();
@@ -199,13 +212,14 @@ export async function mountMarkdown(stage, storage, call, upload) {
     } finally { model.uploading = false; model.update(); }
   };
   function send() {
-    if (model.uploading || model.conflict || model.invalid || draft.review || model.error) return;
+    if (model.uploading || model.conflict || model.invalid || model.error) return;
     const attachments = model.attachment ? [model.attachment] : [];
     model.attachment = null;
     picker.value = "";
     picker.disabled = false;
     const snapshot = {files:draft.files, state:draft.state};
-    model.enqueue({nonce:crypto.randomUUID(),attachments,snapshot});
+    const reconcile = draft.pending.some(item => item.files) ? {} : null;
+    model.enqueue({nonce:crypto.randomUUID(),attachments,snapshot,reconcile});
   }
   function receive(event) {
     if (!frame?.isConnected || event.source !== frame.contentWindow) return;
@@ -236,7 +250,7 @@ export async function mountMarkdown(stage, storage, call, upload) {
   model.retire = () => listeners.abort();
   model.notify = value => frame?.contentWindow?.postMessage({action:"saved",value}, "*");
   function launch() {
-    if (mode !== "Interactive" || frame || draft.review || draft.pending.some(x => x.files)) return;
+    if (mode !== "Interactive" || frame || draft.pending.some(x => x.files)) return;
     frame = interactive(draft.files, {state:draft.state,theme:themeVars()});
     run.append(frame);
   }
@@ -302,7 +316,7 @@ export async function mountMarkdown(stage, storage, call, upload) {
   }
   stage.addEventListener("markdown-published", published, {signal});
   model.update = () => {
-    submit.disabled = Boolean(model.uploading || model.conflict || model.invalid || draft.review || model.error);
+    submit.disabled = Boolean(model.uploading || model.conflict || model.invalid || model.error);
     picker.disabled = Boolean(model.uploading || model.attachment);
     status.textContent = model.attachment ? "Attached: "+model.attachmentName : model.status;
     notice.replaceChildren();
@@ -318,23 +332,6 @@ export async function mountMarkdown(stage, storage, call, upload) {
       model.flush();
     }));
     if (!model.conflict) {
-      const next = draft.pending[0];
-      if (draft.review && frame) {
-        frame.remove();
-        frame = capability = null;
-      }
-      if (draft.review && !next?.files && !next?.decision) {
-        const previous = document.createElement("pre");
-        previous.className = "markdown-decision";
-        previous.textContent = "Structure changed. Previous answers: "+JSON.stringify(draft.confirmed.state,null,2);
-        notice.append(previous);
-        if (next && "value" in next) {
-          previous.textContent += "\nYour pending answers: "+JSON.stringify(next.value,null,2);
-          notice.append(button("Apply my answers", () => model.decide("local")));
-        }
-        notice.append(button("Reuse answers", () => model.decide("reuse")),
-          button("Reset answers", () => model.decide("reset")));
-      }
       launch();
       return;
     }
