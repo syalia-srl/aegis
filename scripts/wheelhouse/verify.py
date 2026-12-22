@@ -70,8 +70,8 @@ def process(args, **kwargs):
                 proc.wait()
 
 
-def until(check):
-    for _ in range(100):
+def until(check, attempts=100):
+    for _ in range(attempts):
         try:
             result = check()
             if result:
@@ -164,7 +164,9 @@ def smoke(browser, work, env, aegis, python):
                         )
                     return port_file.read_text().splitlines()
 
-                debug_port = until(debug_port_file)[0]
+                # Chromium can take longer than 10 s to write its port on a
+                # loaded runner; this is its first cold start in a new profile.
+                debug_port = until(debug_port_file, attempts=300)[0]
                 with urlopen(
                     f"http://127.0.0.1:{debug_port}/json/list", timeout=3
                 ) as response:

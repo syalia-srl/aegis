@@ -45,6 +45,7 @@ from ..claude.stream import (
     Thinking,
     ToolCall,
     ToolOutput,
+    Unsupported,
 )
 from ..claude.stream import Parser as ClaudeParser
 from ..codex.stream import Parser as CodexParser
@@ -52,6 +53,7 @@ from ..cursor.stream import Parser as CursorParser
 from ..pi.stream import Parser as PiParser
 from ..opencode.stream import Parser as OpenCodeParser
 from ..web_agent.stream import Parser as WebParser
+from ..freebuff.stream import Parser as FreebuffParser
 from . import describe as d
 from .plan_clock import replan, switch
 from .wire import wire
@@ -66,6 +68,7 @@ PARSERS: dict[str, Any] = {
     "cursor": CursorParser,
     "pi": PiParser,
     "web": WebParser,
+    "freebuff": FreebuffParser,
 }
 
 
@@ -1952,6 +1955,18 @@ class Fold:
                     d.SYSTEM_GLYPH,
                     summary="a line from claude that is not JSON",
                     detail={"tail": ev.raw[:200], "collapsed": True},
+                )
+            )
+
+        if isinstance(ev, Unsupported):
+            return self._upsert(
+                _entry(
+                    id,
+                    "system",
+                    "ok",
+                    ts,
+                    d.SYSTEM_GLYPH,
+                    summary=f"a {ev.kind} block is not supported yet",
                 )
             )
         return []

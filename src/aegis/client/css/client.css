@@ -231,6 +231,8 @@
 .aegis #s-harness.warn{color:var(--warn)}
 .aegis .set-vtag .set-vline{font-size:12px;color:var(--muted);overflow-wrap:anywhere;margin-top:4px}
 .aegis .dialog .b{margin:0 0 16px;font-size:13px;line-height:1.5;color:var(--ink)}
+.aegis .dialog .b p{margin:0 0 10px}
+.aegis .dialog .b p:last-child{margin-bottom:0}
 .aegis .untested .range{color:var(--muted);margin:0 0 8px}
 .aegis .untested .found{font-family:var(--font-mono);font-size:12px;overflow-wrap:anywhere;margin:0 0 8px}
 .aegis .untested .cmd{display:flex;gap:8px;align-items:flex-start;background:var(--bg);border:1px solid var(--rule);border-radius:var(--r);padding:8px 10px;margin:0 0 8px}

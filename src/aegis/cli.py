@@ -72,6 +72,7 @@ def _root(
             opencode="opencode",
             codex="codex",
             cursor="cursor-agent",
+            freebuff="freebuff",
             log_level="warning",
             window=True,
             browser=os.environ.get("AEGIS_BROWSER"),
@@ -154,6 +155,7 @@ def _detach(
     name: str | None = None,
     codex: str = "codex",
     cursor: str = "cursor-agent",
+    freebuff: str = "freebuff",
 ) -> None:
     """Run this serve again, undetached, in its own session; return once it listens.
 
@@ -178,6 +180,7 @@ def _detach(
         "--opencode", opencode,
         "--codex", codex,
         "--cursor", cursor,
+        "--freebuff", freebuff,
         "--log-level", log_level,
     ]  # fmt: skip
     for o in origins:
@@ -239,6 +242,7 @@ def serve(
     cursor: str = typer.Option(
         "cursor-agent", help="The cursor-agent executable to run."
     ),
+    freebuff: str = typer.Option("freebuff", help="The freebuff executable to run."),
     log_level: str = typer.Option(
         "warning", help="debug, info, warning or error; info logs every operation."
     ),
@@ -329,6 +333,7 @@ def serve(
             name,
             codex,
             cursor,
+            freebuff,
         )
         if window:
             from .window import open_window
@@ -344,6 +349,7 @@ def serve(
         opencode_bin=opencode,
         codex_bin=codex,
         cursor_bin=cursor,
+        freebuff_bin=freebuff,
         base_url=f"http://{local}:{port}",
         server_name=name or _socket.gethostname(),
     )
@@ -372,13 +378,20 @@ def serve(
         launch.replace(argv)
 
 
-def _bins(claude: str, opencode: str, codex: str, cursor: str) -> dict[str, str]:
+def _bins(
+    claude: str,
+    opencode: str,
+    codex: str,
+    cursor: str,
+    freebuff: str = "freebuff",
+) -> dict[str, str]:
     return {
         "claude-code": claude,
         "opencode": opencode,
         "codex": codex,
         "cursor": cursor,
         "pi": "pi",
+        "freebuff": freebuff,
     }
 
 
@@ -401,6 +414,7 @@ def doctor(
     cursor: str = typer.Option(
         "cursor-agent", help="The cursor-agent executable to check."
     ),
+    freebuff: str = typer.Option("freebuff", help="The freebuff executable to check."),
 ) -> None:
     """Check .aegis.yaml, the harnesses it names and the state directory."""
     from .doctor import doctor as run_doctor
@@ -411,7 +425,9 @@ def doctor(
     roots = make_roots(start=start, root=root)
     findings = asyncio.run(
         run_doctor(
-            roots, _bins(claude, opencode, codex, cursor), start=None if root else start
+            roots,
+            _bins(claude, opencode, codex, cursor, freebuff),
+            start=None if root else start,
         )
     )
     findings += service_check()

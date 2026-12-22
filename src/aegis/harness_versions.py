@@ -227,6 +227,11 @@ class Verdict:
         return self.state in OUTSIDE
 
     def headline(self) -> str:
+        if self.state == "unversioned":
+            return (
+                f"{self.label} {self.version or ''} has no tested version range in "
+                "this aegis release."
+            ).replace("  ", " ")
         if self.state == "builtin":
             return f"{self.label} uses the browser driver bundled with aegis {self.version}."
         r = self.range.text()
@@ -301,8 +306,28 @@ def judge(
     path: str | None,
     accepted: dict[str, list[str]],
 ) -> Verdict:
-    r = ranges()[harness]
+    r = ranges().get(harness)
     parsed, written = parse_version(raw or "")
+    if r is None:
+        # No tested range is declared (Freebuff today): report the installed
+        # version without pretending this release was tested with it.
+        return Verdict(
+            harness,
+            label,
+            "unversioned",
+            written,
+            path,
+            Range(
+                harness,
+                harness,
+                parsed or (0,),
+                parsed or (0,),
+                written or "?",
+                written or "?",
+            ),
+            f"npm install -g {harness}@{written}" if written else "",
+            ("No tested version range is declared for this harness yet.",),
+        )
     if written is not None and written in accepted.get(harness, []):
         state = "accepted"
     elif parsed is None:

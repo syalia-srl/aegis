@@ -63,6 +63,7 @@ LABELS = {
     "codex": "Codex",
     "cursor": "Cursor Agent",
     "pi": "pi",
+    "freebuff": "Freebuff",
     "web-gemini": "Gemini web",
     "web-deepseek": "DeepSeek web",
     "web-qwen": "Qwen web",
@@ -109,11 +110,12 @@ async def _version(bin: str) -> str:
 async def _catalog(name: str, bins: dict[str, str], cwd: Path) -> Catalog:
     h = harness_for(
         name,
-        bins["claude-code"],
-        bins["opencode"],
-        bins["codex"],
-        bins["cursor"],
+        bins.get("claude-code", "claude"),
+        bins.get("opencode", "opencode"),
+        bins.get("codex", "codex"),
+        bins.get("cursor", "cursor-agent"),
         bins.get("pi", "pi"),
+        freebuff_bin=bins.get("freebuff", "freebuff"),
     )
     spec = SpawnSpec(
         agent="doctor", model="", effort="", permission="read", cwd=cwd, harness=name

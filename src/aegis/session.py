@@ -67,6 +67,7 @@ from .harness import (
     Launch,
     Process,
     harness_for,
+    human_only_refusal,
     isolated_dirs,
     terms_refusal,
 )
@@ -450,6 +451,7 @@ class Session:
         opencode_bin: str = "opencode",
         codex_bin: str = "codex",
         cursor_bin: str = "cursor-agent",
+        freebuff_bin: str = "freebuff",
         title_set: bool = False,
         handle_set: bool = True,
         standing: dict | None = None,
@@ -504,10 +506,19 @@ class Session:
         self.status, self.asleep_why = asleep_from(last_status, asleep_why)
         self._stderr_path = stderr_path
         self.harness = harness_for(
-            spec.harness, claude_bin, opencode_bin, codex_bin, cursor_bin
+            spec.harness,
+            claude_bin,
+            opencode_bin,
+            codex_bin,
+            cursor_bin,
+            freebuff_bin=freebuff_bin,
         )
         if self.harness.src == "web":
             self.spec = dataclasses.replace(spec, notices=False)
+        elif self.harness.src == "freebuff":
+            # Freebuff gets no aegis tool prompt or notices: it has no aegis
+            # MCP tools in this slice, and its chat is its own record.
+            self.spec = dataclasses.replace(spec, notices=False, primer=False)
         self._publish = publish
         self._metas = metas
         self._interrupt_timeout = interrupt_timeout
@@ -923,6 +934,22 @@ class Session:
                 }
             )
             raise OpError("terms_blocked", refusal)
+        if refusal := human_only_refusal(
+            self.spec.harness, human=self.launch_by == "person"
+        ):
+            self._record(
+                {
+                    "kind": "harness_error",
+                    "text": f"This session cannot start: {refusal}",
+                }
+            )
+            raise OpError("human_only", refusal)
+        if self.spec.harness == "freebuff" and self.spec.permission != "full":
+            text = "Freebuff runs with full access only"
+            self._record(
+                {"kind": "harness_error", "text": f"This session cannot start: {text}"}
+            )
+            raise OpError("freebuff_permission", text)
         if self.pin_limit:
             raise OpError("lock_strike_limit", file_lock_native.LIMIT_MESSAGE)
         self._generation += 1
@@ -1389,6 +1416,8 @@ class Session:
         canvas_nonce: str | None = None,
         inbox: list[dict] | None = None,
     ) -> None:
+        if refusal := human_only_refusal(self.spec.harness, human=by_person):
+            raise OpError("human_only", refusal)
         if self.spec.model_selector:
             await self._host.prepare_turn(self)
         await self.ensure_running()

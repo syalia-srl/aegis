@@ -1,5 +1,5 @@
 """A harness is the agent CLI a session runs: Claude Code, OpenCode, Codex,
-Cursor or pi.
+Cursor, pi or Freebuff.
 
 ``Session`` keeps the store, the fold, the status, the inbox and the card.
 Everything it asks of the agent's process goes through ``Process``, and the
@@ -105,6 +105,21 @@ class Launch:
 # The switches a driver may guarantee (Harness.contains, #983).
 CONTAINS = ("harness_tools", "isolated")
 
+# Harnesses a person may run only in a main session that person started and
+# drives: the service is ad-supported and its terms exclude automated work.
+HUMAN_ONLY = frozenset({"freebuff"})
+
+
+def human_only_refusal(name: str, *, human: bool = True) -> str | None:
+    """Why ``name`` may not run from an automated path, or None when it may."""
+    if name in HUMAN_ONLY and not human:
+        return (
+            f"{name} runs only in a human-directed main session; aegis will not "
+            "start or drive it from a queue, workflow, schedule, agent, linked "
+            "server or automatic wake"
+        )
+    return None
+
 
 def isolated_dirs(state_root: Path, harness: str, log_id: str) -> tuple[Path, Path]:
     """An isolated session's working folder and its harness's config dir. The
@@ -209,6 +224,7 @@ def harness_for(
     codex_bin: str = "codex",
     cursor_bin: str = "cursor-agent",
     pi_bin: str = "pi",
+    freebuff_bin: str = "freebuff",
 ) -> Harness:
     if name == "claude-code":
         from .claude.harness import ClaudeCode
@@ -230,6 +246,10 @@ def harness_for(
         from .pi.harness import Pi
 
         return Pi(pi_bin)
+    if name == "freebuff":
+        from .freebuff.harness import Freebuff
+
+        return Freebuff(freebuff_bin)
     from .web_agent.providers import PROVIDERS
 
     if provider := PROVIDERS.get(name):
