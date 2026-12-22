@@ -1,0 +1,19 @@
+[
+  ["<textarea>one\n\n<div>\n</textarea>\n# After", ["<textarea>one\n\n<div>\n</textarea>"]],
+  ["<table><tr><td>2</td></tr></table>\nAfter", ["<table><tr><td>2</td></tr></table>"]],
+  ["<div>\n\nx\n\n</div>", ["<div>\n\nx\n\n</div>"]],
+  ["<div><div>one</div></div><div>two</div>", ["<div><div>one</div></div>", "<div>two</div>"]],
+  ["Before <b title='a > b'>inline</b> after", ["<b title='a > b'>inline</b>"]],
+  ["> <div>quote</div>\n> still here", ["<div>quote</div>"]],
+  ["<div><!-- </div> --><img src=\"a\"><br>ok</div>", ["<div><!-- </div> --><img src=\"a\"><br>ok</div>"]],
+  ["<script>if (a < b) f('</div>')</script>", ["<script>if (a < b) f('</div>')</script>"]],
+  ["~~~html\n<div>no</div>\n~~~\n\n    <i>no</i>", []],
+  ["literal `<b>no</b>` and \\<i>no</i>", []],
+  ["<div>unfinished <span>inner</span>", []],
+  ["<div><b>broken</div>", []],
+  ["<div title='unfinished>text</div>", []],
+  ["<div>\n\n```\n</div>\n```", []],
+  ["<div>one</div>\n<div>two</div>", ["<div>one</div>", "<div>two</div>"]],
+  ["before <b>unfinished `</b>` after", []],
+  ["before <b>ok</b>`<i>no</i>`", ["<b>ok</b>"]]
+]
