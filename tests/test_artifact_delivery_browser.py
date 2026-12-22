@@ -61,10 +61,10 @@ class Interrupt:
         upstream.on_message(reply)
 
 
-def read_revision(srv, pg, aid, revision):
+def read_revision(srv, pg, aid, revision, n=4):
     # Rendering the fake agent's prose as Markdown consumes escaped quotes.
     # Inspect the actual MCP response in its recorded assistant message.
-    tool(pg, "read", 4, id=aid, revision=revision)
+    tool(pg, "read", n, id=aid, revision=revision)
     store = next((srv.root / ".aegis/state/transcripts").glob("*.jsonl"))
     for line in reversed(store.read_text().splitlines()):
         record = json.loads(line)
