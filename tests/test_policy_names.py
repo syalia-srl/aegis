@@ -93,6 +93,10 @@ NOT_AN_ID: dict[tuple[str, str], str] = {
             "canvas.read",
             "canvas.edit",
             "canvas.send",
+            "markdown.read",
+            "markdown.save",
+            "markdown.state",
+            "markdown.send",
         )
     },
 }
@@ -160,6 +164,7 @@ HAND: dict[str, dict] = {
         "edit": {"kind": "text", "block": "intro", "text": "Example"},
     },
     "canvas.send": {"nonce": "00000000-0000-0000-0000-000000000002"},
+    "markdown.send": {"nonce": "00000000-0000-0000-0000-000000000003"},
     "transcript.detail": {"ids": ["e1"]},
     "peer.deliver": {"sender": SENDER},
     "peer.close": {"sender": {"handle": "h", "server": "far"}},

@@ -2834,6 +2834,17 @@
 .a2 .canvas-comment-row{flex:1 1 16rem;min-width:0;overflow-wrap:anywhere}
 .a2 .canvas-stage.phone .canvas-component{width:min(390px,100%);margin-inline:auto}
 .a2 .acard:has(>.canvas-stage){overflow:clip}
+
+.a2 .stage.markdown-stage{display:block;min-width:0;overflow:auto}
+.a2 .markdown-stage [hidden]{display:none!important}
+.a2 .markdown-stage .btn[aria-pressed=true]{color:var(--on-accent);background:var(--accent)}
+.a2 .markdown-edit,.a2 .markdown-conflict{padding:10px;overflow:auto;max-height:48vh}
+.a2 .markdown-conflict{white-space:pre-wrap;overflow-wrap:anywhere}
+.a2 .markdown-stage .markdown-run iframe{display:block;width:100%;height:38vh;background:white;border:0}
+.a2 .markdown-edit .cm-editor{font-size:16px;min-height:180px}
+.a2 .markdown-stage input[type=file]{font:inherit;max-width:100%;min-width:0;color:var(--muted)}
+.a2 .markdown-stage input::file-selector-button{border:1px solid var(--rule);border-radius:var(--r);background:var(--surface);color:var(--ink);font:inherit;padding:5px 10px;cursor:pointer}
+.a2 .markdown-decision{overflow:auto;max-height:30vh;white-space:pre-wrap;overflow-wrap:anywhere}
 /* Aizome: indigo-dyed cloth; cotton-white sashiko stitches for the thread and rules, seigaiha waves in the panel. */
 .a2[data-theme=aizome]{
   --bg:#15213f;--chrome:#0f1832;--side:#121d39;--surface:#1b2a4f;--raised:#22335d;--rule:#33477a;

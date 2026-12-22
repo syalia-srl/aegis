@@ -12,11 +12,11 @@ from __future__ import annotations
 
 import asyncio
 import shutil
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from . import artifacts, dictation, files, tables
+from . import artifacts, dictation, files, tables, markdown_artifacts as md
 from . import canvas as document
 from .canvas_ops import apply_edit, document_path, register_canvas_ops
 from . import attachments as att
@@ -39,6 +39,7 @@ ERROR_MESSAGE_MAX = 4000
 
 
 class ArtifactCreate(_Strict):
+    format: Literal["canvas", "markdown"] = "canvas"
     title: str = Field(
         min_length=1,
         max_length=artifacts.TITLE_MAX,
@@ -56,11 +57,13 @@ class ArtifactId(_Strict):
 
 
 class ArtifactRead(ArtifactId):
+    revision: int | None = Field(None, ge=0)
     since: int = Field(0, ge=0)
     through: int | None = Field(None, ge=0)
 
 
 class ArtifactSend(ArtifactId):
+    revision: int | None = Field(None, ge=0)
     markdown: str = Field(
         "", max_length=65536, description="Initial Markdown above the component."
     )
@@ -206,6 +209,7 @@ def register_artifact_ops(app: App) -> None:
         return reg.sessions[caller.log_id]
 
     register_canvas_ops(app)
+    md.register(app)
 
     async def land(s, a, caption: str | None, markdown: str = ""):
         """Checks, snapshot, probe, record; the snapshot goes when the probe fails."""
@@ -276,6 +280,9 @@ def register_artifact_ops(app: App) -> None:
         if p.state is not None:
             _sized(p.state, "state")
         a = s.artifacts.create(p.title, p.caption, p.state, write=False)
+        if p.format == "markdown":
+            a.markdown = True
+            return md.draft(s, a)
         run = asyncio.to_thread
         path = await run(artifacts.write_draft, s.drafts, a.id, p.title)
         return {"id": a.id, "path": str(path), "html": artifacts.skeleton(p.title)}
@@ -351,7 +358,12 @@ def register_artifact_ops(app: App) -> None:
                 canvas.place(s.layout, a.id, p.dock, s.dockable)
             except canvas.LayoutError as e:
                 raise OpError("bad_params", str(e)) from e
-        out = await land(s, a, a.caption, p.markdown)
+        if a.markdown:
+            if "markdown" in p.model_fields_set:
+                raise OpError("bad_params", "Edit artifact.md and specify revision")
+            out = md.publish(s, a, p.revision)
+        else:
+            out = await land(s, a, a.caption, p.markdown)
         if p.dock is not None:
             # Against the layout as it is now: the probe can take 3 s, and the
             # person may have moved a pane meanwhile. The page has landed, so a
@@ -371,6 +383,10 @@ def register_artifact_ops(app: App) -> None:
         """
         s = own(caller)
         try:
+            a = s.artifacts.get(p.id)
+            if a.markdown:
+                with md.database(md.path_for(s, a)) as db:
+                    return md.snapshot(db, a, p.revision)
             out = s.artifacts.read(p.id)
             if s.artifacts.get(p.id).canvas_version:
                 doc = document.load(document_path(app, s, p.id))
@@ -388,6 +404,17 @@ def register_artifact_ops(app: App) -> None:
         A caption change or renderer resend keeps the Canvas document.
         """
         s = own(caller)
+        try:
+            a = s.artifacts.live(p.id)
+        except ArtifactError as e:
+            raise _err(e) from e
+        if a.markdown:
+            if p.model_fields_set - {"id", "revision"}:
+                raise OpError(
+                    "bad_params",
+                    "Publish the three Markdown files with id and revision",
+                )
+            return md.publish(s, a, p.revision)
         if p.edit is not None:
             if (
                 p.revision is None
@@ -471,7 +498,8 @@ def register_artifact_ops(app: App) -> None:
     def page(p: PageRef):
         s = reg.open(p.log_id)
         try:
-            s.artifacts.get(p.artifact_id)
+            if s.artifacts.get(p.artifact_id).markdown:
+                raise OpError("markdown_host_only", "Use the Markdown host")
         except ArtifactError as e:
             raise _err(e) from e
         return s
