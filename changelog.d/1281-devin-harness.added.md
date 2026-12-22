@@ -1,0 +1,3 @@
+- **aegis now drives the Devin CLI.** A new `devin` harness joins `cursor`, `claude-code`, `opencode`, `codex` and `pi`, so an agent can run on `harness: devin`. Devin is the first profile of the generic ACP driver in `src/aegis/acp/`: it is started with `devin acp --process-model in-process`, speaks ACP over stdio, sets its model and mode with `session/set_config_option`, answers permission requests by level with `allow_once`, and stops a turn with `session/cancel` instead of killing the child. Sign in with `devin auth login` first; models come from the Devin account.
+
+help: config#add-an-agent
