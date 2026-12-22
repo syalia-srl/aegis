@@ -5,6 +5,7 @@ survives, after the quote."""
 
 import pytest
 
+from .test_browser import canvas_server  # noqa: F401
 from .test_browser import EXPECTED_CONSOLE, beta_session, spawn, turns_done
 from .test_browser import CONFIG, Linked, browser, btw_server, linked, server  # noqa: F401
 from .test_park_browser import HIDE, PARKED, SHOW, park_server  # noqa: F401
@@ -888,20 +889,20 @@ def test_a_streaming_reply_offers_no_link_until_it_is_whole(server, page):  # no
 
 
 def test_a_bar_goes_when_another_canvas_tab_covers_the_transcript(
-    server,  # noqa: F811
+    canvas_server,  # noqa: F811
     page,
     browser,  # noqa: F811
 ):
     from .test_browser import PICK, _artifact
 
-    page.goto(server.url)
+    page.goto(canvas_server.url)
     key = spawn(page, "/md alpha kiwi beta")
-    aid, _ = _artifact(page, server, PICK, 1)
+    aid, _ = _artifact(page, canvas_server, PICK, 1)
     page.close()
     ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
     phone = ctx.new_page()
     try:
-        phone.goto(f"{server.url}#s={key}")
+        phone.goto(f"{canvas_server.url}#s={key}")
         phone.wait_for_selector("#a2[data-view=session]")
         phone.click(".row.artifact .fbar .dock")
         tab = phone.locator(f'#canvas .ptabs button[data-pane="{aid}"]')

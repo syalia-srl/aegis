@@ -189,12 +189,12 @@ class _artifact:
     async def create(
         self,
         *,
-        format: Literal["canvas", "markdown"] = ...,
+        format: Literal["markdown"] = ...,
         title: str,
         caption: str | None = ...,
         state: Any = ...,
     ) -> Any:
-        """Create a shared document with format="markdown". Write paths.md, paths.css and paths.js, then artifact_send with id and revision=0. Use aegis.state({response,view}) for silent saves. Only the person sends answers. Use file_send for standalone files."""
+        """Create a shared Markdown document. Write paths.md, paths.css and paths.js, then artifact_send with id and revision=0. Use aegis.state({response,view}) for silent saves. Only the person sends answers. Use file_send for standalone files."""
     async def emit(
         self,
         *,

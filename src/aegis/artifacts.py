@@ -1,6 +1,6 @@
 """Artifacts: interactive pages an agent hands to the person.
 
-The pure parts live here: the skeleton ``artifact_create`` writes, the static
+The pure parts live here: the historical HTML skeleton, the static
 checks a send runs before anything is served, the inbox text a page's answer
 arrives under, and the caps. The per-session runtime (drafts, the latest
 state, coalescing, probes, one error wake per landed page) is ``Board`` below, held by

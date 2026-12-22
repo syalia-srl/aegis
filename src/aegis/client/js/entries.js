@@ -2513,6 +2513,18 @@ export function artifactStage(e, { base = fileBase } = {}) {
   return stage;
 }
 
+export function patchMarkdownStage(root, entry) {
+  if (!entry.detail?.markdown || entry.status !== "live") return false;
+  const stage = root.querySelector(".stage[data-published]");
+  if (!stage) return false;
+  const revision = entry.detail.markdown_revision;
+  if (revision > Number(stage.dataset.published)) {
+    stage.dataset.published = revision;
+    stage.dispatchEvent(new Event("markdown-published"));
+  }
+  return true;
+}
+
 export function patchCanvasFrame(frame, entry, base = fileBase) {
   const editor = frame && entry.status === "live" && canvasOf(frame);
   if (!editor) return false;
@@ -2550,11 +2562,8 @@ const UPDATERS = {
         : node.querySelector("iframe[data-artifact]");
     if (!card || card.dataset.status !== e.status) return false;
     if (e.detail?.markdown) {
-      const stage = card.querySelector(".stage");
-      if (stage && e.detail.markdown_revision) {
-        stage.dataset.published = e.detail.markdown_revision;
-        stage.dispatchEvent(new Event("markdown-published"));
-      }
+      if (holder) holder.onEntry(e);
+      else patchMarkdownStage(card, e);
       return true;
     }
     if (lined ? !card.querySelector(".held") : !frame) return false;

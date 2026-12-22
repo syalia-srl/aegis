@@ -9,7 +9,7 @@ from .test_browser import (  # noqa: F401
     page,
     server,
     historical_linked,
-    linked,
+    Linked,
     spawn,
     _artifact,
     PICK,
@@ -47,6 +47,14 @@ def test_one_draft(server, page):
     expect(page.locator(".acard pre")).to_contain_text("# Report")
     expect(page.locator(".acard a[download]")).to_have_count(3)
     assert not page.errors
+
+
+@pytest.fixture
+def linked(tmp_path, fake_claude, fake_opencode):
+    pair = Linked(tmp_path, fake_claude, fake_opencode)
+    pair.beta.canvas = True
+    yield pair.start()
+    pair.stop()
 
 
 @pytest.mark.parametrize("fixture", ["historical_linked", "linked"])
@@ -127,3 +135,22 @@ def test_files_and_chat(server, page):
         const el=markdown('<img src=x>\\n\\n| x |\\n|---|\\n| 2 |');
         return !el.querySelector('img') && !!el.querySelector('.tblk .copy') && el.querySelector('td').textContent==='2';
     }""")
+
+
+@pytest.mark.parametrize("action,target", [(".view", "#viewer"), (".dock", "#canvas")])
+def test_publication_reaches_focused_editor(server, page, action, target):
+    aid = create(page, server)
+    other = page.context.browser.new_page(storage_state=page.context.storage_state())
+    other.goto(page.url)
+    expect(other.locator(".markdown-stage [role=status]")).to_have_text("Saved r1")
+    page.bring_to_front()
+    page.click(".acard " + action)
+    click(page, "Source")
+    field = page.locator(target + " .cm-content:visible")
+    field.focus()
+    tool(other, "update", 3, id=aid, revision=1)
+    expect(
+        page.locator(target + " .markdown-stage [role=status]").first
+    ).to_contain_text("Published r2")
+    expect(field).to_be_focused()
+    other.close()

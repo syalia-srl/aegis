@@ -1807,7 +1807,7 @@ its card can Dock and the canvas can recover it from the person's row after a
 reload. Each harness is started with read access to its inbox, and a chunk's
 bytes never reach the log (`attachments.py`).
 
-**An artifact is a sent page with a way back, and the way back is the bridge.**
+**Historical HTML artifacts use the original bridge.**
 An agent's interactive page (`artifacts.py`, `artifact_ops.py`) is served and
 framed exactly like a sent HTML file, so its script runs in an opaque origin
 that the websocket refuses. Its only path to the server is `postMessage` to
@@ -1828,11 +1828,14 @@ Phone width toggle (`entries.phoneButton`): it narrows the frame to 390 px so
 the page's own media queries answer as on a phone, and the choice is a
 per-tab set of artifact ids, so every frame of one page agrees and a redrawn
 stage keeps it. It is client-only; agents are told to lay pages out for both
-widths because the person will look at both. `table.send` (#928) is the same
-bridge with a built-in page (`tables.py`, `client/js/table-artifact.js`): the
-agent passes columns and rows (or Markdown/HTML) and an optional edit policy;
-aegis writes the draft and lands it in one call, so filter/search/sort (and
-edits the policy allows) do not need a hand-rolled artifact.
+widths because the person will look at both.
+
+**New tables are ordinary Markdown documents.** `tables.py` generates an
+HTML table in the source, copies the packaged stylesheet and embeds the
+grid program from `client/js/table-artifact.js`. A separate SQLite row
+holds the edit policy. The server validates the frozen response against
+that policy and the source revision. Search, filters and sorting stay in
+interaction state. Only columns and rows enter the response.
 
 **The Markdown editor prototype runs separately.** The static demo
 (`scripts/demo/markdown-artifact.html`) keeps three CodeMirror buffers and
@@ -1841,8 +1844,8 @@ inert HTML previews. Interactive creates a fresh opaque-origin frame for the
 whole document. Only the three buffers enter local storage. The demo has no
 agent bridge and no entry in the application.
 
-**The Markdown integration is opt-in.** Only explicit Markdown creation
-selects the three-file card. The session board owns its lifecycle.
+**New artifacts use Markdown.** Creation returns three working paths and
+revision zero. Publishing with an older one-path client is refused. The session board owns its lifecycle.
 `markdown_artifacts.py` stores immutable source revisions and interaction
 versions in SQLite under the session's state directory. A revision check
 and the three texts commit together. The agent's editable files stay
@@ -1864,8 +1867,9 @@ and staged attachments before ordinary session delivery. The transcript
 also records the message nonce, so a restart between acceptance and receipt
 confirmation can replay the request without repeating the message.
 
-**By default, new artifacts open a collaborative Canvas.** The artifact record versions the
-experience, so records without a Canvas version still use the original bridge.
+**Existing Canvas documents remain editable until closed.** The record
+identifies the format. Closed Canvas and Markdown cards can read snapshots
+without enabling the live editing and delivery operations.
 Canvas stores attributed, revisioned edits in a per-artifact document.
 Transcript notifications carry the revision, and mounted editors use it to
 read ordered operations. Text ranges rebase against intervening edits. The
@@ -1917,7 +1921,7 @@ reply row as its last row for keyboard navigation. Tab cycles its chips
 when the row is selected and focus is on the transcript or one of its chips.
 
 **A page proposes what the person points at; only the host acts on it.** Every
-HTML preview, a sent page's, a Files page's and an artifact's, is served with a
+stored HTML preview, including a historical artifact, is served with a
 `<script src="/static/js/pagepoint.js">` added before its `</body>`
 (`web.inject_point`); a download is the file's own bytes. A tag, not the script
 inline, because previews are cached as immutable and the static script follows

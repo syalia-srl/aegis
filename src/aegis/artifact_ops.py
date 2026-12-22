@@ -40,7 +40,7 @@ ERROR_MESSAGE_MAX = 4000
 
 
 class ArtifactCreate(_Strict):
-    format: Literal["canvas", "markdown"] = "canvas"
+    format: Literal["markdown"] = "markdown"
     title: str = Field(
         min_length=1,
         max_length=artifacts.TITLE_MAX,
@@ -269,7 +269,7 @@ def register_artifact_ops(app: App) -> None:
     # -- agents ------------------------------------------------------------------
     @r.op("artifact.create", ArtifactCreate, agent=True)
     async def create(p: ArtifactCreate, caller):
-        """Create a shared document with format="markdown". Write paths.md, paths.css
+        """Create a shared Markdown document. Write paths.md, paths.css
         and paths.js, then artifact_send with id and revision=0. Use
         aegis.state({response,view}) for silent saves. Only the person sends
         answers. Use file_send for standalone files.
@@ -278,12 +278,8 @@ def register_artifact_ops(app: App) -> None:
         if p.state is not None:
             _sized(p.state, "state")
         a = s.artifacts.create(p.title, p.caption, p.state, write=False)
-        if p.format == "markdown":
-            a.markdown = True
-            return md.draft(s, a)
-        run = asyncio.to_thread
-        path = await run(artifacts.write_draft, s.drafts, a.id, p.title)
-        return {"id": a.id, "path": str(path), "html": artifacts.skeleton(p.title)}
+        a.markdown = True
+        return md.draft(s, a)
 
     @r.op("table.send", TableSend, agent=True)
     async def table_send(p: TableSend, caller):
@@ -345,7 +341,7 @@ def register_artifact_ops(app: App) -> None:
         if a.status != "draft":
             raise OpError(
                 "not_draft",
-                f"{p.id} is {a.status}; artifact_update with resend to swap a live page",
+                f"{p.id} is {a.status}; use artifact_update for a live document",
             )
         # place() lets the page through before it has landed; a bad dock is
         # refused before anything is stored or probed.
@@ -355,8 +351,11 @@ def register_artifact_ops(app: App) -> None:
             except canvas.LayoutError as e:
                 raise OpError("bad_params", str(e)) from e
         if a.markdown:
-            if "markdown" in p.model_fields_set:
-                raise OpError("bad_params", "Edit artifact.md and specify revision")
+            if "markdown" in p.model_fields_set or p.revision is None:
+                raise OpError(
+                    "bad_params",
+                    "Upgrade your client. Edit artifact.md and publish with revision=0. The draft is unchanged.",
+                )
             out = md.publish(s, a, p.revision)
         else:
             out = await land(s, a, a.caption, p.markdown)
@@ -402,10 +401,10 @@ def register_artifact_ops(app: App) -> None:
         except ArtifactError as e:
             raise _err(e) from e
         if a.markdown:
-            if p.model_fields_set - {"id", "revision"}:
+            if p.revision is None or p.model_fields_set - {"id", "revision"}:
                 raise OpError(
                     "bad_params",
-                    "Publish the three Markdown files with id and revision",
+                    "Upgrade your client. Publish the three Markdown files with id and revision",
                 )
             return md.publish(s, a, p.revision)
         if p.edit is not None:

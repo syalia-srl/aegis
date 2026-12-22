@@ -821,9 +821,17 @@
     aegis.ready(({state,theme}) => {
       for (const [key,value] of Object.entries(theme))
         document.documentElement.style.setProperty(key, value);
-      const table = document.querySelector("#wrap table");
+      const table = document.querySelector("table.tbl-data");
+      if (!table) return;
+      const tools = el("div", "row tbl-tools");
+      const wrap = el("div", "tbl-wrap");
+      const foot = el("div", "row tbl-foot");
+      tools.id = "tools";
+      wrap.id = "wrap";
+      foot.id = "foot";
       const rows = Array.from(table.tBodies[0].rows, row =>
         Array.from(row.cells, cell => cell.textContent));
+      table.replaceWith(tools, wrap, foot);
       const data = {...config, rows, ...state?.view, ...state?.response, markdown:true};
       mount(data);
       if (!state) persist(data);

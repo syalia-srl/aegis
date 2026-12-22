@@ -14,13 +14,13 @@ Use a message for conversation, code and static Markdown tables. Use
 `file_send` for deliverables including standalone HTML. Use an artifact
 for shared editing, data exploration and questions that return answers.
 
-Call `artifact_create` with `title="Report"` and `format="markdown"`. Write the three
+Call `artifact_create` with `title="Report"`. Markdown is the default. Write the three
 absolute paths in `paths` (`md`, `css`, `js`), then call
 `artifact_send` with the id and `revision=0`. The three UTF-8 files together can use
 256 KiB. Read the current revision with `artifact_read` and the id or pass
 `revision` to retrieve a published snapshot. Reading keeps the draft intact.
 To update, prepare **all three files** and call `artifact_update` with
-the base revision. On conflict, compare your files with the current
+the base revision. An older client must upgrade if it omits the revision or passes a markdown field. The draft is kept. On conflict, compare your files with the current
 snapshot and agree on the result before publishing against the new base.
 
 In the card, Interactive runs the JS file. Rich Edit and Source edit the
