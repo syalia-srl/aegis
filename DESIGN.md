@@ -1992,7 +1992,14 @@ same caret can extend that replacement while its source pieces still match.
 Moving the caret or leaving the field ends the typing sequence.
 The trusted editor coalesces source edits and freezes one byte-range proposal at a time against
 the visible base. Later edits stay anchored to the frozen files until the host
-acknowledges and reads the exact revision. When a notice freezes an earlier
+acknowledges and reads the exact revision. Above 1,024 patches the editor
+groups byte ranges by file. Each tuple records the gap from the preceding
+end, the replaced width and the new text. A fourth entry can mark an
+inferred insertion or count contiguous deletions of the same byte width.
+The owner checks the run against the original file before expanding it,
+then validates every UTF-8 boundary. One request ID covers all files and
+the owner reconciles each range independently in one transaction.
+When a notice freezes an earlier
 cut, shared source and insertion slices anchor later cuts and the remaining
 draft to that batch. The stored draft retains insertion identity across reload.
 An uncertain delivery reuses the

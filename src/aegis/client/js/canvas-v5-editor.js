@@ -79,12 +79,42 @@ function clipboardMarkup(doc, html) {
   return { text: render(literalText), rendered: render(escape) };
 }
 
-function patch(file, source, start, end, text, inferred = false) {
-  return {
-    file, start_byte: encoder.encode(source.slice(0, start)).length,
-    end_byte: encoder.encode(source.slice(0, end)).length, text,
-    ...(inferred ? { inferred } : {}),
-  };
+// Keep one atomic request even when a draft exceeds the ordinary patch
+// limit. Byte gaps are relative to the preceding end in the original file.
+function sourcePatches(original, pieces, guarded) {
+  const ranges = files.map((file) => pieceEdits(original[file], pieces[file]));
+  const count = ranges.reduce((sum, edits) => sum + edits.length, 0);
+  if (!count && guarded) return [{ file: markdown, start_byte: 0, end_byte: 0, text: "" }];
+  const compact = count > 1024;
+  const patches = [], groups = {};
+  for (const [index, edits] of ranges.entries()) {
+    if (!edits.length) continue;
+    const file = files[index], source = original[file];
+    const group = [];
+    let prior = 0, offset = 0;
+    for (const { start, end, text, inferred } of edits) {
+      const gap = encoder.encode(source.slice(prior, start)).length;
+      const size = encoder.encode(source.slice(start, end)).length;
+      prior = end;
+      offset += gap;
+      if (!compact) {
+        patches.push({ file, start_byte: offset, end_byte: offset + size, text,
+          ...(inferred ? { inferred } : {}) });
+      } else {
+        const last = group.at(-1);
+        // Keep the width of each deletion so another editor's insertion
+        // between two removed characters can still merge independently.
+        if (!gap && size && !text && last?.[1] === size && last[2] === "") {
+          last[3] = (last[3] ?? 1) + 1;
+        } else {
+          group.push(inferred ? [gap, size, text, "inferred"] : [gap, size, text]);
+        }
+      }
+      offset += size;
+    }
+    if (compact) groups[file] = group;
+  }
+  return compact ? groups : patches;
 }
 
 function offsets(units) {
@@ -927,12 +957,7 @@ export class CanvasV5Editor {
       const cut = this.noticeCuts[0];
       const snapshot = cut?.files ?? this.draft;
       const basePieces = cut?.pieces ?? this.pieces;
-      const patches = files.flatMap((file) => {
-        const original = this.original[file];
-        return pieceEdits(original, basePieces[file]).map(({ start, end, text, inferred }) =>
-          patch(file, original, start, end, text, inferred));
-      });
-      if (this.guarded && !patches.length) patches.push(patch(markdown, this.original[markdown], 0, 0, ""));
+      const patches = sourcePatches(this.original, basePieces, this.guarded);
       this.frozen = {
         basePieces,
         proposal: {

@@ -1414,3 +1414,54 @@ def test_ambiguous_snapshot_insertion_keeps_both_endpoints(at):
                     proposed=proposed[md][:8],
                 )
             ]
+
+
+async def test_compact_source_ranges_are_atomic_and_replayable(world):
+    owner = await world.spawn()
+    draft = await tool(owner, "create", title="Large independent edits")
+    md, css = "artifact.md", "artifact.css"
+    original = "éx" * 1025
+    write(draft, md, original)
+    await tool(owner, "send", id=draft["id"])
+    host = dict(log_id=owner.log_id, artifact_id=draft["id"])
+    async with Browser(browser_node(world)) as browser:
+
+        async def edit(patches, key=None):
+            return await browser.call(
+                "canvas.source.edit",
+                **host,
+                base=1,
+                request_id=key or request(),
+                include_changes=True,
+                patches=patches,
+            )
+
+        for ranges in (
+            [[0, 1, "", 1025]],
+            [[0, 3, "", 1026]],
+            [[0, 0, "a"], [0, 0, "b"]],
+        ):
+            rejected = await edit({md: ranges, css: [[0, 0, "bad"]]})
+            assert rejected["error"]["code"] == "invalid_range"
+        before = value(await browser.call("canvas.source.read", **host))
+        assert before["revision"] == 1 and before["files"][css] == ""
+        first = value(await edit([dict(file=md, start_byte=0, end_byte=2, text="ü")]))
+        assert first["revision"] == 2
+        conflict = value(await edit({md: [[0, 2, "", 1]], css: [[0, 0, "bad"]]}))
+        assert conflict["status"] == "conflict"
+        assert (
+            value(await browser.call("canvas.source.read", **host))["files"][css] == ""
+        )
+        key = request()
+        ranges = {md: [[2, 1, ""]] * 1025, css: [[0, 0, "/* good */", "inferred"]]}
+        result = value(await edit(ranges, key))
+        assert result["revision"] == 3 and result["changes"][md] == [[0, 1, "ü"]]
+        assert value(await edit(ranges, key)) == result
+        current = value(
+            await browser.call("canvas.source.read", **host, changes_since=2)
+        )
+        assert current["revision"] == 3
+        assert current["files"][md] == "ü" + "é" * 1024
+        assert current["files"][css] == "/* good */"
+        assert len(current["changes"][md]) == 1025
+        assert current["changes"][css] == [[0, 0, "/* good */", "inferred"]]

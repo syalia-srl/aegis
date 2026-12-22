@@ -14,7 +14,7 @@ from difflib import SequenceMatcher
 from html.parser import HTMLParser
 from itertools import chain
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
@@ -37,6 +37,25 @@ class Patch(BaseModel):
     text: str
     # Keep existing request identities unchanged for ordinary anchored edits.
     inferred: bool = Field(False, strict=True, exclude_if=lambda value: not value)
+
+
+# Large editor batches encode each file in source order. Each nonempty
+# deletion or replacement consumes at least one original byte. At most one
+# point insertion fits between them or at either outer edge.
+Offset = Annotated[int, Field(ge=0, strict=True)]
+Width = Annotated[int, Field(gt=0, strict=True)]
+CompactRange = (
+    tuple[Offset, Offset, str]
+    | tuple[Offset, Offset, str, Literal["inferred"]]
+    | tuple[Offset, Width, Literal[""], Width]
+)
+CompactFile = Annotated[
+    list[CompactRange], Field(min_length=1, max_length=2 * MAX_FILE_BYTES + 1)
+]
+Patches = (
+    Annotated[list[Patch], Field(min_length=1, max_length=1024)]
+    | Annotated[dict[FileName, CompactFile], Field(min_length=1)]
+)
 
 
 def path_for(root: Path, owner: str, artifact_id: str) -> Path:
@@ -432,8 +451,32 @@ Span = tuple[int, int, str]
 Hunk = Span | tuple[int, int, str, Literal["inferred"]]
 
 
+def _byte_ranges(
+    patches: Patches, name: FileName, size: int
+) -> Iterator[tuple[int, int, str, bool]]:
+    if isinstance(patches, list):
+        for patch in sorted(
+            (p for p in patches if p.file == name),
+            key=lambda p: (p.start_byte, p.end_byte),
+        ):
+            yield patch.start_byte, patch.end_byte, patch.text, patch.inferred
+        return
+
+    end = 0
+    for entry in patches.get(name, []):
+        gap, width, text = entry[:3]
+        marker = entry[-1] if len(entry) == 4 else None
+        count = marker if isinstance(marker, int) else 1
+        end += gap
+        if end + width * count > size:
+            raise OpError("invalid_range", f"Invalid byte range in {name}")
+        for _ in range(count):
+            yield end, end + width, text, marker == "inferred"
+            end += width
+
+
 def patch_source(
-    source: dict[str, str], patches: list[Patch]
+    source: dict[str, str], patches: Patches
 ) -> tuple[dict[str, str], dict[str, list[Hunk]]]:
     result = {}
     changes: dict[str, list[Hunk]] = {}
@@ -442,11 +485,7 @@ def patch_source(
         end = offset = 0
         hunks = changes[name] = []
         spans = set()
-        for patch in sorted(
-            (p for p in patches if p.file == name),
-            key=lambda p: (p.start_byte, p.end_byte),
-        ):
-            start, stop = patch.start_byte, patch.end_byte
+        for start, stop, text, inferred in _byte_ranges(patches, name, len(original)):
             if not end <= start <= stop <= len(original) or (start, stop) in spans:
                 raise OpError(
                     "invalid_range", f"Invalid or overlapping byte range in {name}"
@@ -460,11 +499,11 @@ def patch_source(
                     "invalid_range", f"A range splits a UTF-8 character in {name}"
                 ) from e
             stop_offset = offset + len(prior)
-            if patch.text != prior:
-                if patch.inferred:
-                    hunks.append((offset, stop_offset, patch.text, "inferred"))
+            if text != prior:
+                if inferred:
+                    hunks.append((offset, stop_offset, text, "inferred"))
                 else:
-                    hunks.append((offset, stop_offset, patch.text))
+                    hunks.append((offset, stop_offset, text))
             end, offset = stop, stop_offset
         result[name] = apply(source[name], hunks, 0, len(source[name]))
     validate(result)

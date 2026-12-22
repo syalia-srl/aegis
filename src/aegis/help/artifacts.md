@@ -513,6 +513,8 @@ save, the draft stays in this view. Correct the rejected content to resume
 autosave, even after reopening the draft. For example, shorten a source file
 that exceeds 256 KiB. **Read latest** opens the current
 published revision in your selected mode when you have no pending edits.
+A long series of edits made offline can save together in one revision.
+If someone edits text between your deletions, their change can still merge.
 Compatible published changes can appear while you edit, including changes
 on both sides of your selection. When the editor cannot map the selection or
 your draft to the new revision, it keeps your work on the visible base.

@@ -4955,7 +4955,15 @@ def test_source_recovers_after_rejected_autosave(server, browser):  # noqa: F811
     assert len({w["request_id"] for w in writes}) == 5
 
 
-def open_source_race(server, browser, original, hold, *, hold_comparison=False):  # noqa: F811
+def open_source_race(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    original,
+    hold,
+    *,
+    hold_comparison=False,
+    notices=None,
+):
     page = browser.new_page()
     writes, held = [], []
 
@@ -4964,6 +4972,11 @@ def open_source_race(server, browser, original, hold, *, hold_comparison=False):
 
         def send(raw):
             message = json.loads(raw)
+            if (
+                notices is not None
+                and message.get("op") == "canvas.runtime.notice.send"
+            ):
+                notices.append(message["params"])
             if message.get("op") == "canvas.source.edit":
                 writes.append(message["params"])
                 if hold == "all" or (hold and len(writes) == 1):
@@ -5984,3 +5997,101 @@ def test_source_paste_repeated_phrase(
         assert replay["status"] == "conflict" and replay["current"] == 2
     else:
         assert replay["revision"] == 3 and replay["changes"][md] == []
+
+
+@pytest.mark.parametrize("notice", [False, True], ids=["autosave", "notice"])
+def test_large_source_deletion_preserves_cut(server, browser, notice):  # noqa: F811
+    notices = []
+    page, stage, field, address, writes, held = open_source_race(
+        server, browser, "a" * 1030, True, notices=notices
+    )
+    md = "artifact.md"
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+    page.clock.install()
+    page.clock.pause_at(page.evaluate("new Date(Date.now()+1000).toISOString()"))
+    field.press("End")
+    for _ in range(1025):
+        page.keyboard.press("Backspace")
+    expect(field).to_have_value("aaaaa")
+    if notice:
+        field.press("Alt+Enter")
+    page.clock.run_for(420)
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    assert len(writes) == 1 and writes[0]["patches"] == {md: [[5, 1, "", 1025]]}
+    if notice:
+        page.keyboard.type("b")
+    page.clock.resume()
+    upstream, raw = held.pop()
+    upstream.send(raw)
+    if not notice:
+        expect(status).to_contain_text("Base revision 2 · Saved")
+        page.keyboard.type("b")
+    else:
+        expect(stage.locator(".canvas-v5-notice-status")).to_have_attribute(
+            "data-status", "accepted"
+        )
+    expect(status).to_contain_text("Base revision 3 · Saved")
+    assert len(writes) == 2 and writes[1]["base"] == 2
+    assert [item["cutoff"] for item in notices] == ([2] if notice else [])
+    assert all(not item["local_unpublished"] for item in notices)
+    for revision, text in [(2, "aaaaa"), (3, "aaaaab")]:
+        result = host_call(
+            server, "canvas.source.read", dict(**address, revision=revision)
+        )
+        assert result["files"][md] == text
+    assert host_call(server, "canvas.source.edit", writes[0]) == {
+        "status": "ok",
+        "revision": 2,
+    }
+    # As with separate deletions, this earlier gap precedes the later append.
+    inserted = host_call(
+        server,
+        "canvas.source.edit",
+        dict(
+            **address,
+            base=1,
+            request_id=str(uuid4()),
+            patches=[dict(file=md, start_byte=100, end_byte=100, text="!")],
+        ),
+    )
+    assert inserted["status"] == "ok"
+    assert host_call(server, "canvas.source.read", address)["files"][md] == "aaaaa!b"
+
+
+def test_large_source_save_preserves_independent_gaps(server, browser):  # noqa: F811
+    md = "artifact.md"
+    page, stage, field, address, writes, held = open_source_race(
+        server, browser, "éx" * 1025, True
+    )
+    page.clock.install()
+    page.clock.pause_at(page.evaluate("new Date(Date.now()+1000).toISOString()"))
+    field.press("End")
+    for _ in range(1025):
+        page.keyboard.press("Backspace")
+        page.keyboard.press("ArrowLeft")
+    expect(field).to_have_value("é" * 1025)
+    page.clock.run_for(420)
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    assert len(writes) == 1 and writes[0]["patches"] == {md: [[2, 1, ""]] * 1025}
+    remote = host_call(
+        server,
+        "canvas.source.edit",
+        dict(
+            **address,
+            base=1,
+            request_id=str(uuid4()),
+            patches=[dict(file=md, start_byte=1500, end_byte=1502, text="ü")],
+        ),
+    )
+    assert remote["revision"] == 2
+    expect(stage).to_have_attribute("data-published-revision", "2")
+    page.clock.resume()
+    upstream, raw = held.pop()
+    upstream.send(raw)
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
+        "Base revision 3 · Saved"
+    )
+    current = host_call(server, "canvas.source.read", address)
+    assert current["files"][md] == "é" * 500 + "ü" + "é" * 524
+    expect(field).to_have_value(current["files"][md])
+    assert len(writes) == 1

@@ -48,7 +48,7 @@ class HostEdit(HostSource):
     require_current: bool = Field(False, strict=True)
     base: int = POSITION
     request_id: UUID
-    patches: list[source.Patch] = Field(min_length=1, max_length=1024)
+    patches: source.Patches
 
 
 class HostRestore(HostSource):
@@ -412,6 +412,9 @@ def register(app):
     @r.op("canvas.source.edit", HostEdit, names=(("log_id", "session"),))
     async def source_edit(p: HostEdit, caller):
         """Publish UTF-8 byte ranges against the visible Canvas v5 revision.
+        Send up to 1024 named patches, or group ranges by file as
+        [gap from previous end, byte width, text]. An optional fourth entry
+        marks an "inferred" insertion or repeats an equal-width deletion.
         With include_changes, a merged save returns intervening code-point
         ranges relative to the submitted proposal. Replays return the same ranges.
         Resolve a conflict with new patches against the displayed current revision.

@@ -555,9 +555,10 @@ class _canvas:
         require_current: bool = ...,
         base: int,
         request_id: str,
-        patches: builtins.list[dict[str, Any]],
+        patches: builtins.list[dict[str, Any]]
+        | dict[str, builtins.list[builtins.list[Any]]],
     ) -> Any:
-        """Publish UTF-8 byte ranges against the visible Canvas v5 revision. With include_changes, a merged save returns intervening code-point ranges relative to the submitted proposal. Replays return the same ranges. Resolve a conflict with new patches against the displayed current revision."""
+        """Publish UTF-8 byte ranges against the visible Canvas v5 revision. Send up to 1024 named patches, or group ranges by file as [gap from previous end, byte width, text]. An optional fourth entry marks an "inferred" insertion or repeats an equal-width deletion. With include_changes, a merged save returns intervening code-point ranges relative to the submitted proposal. Replays return the same ranges. Resolve a conflict with new patches against the displayed current revision."""
     async def source_read(
         self,
         *,
