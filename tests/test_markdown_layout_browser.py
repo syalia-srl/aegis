@@ -14,10 +14,11 @@ pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
 def test_document_fills_pane_and_viewer(server, page):  # noqa: F811
     page.set_viewport_size({"width": 1720, "height": 860})
+    text = "Tea, coffee, fruit, bread and milk for the workshop. " * 6
     create(
         page,
         server,
-        "# Supplies\n\nBefore\n\n<table><tr><td>Tea</td></tr></table>\n\nAfter\n",
+        f"# Supplies\n\nBefore\n\n<table><tr><td>{text}</td></tr></table>\n\nAfter\n",
     )
     stage = page.locator(".markdown-stage")
     expect(stage.locator(".markdown-run iframe")).to_be_visible()
@@ -41,13 +42,25 @@ def test_document_fills_pane_and_viewer(server, page):  # noqa: F811
                 box, area = doc.bounding_box(), stage.bounding_box()
                 assert abs(area["width"] - box["width"]) <= 1
                 assert abs(area["y"] + area["height"] - box["y"] - box["height"]) <= 1
+                if mode == "Rich Edit":
+                    preview = doc.locator(".art-html iframe")
+                    expect(preview.content_frame.locator("td")).to_have_text(
+                        text.strip()
+                    )
+                    page.wait_for_function(
+                        """f => Math.abs(f.clientHeight -
+                            f.contentDocument.body.getBoundingClientRect().height) < 1""",
+                        arg=preview.element_handle(),
+                        timeout=3000,
+                    )
+                    if height == 720:
+                        wide = preview.bounding_box()["height"]
+                    elif target == "view":
+                        assert preview.bounding_box()["height"] > wide
                 if mode != "Interactive":
                     cm = stage.locator(".cm-editor:visible")
                     assert cm.bounding_box()["height"] >= box["height"] - 21
             if mode == "Rich Edit":
-                preview = doc.locator(".art-html iframe")
-                expect(preview.content_frame.locator("td")).to_have_text("Tea")
-                assert preview.bounding_box()["height"] < 100
                 if folder := os.getenv("AEGIS_MD_SHOTS"):
                     root.screenshot(path=Path(folder) / f"{target}.png")
         if target == "dock":
