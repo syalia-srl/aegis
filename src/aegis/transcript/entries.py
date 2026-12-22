@@ -1140,6 +1140,7 @@ class Fold:
         if kind in (
             "artifact_state",
             "artifact_canvas",
+            "artifact_markdown",
             "artifact_event",
             "artifact_submit",
             "artifact_close",
@@ -1155,6 +1156,8 @@ class Fold:
                     rec.get("by") or "page",
                     i,
                 )
+            elif kind == "artifact_markdown":
+                det["markdown_revision"] = rec["revision"]
             elif kind == "artifact_canvas":
                 det["canvas_revision"] = rec["revision"]
             elif kind == "artifact_event":

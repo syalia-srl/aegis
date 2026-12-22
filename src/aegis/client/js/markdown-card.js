@@ -4,6 +4,7 @@ import { interactive } from "./artifact-runtime.js";
 import { livePreview } from "./artifact-preview.js";
 
 const sessions = new Map();
+const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 const filesOf = ({md, css, js}) => ({md, css, js});
 
 // One ordered outbox across card, viewer and dock mounts in this tab.
@@ -12,10 +13,11 @@ async function open(storage, call) {
   const remote = await call("markdown.read", {});
   const draft = JSON.parse(sessionStorage.getItem(storage)) || {
     version: remote.version, state: remote.state, review: remote.review,
+    confirmed: {files:filesOf(remote), state:remote.state},
     revision: remote.revision, files: filesOf(remote), pending: [],
   };
   let busy = false;
-  const model = {draft, status: "", update: () => {}, enqueue, flush};
+  const model = {draft, status: "", update: () => {}, enqueue, flush, keep, decide, cancel};
   function persist() {
     if (draft.pending.length) sessionStorage.setItem(storage, JSON.stringify(draft));
     else sessionStorage.removeItem(storage);
@@ -30,8 +32,10 @@ async function open(storage, call) {
     if (draft.pending.length > 1 && !last.decision && !item.decision &&
         ((item.files && last.files) || ("value" in item && "value" in last)))
       draft.pending.pop();
-    if (item.decision) draft.pending.unshift(item);
-    else draft.pending.push(item);
+    draft.pending.push(item);
+    resume();
+  }
+  function resume() {
     try { persist(); }
     catch {
       model.error = new Error("Browser storage full");
@@ -40,21 +44,53 @@ async function open(storage, call) {
     }
     flush();
   }
+  function keep() {
+    if (busy || !model.conflict) return;
+    const remote = model.conflict;
+    // Replay the old base, then the original queue. draft.files can already
+    // include edits made *after* a gesture waiting in that queue.
+    const original = draft.confirmed.files;
+    draft.revision = remote.revision;
+    draft.version = remote.version;
+    draft.review = remote.review;
+    draft.confirmed = {files:filesOf(remote), state:remote.state};
+    if (!draft.pending[0].files && !same(original, draft.confirmed.files))
+      draft.pending.unshift({files:original});
+    model.conflict = null;
+    resume();
+  }
+  function decide(decision) {
+    if (busy || !draft.review || draft.pending[0]?.decision) return;
+    const value = decision === "local" ? draft.pending[0].value : null;
+    draft.pending.unshift({decision, value});
+    resume();
+  }
+  function cancel() {
+    if (busy || !model.invalid) return;
+    draft.pending.shift();
+    model.invalid = false;
+    resume();
+  }
   async function flush() {
-    if (busy || model.conflict || model.error) return;
+    if (busy || model.conflict || model.error || model.invalid) return;
     busy = true;
     let accepted = false;
     try {
       while (draft.pending.length) {
         const item = draft.pending[0];
+        if (draft.review && !item.files && !item.decision) {
+          status("Check answers before continuing");
+          return;
+        }
         status(item.nonce ? "Sending…" : "Saving…");
         const base = {revision:draft.revision, version:draft.version};
         if (item.nonce) {
-          if (draft.review) {
-            status("Check answers before sending");
+          if (!same(item.snapshot, draft.confirmed)) {
+            model.invalid = true;
+            status("Content changed. Discard this request and send again.");
             return;
           }
-          await call("markdown.send", {...base, ...item});
+          await call("markdown.send", {...base, nonce:item.nonce, attachments:item.attachments});
           draft.pending.shift();
           persist();
           accepted = true;
@@ -72,9 +108,13 @@ async function open(storage, call) {
         draft.revision = saved.revision;
         draft.version = saved.version;
         draft.review = saved.review;
-        if (item.decision) draft.state = saved.state;
-        if (!item.files) model.notify?.(saved.state);
+        draft.confirmed = {files:item.files ?? draft.confirmed.files, state:saved.state};
         draft.pending.shift();
+        // A decision resolves the blocked local proposal in the same commit.
+        if (item.decision && draft.pending[0] && "value" in draft.pending[0])
+          draft.pending.shift();
+        if (!draft.pending.some(x => "value" in x)) draft.state = saved.state;
+        if (!item.files) model.notify?.(saved.state);
         persist();
       }
       status(accepted ? "Accepted" : "Saved r"+draft.revision);
@@ -144,15 +184,16 @@ export async function mountMarkdown(stage, storage, call, upload) {
       status.textContent = error.message;
       picker.value = "";
       picker.disabled = false;
-    } finally { uploading = false; submit.disabled = Boolean(model.conflict || draft.review || model.error); }
+    } finally { uploading = false; submit.disabled = Boolean(model.conflict || model.invalid || draft.review || model.error); }
   };
   function send() {
-    if (uploading || model.conflict || draft.review || model.error) return;
+    if (uploading || model.conflict || model.invalid || draft.review || model.error) return;
     const attachments = attachment ? [attachment] : [];
     attachment = null;
     picker.value = "";
     picker.disabled = false;
-    model.enqueue({nonce:crypto.randomUUID(),attachments});
+    const snapshot = {files:draft.files, state:draft.state};
+    model.enqueue({nonce:crypto.randomUUID(),attachments,snapshot});
   }
   function receive(event) {
     if (!frame?.isConnected || event.source !== frame.contentWindow) return;
@@ -177,8 +218,10 @@ export async function mountMarkdown(stage, storage, call, upload) {
       model.enqueue({value: message.value});
     }
   }
-  window.addEventListener("message", receive);
-  model.retire = () => window.removeEventListener("message", receive);
+  const listeners = new AbortController();
+  const {signal} = listeners;
+  window.addEventListener("message", receive, {signal});
+  model.retire = () => listeners.abort();
   model.notify = value => frame?.contentWindow?.postMessage({action:"saved",value}, "*");
   function launch() {
     if (mode !== "Interactive" || frame || draft.review || draft.pending.some(x => x.files)) return;
@@ -220,26 +263,63 @@ export async function mountMarkdown(stage, storage, call, upload) {
       event.preventDefault();
       capture(send);
     }
-  }, true);
+  }, {capture:true, signal});
   controls.append(submit, status, picker);
   for (const file of Object.keys(draft.files))
     tabs.append(button("artifact."+file, () => show("Source", file)));
+  // An agent update can arrive while a control has focus, or while a
+  // human save is waiting for its reply. Never exchange that draft for
+  // the agent's snapshot. A stale write will enter the normal conflict UI.
+  function published() {
+    const revision = Number(stage.dataset.published);
+    if (revision <= draft.revision || !stage.isConnected) return;
+    if (draft.pending.length || captures.size || composing || uploading || attachment ||
+        stage.contains(document.activeElement)) {
+      model.update();
+      return;
+    }
+    refresh();
+  }
+  function refresh() {
+    if (draft.pending.length || captures.size || composing || uploading || attachment) return;
+    model.retire();
+    sessions.delete(storage);
+    stage.replaceChildren();
+    mountMarkdown(stage, storage, call, upload).catch(error => { stage.textContent = error.message; });
+  }
+  stage.addEventListener("markdown-published", published, {signal});
   model.update = () => {
-    submit.disabled = Boolean(uploading || model.conflict || draft.review || model.error);
+    submit.disabled = Boolean(uploading || model.conflict || model.invalid || draft.review || model.error);
     status.textContent = model.status;
     notice.replaceChildren();
+    const revision = Number(stage.dataset.published);
+    if (revision > draft.revision && !model.conflict) {
+      status.textContent = "Published r"+revision+" · editing r"+draft.revision;
+      if (!draft.pending.length && !uploading && !attachment)
+        notice.append(button("Load published", refresh));
+    }
+    if (model.invalid) notice.append(button("Discard send", model.cancel));
     if (model.error) notice.append(button("Retry", () => {
       model.error = null;
       model.flush();
     }));
     if (!model.conflict) {
-      if (draft.review && (!draft.pending.length || draft.pending[0].nonce)) {
+      const next = draft.pending[0];
+      if (draft.review && frame) {
+        frame.remove();
+        frame = capability = null;
+      }
+      if (draft.review && !next?.files && !next?.decision) {
         const previous = document.createElement("pre");
         previous.className = "markdown-decision";
-        previous.textContent = "Structure changed. Previous answers: "+JSON.stringify(draft.state,null,2);
-        notice.append(previous,
-          button("Reuse answers", () => model.enqueue({decision:"reuse",value:null})),
-          button("Reset answers", () => model.enqueue({decision:"reset",value:null})));
+        previous.textContent = "Structure changed. Previous answers: "+JSON.stringify(draft.confirmed.state,null,2);
+        notice.append(previous);
+        if (next && "value" in next) {
+          previous.textContent += "\nYour pending answers: "+JSON.stringify(next.value,null,2);
+          notice.append(button("Apply my answers", () => model.decide("local")));
+        }
+        notice.append(button("Reuse answers", () => model.decide("reuse")),
+          button("Reset answers", () => model.decide("reset")));
       }
       launch();
       return;
@@ -248,21 +328,12 @@ export async function mountMarkdown(stage, storage, call, upload) {
     const compare = document.createElement("pre");
     compare.className = "markdown-conflict";
     compare.textContent = JSON.stringify({mine:draft.files, state:draft.state, published:remote}, null, 2);
-    notice.append(compare, button("Keep mine", () => {
-      draft.revision = remote.revision;
-      draft.version = remote.version;
-      // Rebase the retained queue only by explicit choice. Never discard a
-      // queued delivery or bind old controls to someone else's program.
-      if (!draft.pending[0].files && JSON.stringify(filesOf(remote)) !== JSON.stringify(draft.files))
-        draft.pending.unshift({files:draft.files});
-      else if (draft.pending[0].files) draft.state = remote.state;
-      model.conflict = null;
-      model.flush();
-    }), button("Use published", () => {
+    notice.append(compare, button("Keep mine", model.keep), button("Use published", () => {
       sessionStorage.removeItem(storage);
       location.reload();
     }));
   };
   model.update();
   show("Interactive");
+  published();
 }

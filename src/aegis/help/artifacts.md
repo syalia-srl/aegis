@@ -373,6 +373,14 @@ retries your draft against the version shown. Use published discards your
 local queue, including pending sends. Keep the tab open until the save
 finishes. Reloading that tab recovers the queue.
 
+When the agent publishes, a clean card refreshes automatically. A focused
+editor keeps your place and offers **Load published**. If the structure
+changed while your answers were pending, compare both versions. Choose
+**Apply my answers** for the pending value, **Reuse answers** for the
+saved value, or **Reset answers** to start over. If that changes a queued
+send, use **Discard send**, check the result, select any attachment again
+and press **Send to Agent** to authorize a new message.
+
 In Interactive, use `aegis.ready(({state, theme}) => { … })` for startup,
 `aegis.state({response: {qty: 4}, view: {sort: "qty"}})` for a silent save
 (up to 64 KiB), and `aegis.onState(fn)` for confirmed values. Changes to

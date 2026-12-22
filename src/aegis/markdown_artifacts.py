@@ -29,7 +29,7 @@ class State(Ref):
     revision: int = Field(ge=1)
     version: int = Field(ge=0)
     value: Any
-    decision: Literal["reuse", "reset"] | None = None
+    decision: Literal["reuse", "reset", "local"] | None = None
 
 
 class Save(Ref):
@@ -164,6 +164,10 @@ def publish(session, a, base, files=None, version=None):
         )
     if a.status == "draft":
         session.artifacts.land(a, "", "artifact.md", a.caption, None)
+    elif author == "agent":
+        session.record_artifact(
+            {"kind": "artifact_markdown", "artifact_id": a.id, "revision": base + 1}
+        )
     return dict(id=a.id, revision=base + 1, **(prior if author == "person" else {}))
 
 
@@ -288,7 +292,7 @@ def register(app):
                     "decision", "Choose whether to reuse or reset the previous answers"
                 )
             value = p.value
-            if p.decision:
+            if p.decision in ("reuse", "reset"):
                 value = prior["state"] if p.decision == "reuse" else None
             return dict(revision=p.revision, **record(db, p.revision, value))
 
