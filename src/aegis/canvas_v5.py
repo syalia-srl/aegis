@@ -35,6 +35,8 @@ class Patch(BaseModel):
     start_byte: int = Field(ge=0, strict=True)
     end_byte: int = Field(ge=0, strict=True)
     text: str
+    # Keep existing request identities unchanged for ordinary anchored edits.
+    inferred: bool = Field(False, strict=True, exclude_if=lambda value: not value)
 
 
 def path_for(root: Path, owner: str, artifact_id: str) -> Path:
@@ -459,7 +461,10 @@ def patch_source(
                 ) from e
             stop_offset = offset + len(prior)
             if patch.text != prior:
-                hunks.append((offset, stop_offset, patch.text))
+                if patch.inferred and start == stop:
+                    hunks.append((offset, stop_offset, patch.text, "inferred"))
+                else:
+                    hunks.append((offset, stop_offset, patch.text))
             end, offset = stop, stop_offset
         result[name] = apply(source[name], hunks, 0, len(source[name]))
     validate(result)

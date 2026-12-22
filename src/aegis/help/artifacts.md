@@ -522,7 +522,8 @@ same source. Source remembers the selected file. Docking or enlarging a live
 view keeps the active mode and its identifiable reading position.
 
 In Edit or Source, use **Compare edits** when a publication overlaps your
-work. Review the original, your edit and the published text. Choose either
+work. The button waits for the published revision to load.
+Review the original, your edit and the published text. Choose either
 version or type a combination for each overlap, then apply the resolution.
 Each **Combined text** field keeps its own draft across reloads, even
 when another editor deletes the text between two conflicts.
@@ -545,6 +546,9 @@ changing the first one, even while other edits are waiting to save.
 If two people replace the same word differently, use **Compare edits** to
 resolve the competing changes, even when one replacement adds only a suffix.
 This also applies to words you edit while an earlier save is pending.
+When you use Select All to replace the source, Aegis preserves unchanged
+line endings. Replacing `cat` with `cats` this way competes with a change
+to `cat`. Typing `s` at the end with no selection inserts it separately.
 An agent’s work copy records the resulting text without the selection.
 If an agent changes `cat` to `cats` while you replace `cat` with `dog`,
 Aegis asks you to compare the changes or returns a conflict to the agent,

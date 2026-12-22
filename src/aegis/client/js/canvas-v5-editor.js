@@ -79,10 +79,11 @@ function clipboardMarkup(doc, html) {
   return { text: render(literalText), rendered: render(escape) };
 }
 
-function patch(file, source, start, end, text) {
+function patch(file, source, start, end, text, inferred = false) {
   return {
     file, start_byte: encoder.encode(source.slice(0, start)).length,
     end_byte: encoder.encode(source.slice(0, end)).length, text,
+    ...(inferred ? { inferred } : {}),
   };
 }
 
@@ -183,6 +184,9 @@ function pieceEdits(original, pieces) {
     at = piece.end;
     text = "";
     additions = [];
+  }
+  for (const edit of patches) {
+    if (edit.start === edit.end && edit.additions.some((piece) => piece.inferred)) edit.inferred = true;
   }
   return patches;
 }
@@ -358,7 +362,7 @@ function applyRanges(source, edits, start = 0, end = source.length) {
 }
 
 function overlap(left, right) {
-  // A work copy can add a prefix or suffix by replacing the whole selection.
+  // A snapshot can add a prefix or suffix by replacing the whole selection.
   if (left.inferred || right.inferred) return left.start <= right.end && right.start <= left.end;
   return left.start < right.end && right.start < left.end ||
     left.start === left.end && right.start === right.end && left.start === right.start;
@@ -762,7 +766,9 @@ export class CanvasV5Editor {
       }
       this.pieces[file] = [
         ...left,
-        ...(restored ?? (text ? [{ origin: this.requestId(), start: 0, text }] : [])),
+        ...(restored ?? (text ? [{
+          origin: this.requestId(), start: 0, text, inferred: edit.inferred,
+        }] : [])),
         ...right,
       ];
       this.draft[file] = source.slice(0, start) + text + source.slice(end);
@@ -906,8 +912,8 @@ export class CanvasV5Editor {
       const basePieces = cut?.pieces ?? this.pieces;
       const patches = files.flatMap((file) => {
         const original = this.original[file];
-        return pieceEdits(original, basePieces[file]).map(({ start, end, text }) =>
-          patch(file, original, start, end, text));
+        return pieceEdits(original, basePieces[file]).map(({ start, end, text, inferred }) =>
+          patch(file, original, start, end, text, inferred));
       });
       if (this.guarded && !patches.length) patches.push(patch(markdown, this.original[markdown], 0, 0, ""));
       this.frozen = {
@@ -1028,6 +1034,7 @@ export class CanvasV5Editor {
     const base = this.base;
     const target = this.latest;
     this.syncing = true;
+    this.describe();
     try {
       const result = await this.saveCall("source.read", { changes_since: base });
       if (this.base === base && result.revision > base) {
@@ -1340,8 +1347,8 @@ export class CanvasV5Editor {
     textarea.addEventListener("beforeinput", (event) => {
       if (this.composing || event.isComposing) return;
       const { selectionStart, selectionEnd, value } = textarea;
-      // Select-all gives no useful edit location. Keep identical visible
-      // edges anchored to the draft, including their original line endings.
+      // Whole-field replacements preserve equal outer text and line endings.
+      // An insertion found between those edges has no verified caret.
       edge = selectionStart === 0 && selectionEnd === value.length ? Infinity : selectionStart;
       anchor = { type: event.inputType, start: selectionStart, end: selectionEnd, value };
     });
@@ -1446,7 +1453,9 @@ export class CanvasV5Editor {
         change({ start, end, text: snapshot.slice(start, snapshot.length - (old.length - end)) });
         return;
       }
-      change(difference(old, next, limit));
+      const edit = difference(old, next, limit);
+      if (limit === Infinity && old && edit.start === edit.end) edit.inferred = true;
+      change(edit);
     };
     textarea.addEventListener("input", (event) => {
       if (!this.composing && !event.isComposing) sync(event);

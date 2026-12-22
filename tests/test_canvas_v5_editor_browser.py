@@ -4513,7 +4513,7 @@ def test_source_keyboard_delete_ranges(
         )
         assert len(writes) == 2
         assert writes[1]["base"] == 2
-        assert writes[1]["patches"] == [splice(md, 6, 6, "HTML ")]
+        assert writes[1]["patches"] == [dict(splice(md, 6, 6, "HTML "), inferred=True)]
         assert file_bytes(read()["files"]) == file_bytes(
             {
                 **original,
@@ -4955,7 +4955,7 @@ def test_source_recovers_after_rejected_autosave(server, browser):  # noqa: F811
     assert len({w["request_id"] for w in writes}) == 5
 
 
-def open_source_race(server, browser, original, hold):  # noqa: F811
+def open_source_race(server, browser, original, hold, *, hold_comparison=False):  # noqa: F811
     page = browser.new_page()
     writes, held = [], []
 
@@ -4969,6 +4969,14 @@ def open_source_race(server, browser, original, hold):  # noqa: F811
                 if hold == "all" or (hold and len(writes) == 1):
                     held.append((upstream, raw))
                     return
+            if (
+                hold_comparison
+                and writes
+                and message.get("op") == "canvas.source.read"
+                and "changes_since" in message["params"]
+            ):
+                held.append((upstream, raw))
+                return
             upstream.send(raw)
 
         ws.on_message(send)
@@ -5671,3 +5679,92 @@ def test_source_retyped_replacement_keeps_its_range(
     final = "dog" if local_first else other
     current = host_call(server, "canvas.source.read", address)
     assert current["files"][md] == ("X" + final if at_end else final + " Fin")
+
+
+@pytest.mark.parametrize(
+    "local_first", [False, True], ids=["remote-first", "local-first"]
+)
+@pytest.mark.parametrize(
+    "local,remote,at,caret",
+    [
+        pytest.param("cats", "cats", 3, False, id="same"),
+        pytest.param("cats", "dog", 3, False, id="conflict"),
+        pytest.param("scat", "dog", 0, False, id="prefix"),
+        pytest.param("cats", "dog", 3, True, id="caret"),
+    ],
+)
+def test_source_select_all_and_caret_insertions(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    local_first,
+    local,
+    remote,
+    at,
+    caret,
+):
+    delay_read = not local_first and at == 0
+    page, stage, field, address, writes, held = open_source_race(
+        server, browser, "cat", "all", hold_comparison=delay_read
+    )
+    md = "artifact.md"
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+    field.press("End" if caret else "Control+a")
+    page.keyboard.insert_text("s" if caret else local)
+    expect(field).to_have_value(local)
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    patch = dict(file=md, start_byte=at, end_byte=at, text="s")
+    if not caret:
+        patch["inferred"] = True
+    assert writes[0]["patches"] == [patch]
+
+    def publish():
+        return host_call(
+            server,
+            "canvas.source.edit",
+            dict(
+                **address,
+                base=1,
+                request_id=str(uuid4()),
+                patches=[dict(file=md, start_byte=0, end_byte=3, text=remote)],
+            ),
+        )
+
+    if not local_first:
+        assert publish()["revision"] == 2
+        expect(stage).to_have_attribute("data-published-revision", "2")
+    upstream, raw = held.pop()
+    upstream.send(raw)
+    conflict = not caret and local != remote
+    if local_first:
+        expect(status).to_contain_text("Base revision 2 · Saved")
+        result = publish()
+        if conflict:
+            assert result["status"] == "conflict"
+            assert result["conflicts"] == [
+                dict(
+                    file=md,
+                    base_range=[0, 3],
+                    original="cat",
+                    published=local,
+                    proposed=remote,
+                )
+            ]
+        else:
+            assert result["revision"] == 3
+    elif conflict:
+        compare = stage.get_by_role("button", name="Compare edits")
+        if delay_read:
+            expect(compare).to_be_disabled()
+            upstream, raw = held.pop()
+            upstream.send(raw)
+        compare.click(timeout=5000)
+        dialog = page.get_by_role("dialog", name="Compare edits")
+        expect(dialog.locator("pre")).to_have_text(["cat", local, remote])
+    else:
+        expect(status).to_contain_text("Base revision 3 · Saved")
+    current = host_call(server, "canvas.source.read", address)
+    assert current["revision"] == (2 if conflict else 3)
+    assert current["files"][md] == (
+        "dogs" if caret else local if local_first else remote
+    )
+    assert len(writes) == 1

@@ -1,0 +1,1 @@
+In Canvas Source, replacing text with Select All now compares added prefixes and suffixes with concurrent replacements. Matching changes appear once. Compare edits becomes available once the published revision loads.

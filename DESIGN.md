@@ -1976,7 +1976,11 @@ its verified selection and resulting caret to locate the removed source range.
 A verified insertion over a partial selection preserves both replacement
 boundaries. When the editor coalesces changes, only surviving source slices
 anchor the ranges to the base revision. It uses snapshot differences for a
-whole-field replacement.
+whole-field replacement. If matching the unchanged edges leaves a point
+insertion, its draft piece and outgoing Source patch carry `inferred: true`.
+The owner compares this point with touching replacements just as it does
+for a work copy. A verified caret insertion keeps its explicit position.
+Omitting the flag on ordinary edits preserves existing request identities.
 The trusted editor coalesces source edits and freezes one byte-range proposal at a time against
 the visible base. Later edits stay anchored to the frozen files until the host
 acknowledges and reads the exact revision. When a notice freezes an earlier
