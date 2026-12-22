@@ -2812,3 +2812,11 @@
 .aegis .markdown-edit .cm-editor{font-size:16px;min-height:180px}
 .aegis .markdown-stage input[type=file]{font:inherit;max-width:100%;min-width:0;color:var(--muted)}
 .aegis .markdown-stage input::file-selector-button{border:1px solid var(--rule);border-radius:var(--r);background:var(--surface);color:var(--ink);font:inherit;padding:5px 10px;cursor:pointer}
+
+/* Full-size Markdown stages reserve exactly the space their toolbars need. */
+.aegis :is(.viewer,.docked) .stage.markdown-stage{display:flex;flex-direction:column}
+.aegis :is(.viewer,.docked) .markdown-stage>.canvas-controls{flex:none;position:static}
+.aegis :is(.viewer,.docked) .markdown-stage>:is(.markdown-edit,.markdown-run){flex:1;min-height:80px;max-height:none;min-width:0}
+.aegis :is(.viewer,.docked) .markdown-stage .markdown-run iframe{height:100%}
+.aegis :is(.viewer,.docked) .markdown-edit .cm-editor{min-height:100%}
+.aegis .markdown-stage:has(>.canvas-controls[hidden]) .cm-activeLine{background:transparent}
