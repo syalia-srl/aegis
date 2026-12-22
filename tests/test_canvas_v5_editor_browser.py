@@ -539,6 +539,7 @@ def test_person_edits_exact_sources_and_reopens(
         ("<button>Yes</button>\r\n<button>No</button>", "button", ["Yes", "No"]),
         ("<input type='range'>\r\n<output>42</output>", "output", "42"),
         ("<p><button>Run</button></p>", "button", "Run"),
+        ("<p><button>Run</button></p><p>Next</p>", "button", "Run"),
         ('<label>Volume <input type="range"></label>', "label", "Volume"),
         (
             "<span><strong><button>Yes</button></strong> <button>No</button></span>",
@@ -558,6 +559,7 @@ def test_person_edits_exact_sources_and_reopens(
         "multiline-controls",
         "range-output",
         "control-paragraph",
+        "leading-control-paragraph",
         "slider-label",
         "control-span",
     ],
@@ -592,7 +594,14 @@ def test_write_around_standalone_html(
     edit.click()
     expect(body).to_be_editable()
     expect(body.locator(selector)).to_have_text(label)
-    expect(body.locator(":scope > p > br:only-child")).to_have_count(2)
+    gaps = body.locator(":scope > p > br:only-child")
+    if original.endswith("<p>Next</p>"):
+        expect(gaps).to_have_count(3)
+        expect(body.locator("p:has(button) + p:has(> br:only-child) + p")).to_have_text(
+            "Next"
+        )
+    else:
+        expect(gaps).to_have_count(2)
     if selector == "button":
         expect(body.locator(":scope > p:has(button)")).to_have_count(1)
     if selector == "output":
@@ -680,7 +689,10 @@ def test_edit_opens_before_reloaded_socket_is_ready(server, browser):  # noqa: F
     assert host_call(server, "canvas.source.read", address)["revision"] == 1
 
 
-@pytest.mark.parametrize("wrapper", ["{}", "<span>{}</span>", "<p>{}</p>"])
+@pytest.mark.parametrize(
+    "wrapper",
+    ["{}", "<span>{}</span>", "<p>{}</p>", "<h1>Title</h1><p>{}</p><p>Next</p>"],
+)
 def test_inline_components_stay_in_one_sentence(
     server,  # noqa: F811
     browser,  # noqa: F811
@@ -692,12 +704,16 @@ def test_inline_components_stay_in_one_sentence(
     )
     stage.get_by_role("button", name="Edit", exact=True).click()
     body = stage.frame_locator("iframe[data-canvas-editor]").locator("body")
-    if wrapper != "<p>{}</p>":
-        expect(body.locator(":scope > p")).to_have_count(1)
-    sentence = body.locator(":scope > p:first-child")
+    if wrapper.startswith("<h1>"):
+        sentence = body.locator("h1 + p:has(button)")
+        expect(body.locator("p:has(button) + p")).to_have_text("Next")
+    else:
+        if wrapper != "<p>{}</p>":
+            expect(body.locator(":scope > p")).to_have_count(1)
+        sentence = body.locator(":scope > p:first-child")
+        expect(body).to_have_text("Run then Stop")
     expect(sentence.locator("button")).to_have_text(["Run", "Stop"])
     expect(sentence).to_have_text("Run then Stop")
-    expect(body).to_have_text("Run then Stop")
     stage.get_by_role("button", name="Source", exact=True).click()
     expect(field).to_have_value(original)
     assert not writes
@@ -717,6 +733,9 @@ def test_inline_components_stay_in_one_sentence(
         ("<h1>Title</h1>", "<p>Next</p>", "chart"),
         ("<h1>Title</h1>", "<p>Next</p>", "canvas"),
         ("<h1>Title</h1>", "<p>Next</p>", "textarea"),
+        ("<h1>Title</h1>", "<p>Next</p>", "button"),
+        ("<h1>Title</h1>", "<p>Next</p>", "slider"),
+        ("<section><h1>Title</h1>", "<p>Next</p></section>", "controls"),
         (
             "<h1><svg width='16' height='16'><circle cx='8' cy='8' r='6'/></svg>Title</h1>",
             "<h2>Next</h2>",
@@ -739,6 +758,9 @@ def test_inline_components_stay_in_one_sentence(
         "chart",
         "canvas",
         "textarea",
+        "wrapped-button",
+        "wrapped-slider",
+        "nested-controls",
         "svg-heading",
         "section",
         "nested-icon",
@@ -754,6 +776,12 @@ def test_write_between_table_and_text(server, browser, mobile, first, last, layo
         markup = '<div id="chart" style="height:80px">Chart</div>'
     elif layout == "canvas":
         markup = '<canvas width="250" height="90"></canvas>'
+    elif layout == "button":
+        markup = "<p><button>Run</button></p>"
+    elif layout == "slider":
+        markup = '<label>Volume <input type="range"></label>'
+    elif layout == "controls":
+        markup = "<p><span><button>Yes</button> <button>No</button></span></p>"
     elif layout == "textarea":
         markup = markup.replace(
             "Cell", "<textarea>Notes &amp; <p>literal</p> < 5</textarea>"
@@ -767,7 +795,7 @@ def test_write_between_table_and_text(server, browser, mobile, first, last, layo
     source = stage.get_by_role("button", name="Source", exact=True)
     frame = stage.locator("iframe[data-canvas-editor]")
     body = frame.content_frame.locator("body")
-    component = body.locator("table, #chart, canvas")
+    component = body.locator("table, #chart, canvas, button, input").first
     top = (
         body.get_by_text("First", exact=True)
         if first == "First"
@@ -824,7 +852,7 @@ def test_write_between_table_and_text(server, browser, mobile, first, last, layo
     expected = (
         first + "\n\nIntro\n\n" + markup + ("\n\nAfter\n\n" + last if last else "")
     )
-    if layout in {"section", "nested"}:
+    if layout in {"section", "nested", "controls"}:
         expected = first + "<p>Intro</p>" + markup + "<p>After</p>" + last
     source.click()
     expect(field).to_have_value(expected)
@@ -837,7 +865,14 @@ def test_write_between_table_and_text(server, browser, mobile, first, last, layo
     edit.click()
     expect(body.get_by_text("Intro", exact=True)).to_be_visible()
     expect(component).to_be_visible()
-    if layout == "chart":
+    if layout == "button":
+        expect(component).to_have_text("Run")
+    elif layout == "slider":
+        expect(body.locator("label")).to_have_text("Volume")
+        expect(component).to_have_attribute("type", "range")
+    elif layout == "controls":
+        expect(body.locator("p > span > button")).to_have_text(["Yes", "No"])
+    elif layout == "chart":
         expect(component).to_have_text("Chart")
     elif layout == "textarea":
         expect(component.locator("textarea")).to_have_value(
@@ -849,7 +884,7 @@ def test_write_between_table_and_text(server, browser, mobile, first, last, layo
     else:
         expect(component.locator("td")).to_have_text("Cell")
     expect(component.locator("p")).to_have_count(0)
-    if layout in {"section", "nested"}:
+    if layout in {"section", "nested", "controls"}:
         expect(body.locator("section > p, article > div > p").first).to_have_text(
             "Intro"
         )

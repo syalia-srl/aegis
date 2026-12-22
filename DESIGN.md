@@ -1974,7 +1974,10 @@ A paragraph of embedded controls gets a single pair of outer writing
 positions. Edit inspects the rendered paragraph in an inert HTML template.
 Paragraph and formatting wrappers can surround the controls. Text in a
 control, its associated label or its fallback belongs to the component.
-Prose elsewhere in those wrappers keeps the controls inline.
+Prose elsewhere in those wrappers keeps the controls inline. When several
+siblings share one HTML token, Edit reserves a place before each sibling
+and fills it only after it has seen the complete element and classified
+both sides of the gap.
 The script-disabled editor sizes empty canvases from their width and
 height attributes so their fallback boxes still occupy space. At the top level, typing in a gap inserts
 Markdown. Within ordinary flow containers it inserts an HTML paragraph

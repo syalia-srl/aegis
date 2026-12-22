@@ -14,8 +14,13 @@ const htmlVoid = new Set([...voidTags, ..."area base embed img input link meta p
 
 function componentGap(left, right) {
   // Don't split ordinary prose or a run of inline controls.
-  if (blocks.has(left) && blocks.has(right)) return !/^(?:p|h[1-6])$/.test(left) || !/^(?:p|h[1-6])$/.test(right);
-  return blocks.has(left) && embedded.has(right) || embedded.has(left) && blocks.has(right);
+  if (blocks.has(left.name) && right.row || left.row && blocks.has(right.name)) return true;
+  return blocks.has(left.name) && blocks.has(right.name) &&
+    (!/^(?:p|h[1-6])$/.test(left.name) || !/^(?:p|h[1-6])$/.test(right.name));
+}
+
+function controlWrapper(name) {
+  return name === "p" || name === "label" || name === "a" || phrasing.has(name);
 }
 
 // Inspect the rendered structure without mounting it. A wrapper can
@@ -159,9 +164,29 @@ export function projectSource(doc, source, prefix, marker, blockCaret) {
     // Inside a flow container the new paragraph must itself be HTML.
     let stack = [];
     const foreign = [];
-    let previous;
+    let previous, foreignRoot;
     let cursor = 0;
-    let output = "";
+    const output = [];
+
+    // A paragraph or label can contain a control row or ordinary prose.
+    // Reserve its preceding gap until its complete source is available.
+    function finish(element, end) {
+      previous = null;
+      if (!element.flow) return;
+      const { name, start, left, gap } = element;
+      const row = embedded.has(name) || controlWrapper(name) && componentRow(doc, raw.slice(start, end));
+      if (!stack.length) block.firstRow ??= row;
+      previous = { name, row, end };
+      if (!left || !componentGap(left, previous)) return;
+      const newline = raw.slice(left.end, start).indexOf("\n");
+      const at = offset + left.end + newline + 1;
+      if (stack.length) {
+        output[gap] = blank(at, "<p>", "</p>");
+        spans.at(-1).blank.html = true;
+      } else output[gap] = blank(at, newline < 0 ? "\n\n" : "\n", "\n\n");
+      spans.at(-1).blank.gap = true;
+    }
+
     while (cursor < raw.length) {
       htmlLexeme.lastIndex = cursor;
       const match = htmlLexeme.exec(raw);
@@ -169,17 +194,11 @@ export function projectSource(doc, source, prefix, marker, blockCaret) {
       const value = match[0];
       const tag = /^<(\/?)([a-z][\w:-]*)/i.exec(value);
       const name = tag?.[2].toLowerCase();
+      let element;
       if (!foreign.length && stack && tag && !tag[1]) {
-        if (previous && componentGap(previous.name, name) &&
-            stack.every((parent) => flowContainers.has(parent))) {
-          const newline = raw.slice(previous.end, cursor).indexOf("\n");
-          const at = offset + previous.end + newline + 1;
-          if (stack.length) {
-            output += blank(at, "<p>", "</p>");
-            spans.at(-1).blank.html = true;
-          } else output += blank(at, newline < 0 ? "\n\n" : "\n", "\n\n");
-          spans.at(-1).blank.gap = true;
-        }
+        const flow = !stack.length || stack.at(-1).flow && flowContainers.has(stack.at(-1).name);
+        element = { name, start: cursor, flow, left: previous };
+        if (previous) element.gap = output.push("") - 1;
         previous = null;
         // A textarea can contain arbitrary tag-like text. Copy through
         // its matching end tag without treating any of it as HTML.
@@ -187,9 +206,9 @@ export function projectSource(doc, source, prefix, marker, blockCaret) {
           const close = new RegExp("</" + name + "\\s*>", "gi");
           close.lastIndex = htmlLexeme.lastIndex;
           if (!close.exec(raw)) return raw;
-          output += raw.slice(cursor, close.lastIndex);
+          output.push(raw.slice(cursor, close.lastIndex));
           cursor = close.lastIndex;
-          previous = { name, end: cursor };
+          finish(element, cursor);
           continue;
         }
         if (/^(?:script|style|template|xmp|iframe|noscript|plaintext)$/.test(name)) return raw;
@@ -197,35 +216,37 @@ export function projectSource(doc, source, prefix, marker, blockCaret) {
       // Keep foreign subtrees byte-for-byte, including their titles and
       // self-closing shapes. Their contents cannot supply editing anchors.
       if (foreign.length || name === "svg" || name === "math") {
+        if (!foreign.length) foreignRoot = element;
         if (name === "svg" || name === "math") {
           if (tag[1]) {
             if (foreign.pop() !== name) return raw;
           } else if (!/\/>$/.test(value)) foreign.push(name);
         }
-        output += value;
+        output.push(value);
         cursor += value.length;
-        if (!foreign.length) previous = { name, end: cursor };
+        if (!foreign.length && foreignRoot) finish(foreignRoot, cursor);
         continue;
       }
       if (tag && stack) {
         if (tag[1]) {
-          if (stack.pop() !== name) stack = null;
-          else previous = { name, end: htmlLexeme.lastIndex };
-        } else if (htmlVoid.has(name)) previous = { name, end: htmlLexeme.lastIndex };
-        else stack.push(name);
+          const open = stack.pop();
+          if (open?.name !== name) stack = null;
+          else finish(open, htmlLexeme.lastIndex);
+        } else if (htmlVoid.has(name)) finish(element, htmlLexeme.lastIndex);
+        else stack.push(element);
       } else if (value.trim()) previous = null;
-      if (value.startsWith("<") || !value.trim()) output += value;
+      if (value.startsWith("<") || !value.trim()) output.push(value);
       else {
         const text = md.utils.unescapeAll(value.replace(/\\/g, "&#92;"));
         const offsets = textOffsets(raw, cursor, text, true);
         if (offsets) {
-          output += render(text, offsets.map((at) => at + offset), null, true);
+          output.push(render(text, offsets.map((at) => at + offset), null, true));
           spans.at(-1).block = block;
-        } else output += value;
+        } else output.push(value);
       }
       cursor += value.length;
     }
-    return output;
+    return output.join("");
   }
 
   for (const [index, token] of tokens.entries()) {
@@ -239,7 +260,7 @@ export function projectSource(doc, source, prefix, marker, blockCaret) {
     // siblings in an inline token. Retain the same HTML boundaries there.
     const inline = tokens[index + 1];
     const children = inline?.children;
-    const embeddedRun = token.type === "paragraph_open" && embedded.has(tag) &&
+    const embeddedRun = token.type === "paragraph_open" && (embedded.has(tag) || controlWrapper(tag)) &&
       children?.at(-1)?.type === "html_inline";
     const row = token.type === "paragraph_open" && children?.some((child) => child.type === "html_inline") &&
       componentRow(doc, md.renderer.renderInline(children, md.options, {}));
@@ -258,8 +279,8 @@ export function projectSource(doc, source, prefix, marker, blockCaret) {
       } else if (!row) token.content = markup(line, first, block);
       // Markdown also classifies comments, metadata and ordinary HTML
       // paragraphs as blocks. They need no extra writing space above them.
-      const component = row || (tag === "p" ? componentRow(doc, raw) :
-        tag && !["script", "style", "template", "title", "link", "meta"].includes(tag));
+      const component = row || block.firstRow ||
+        tag && !["p", "script", "style", "template", "title", "link", "meta"].includes(tag);
       boundaries.push({
         index, end: row || sibling ? index + 2 : index, first, last, component,
         caret: positions[first + raw.length] === blockCaret ? first + raw.length : undefined,
