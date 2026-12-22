@@ -30,8 +30,19 @@ class Fragment extends WidgetType {
       style.textContent = this.css + "\nbody{margin:0;display:flow-root;" + (this.block ? "" : "width:max-content;") + "}";
       body.before(style);
       if (!this.block) frame.width = body.scrollWidth;
-      frame.height = Math.ceil(body.getBoundingClientRect().height);
-      view.requestMeasure();
+      // Measure again when the pane changes width. A height adjustment
+      // alone must not trigger another resize for viewport-relative CSS.
+      let width;
+      function measure() {
+        if (!frame.clientWidth || frame.clientWidth === width) return;
+        width = frame.clientWidth;
+        frame.style.height = Math.ceil(body.getBoundingClientRect().height) + "px";
+        view.requestMeasure();
+      }
+      measure();
+      box.observer?.disconnect();
+      box.observer = new ResizeObserver(measure);
+      box.observer.observe(frame);
     };
     frame.srcdoc = '<!doctype html><meta http-equiv="Content-Security-Policy" ' +
       'content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:"><body>' + this.html;
@@ -42,6 +53,10 @@ class Fragment extends WidgetType {
       view.focus();
     };
     return box;
+  }
+  destroy(box) {
+    box.firstChild.onload = null;
+    box.observer?.disconnect();
   }
 }
 
