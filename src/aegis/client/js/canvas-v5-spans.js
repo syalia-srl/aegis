@@ -9,6 +9,14 @@ const phrasing = new Set("abbr b bdi bdo cite code del dfn em i ins kbd mark q r
 const blocks = new Set("address article aside blockquote caption colgroup dd div dl dt figcaption figure footer h1 h2 h3 h4 h5 h6 header hgroup li main nav ol p pre section table tbody td tfoot th thead tr ul".split(" "));
 const voidTags = new Set(["br", "col", "hr", "wbr"]);
 const flowContainers = new Set("address article aside blockquote div footer header main nav section".split(" "));
+const embedded = new Set("audio button canvas img input meter picture progress select svg textarea video".split(" "));
+const htmlVoid = new Set([...voidTags, ..."area base embed img input link meta param source track".split(" ")]);
+
+function componentGap(left, right) {
+  // Don't split ordinary prose or a run of inline controls.
+  if (blocks.has(left) && blocks.has(right)) return !/^(?:p|h[1-6])$/.test(left) || !/^(?:p|h[1-6])$/.test(right);
+  return blocks.has(left) && embedded.has(right) || embedded.has(left) && blocks.has(right);
+}
 
 function completedHTML(doc, typed) {
   const stack = [];
@@ -125,8 +133,6 @@ export function projectSource(source, prefix, marker, blockCaret) {
   };
 
   function markup(raw, offset, block) {
-    // Raw-text elements have different tokenization rules.
-    if (/<(?:script|style|template|textarea|xmp|iframe|noscript|plaintext)\b/i.test(raw)) return raw;
     // Markdown can group several sibling elements into one HTML token.
     // Inside a flow container the new paragraph must itself be HTML.
     let stack = [];
@@ -141,6 +147,31 @@ export function projectSource(source, prefix, marker, blockCaret) {
       const value = match[0];
       const tag = /^<(\/?)([a-z][\w:-]*)/i.exec(value);
       const name = tag?.[2].toLowerCase();
+      if (!foreign.length && stack && tag && !tag[1]) {
+        if (previous && componentGap(previous.name, name) &&
+            stack.every((parent) => flowContainers.has(parent))) {
+          const newline = raw.slice(previous.end, cursor).indexOf("\n");
+          const at = offset + previous.end + newline + 1;
+          if (stack.length) {
+            output += blank(at, "<p>", "</p>");
+            spans.at(-1).blank.html = true;
+          } else output += blank(at, newline < 0 ? "\n\n" : "\n", "\n\n");
+          spans.at(-1).blank.gap = true;
+        }
+        previous = null;
+        // A textarea can contain arbitrary tag-like text. Copy through
+        // its matching end tag without treating any of it as HTML.
+        if (name === "textarea" || name === "title") {
+          const close = new RegExp("</" + name + "\\s*>", "gi");
+          close.lastIndex = htmlLexeme.lastIndex;
+          if (!close.exec(raw)) return raw;
+          output += raw.slice(cursor, close.lastIndex);
+          cursor = close.lastIndex;
+          previous = { name, end: cursor };
+          continue;
+        }
+        if (/^(?:script|style|template|xmp|iframe|noscript|plaintext)$/.test(name)) return raw;
+      }
       // Keep foreign subtrees byte-for-byte, including their titles and
       // self-closing shapes. Their contents cannot supply editing anchors.
       if (foreign.length || name === "svg" || name === "math") {
@@ -150,32 +181,16 @@ export function projectSource(source, prefix, marker, blockCaret) {
           } else if (!/\/>$/.test(value)) foreign.push(name);
         }
         output += value;
-        previous = null;
         cursor += value.length;
+        if (!foreign.length) previous = { name, end: cursor };
         continue;
       }
-      if (name === "title") return raw;
       if (tag && stack) {
         if (tag[1]) {
           if (stack.pop() !== name) stack = null;
           else previous = { name, end: htmlLexeme.lastIndex };
-        } else {
-          if (previous && blocks.has(name) && blocks.has(previous.name) &&
-              (name === "table" || previous.name === "table" ||
-               name === "figure" || previous.name === "figure") &&
-              stack.every((parent) => flowContainers.has(parent))) {
-            const newline = raw.slice(previous.end, cursor).indexOf("\n");
-            const at = offset + previous.end + newline + 1;
-            if (stack.length) {
-              output += blank(at, "<p>", "</p>");
-              spans.at(-1).blank.html = true;
-            } else output += blank(at, newline < 0 ? "\n\n" : "\n", "\n\n");
-          }
-          previous = null;
-          if (!voidTags.has(name) && !/^(?:img|input|source|area|base|embed|link|meta|param|track)$/i.test(name)) {
-            stack.push(name);
-          }
-        }
+        } else if (htmlVoid.has(name)) previous = { name, end: htmlLexeme.lastIndex };
+        else stack.push(name);
       } else if (value.trim()) previous = null;
       if (value.startsWith("<") || !value.trim()) output += value;
       else {
@@ -197,16 +212,33 @@ export function projectSource(source, prefix, marker, blockCaret) {
     const last = lines[token.map[1]] ?? normalized.length;
     const line = normalized.slice(first, last);
     const raw = line.replace(/\n$/, "");
-    if (token.type === "html_block") {
+    const tag = /^<([a-z][\w:-]*)/i.exec(raw.trimStart())?.[1].toLowerCase();
+    // Inserting Markdown above a canvas can leave that element and its
+    // siblings in an inline token. Retain the same HTML boundaries there.
+    const inline = tokens[index + 1];
+    const children = inline?.children;
+    const embeddedRun = token.type === "paragraph_open" && embedded.has(tag) &&
+      children?.at(-1)?.type === "html_inline" &&
+      children.every((child) => child.type === "html_inline" || child.type === "text");
+    const sibling = embeddedRun && children.some(({ type, content }) =>
+      type === "html_inline" && blocks.has(/^<([a-z][\w:-]*)/i.exec(content)?.[1].toLowerCase()));
+    const standalone = sibling || embeddedRun && (children.length === 1 ||
+      children.length === 2 && children[1].content.toLowerCase() === "</" + tag + ">");
+    if (token.type === "html_block" || standalone) {
       const block = { start: positions[first], end: positions[first + raw.length] };
       authored.push(block);
-      token.content = markup(line, first, block);
+      const html = markup(standalone ? raw : line, first, block);
+      if (standalone) {
+        // Keep a lone component's paragraph for generated-content origins.
+        // A block sibling, however, cannot be nested inside that paragraph.
+        if (sibling) token.hidden = tokens[index + 2].hidden = true;
+        inline.children = [{ type: "html_inline", content: html }];
+      } else token.content = html;
       // Markdown also classifies comments, metadata and ordinary HTML
       // paragraphs as blocks. They need no extra writing space above them.
-      const tag = /^<([a-z][\w:-]*)/i.exec(raw.trimStart())?.[1].toLowerCase();
       const component = tag && !["p", "script", "style", "template", "title", "link", "meta"].includes(tag);
       boundaries.push({
-        index, end: index, first, last, component,
+        index, end: standalone ? index + 2 : index, first, last, component,
         caret: positions[first + raw.length] === blockCaret ? first + raw.length : undefined,
       });
       continue;
@@ -218,7 +250,6 @@ export function projectSource(source, prefix, marker, blockCaret) {
       boundaries.push({ index, end, first, last, component: true });
       continue;
     }
-    const inline = tokens[index + 1];
     if (!["heading_open", "paragraph_open"].includes(token.type) || inline?.type !== "inline") {
       boundaries.push({ index, end: index, first, last });
       continue;

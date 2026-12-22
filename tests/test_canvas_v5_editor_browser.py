@@ -589,6 +589,9 @@ def test_write_around_standalone_html(server, browser, gesture, wrapper):  # noq
         ("<h1>Title</h1>", "<h2>Next</h2>", "adjacent"),
         ("<h1 data-note='x > y'>Title</h1>", "<p>Next</p>", "compact"),
         ("# Title", "## Next", "markdown"),
+        ("<h1>Title</h1>", "<p>Next</p>", "chart"),
+        ("<h1>Title</h1>", "<p>Next</p>", "canvas"),
+        ("<h1>Title</h1>", "<p>Next</p>", "textarea"),
         (
             "<h1><svg width='16' height='16'><circle cx='8' cy='8' r='6'/></svg>Title</h1>",
             "<h2>Next</h2>",
@@ -608,19 +611,30 @@ def test_write_around_standalone_html(server, browser, gesture, wrapper):  # noq
         "adjacent-html",
         "compact-html",
         "markdown-table",
+        "chart",
+        "canvas",
+        "textarea",
         "svg-heading",
         "section",
         "nested-icon",
     ],
 )
 def test_write_between_table_and_text(server, browser, mobile, first, last, layout):  # noqa: F811
-    table = "<table><tbody><tr><td>Cell</td></tr></tbody></table>"
+    markup = "<table><tbody><tr><td>Cell</td></tr></tbody></table>"
     if layout == "markdown":
-        table = "| Foo |\n| --- |\n| Cell |"
-    if layout == "nested":
-        table = table.replace("Cell", "<div><h3>Cell</h3><figure></figure></div>")
+        markup = "| Foo |\n| --- |\n| Cell |"
+    elif layout == "nested":
+        markup = markup.replace("Cell", "<div><h3>Cell</h3><figure></figure></div>")
+    elif layout == "chart":
+        markup = '<div id="chart" style="height:80px">Chart</div>'
+    elif layout == "canvas":
+        markup = '<canvas width="250" height="90"></canvas>'
+    elif layout == "textarea":
+        markup = markup.replace(
+            "Cell", "<textarea>Notes &amp; <p>literal</p> < 5</textarea>"
+        )
     separator = {"html": "\n\n", "markdown": "\n\n", "adjacent": "\n"}.get(layout, "")
-    original = first + separator + table + (separator + last if last else "")
+    original = first + separator + markup + (separator + last if last else "")
     page, stage, field, address, writes, _ = open_source_race(
         server, browser, original, False, mobile=mobile
     )
@@ -628,7 +642,7 @@ def test_write_between_table_and_text(server, browser, mobile, first, last, layo
     source = stage.get_by_role("button", name="Source", exact=True)
     frame = stage.locator("iframe[data-canvas-editor]")
     body = frame.content_frame.locator("body")
-    component = body.locator("table")
+    component = body.locator("table, #chart, canvas")
     top = (
         body.get_by_text("First", exact=True)
         if first == "First"
@@ -637,9 +651,10 @@ def test_write_between_table_and_text(server, browser, mobile, first, last, layo
     bottom = body.get_by_text("Next" if last != "Last" else last, exact=True)
 
     def place(above):
-        # Keep the physical midpoint above the fixed conversation controls.
+        # Keep both gaps inside the frame even after typing shifts the
+        # component, and keep the frame above the conversation controls.
+        component.evaluate("el => el.scrollIntoView({block: 'center'})")
         frame.evaluate("el => el.scrollIntoView({block: 'center'})")
-        component.scroll_into_view_if_needed()
         box = component.bounding_box()
         neighbor = (top if above else bottom).bounding_box()
         start, end = (neighbor, box) if above else (box, neighbor)
@@ -682,10 +697,10 @@ def test_write_between_table_and_text(server, browser, mobile, first, last, layo
             page.keyboard.type("After")
         expect(body.get_by_text("After", exact=True)).to_be_visible()
     expected = (
-        first + "\n\nIntro\n\n" + table + ("\n\nAfter\n\n" + last if last else "")
+        first + "\n\nIntro\n\n" + markup + ("\n\nAfter\n\n" + last if last else "")
     )
     if layout in {"section", "nested"}:
-        expected = first + "<p>Intro</p>" + table + "<p>After</p>" + last
+        expected = first + "<p>Intro</p>" + markup + "<p>After</p>" + last
     source.click()
     expect(field).to_have_value(expected)
     expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text("· Saved")
@@ -696,7 +711,18 @@ def test_write_between_table_and_text(server, browser, mobile, first, last, layo
     page.reload()
     edit.click()
     expect(body.get_by_text("Intro", exact=True)).to_be_visible()
-    expect(component.locator("td")).to_have_text("Cell")
+    expect(component).to_be_visible()
+    if layout == "chart":
+        expect(component).to_have_text("Chart")
+    elif layout == "textarea":
+        expect(component.locator("textarea")).to_have_value(
+            "Notes & <p>literal</p> < 5"
+        )
+    elif layout == "canvas":
+        box = component.bounding_box()
+        assert (box["width"], box["height"]) == (250, 90)
+    else:
+        expect(component.locator("td")).to_have_text("Cell")
     expect(component.locator("p")).to_have_count(0)
     if layout in {"section", "nested"}:
         expect(body.locator("section > p, article > div > p").first).to_have_text(

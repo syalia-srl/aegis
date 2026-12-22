@@ -1964,9 +1964,14 @@ space around components, including tables and indented figures. A heading
 or paragraph beside a component has its own source span, separate from the
 empty paragraph in the gap. A Markdown table includes all tokens through
 its closing tag. Within a single HTML token, Edit tracks element nesting
-to find the boundaries between a table or figure and its neighboring
-blocks. It skips SVG and MathML subtrees while retaining the source
-positions of their siblings. At the top level, typing in a gap inserts
+to find boundaries between neighboring blocks and embedded components.
+It skips SVG and MathML subtrees and copies textarea contents through
+the closing tag, retaining source positions outside those elements.
+After prose is inserted, Markdown can parse a canvas and its siblings
+as an inline run. Edit keeps the same boundaries for that HTML and
+retains a lone canvas's paragraph for generated-content attribution.
+The script-disabled editor sizes empty canvases from their width and
+height attributes so their fallback boxes still occupy space. At the top level, typing in a gap inserts
 Markdown. Within ordinary flow containers it inserts an HTML paragraph
 inside the same parent. The editor excludes table internals from gap
 placement. Empty paragraphs belong to the editing view.

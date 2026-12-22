@@ -1674,8 +1674,15 @@ export class CanvasV5Editor {
         :where([${this.marker}-prose]) { white-space: break-spaces; }
         /* Use the gap itself for the caret instead of adding a paragraph's margins. */
         [${this.marker}-gap] { margin-block: 0; line-height: 1; }
-        [${this.marker}-prose]:has(+ [${this.marker}-gap]) { margin-bottom: 0; }
-        [${this.marker}-gap] + [${this.marker}-prose] { margin-top: 0; }
+        :is(p,h1,h2,h3,h4,h5,h6):has(+ [${this.marker}-gap]) { margin-bottom: 0; }
+        [${this.marker}-gap] + :is(p,h1,h2,h3,h4,h5,h6) { margin-top: 0; }
+        /* With scripts disabled an empty canvas has no fallback content
+           to give it a box. Keep its authored size available in Edit. */
+        :where(canvas:empty) {
+          display: inline-block;
+          width: attr(width px, 300px);
+          height: attr(height px, 150px);
+        }
         button[${this.marker}-generated] {
           all: revert !important;
           display: block !important;
