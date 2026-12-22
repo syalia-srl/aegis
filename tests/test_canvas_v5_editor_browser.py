@@ -4672,13 +4672,29 @@ def test_source_rewrites_adjacent_repeat(
     ]
     assert all(event[2] for event in events)
     patches = (
-        [splice(md, 0, 11, replacement)]
+        [splice(md, 0, 6, ""), splice(md, 6, 11, replacement)]
         if copy == 1
         else [splice(md, 0, 5, replacement), splice(md, 6, 12, "")]
     )
     assert writes[0]["patches"] == patches
     assert (result["status"], result["base"], result["current"]) == ("conflict", 1, 2)
     assert result["conflicts"][0]["base_range"] == [0, patches[0]["end_byte"]]
+    if copy == 1:
+        # The second word was replaced separately, even with no gap left.
+        other = host_call(
+            server, "canvas.source.edit", proposal([splice(md, 6, 11, "Other")])
+        )
+        assert other["status"] == "conflict"
+        assert other["conflicts"] == [
+            dict(
+                file=md,
+                base_range=[6, 11],
+                original="Café",
+                published=replacement,
+                proposed="Other",
+            )
+        ]
+        assert read() == saved
     assert replay == result
     assert after == saved
 
@@ -5488,3 +5504,58 @@ def test_source_unsaved_undo_preserves_occurrences(
     assert (
         host_call(server, "canvas.source.read", address)["files"][md] == "Fin" + suffix
     )
+
+
+@pytest.mark.parametrize("remote", ["X", "Z"], ids=["shared", "competing"])
+@pytest.mark.parametrize("reverse", [False, True], ids=["forward", "reverse"])
+def test_source_adjacent_replacements_keep_their_ranges(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    reverse,
+    remote,
+):
+    page, stage, field, address, writes, held = open_source_race(
+        server, browser, "AB Fin", "all"
+    )
+    md = "artifact.md"
+
+    def patch(i, text):
+        return dict(file=md, start_byte=i, end_byte=i + 1, text=text)
+
+    page.clock.install()
+    page.clock.pause_at(page.evaluate("new Date(Date.now()+1000).toISOString()"))
+    field.focus()
+    for i in [1, 0] if reverse else [0, 1]:
+        field.evaluate("(el,i) => el.setSelectionRange(i, i + 1)", i)
+        page.keyboard.insert_text("XY"[i])
+    expect(field).to_have_value("XY Fin")
+    field.press("End")
+    page.clock.run_for(400)
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    assert writes[0]["patches"] == [patch(0, "X"), patch(1, "Y")]
+    other = host_call(
+        server,
+        "canvas.source.edit",
+        dict(**address, base=1, request_id=str(uuid4()), patches=[patch(0, remote)]),
+    )
+    assert other["revision"] == 2
+    expect(stage).to_have_attribute("data-published-revision", "2")
+    page.clock.resume()
+    upstream, raw = held.pop()
+    upstream.send(raw)
+    if remote != "X":
+        stage.get_by_role("button", name="Compare edits").click(timeout=5000)
+        dialog = page.get_by_role("dialog", name="Compare edits")
+        expect(dialog.locator("pre")).to_have_text(["A", "X", remote])
+        dialog.get_by_role("button", name="Keep published").click()
+        dialog.get_by_role("button", name="Apply resolution").click()
+        expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+        assert writes[-1]["base"] == 2 and writes[-1]["patches"] == [patch(1, "Y")]
+        upstream, raw = held.pop()
+        upstream.send(raw)
+    expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
+        "Base revision 3 · Saved"
+    )
+    expected = remote + "Y Fin"
+    expect(field).to_have_value(expected)
+    assert host_call(server, "canvas.source.read", address)["files"][md] == expected

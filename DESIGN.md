@@ -1995,7 +1995,11 @@ owner applies this rule after shifting either side through a deletion and
 when reading older revisions and receipts. The editor converts the ranges
 to UTF-16 offsets for the browser. When a deletion brings two insertions
 together, the editor sends one patch and keeps both pieces for later saves.
-Adjacent replacements retain their own boundaries.
+When adjacent replacements leave no source characters between them, the
+editor retains their shared source position as an empty span. This keeps
+the two ranges independent through autosave, comparison and Undo.
+Insertions at the same position still combine into one patch, as do
+consecutive Undo deletions of saved keystrokes.
 Source saves both selection edges before input method composition begins.
 At commit it verifies the caret, surrounding text and committed value
 against that selection. If verification fails, the proposed range covers

@@ -122,7 +122,9 @@ const inserted = (piece) => typeof piece === "string" || piece.text !== undefine
 const pieceText = (piece) => typeof piece === "string" ? piece : piece.text;
 const pieceLength = (piece) => pieceText(piece)?.length ?? piece.end - piece.start;
 
-function slices(pieces, from, to) {
+const includePoints = { leading: true, trailing: true };
+
+function slices(pieces, from, to, { cut, leading, trailing } = {}) {
   const result = [];
   let at = 0;
   for (const piece of pieces) {
@@ -134,6 +136,14 @@ function slices(pieces, from, to) {
         ...piece, start: piece.start + start, text: piece.text.slice(start, end),
       });
       else result.push({ start: piece.start + start, end: piece.start + end });
+    } else if (start === end && !inserted(piece)) {
+      // Removing the last surviving text between two edits still leaves a
+      // known source boundary. Only a new cut creates such a point.
+      const keep = (leading || from < at) && (trailing || at < to);
+      if (cut || (!length && keep)) {
+        const point = piece.start + start;
+        result.push({ start: point, end: point });
+      }
     }
     at += length;
   }
@@ -195,6 +205,10 @@ function piecesAfterCut(original, frozen, later) {
     };
     while (origin && origin.index < origin.spans.length) {
       const span = origin.spans[origin.index];
+      if (piece.start === end && span.start <= end && end <= span.end) {
+        const point = span.at + end - span.start;
+        return [{ start: point, end: point }];
+      }
       if (span.start >= end) break;
       if (span.end > cursor) {
         const start = Math.max(cursor, span.start), stop = Math.min(end, span.end);
@@ -717,13 +731,20 @@ export class CanvasV5Editor {
       // Capture the removed spans before each step of a grouped Undo or Redo.
       history?.push({
         start, end: start + text.length, text: source.slice(start, end),
-        basis, pieces: slices(pieces, start, end),
+        basis, pieces: slices(pieces, start, end, includePoints),
       });
       const restored = history && edit.basis === basis ? edit.pieces : null;
+      // A history entry already owns both endpoints. Copying them into
+      // either neighboring slice as well can repeat a deletion on Undo.
+      // Consecutive Undo deletions of saved keystrokes form one deletion.
+      const cut = !restored && start < end && !(edit.basis && !text);
+      // Typing at a separator extends the preceding edit. Leave the
+      // separator on the right so the following replacement stays separate.
+      const leading = !restored && start === end;
       this.pieces[file] = [
-        ...slices(pieces, 0, start),
+        ...slices(pieces, 0, start, { cut, leading: true }),
         ...(restored ?? (text ? [{ origin: this.requestId(), start: 0, text }] : [])),
-        ...slices(pieces, end, source.length),
+        ...slices(pieces, end, source.length, { cut, leading, trailing: true }),
       ];
       this.draft[file] = source.slice(0, start) + text + source.slice(end);
     }
@@ -924,7 +945,8 @@ export class CanvasV5Editor {
       [file, piecesFor(this.original[file], frozen.files[file])]));
     const onBase = (pieces) => Object.fromEntries(files.map((file) => [file,
       pieces[file].flatMap((piece) => inserted(piece) ? [piece] :
-        slices(basePieces[file], piece.start, piece.end)),
+        slices(basePieces[file], piece.start, piece.end,
+          piece.start === piece.end ? { cut: true } : includePoints)),
     ]));
     this.pieces = onBase(this.pieces);
     this.frozen = null;

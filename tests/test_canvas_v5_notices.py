@@ -2101,6 +2101,11 @@ def test_notice_cut_preserves_source_ranges(server, browser, order):  # noqa: F8
         if order == "confirmed":
             expect(status).to_have_attribute("data-status", "accepted")
             expect(stage).to_have_attribute("data-published-revision", "2")
+            # Keep both edits in the second notice even on a slow driver.
+            page.clock.install()
+            page.clock.pause_at(
+                page.evaluate("new Date(Date.now()+1000).toISOString()")
+            )
 
         field.press("Control+Home")
         for _ in range(5):
@@ -2113,6 +2118,8 @@ def test_notice_cut_preserves_source_ranges(server, browser, order):  # noqa: F8
         expect(field).to_have_value("Corrected Done\n")
         if order != "draft":
             field.press("Alt+Enter")
+        if order == "confirmed":
+            page.clock.resume()
         events = page.evaluate("window.sourceEvents")
         print("Source events", json.dumps(events, ensure_ascii=False))
         assert events[2:5] == [
@@ -2170,14 +2177,28 @@ def test_notice_cut_preserves_source_ranges(server, browser, order):  # noqa: F8
         assert len({item["request_id"] for item in notices}) == len(notices)
         assert [(item["base"], item["patches"]) for item in writes] == [
             (1, [patch(md, 12, 15, "Done")]),
-            (2, [patch(md, 0, 11, "Corrected")]),
+            (2, [patch(md, 0, 6, ""), patch(md, 6, 11, "Corrected")]),
         ]
         assert (result["status"], result["base"], result["current"]) == (
             "conflict",
             2,
             3,
         )
-        assert result["conflicts"][0]["base_range"] == [0, 11]
+        assert result["conflicts"][0]["base_range"] == [0, 6]
+        other = call(
+            "edit", base=2, request_id=str(uuid4()), patches=[patch(md, 6, 11, "Other")]
+        )
+        assert other["status"] == "conflict"
+        assert other["conflicts"] == [
+            dict(
+                file=md,
+                base_range=[6, 11],
+                original="Café",
+                published="Corrected",
+                proposed="Other",
+            )
+        ]
+        assert call("read") == saved
         assert replay == result
         assert after == saved
 

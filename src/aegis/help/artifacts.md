@@ -527,7 +527,9 @@ version or type a combination for each overlap, then apply the resolution.
 Each **Combined text** field keeps its own draft across reloads, even
 when another editor deletes the text between two conflicts.
 Independent edits keep their original replacement boundaries, including
-edits in other files. If the published revision changes
+edits in other files. When you replace two adjacent selections separately,
+keeping the published version of one still applies your edit to the other.
+If the published revision changes
 while you review, Aegis keeps your proposal and checks it against the new
 revision.
 
