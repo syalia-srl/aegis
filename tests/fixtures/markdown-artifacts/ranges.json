@@ -15,5 +15,13 @@
   ["<div>\n\n```\n</div>\n```", []],
   ["<div>one</div>\n<div>two</div>", ["<div>one</div>", "<div>two</div>"]],
   ["before <b>unfinished `</b>` after", []],
-  ["before <b>ok</b>`<i>no</i>`", ["<b>ok</b>"]]
+  ["before <b>ok</b>`<i>no</i>`", ["<b>ok</b>"]],
+  ["<table><tr><td>2</td></tr></table>\nAfter\n<table><tr><td>2</td></tr></table>\n\nend", ["<table><tr><td>2</td></tr></table>", "<table><tr><td>2</td></tr></table>"]],
+  ["<div>one</div> 2 < 3 <b>two</b>", ["<div>one</div>", "<b>two</b>"]],
+  ["<div>one</div> after <b>two</b>\n\nend", ["<div>one</div>", "<b>two</b>"]],
+  ["<div>one</div> after <div>unfinished <b>two</b>", ["<div>one</div>"]],
+  ["<div>one</div> after <b title=\"a > <i>\">two</b> and <textarea><i>raw</i></textarea> plus <!-- <i>comment</i> --> next <b>two</b>", ["<div>one</div>", "<b title=\"a > <i>\">two</b>", "<textarea><i>raw</i></textarea>", "<!-- <i>comment</i> -->", "<b>two</b>"]],
+  ["<div>one</div>\n\n```html\n<b>two</b>\n```\n\n`<b>two</b>`", ["<div>one</div>"]],
+  ["> <div>\n> abc\n> </div>\n\nend", ["<div>\n> abc\n> </div>"]],
+  ["> <div>\n> <table>\n> <tr><td>2</td></tr>\n> </table>\n> </div>\n\nend", ["<div>\n> <table>\n> <tr><td>2</td></tr>\n> </table>\n> </div>"]]
 ]

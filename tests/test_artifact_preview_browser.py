@@ -154,3 +154,60 @@ def test_inert_html(browser, origin):  # noqa: F811
     text = page.locator(".cm-content").inner_text()
     assert all(t in text for t in ["Before", "after", "<div>literal</div>"])
     assert page.evaluate("editor.files().md") == doc
+
+
+@pytest.mark.parametrize(
+    ("doc", "prose", "tag", "value"),
+    [
+        (TABLE + "\nAfter\n" + TABLE + "\n\nend", "After", "td", "2"),
+        ("<div>one</div> after <b>two</b>\n\nend", "after", "b", "two"),
+    ],
+)
+def test_html_after_prose(browser, origin, doc, prose, tag, value):  # noqa: F811
+    page = browser.new_page(has_touch=True)
+    mount(page, origin, doc)
+    previews = page.locator(".art-html")
+    assert previews.count() == 2
+    assert prose in page.locator(".cm-content").inner_text()
+    second = page.frame_locator(".art-html iframe").nth(1).locator(tag)
+    assert second.inner_text() == value
+    previews.nth(1).tap()
+    assert page.evaluate("view.state.selection.main.head") == doc.rindex(
+        "<table>" if tag == "td" else "<b>"
+    )
+    caret(page, doc.rindex(value))
+    page.keyboard.type("X")
+    caret(page, len(doc) + 1)
+    assert second.inner_text() == "X" + value
+    assert (
+        page.evaluate("editor.files().md")
+        == doc[: doc.rindex(value)] + "X" + doc[doc.rindex(value) :]
+    )
+    page.keyboard.press("Control+z")
+    assert page.evaluate("editor.files().md") == doc
+
+
+@pytest.mark.parametrize(
+    ("body", "value"),
+    [
+        ("> <div>\n> abc\n> </div>", "abc"),
+        ("> > <div>\n> > > **literal**\n> > </div>", "> **literal**"),
+        ("> <div>\n> <table>\n> <tr><td>2</td></tr>\n> </table>\n> </div>", "2"),
+    ],
+)
+def test_multiline_quote(browser, origin, body, value):  # noqa: F811
+    doc = body + "\n\nend"
+    page = browser.new_page()
+    mount(page, origin, doc)
+    fragment = page.frame_locator(".art-html iframe").locator("body")
+    assert fragment.inner_text().strip() == value
+    page.locator(".art-html").click()
+    assert page.evaluate("view.state.selection.main.head") == doc.index("<div>")
+    assert page.evaluate("editor.files().md") == doc
+    caret(page, doc.index(value))
+    page.keyboard.type("X")
+    caret(page, len(doc) + 1)
+    assert fragment.inner_text().strip() == "X" + value
+    assert page.evaluate("editor.files().md") == doc.replace(value, "X" + value)
+    page.keyboard.press("Control+z")
+    assert page.evaluate("editor.files().md") == doc
