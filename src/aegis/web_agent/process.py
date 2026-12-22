@@ -526,7 +526,9 @@ class WebProcess:
                 "tool_output", id=key, text=self._result_text(key, result), error=True
             )
             return
-        env = session_env(self.context) or dict(os.environ)
+        env = session_env(self.context)
+        if env is None:
+            env = dict(os.environ)
         # Do not inherit the controller's credential or print the web session's token in env.
         for name in (TOKEN_VAR, URL_VAR, AUTH_VAR):
             env.pop(name, None)
