@@ -461,7 +461,7 @@ def patch_source(
                 ) from e
             stop_offset = offset + len(prior)
             if patch.text != prior:
-                if patch.inferred and start == stop:
+                if patch.inferred:
                     hunks.append((offset, stop_offset, patch.text, "inferred"))
                 else:
                     hunks.append((offset, stop_offset, patch.text))
@@ -662,10 +662,16 @@ def diff(base: str, value: str) -> list[Span]:
 
 
 def _snapshot_changes(base: str, value: str) -> list[Hunk]:
-    return [
-        (start, end, text, "inferred") if start == end else (start, end, text)
-        for start, end, text in diff(base, value)
-    ]
+    changes: list[Hunk] = []
+    for start, end, text in diff(base, value):
+        # A repeated phrase can make an insertion appear as a replacement
+        # of the whole repeat. Both outer points remain possible locations.
+        prior = base[start:end]
+        if len(text) > len(prior) and (text.startswith(prior) or text.endswith(prior)):
+            changes.append((start, end, text, "inferred"))
+        else:
+            changes.append((start, end, text))
+    return changes
 
 
 def overlaps(a: Hunk, b: Hunk, *, concurrent: bool) -> bool:
@@ -673,7 +679,7 @@ def overlaps(a: Hunk, b: Hunk, *, concurrent: bool) -> bool:
     x, y = b[:2]
     # A snapshot suffix or prefix can be part of a competing replacement.
     # Sequential edits in _compose already have a known publication order.
-    if concurrent and (len(a) == 4 or len(b) == 4):
+    if concurrent and (i == j or x == y) and (len(a) == 4 or len(b) == 4):
         return i <= y and x <= j
     if i == j == x == y:
         return True
@@ -738,7 +744,7 @@ def _compose(
         next_offset = offset + _shift([h for h, side in group if side == 0])
         text = apply(parent, [h for h, side in group if side == 1], start, end)
         span = (start + offset, end + next_offset, text)
-        if span[0] == span[1] and any(len(h) == 4 for h, _ in group):
+        if any(len(h) == 4 for h, _ in group):
             result.append((*span, "inferred"))
         else:
             result.append(span)

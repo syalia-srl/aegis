@@ -1371,3 +1371,46 @@ def test_explicit_insertion_next_to_replacement_stays_independent():
     )
     assert result[md] == "dogs Fin" and not conflicts
     assert effective[md] == [(0, 3, "dog")]
+
+
+@pytest.mark.parametrize("at", [0, 4])
+def test_ambiguous_snapshot_insertion_keeps_both_endpoints(at):
+    md = "artifact.md"
+    files = dict.fromkeys(canvas_v5.NAMES, "") | {md: "cat Fin"}
+    changes = {name: [] for name in canvas_v5.NAMES}
+    doc = {
+        "revisions": [
+            {"id": 1, "files": files},
+            {"id": 2, "files": files | {md: "cat cat Fin"}},
+            {
+                "id": 3,
+                "files": files | {md: "cat cat Fin!"},
+                "source_changes": changes | {md: [(11, 11, "!")]},
+            },
+        ]
+    }
+    assert canvas_v5.published_changes(doc, 1, md) == [
+        (0, 4, "cat cat ", "inferred"),
+        (7, 7, "!"),
+    ]
+    for word in ("cat ", "dog "):
+        files_at_base = files[md]
+        proposed = files | {md: files_at_base[:at] + word + files_at_base[at:]}
+        receipt = {}
+        merged, conflicts, effective = canvas_v5.merge(
+            doc, 1, proposed, changes | {md: [(at, at, word)]}, intervening=receipt
+        )
+        if word == "cat ":
+            assert not conflicts and merged[md] == "cat cat Fin!"
+            assert effective[md] == []
+            assert receipt[md] == [(11, 11, "!")]
+        else:
+            assert conflicts == [
+                dict(
+                    file=md,
+                    base_range=[0, 4],
+                    original="cat ",
+                    published="cat cat ",
+                    proposed=proposed[md][:8],
+                )
+            ]

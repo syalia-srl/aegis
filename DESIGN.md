@@ -1978,10 +1978,13 @@ boundaries. A typed character also replaces the full range after Select All,
 even if it matches the first or last character of the old text. Later
 keystrokes extend that replacement. When the editor coalesces changes,
 only surviving source slices anchor the ranges to the base revision.
-Bulk whole-field replacements use snapshot differences to preserve line endings. If matching the unchanged edges leaves a point
-insertion, its draft piece and outgoing Source patch carry `inferred: true`.
-The owner compares this point with touching replacements just as it does
-for a work copy. A verified caret insertion keeps its explicit position.
+Bulk whole-field replacements use snapshot differences to preserve line
+endings. When a repeated phrase allows several placements of a single
+insertion or deletion, Source keeps the range covering all placements.
+It compares visible text in both directions and keeps the original line
+endings of surviving source units inside that range. The draft piece and
+outgoing patch for an inferred insertion carry `inferred: true`, including
+when the range spans repeated text. A verified caret insertion keeps its explicit position.
 Omitting the flag on ordinary edits preserves existing request identities.
 If a keystroke reproduces the selected text exactly, Source remembers
 the selection without changing the draft. The next typed character at the
@@ -2003,8 +2006,9 @@ for merges. Work copies supply snapshots without selection boundaries.
 When a snapshot diff yields an insertion, the owner adds an optional fourth
 field, `inferred`, after its start, end and text. The marker follows the
 insertion through revision composition, coordinate shifts and receipt replay.
-During concurrent edits, the owner and editor compare that insertion with
-a replacement touching either edge. A prefix or suffix can be the only
+During concurrent edits, the owner and editor compare a point insertion
+with a touching replacement when either change represents an inferred
+insertion. This includes both edges of an ambiguous repeated range. A prefix or suffix can be the only
 visible difference from a whole selection replacement. Explicit insertions
 retain their known position and can merge beside a replacement.
 Insertions that compose to one point in the base form a single

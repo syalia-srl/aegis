@@ -186,7 +186,7 @@ function pieceEdits(original, pieces) {
     additions = [];
   }
   for (const edit of patches) {
-    if (edit.start === edit.end && edit.additions.some((piece) => piece.inferred)) edit.inferred = true;
+    if (edit.additions.some((piece) => piece.inferred)) edit.inferred = true;
   }
   return patches;
 }
@@ -249,6 +249,20 @@ function publicationEdit(before, after) {
   const tail = Math.min(suffix, limit);
   const end = before.length - tail;
   return { start, end, text: after.slice(start, after.length - tail) };
+}
+
+// A whole-field paste may insert or remove any copy of a repeated phrase.
+// Find all possible placements in textarea coordinates, then restore the
+// original spelling of unchanged source units inside the widened range.
+function bulkEdit(old, visible, next) {
+  const edit = difference(old, next);
+  if (!old || (edit.start !== edit.end && edit.text)) return edit;
+  if (edit.start === edit.end) edit.inferred = true;
+  const span = publicationEdit(visible, next);
+  if (span.start === span.end || !span.text) return edit;
+  const { start, end } = difference(old, next, span.start, false, visible.length - span.end);
+  const text = old.slice(start, edit.start) + edit.text + old.slice(edit.end, end);
+  return { start, end, text, inferred: edit.inferred };
 }
 
 // Keep a match only when every shortest insertion/deletion path uses
@@ -362,8 +376,11 @@ function applyRanges(source, edits, start = 0, end = source.length) {
 }
 
 function overlap(left, right) {
-  // A snapshot can add a prefix or suffix by replacing the whole selection.
-  if (left.inferred || right.inferred) return left.start <= right.end && right.start <= left.end;
+  // An inferred insertion can be a prefix or suffix. Repeated text can
+  // also place it at either edge of a nonempty ambiguous range.
+  if ((left.inferred || right.inferred) && (left.start === left.end || right.start === right.end)) {
+    return left.start <= right.end && right.start <= left.end;
+  }
   return left.start < right.end && right.start < left.end ||
     left.start === left.end && right.start === right.end && left.start === right.start;
 }
@@ -1482,9 +1499,7 @@ export class CanvasV5Editor {
         change({ start, end, text: snapshot.slice(start, snapshot.length - (old.length - end)) });
         return;
       }
-      const edit = difference(old, next, limit);
-      if (limit === Infinity && old && edit.start === edit.end) edit.inferred = true;
-      change(edit);
+      change(limit === Infinity ? bulkEdit(old, visible, next) : difference(old, next, limit));
     };
     textarea.addEventListener("input", (event) => {
       if (!this.composing && !event.isComposing) sync(event);

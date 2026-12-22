@@ -4513,7 +4513,7 @@ def test_source_keyboard_delete_ranges(
         )
         assert len(writes) == 2
         assert writes[1]["base"] == 2
-        assert writes[1]["patches"] == [dict(splice(md, 6, 6, "HTML "), inferred=True)]
+        assert writes[1]["patches"] == [dict(splice(md, 5, 6, " HTML "), inferred=True)]
         assert file_bytes(read()["files"]) == file_bytes(
             {
                 **original,
@@ -5002,7 +5002,7 @@ def open_source_race(server, browser, original, hold, *, hold_comparison=False):
     stage = page.locator(f'.row[data-id="{aid}"] .canvas-v5')
     stage.get_by_role("button", name="Source", exact=True).click()
     field = stage.get_by_role("textbox", name=md, exact=True)
-    expect(field).to_have_value(original)
+    expect(field).to_have_value(original.replace("\r\n", "\n"))
     address = {"log_id": lid, "artifact_id": aid}
 
     return page, stage, field, address, writes, held
@@ -5888,3 +5888,99 @@ def test_source_unchanged_selection_and_later_caret_append(server, browser):  # 
     expect(stage.locator(".canvas-v5-editor [aria-live]")).to_contain_text(
         "Base revision 2 · Saved"
     )
+
+
+@pytest.mark.parametrize(
+    "local_first", [False, True], ids=["remote-first", "local-first"]
+)
+@pytest.mark.parametrize(
+    "insert,at,diverge",
+    [
+        pytest.param(False, 0, False, id="delete-first"),
+        pytest.param(False, 4, False, id="delete-last"),
+        pytest.param(True, 0, False, id="insert-first"),
+        pytest.param(True, 4, False, id="insert-last"),
+        pytest.param(True, 0, True, id="competing-prefix"),
+        pytest.param(True, 4, True, id="competing-suffix"),
+    ],
+)
+def test_source_paste_repeated_phrase(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    local_first,
+    insert,
+    at,
+    diverge,
+):
+    old, new = ("cat ", "cat cat ") if insert else ("cat cat ", "cat ")
+    tail = "Fin\r\n"
+    page, stage, field, address, writes, held = open_source_race(
+        server, browser, old + tail, "all"
+    )
+    md = "artifact.md"
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    field.focus()
+    page.evaluate("text => navigator.clipboard.writeText(text)", new + "Fin\n")
+    field.press("Control+a")
+    field.press("Control+v")
+    expect(field).to_have_value(new + "Fin\n")
+    expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
+    expected = dict(file=md, start_byte=0, end_byte=len(old), text=new)
+    if insert:
+        expected["inferred"] = True
+    assert writes[0]["patches"] == [expected]
+    other_text = "dog " if diverge else "cat " if insert else ""
+    end = at if insert else at + 4
+    other = old[:at] + other_text + old[end:]
+
+    def publish():
+        return host_call(
+            server,
+            "canvas.source.edit",
+            dict(
+                **address,
+                base=1,
+                request_id=str(uuid4()),
+                patches=[dict(file=md, start_byte=at, end_byte=end, text=other_text)],
+            ),
+        )
+
+    if not local_first:
+        assert publish()["revision"] == 2
+        expect(stage).to_have_attribute("data-published-revision", "2")
+    upstream, raw = held.pop()
+    upstream.send(raw)
+    if local_first:
+        expect(status).to_contain_text("Base revision 2 · Saved")
+        result = publish()
+        if diverge:
+            assert result["status"] == "conflict"
+            assert result["conflicts"] == [
+                dict(
+                    file=md,
+                    base_range=[0, len(old)],
+                    original=old,
+                    published=new,
+                    proposed=other,
+                )
+            ]
+        else:
+            assert result["revision"] == 3
+    elif diverge:
+        stage.get_by_role("button", name="Compare edits").click(timeout=5000)
+        dialog = page.get_by_role("dialog", name="Compare edits")
+        expect(dialog.locator("pre")).to_have_text([old, new, other])
+    else:
+        expect(status).to_contain_text("Base revision 3 · Saved")
+    current = host_call(server, "canvas.source.read", address)
+    assert current["files"][md] == (new if local_first else other) + tail
+    assert current["revision"] == (2 if diverge else 3)
+    assert len(writes) == 1
+    replay = host_call(server, "canvas.source.edit", writes[0])
+    if local_first:
+        assert replay == {"status": "ok", "revision": 2}
+    elif diverge:
+        assert replay["status"] == "conflict" and replay["current"] == 2
+    else:
+        assert replay["revision"] == 3 and replay["changes"][md] == []
