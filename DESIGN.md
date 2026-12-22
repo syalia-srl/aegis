@@ -1989,7 +1989,15 @@ typed changes can publish immediately with a fresh request ID. Notices at
 the rejected cut report the last confirmed revision and unpublished edits.
 When newer source arrives, the editor reads the owner's composed changes
 since its visible base. The owner returns the same code-point ranges it uses
-for merges. Insertions that compose to one point in the base form a single
+for merges. Work copies supply snapshots without selection boundaries.
+When a snapshot diff yields an insertion, the owner adds an optional fourth
+field, `inferred`, after its start, end and text. The marker follows the
+insertion through revision composition, coordinate shifts and receipt replay.
+During concurrent edits, the owner and editor compare that insertion with
+a replacement touching either edge. A prefix or suffix can be the only
+visible difference from a whole selection replacement. Explicit insertions
+retain their known position and can merge beside a replacement.
+Insertions that compose to one point in the base form a single
 range in published text order, including in merged save receipts. The
 owner applies this rule after shifting either side through a deletion and
 when reading older revisions and receipts. The editor converts the ranges

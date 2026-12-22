@@ -1255,3 +1255,119 @@ def test_coincident_insertions_from_existing_ledger():
     assert canvas_v5.published_changes(doc, 1, md) == expected
     assert canvas_v5.replay(doc, "key", {})["changes"][md] == expected
     assert len(changes[md]) == 3
+
+
+@pytest.mark.parametrize("agent_first", [False, True])
+@pytest.mark.parametrize("replacement", ["cats", "dog"])
+async def test_work_copy_suffix_competes_with_source_replacement(
+    world, agent_first, replacement
+):
+    owner = await world.spawn()
+    draft = await tool(owner, "create", title="Work copy suffix")
+    md, aid = "artifact.md", draft["id"]
+    write(draft, md, "cat Fin")
+    first = await tool(owner, "send", id=aid)
+    write(first["copy"], md, "cats Fin")
+    host = {"log_id": owner.log_id, "artifact_id": aid}
+    update_key, edit_key = request(), request()
+    async with Browser(browser_node(world)) as browser:
+
+        async def edit():
+            return value(
+                await browser.call(
+                    "canvas.source.edit",
+                    **host,
+                    base=1,
+                    request_id=edit_key,
+                    include_changes=True,
+                    patches=[dict(file=md, start_byte=0, end_byte=3, text=replacement)],
+                )
+            )
+
+        async def update():
+            return await tool(owner, "update", id=aid, base=1, request_id=update_key)
+
+        publish, reconcile = (update, edit) if agent_first else (edit, update)
+        assert (await publish())["revision"] == 2
+        result = await reconcile()
+        assert await reconcile() == result
+        read = value(await browser.call("canvas.source.read", **host, changes_since=1))
+        published = "cats" if agent_first else replacement
+        assert read["files"][md] == published + " Fin"
+        assert read["changes"][md] == (
+            [[3, 3, "s", "inferred"]] if agent_first else [[0, 3, replacement]]
+        )
+        if replacement == "cats":
+            assert (
+                result["status"] == "ok" and result["revision"] == read["revision"] == 3
+            )
+            if agent_first:
+                assert result["changes"][md] == []
+        else:
+            assert result["status"] == "conflict" and read["revision"] == 2
+            assert result["conflicts"] == [
+                dict(
+                    file=md,
+                    base_range=[0, 3],
+                    original="cat",
+                    published=published,
+                    proposed=replacement if agent_first else "cats",
+                )
+            ]
+
+
+async def test_inferred_insertion_survives_shift_composition_and_replay(world):
+    owner = await world.spawn()
+    draft = await tool(owner, "create", title="Shifted work copy")
+    md, aid = "artifact.md", draft["id"]
+    write(draft, md, "a cat Fin")
+    first = await tool(owner, "send", id=aid)
+    write(first["copy"], md, "a cats Fin")
+    host = {"log_id": owner.log_id, "artifact_id": aid}
+    async with Browser(browser_node(world)) as browser:
+
+        async def edit(base, start, end, text, key=None):
+            return value(
+                await browser.call(
+                    "canvas.source.edit",
+                    **host,
+                    base=base,
+                    request_id=key or request(),
+                    include_changes=True,
+                    patches=[dict(file=md, start_byte=start, end_byte=end, text=text)],
+                )
+            )
+
+        assert (await edit(1, 0, 1, "the"))["revision"] == 2
+        assert (await tool(owner, "update", id=aid, base=1, request_id=request()))[
+            "revision"
+        ] == 3
+        key = request()
+        saved = await edit(1, 0, 1, "the", key)
+        assert saved["changes"][md] == [[7, 7, "s", "inferred"]]
+        assert saved["revision"] == 4
+        assert (await edit(2, 4, 7, "dog"))["status"] == "conflict"
+        assert (await edit(2, 7, 7, "s"))["status"] == "ok"
+        assert await edit(1, 0, 1, "the", key) == saved
+        assert (
+            value(await browser.call("canvas.source.read", **host))["files"][md]
+            == "the cats Fin"
+        )
+
+
+def test_explicit_insertion_next_to_replacement_stays_independent():
+    md = "artifact.md"
+    files = dict.fromkeys(canvas_v5.NAMES, "") | {md: "cat Fin"}
+    changes = {name: [] for name in canvas_v5.NAMES} | {md: [(3, 3, "s")]}
+    doc = {
+        "revisions": [
+            {"id": 1, "files": files},
+            {"id": 2, "files": files | {md: "cats Fin"}, "source_changes": changes},
+        ]
+    }
+    proposal = files | {md: "dog Fin"}
+    result, conflicts, effective = canvas_v5.merge(
+        doc, 1, proposal, changes | {md: [(0, 3, "dog")]}
+    )
+    assert result[md] == "dogs Fin" and not conflicts
+    assert effective[md] == [(0, 3, "dog")]

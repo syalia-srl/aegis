@@ -327,11 +327,10 @@ function rebaseFile(original, published, draft, pieces, remote) {
   for (const local of pieceEdits(original, pieces)) {
     const { start, end } = local;
     while (remote[index]?.end <= start) {
-      // A shared insertion boundary has no unambiguous ordering.
-      if (start === end && remote[index].start === start) return;
+      if (overlap(local, remote[index])) return;
       takeRemote();
     }
-    if (remote[index]?.start < end) return;
+    if (remote[index] && overlap(local, remote[index])) return;
     next.push(sourceSpan(at, start + remoteShift, !local.text), ...local.additions);
     at = end + remoteShift;
     localShift += shift(local);
@@ -359,6 +358,8 @@ function applyRanges(source, edits, start = 0, end = source.length) {
 }
 
 function overlap(left, right) {
+  // A work copy can add a prefix or suffix by replacing the whole selection.
+  if (left.inferred || right.inferred) return left.start <= right.end && right.start <= left.end;
   return left.start < right.end && right.start < left.end ||
     left.start === left.end && right.start === right.end && left.start === right.start;
 }
@@ -369,7 +370,8 @@ function compareFile(source, local, remote) {
   const edits = [
     ...local.map((edit) => ({ edit, side: "local" })),
     ...remote.map((edit) => ({ edit, side: "published" })),
-  ].sort((a, b) => a.edit.start - b.edit.start || a.edit.end - b.edit.end);
+  ].sort((a, b) => a.edit.start - b.edit.start || a.edit.end - b.edit.end ||
+    Number(!!b.edit.inferred) - Number(!!a.edit.inferred));
   const groups = [];
   let group = [], offset = 0;
   const finish = () => {
@@ -1062,7 +1064,9 @@ export class CanvasV5Editor {
           publicationEdits(original[file], result.files[file]);
         if (!changes.length) return [];
         const at = offsets(original[file]);
-        return changes.map(([start, end, text]) => ({ start: at[start], end: at[end], text }));
+        return changes.map(([start, end, text, origin]) => ({
+          start: at[start], end: at[end], text, inferred: origin === "inferred",
+        }));
       });
       this.publicationRanges.set(result, ranges);
     }

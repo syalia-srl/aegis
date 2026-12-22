@@ -545,6 +545,10 @@ changing the first one, even while other edits are waiting to save.
 If two people replace the same word differently, use **Compare edits** to
 resolve the competing changes, even when one replacement adds only a suffix.
 This also applies to words you edit while an earlier save is pending.
+An agent’s work copy records the resulting text without the selection.
+If an agent changes `cat` to `cats` while you replace `cat` with `dog`,
+Aegis asks you to compare the changes or returns a conflict to the agent,
+depending on who saves first. If you both write `cats`, it appears once.
 If you erase a replacement and retype it before autosave, Source still
 compares the whole word. Identical replacements appear once.
 When you use an input method to replace selected text, Source keeps the

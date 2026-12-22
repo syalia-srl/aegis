@@ -5018,6 +5018,12 @@ def open_source_race(server, browser, original, hold):  # noqa: F811
             "cat Fin", "cats", 0, "cats", "cats Fin!", "append", id="merged-same"
         ),
         pytest.param("cat Fin", "dog", 0, "cats", None, "append", id="merged-conflict"),
+        pytest.param(
+            "cat Fin", "cats", 0, "cats", "cats Fin!", "snapshot", id="snapshot-same"
+        ),
+        pytest.param(
+            "cat Fin", "dog", 0, "cats", None, "snapshot", id="snapshot-conflict"
+        ),
     ],
 )
 def test_source_publication_before_autosave(
@@ -5034,7 +5040,7 @@ def test_source_publication_before_autosave(
         server, browser, original, held_edit
     )
     md = "artifact.md"
-    suffix = "!" if held_edit == "append" else ""
+    suffix = "!" if held_edit in {"append", "snapshot"} else ""
     selected = "cat" if local else "Café "
 
     def patch(start, text):
@@ -5071,16 +5077,27 @@ def test_source_publication_before_autosave(
     if held_edit == "replacement":
         page.clock.run_for(400)
         expect(stage.get_by_role("button", name="Save edits")).to_be_disabled()
-    remote = host_call(
-        server,
-        "canvas.source.edit",
-        dict(
-            **address,
-            base=1,
-            request_id=str(uuid4()),
-            patches=[patch(remote_start, remote_text)],
-        ),
-    )
+    if held_edit == "snapshot":
+        page.clock.resume()
+        rows = page.locator(".row.prose .md")
+        sent = json.loads(rows.last.text_content().strip().removeprefix("mcp ok: "))
+        Path(sent["copy"]["paths"][md]).write_text("cats Fin")
+        args = dict(id=address["artifact_id"], base=1, request_id=str(uuid4()))
+        page.locator("#input").fill(f"/mcp artifact_update {json.dumps(args)}")
+        page.locator("#send").click()
+        turns_done(page, 3)
+        remote = json.loads(rows.last.text_content().strip().removeprefix("mcp ok: "))
+    else:
+        remote = host_call(
+            server,
+            "canvas.source.edit",
+            dict(
+                **address,
+                base=1,
+                request_id=str(uuid4()),
+                patches=[patch(remote_start, remote_text)],
+            ),
+        )
     assert remote["revision"] == 2
     expect(stage).to_have_attribute("data-published-revision", "2")
     if held_edit:
@@ -5089,7 +5106,13 @@ def test_source_publication_before_autosave(
         upstream.send(raw)
     else:
         assert not writes
-    page.clock.resume()
+    if held_edit != "snapshot":
+        page.clock.resume()
+    published_changes = (
+        [[3, 3, "s", "inferred"]]
+        if held_edit == "snapshot"
+        else [[len(prefix), len(prefix) + 3, "cats"]]
+    )
     status = stage.locator(".canvas-v5-editor [aria-live]")
     if expected is None:
         stage.get_by_role("button", name="Compare edits").click(timeout=5000)
@@ -5116,13 +5139,13 @@ def test_source_publication_before_autosave(
         previous = host_call(
             server, "canvas.source.read", dict(**address, revision=2, changes_since=1)
         )
-        assert previous["changes"][md] == [[len(prefix), len(prefix) + 3, "cats"]]
+        assert previous["changes"][md] == published_changes
         return
     expect(status).to_contain_text("Base revision 3 · Saved")
     if suffix:
         assert len(writes) == 1
         replay = host_call(server, "canvas.source.edit", writes[0])
-        assert replay["revision"] == 3 and replay["changes"][md] == [[0, 3, "cats"]]
+        assert replay["revision"] == 3 and replay["changes"][md] == published_changes
     else:
         assert [(w["base"], w["patches"]) for w in writes] == [(1, [patch(0, local)])]
     expect(field).to_have_value(expected)

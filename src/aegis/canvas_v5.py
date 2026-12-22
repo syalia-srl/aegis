@@ -424,7 +424,10 @@ def request_identity(value: dict) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-Hunk = tuple[int, int, str]
+# The optional fourth field travels with a snapshot insertion in the ledger
+# and on the wire. An explicit patch has two known edges, even at a point.
+Span = tuple[int, int, str]
+Hunk = Span | tuple[int, int, str, Literal["inferred"]]
 
 
 def patch_source(
@@ -463,7 +466,7 @@ def patch_source(
     return result, changes
 
 
-def _sparse_diff(left: str, right: str) -> list[Hunk] | None:
+def _sparse_diff(left: str, right: str) -> list[Span] | None:
     """Find a short Myers edit script, or give up on a dense rewrite.
 
     Callers trim equal edges first. Each frontier stores the furthest old
@@ -505,7 +508,7 @@ def _sparse_diff(left: str, right: str) -> list[Hunk] | None:
 
 def _trace_hunks(
     right: str, trace: list[dict[int, tuple[int, int]]], diagonal: int, parent: int
-) -> list[Hunk]:
+) -> list[Span]:
     # Walk back one edit at a time, joining consecutive edits into a hunk.
     ranges: list[tuple[int, int, int, int]] = []
     for frontier in reversed(trace):
@@ -619,7 +622,7 @@ def _character_budget(left: str, right: str) -> int:
     return sum(end - start + len(text) for start, end, text in sparse)
 
 
-def diff(base: str, value: str) -> list[Hunk]:
+def diff(base: str, value: str) -> list[Span]:
     """Infer snapshot changes, leaving ambiguous alignment gaps intact."""
     if base == value:
         return []
@@ -653,9 +656,20 @@ def diff(base: str, value: str) -> list[Hunk]:
     return hunks
 
 
-def overlaps(a: Hunk, b: Hunk) -> bool:
-    i, j, _ = a
-    x, y, _ = b
+def _snapshot_changes(base: str, value: str) -> list[Hunk]:
+    return [
+        (start, end, text, "inferred") if start == end else (start, end, text)
+        for start, end, text in diff(base, value)
+    ]
+
+
+def overlaps(a: Hunk, b: Hunk, *, concurrent: bool) -> bool:
+    i, j = a[:2]
+    x, y = b[:2]
+    # A snapshot suffix or prefix can be part of a competing replacement.
+    # Sequential edits in _compose already have a known publication order.
+    if concurrent and (len(a) == 4 or len(b) == 4):
+        return i <= y and x <= j
     if i == j == x == y:
         return True
     return i < y and x < j
@@ -663,21 +677,23 @@ def overlaps(a: Hunk, b: Hunk) -> bool:
 
 def apply(base: str, hunks: list[Hunk], start: int, end: int) -> str:
     pieces = []
-    for i, j, text in sorted(hunks, key=lambda h: (h[0], h[1])):
+    for i, j, text, *_ in sorted(hunks, key=lambda h: (h[0], h[1])):
         pieces.extend((base[start:i], text))
         start = j
     pieces.append(base[start:end])
     return "".join(pieces)
 
 
-def _groups(left: list[Hunk], right: list[Hunk]):
+def _groups(left: list[Hunk], right: list[Hunk], *, concurrent: bool):
     """Group competing ranges in a shared coordinate space."""
     group: list[tuple[Hunk, int]] = []
     for hunk, side in sorted(
         [(h, 0) for h in left] + [(h, 1) for h in right],
-        key=lambda item: (item[0][0], item[0][1]),
+        key=lambda item: (item[0][0], item[0][1], -len(item[0])),
     ):
-        if group and not any(s != side and overlaps(hunk, h) for h, s in group):
+        if group and not any(
+            s != side and overlaps(hunk, h, concurrent=concurrent) for h, s in group
+        ):
             yield group
             group = []
         group.append((hunk, side))
@@ -686,7 +702,14 @@ def _groups(left: list[Hunk], right: list[Hunk]):
 
 
 def _shift(hunks: list[Hunk]) -> int:
-    return sum(len(text) - (end - start) for start, end, text in hunks)
+    return sum(len(text) - (end - start) for start, end, text, *_ in hunks)
+
+
+def _move(hunk: Hunk, offset: int) -> Hunk:
+    start, end, text = hunk[:3]
+    if len(hunk) == 4:
+        return start + offset, end + offset, text, "inferred"
+    return start + offset, end + offset, text
 
 
 def _compose(
@@ -695,20 +718,25 @@ def _compose(
     """Express a revision's changes back in the original coordinates."""
     inverse = []
     offset = 0
-    for start, end, text in previous:
+    for hunk in previous:
+        start, end, text = hunk[:3]
         at = start + offset
-        inverse.append((at, at + len(text), original[start:end]))
+        inverse.append((at, at + len(text), original[start:end], *hunk[3:]))
         offset += len(text) - (end - start)
     # Inverse ranges locate previously modified text in the parent. A change
     # inside that text replaces part of the same original range.
     result = []
     offset = 0
-    for group in _groups(inverse, changes):
+    for group in _groups(inverse, changes, concurrent=False):
         start = min(h[0] for h, _ in group)
         end = max(h[1] for h, _ in group)
         next_offset = offset + _shift([h for h, side in group if side == 0])
         text = apply(parent, [h for h, side in group if side == 1], start, end)
-        result.append((start + offset, end + next_offset, text))
+        span = (start + offset, end + next_offset, text)
+        if span[0] == span[1] and any(len(h) == 4 for h, _ in group):
+            result.append((*span, "inferred"))
+        else:
+            result.append(span)
         offset = next_offset
     return _coalesce_insertions(result)
 
@@ -716,10 +744,17 @@ def _compose(
 def _coalesce_insertions(hunks: list[Hunk]) -> list[Hunk]:
     """Keep document order when several inserts map to the same point."""
     result: list[Hunk] = []
-    for start, end, text in hunks:
+    for hunk in hunks:
+        start, end, text = hunk[:3]
+        inferred = len(hunk) == 4
         if result and start == end == result[-1][0] == result[-1][1]:
-            text = result.pop()[2] + text
-        result.append((start, end, text))
+            prior = result.pop()
+            text = prior[2] + text
+            inferred = inferred or len(prior) == 4
+        if inferred:
+            result.append((start, end, text, "inferred"))
+        else:
+            result.append((start, end, text))
     return result
 
 
@@ -730,7 +765,7 @@ def published_changes(doc: dict, base: int, name: str) -> list[Hunk]:
         value = item["files"][name]
         stored = item.get("source_changes")
         step = (
-            diff(parent, value)
+            _snapshot_changes(parent, value)
             if stored is None
             else _coalesce_insertions(stored[name])
         )
@@ -773,10 +808,12 @@ def merge(
             continue
         left = published_changes(doc, base, name)
         right = (
-            diff(original, proposal) if proposal_hunks is None else proposal_hunks[name]
+            _snapshot_changes(original, proposal)
+            if proposal_hunks is None
+            else proposal_hunks[name]
         )
         offset = proposal_offset = 0
-        for group in _groups(left, right):
+        for group in _groups(left, right, concurrent=True):
             published_hunks = [h for h, side in group if side == 0]
             accepted = _reconcile(conflicts, name, original, group)
             if intervening is not None:
@@ -787,16 +824,12 @@ def merge(
                     proposal_offset += _shift(local)
                 else:
                     intervening[name].extend(
-                        (start + proposal_offset, end + proposal_offset, text)
-                        for start, end, text in published_hunks
+                        _move(h, proposal_offset) for h in published_hunks
                     )
             if published_hunks:
                 offset += _shift(published_hunks)
             else:
-                effective[name].extend(
-                    (start + offset, end + offset, text)
-                    for start, end, text in accepted
-                )
+                effective[name].extend(_move(h, offset) for h in accepted)
         # A deletion on either side can collapse opposite-edge insertions.
         effective[name] = _coalesce_insertions(effective[name])
         if intervening is not None:
