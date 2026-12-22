@@ -1971,9 +1971,10 @@ After prose is inserted, Markdown can parse a canvas and its siblings
 as an inline run. Edit keeps the same boundaries for that HTML and
 retains a lone canvas's paragraph for generated-content attribution.
 A paragraph of embedded controls gets a single pair of outer writing
-positions. Only whitespace and line breaks may separate the controls.
-Labels, formatting and fallback text inside a matching pair of tags belong
-to that component. Void elements need no close.
+positions. Edit inspects the rendered paragraph in an inert HTML template.
+Paragraph and formatting wrappers can surround the controls. Text in a
+control, its associated label or its fallback belongs to the component.
+Prose elsewhere in those wrappers keeps the controls inline.
 The script-disabled editor sizes empty canvases from their width and
 height attributes so their fallback boxes still occupy space. At the top level, typing in a gap inserts
 Markdown. Within ordinary flow containers it inserts an HTML paragraph

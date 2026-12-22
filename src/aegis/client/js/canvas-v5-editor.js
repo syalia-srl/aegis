@@ -2065,7 +2065,7 @@ export class CanvasV5Editor {
   }
 
   project(doc, source, prefix, blockCaret = this.blockCaret) {
-    const rich = projectSource(source, prefix, this.marker, blockCaret);
+    const rich = projectSource(doc, source, prefix, this.marker, blockCaret);
     rich.source = source;
     rich.nodes = new WeakMap();
     rich.body = inertDocument(doc, rich.html, "", false, (marker, node) => {

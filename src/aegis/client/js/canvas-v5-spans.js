@@ -18,27 +18,26 @@ function componentGap(left, right) {
   return blocks.has(left) && embedded.has(right) || embedded.has(left) && blocks.has(right);
 }
 
-// Labels and fallback content can span many Markdown tokens. Only
-// whitespace and line breaks may separate components in the same row.
-function componentRow(children) {
-  let outer;
-  let depth = 0;
-  for (const { type, content } of children) {
-    if (type !== "html_inline") {
-      if (depth || type === "softbreak" || type === "hardbreak" ||
-          type === "text" && !content.trim()) continue;
-      return false;
+// Inspect the rendered structure without mounting it. A wrapper can
+// contain several controls, but prose outside their labels stays editable.
+function componentRow(doc, html) {
+  const template = doc.createElement("template");
+  template.innerHTML = html;
+  let found = false;
+  function controlsOnly(parent) {
+    for (const child of parent.childNodes) {
+      if (child.nodeType === 3 && child.data.trim()) return false;
+      if (child.nodeType !== 1) continue;
+      const name = child.localName;
+      if (embedded.has(name) || name === "label" && child.control) {
+        found = true;
+      } else if (name === "p" || name === "a" || phrasing.has(name)) {
+        if (!controlsOnly(child)) return false;
+      } else if (name !== "br" && name !== "wbr") return false;
     }
-    const tag = /^<(\/?)([a-z][\w:-]*)/i.exec(content);
-    const name = tag?.[2].toLowerCase();
-    if (!depth) {
-      if (!embedded.has(name) || tag[1]) return false;
-      outer = name;
-    }
-    if (name !== outer || htmlVoid.has(name) || name === "svg" && /\/>$/.test(content)) continue;
-    depth += tag[1] ? -1 : 1;
+    return true;
   }
-  return depth === 0;
+  return controlsOnly(template.content) && found;
 }
 
 function completedHTML(doc, typed) {
@@ -130,7 +129,7 @@ function textOffsets(raw, cursor, text, html) {
   return offsets;
 }
 
-export function projectSource(source, prefix, marker, blockCaret) {
+export function projectSource(doc, source, prefix, marker, blockCaret) {
   const normalized = source.slice(prefix).replace(/\r\n?/g, "\n");
   const positions = [prefix];
   for (const match of source.slice(prefix).matchAll(/\r\n|[\s\S]/g)) {
@@ -242,7 +241,8 @@ export function projectSource(source, prefix, marker, blockCaret) {
     const children = inline?.children;
     const embeddedRun = token.type === "paragraph_open" && embedded.has(tag) &&
       children?.at(-1)?.type === "html_inline";
-    const row = embeddedRun && componentRow(children);
+    const row = token.type === "paragraph_open" && children?.some((child) => child.type === "html_inline") &&
+      componentRow(doc, md.renderer.renderInline(children, md.options, {}));
     const sibling = embeddedRun && !row &&
       children.every((child) => child.type === "html_inline" || child.type === "text") &&
       children.some(({ type, content }) => type === "html_inline" &&
@@ -258,7 +258,8 @@ export function projectSource(source, prefix, marker, blockCaret) {
       } else if (!row) token.content = markup(line, first, block);
       // Markdown also classifies comments, metadata and ordinary HTML
       // paragraphs as blocks. They need no extra writing space above them.
-      const component = tag && !["p", "script", "style", "template", "title", "link", "meta"].includes(tag);
+      const component = row || (tag === "p" ? componentRow(doc, raw) :
+        tag && !["script", "style", "template", "title", "link", "meta"].includes(tag));
       boundaries.push({
         index, end: row || sibling ? index + 2 : index, first, last, component,
         caret: positions[first + raw.length] === blockCaret ? first + raw.length : undefined,

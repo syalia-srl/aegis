@@ -538,6 +538,13 @@ def test_person_edits_exact_sources_and_reopens(
         ),
         ("<button>Yes</button>\r\n<button>No</button>", "button", ["Yes", "No"]),
         ("<input type='range'>\r\n<output>42</output>", "output", "42"),
+        ("<p><button>Run</button></p>", "button", "Run"),
+        ('<label>Volume <input type="range"></label>', "label", "Volume"),
+        (
+            "<span><strong><button>Yes</button></strong> <button>No</button></span>",
+            "button",
+            ["Yes", "No"],
+        ),
     ],
     ids=[
         "table",
@@ -550,6 +557,9 @@ def test_person_edits_exact_sources_and_reopens(
         "control-output",
         "multiline-controls",
         "range-output",
+        "control-paragraph",
+        "slider-label",
+        "control-span",
     ],
 )
 def test_write_around_standalone_html(
@@ -670,15 +680,23 @@ def test_edit_opens_before_reloaded_socket_is_ready(server, browser):  # noqa: F
     assert host_call(server, "canvas.source.read", address)["revision"] == 1
 
 
-def test_inline_components_stay_in_one_sentence(server, browser):  # noqa: F811
-    original = "<button>Run</button> then <button>Stop</button>"
+@pytest.mark.parametrize("wrapper", ["{}", "<span>{}</span>", "<p>{}</p>"])
+def test_inline_components_stay_in_one_sentence(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    wrapper,
+):
+    original = wrapper.format("<button>Run</button> then <button>Stop</button>")
     page, stage, field, address, writes, _ = open_source_race(
         server, browser, original, False
     )
     stage.get_by_role("button", name="Edit", exact=True).click()
     body = stage.frame_locator("iframe[data-canvas-editor]").locator("body")
-    expect(body.locator(":scope > p")).to_have_count(1)
-    expect(body.locator("p > button")).to_have_text(["Run", "Stop"])
+    if wrapper != "<p>{}</p>":
+        expect(body.locator(":scope > p")).to_have_count(1)
+    sentence = body.locator(":scope > p:first-child")
+    expect(sentence.locator("button")).to_have_text(["Run", "Stop"])
+    expect(sentence).to_have_text("Run then Stop")
     expect(body).to_have_text("Run then Stop")
     stage.get_by_role("button", name="Source", exact=True).click()
     expect(field).to_have_value(original)
