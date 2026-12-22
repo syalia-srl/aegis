@@ -64,6 +64,7 @@ from .journal.paths import place
 from .monitors import iso_now
 from .ops import Caller, OpError, Principal
 from .scopes import check_name as check_scope_name
+from .knowledge.scope import out_of_scope
 
 if TYPE_CHECKING:
     from .app import App
@@ -77,6 +78,30 @@ MAX_IMPORT_ITEMS = 50
 # knowledge_stats marks an item never_recalled once it was hinted this often
 # with no read or invocation: the hint keeps offering it and nobody takes it.
 NEVER_RECALLED_HINTS = 10
+
+
+def _in_scope(scope, kind: str, name: str) -> bool:
+    """Whether ``name`` of ``kind`` is in the session's knowledge scope. A
+    scope that cannot be computed fails closed: the item stays out."""
+    try:
+        return out_of_scope(scope, kind, name) is None
+    except Exception:
+        return False
+
+
+def _check_scope(scope, kind: str, name: str) -> None:
+    """Refuse with out_of_scope when ``name`` of ``kind`` is out of scope, and
+    with knowledge_scope_unavailable when the scope itself cannot be computed;
+    never proceed unfiltered."""
+    try:
+        msg = out_of_scope(scope, kind, name)
+    except Exception as e:
+        raise OpError(
+            "knowledge_scope_unavailable",
+            f"knowledge scope for {kind} {name!r} could not be computed: {e}",
+        ) from e
+    if msg is not None:
+        raise OpError("out_of_scope", msg)
 
 
 class _Strict(BaseModel):
@@ -661,7 +686,15 @@ def register_knowledge_ops(app: App) -> None:
         owner = principal(caller)
         ix = await kn.index(owner)
         qv = await kn.query_vector(p.query) if ix.vectors is not None else None
-        hits = ix.rank(p.query, "memory", p.limit, query_vector=qv)
+        s = agent_session(caller)
+        scope = s.spec.knowledge if s is not None else None
+        hits = ix.rank(
+            p.query,
+            "memory",
+            p.limit,
+            query_vector=qv,
+            allowed=lambda kind, name: _in_scope(scope, kind, name),
+        )
         return {
             "hits": [
                 {
@@ -680,6 +713,12 @@ def register_knowledge_ops(app: App) -> None:
         """Read one or more memories in full, by name: the ones the hint on
         your message names, or memory_search's hits."""
         owner = principal(caller)
+        s = agent_session(caller)
+        scope = s.spec.knowledge if s is not None else None
+        # Validate every name against the scope before reading anything: the
+        # whole call is refused if any is out of scope.
+        for n in p.names:
+            _check_scope(scope, "memory", n)
         items = [memory(owner, n) for n in p.names]
         session = caller.log_id or ""
         for it in items:
@@ -830,7 +869,15 @@ def register_knowledge_ops(app: App) -> None:
         skill_read."""
         ix = await kn.index(principal(caller))
         qv = await kn.query_vector(p.query) if ix.vectors is not None else None
-        hits = ix.rank(p.query, "skill", p.limit, query_vector=qv)
+        s = agent_session(caller)
+        scope = s.spec.knowledge if s is not None else None
+        hits = ix.rank(
+            p.query,
+            "skill",
+            p.limit,
+            query_vector=qv,
+            allowed=lambda kind, name: _in_scope(scope, kind, name),
+        )
         return {
             "hits": [
                 {
@@ -891,6 +938,9 @@ def register_knowledge_ops(app: App) -> None:
         files of its folder. With file, returns that one file instead, up to
         1 MiB."""
         owner = principal(caller)
+        s = agent_session(caller)
+        scope = s.spec.knowledge if s is not None else None
+        _check_scope(scope, "skill", p.name)
         it = skill(owner, p.name)
         files = kn.store.files(owner, p.name)
         if p.file is not None and p.file != "SKILL.md":
@@ -969,6 +1019,9 @@ def register_knowledge_ops(app: App) -> None:
         code, stdout and stderr, each cut at 20,000 characters, and whether
         it timed out. Needs a session with full permission."""
         owner = principal(caller)
+        s = agent_session(caller)
+        scope = s.spec.knowledge if s is not None else None
+        _check_scope(scope, "skill", p.skill)
         it = skill(owner, p.skill)
         s = app.sessions.sessions.get(caller.log_id or "")
         need_full(s, "a skill's script")
@@ -1044,6 +1097,9 @@ def register_knowledge_ops(app: App) -> None:
         owner = principal(caller)
         check_name(p.skill)
         s = app.sessions.sessions.get(caller.log_id or "")
+        ag = agent_session(caller)
+        scope = ag.spec.knowledge if ag is not None else None
+        _check_scope(scope, "skill", p.skill)
         need_full(s, "a skill's MCP server")
         # A server running on the skill as it is now is called without
         # reading the store; any other goes through the store and starts.
@@ -1757,6 +1813,10 @@ def register_knowledge_ops(app: App) -> None:
         configured = []
         cwd = worktree = None
         ref = p.log_id or caller.log_id
+        scope = None
+        s = agent_session(caller)
+        if s is not None:
+            scope = s.spec.knowledge
         if ref:
             who, session, top = await source_context(ref, caller)
             cwd = session.cwd
@@ -1835,6 +1895,8 @@ def register_knowledge_ops(app: App) -> None:
         if p.entry_id is not None:
             if personal is not None:
                 it, raw = personal
+                kind = "skill" if it.kind == "skill" else "memory"
+                _check_scope(scope, kind, it.name)
                 page = {
                     **row(owner, it, used),
                     "stamp": it.revision,
@@ -1880,6 +1942,8 @@ def register_knowledge_ops(app: App) -> None:
                 return source_row(*entries[it.id])
             return row(owner, it, used)
 
+        personal_ids = {it.id for it in personal_items}
+
         def includes(it: Item) -> bool:
             if p.source_id is not None and it.source_id != p.source_id:
                 return False
@@ -1887,7 +1951,15 @@ def register_knowledge_ops(app: App) -> None:
                 return it.id not in entries and bool(
                     it.status == "proposed" or kn.flags_of(owner, it.name, it.expired())
                 )
-            return p.kind == "all" or p.kind == it.kind
+            if p.kind == "all" or p.kind == it.kind:
+                # Personal skills and memories are filtered by the knowledge scope;
+                # workspace sources are not.
+                if it.id in personal_ids:
+                    kind = "skill" if it.kind == "skill" else "memory"
+                    if not _in_scope(scope, kind, it.name):
+                        return False
+                return True
+            return False
 
         filtered = [it for it in items.values() if includes(it)]
         search_fields = {}

@@ -49,6 +49,7 @@ from .ops import OpError
 from .policy import McpServer
 from .harness_versions import OUTSIDE, VERSION_TIMEOUT_S, judge
 from .knowledge import embed
+from .knowledge.scope import describe as knowledge_describe
 from .ranking import annotate, ranking
 from .recap import load_recap
 from .queues import LEGACY_QUEUE_KEYS
@@ -366,6 +367,11 @@ def _agent(a: Agent, f: Found | None) -> list[Finding]:
             row,
             f"{a.harness} {a.model}, effort {a.effort}, permission {a.permission}"
             + (f"; tools: {scopes.describe(a.tools)}" if a.tools else "")
+            + (
+                f"; knowledge: {knowledge_describe(a.knowledge_block)}"
+                if a.knowledge_block
+                else ""
+            )
             + (
                 f"; budget: {', '.join(c.describe() for c in a.budget)}"
                 if a.budget
