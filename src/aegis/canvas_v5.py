@@ -825,6 +825,39 @@ def published_changes(doc: dict, base: int, name: str) -> list[Hunk]:
     return changes
 
 
+def _new_crlfs(
+    source: str, changes: list[Hunk], merged: str
+) -> dict[int, tuple[int, bool]]:
+    """Locate CR/LF joins in result coordinates and the hunk edge at each."""
+    joins = {}
+    offset = 0
+    for index, hunk in enumerate(changes):
+        start, end, text = hunk[:3]
+        before = start + offset
+        offset += len(text) - (end - start)
+        for edge, at, prepend in ((start, before, True), (end, end + offset, False)):
+            if (
+                at
+                and merged.startswith("\r\n", at - 1)
+                and not (edge and source.startswith("\r\n", edge - 1))
+            ):
+                joins[at] = index, prepend
+    return joins
+
+
+def _separate_breaks(
+    changes: list[Hunk], joins: dict[int, tuple[int, bool]], positions: set[int]
+) -> None:
+    for at in positions:
+        index, prepend = joins[at]
+        hunk = changes[index]
+        start, end, text = hunk[:3]
+        text = "\r" + text if prepend else text + "\r"
+        changes[index] = (
+            (start, end, text, "inferred") if len(hunk) == 4 else (start, end, text)
+        )
+
+
 def merge(
     doc: dict,
     base: int,
@@ -863,28 +896,38 @@ def merge(
             else proposal_hunks[name]
         )
         offset = proposal_offset = 0
+        incoming: list[Hunk] = []
         for group in _groups(left, right, concurrent=True):
             published_hunks = [h for h, side in group if side == 0]
             accepted = _reconcile(conflicts, name, original, group)
-            if intervening is not None:
-                # A shared replacement already appears in the frozen proposal.
-                # Only published-only ranges need to be applied on that side.
-                local = [h for h, side in group if side == 1]
-                if local:
-                    proposal_offset += _shift(local)
-                else:
-                    intervening[name].extend(
-                        _move(h, proposal_offset) for h in published_hunks
-                    )
+            # A shared replacement already appears in the frozen proposal.
+            # Only published-only ranges need to be applied on that side.
+            local = [h for h, side in group if side == 1]
+            if local:
+                proposal_offset += _shift(local)
+            else:
+                incoming.extend(_move(h, proposal_offset) for h in published_hunks)
             if published_hunks:
                 offset += _shift(published_hunks)
             else:
                 effective[name].extend(_move(h, offset) for h in accepted)
         # A deletion on either side can collapse opposite-edge insertions.
-        effective[name] = _coalesce_insertions(effective[name])
+        changes = effective[name] = _coalesce_insertions(effective[name])
+        incoming = _coalesce_insertions(incoming)
+        value = apply(published, changes, 0, len(published))
+        if changes and incoming and "\r\n" in value and not conflicts:
+            # Only joins new on BOTH sides were formed by the merge itself.
+            # Keep each writer's intentional CRLFs and original edit anchors.
+            head_edges = _new_crlfs(published, changes, value)
+            proposal_edges = _new_crlfs(proposal, incoming, value)
+            positions = head_edges.keys() & proposal_edges.keys()
+            if positions:
+                _separate_breaks(changes, head_edges, positions)
+                _separate_breaks(incoming, proposal_edges, positions)
+                value = apply(published, changes, 0, len(published))
         if intervening is not None:
-            intervening[name] = _coalesce_insertions(intervening[name])
-        merged[name] = apply(published, effective[name], 0, len(published))
+            intervening[name] = incoming
+        merged[name] = value
     return merged, conflicts, effective
 
 

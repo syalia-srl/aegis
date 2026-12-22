@@ -6319,3 +6319,88 @@ def test_source_input_keeps_separate_line_breaks(
     page.reload()
     stage.get_by_role("button", name="Source", exact=True).click()
     expect(field).to_have_value("a\n\nb")
+
+
+@pytest.mark.parametrize("at", [2, 3], ids=["delete-x", "delete-y"])
+@pytest.mark.parametrize("mode", ["direct", "in-flight", "shared", "comparison"])
+def test_source_concurrent_deletions_keep_both_breaks(
+    server,  # noqa: F811
+    browser,  # noqa: F811
+    at,
+    mode,
+):
+    pending = mode != "direct"
+    page, stage, field, address, writes, held = open_source_race(
+        server, browser, "a\rXY\nb", True
+    )
+    md = "artifact.md"
+    status = stage.locator(".canvas-v5-editor [aria-live]")
+    disabled = stage.get_by_role("button", name="Save edits")
+    field.focus()
+    if pending:
+        field.press("Control+End")
+        page.keyboard.insert_text("!")
+        expect(disabled).to_be_disabled()
+    field.evaluate("(el,i)=>el.setSelectionRange(i,i)", at)
+    field.press("Delete")
+    shared = mode in {"shared", "comparison"}
+    if shared:
+        field.evaluate("(el) => el.setSelectionRange(0,1)")
+        page.keyboard.insert_text("A")
+    field.press("Control+End")
+    suffix = "!" if pending else ""
+    prefix = "A" if shared else "a"
+    expect(field).to_have_value(prefix + ("\nX\nb" if at == 3 else "\nY\nb") + suffix)
+    expect(disabled).to_be_disabled()
+    assert len(held) == 1
+    other = 5 - at
+    patches = [dict(file=md, start_byte=other, end_byte=other + 1, text="")]
+    if shared:
+        remote_prefix = "A" if mode == "shared" else "longer"
+        patches.insert(0, dict(file=md, start_byte=0, end_byte=1, text=remote_prefix))
+    remote = host_call(
+        server,
+        "canvas.source.edit",
+        dict(
+            **address,
+            base=1,
+            request_id=str(uuid4()),
+            patches=patches,
+        ),
+    )
+    assert remote["revision"] == 2
+    expect(stage).to_have_attribute("data-published-revision", "2")
+    upstream, raw = held.pop()
+    upstream.send(raw)
+    if mode == "comparison":
+        stage.get_by_role("button", name="Compare edits").click(timeout=5000)
+        dialog = page.get_by_role("dialog", name="Compare edits")
+        dialog.get_by_role("button", name="Keep my edit").click()
+        dialog.get_by_role("button", name="Apply resolution").click()
+    revision = 4 if pending else 3
+    expect(status).to_contain_text(f"Base revision {revision} · Saved")
+    current = host_call(
+        server, "canvas.source.read", dict(**address, changes_since=revision - 1)
+    )
+    assert current["files"][md] == prefix + "\r\r\nb" + suffix
+    assert current["changes"][md] == (
+        [[0, 6, "A"], [7, 8, "\r"]] if mode == "comparison" else [[2, 3, "\r"]]
+    )
+    expect(field).to_have_value(prefix + "\n\nb" + suffix)
+    page.reload()
+    stage.get_by_role("button", name="Source", exact=True).click()
+    expect(field).to_have_value(prefix + "\n\nb" + suffix)
+    field.press("Control+End")
+    page.keyboard.insert_text("?")
+    expect(status).to_contain_text(f"Base revision {revision + 1} · Saved")
+    assert (
+        host_call(server, "canvas.source.read", address)["files"][md]
+        == prefix + "\r\r\nb" + suffix + "?"
+    )
+    replay = host_call(server, "canvas.source.edit", writes[0])
+    assert replay["revision"] == 3
+    assert replay["changes"][md] == (
+        [[p["start_byte"], p["end_byte"], p["text"]] for p in patches]
+        if pending
+        else [[2, 3, "\r"]]
+    )

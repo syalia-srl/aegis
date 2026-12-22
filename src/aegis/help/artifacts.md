@@ -541,6 +541,8 @@ caret. If two people delete different copies of the same words before autosave,
 both deletions apply. Deleting the same occurrence twice removes it once.
 If deleting text or adding a line break creates a blank line, it stays
 blank after you save and reopen the source, even with mixed line endings.
+This includes the case where two people each delete part of the text
+between two line breaks and together leave the line empty.
 When you paste over the entire source, repeated words can make it unclear
 which copy you added or removed. Aegis compares all possible positions.
 If you paste `cat Fin` over `cat cat Fin` while someone deletes the first

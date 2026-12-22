@@ -1987,7 +1987,13 @@ comparison. Source maps the gaps back to the original offsets, preserving
 unchanged internal line endings. Deletion, typing, paste and comparison
 use the same rule when an edit brings a standalone CR next to an LF.
 Spelling the second break as CRLF keeps both breaks visible without
-widening the edit range. Applying the gaps from right to left keeps
+widening the edit range. When a merge brings the breaks together, the
+owner checks the new CRLF against both the published and proposed files.
+Only a join created by the merge needs an extra CR. The owner records
+it in both the ledger and the receipt, and Source applies the same rule
+to typing that continued during a save.
+
+Applying the gaps from right to left keeps
 earlier coordinates valid. Undo records the whole paste as a group.
 If Chromium redoes only the deletion over a trailing newline, the editor
 replays the verified group and its inverse from that history. The draft piece and

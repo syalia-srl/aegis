@@ -455,24 +455,34 @@ function compareFile(source, local, remote) {
     ...remote.map((edit) => ({ edit, side: "published" })),
   ].sort((a, b) => a.edit.start - b.edit.start || a.edit.end - b.edit.end ||
     Number(!!b.edit.inferred) - Number(!!a.edit.inferred));
-  const groups = [];
-  let group = [], offset = 0;
+  const groups = [], incoming = [];
+  let group = [], offset = 0, localOffset = 0;
   const finish = () => {
     if (!group.length) return;
     if (group.length === 1) {
       const { edit, side } = group[0];
-      if (side === "local") groups.push(moveEdit(edit, offset));
-      else offset += shift(edit);
+      if (side === "local") {
+        groups.push(moveEdit(edit, offset));
+        localOffset += shift(edit);
+      } else {
+        incoming.push(moveEdit(edit, localOffset));
+        offset += shift(edit);
+      }
     } else {
       const start = group[0].edit.start;
       const end = group.reduce((maximum, { edit }) => Math.max(maximum, edit.end), start);
       const value = (side) => applyRanges(source,
         group.filter((entry) => entry.side === side).map(({ edit }) => edit), start, end);
       const local = value("local"), published = value("published");
-      if (local !== published) groups.push({
-        start: start + offset, end: start + offset + published.length,
-        originalStart: start, originalEnd: end, original: source.slice(start, end), local, published,
-      });
+      if (local !== published) {
+        const choice = {
+          start: start + offset, end: start + offset + published.length,
+          originalStart: start, originalEnd: end, original: source.slice(start, end), local, published,
+        };
+        groups.push(choice);
+        incoming.push({ start: start + localOffset, end: start + localOffset + local.length, choice });
+      }
+      localOffset += local.length - (end - start);
       offset += published.length - (end - start);
     }
     group = [];
@@ -482,7 +492,7 @@ function compareFile(source, local, remote) {
     group.push(entry);
   }
   finish();
-  return groups;
+  return { groups, incoming };
 }
 
 function resolvedFile(published, groups) {
@@ -497,13 +507,57 @@ function resolvedFile(published, groups) {
   return { draft: applyRanges(published, groups), pieces };
 }
 
+// Match the owner's merge rule for typing that continued during a save.
+// Each map uses final offsets, so a CRLF new on both sides is a pair of
+// independent breaks. Keep intentional CRLFs from either writer intact.
+function newCRLFs(source, edits, merged) {
+  const joins = new Map();
+  let offset = 0;
+  for (const edit of edits) {
+    const edge = (point, prepend) => {
+      const at = point + offset;
+      if (merged[at - 1] === "\r" && merged[at] === "\n" &&
+          !(source[point - 1] === "\r" && source[point] === "\n")) {
+        joins.set(at, () => {
+          edit.text = prepend ? "\r" + edit.text : edit.text + "\r";
+          if (edit.additions) edit.additions.splice(prepend ? 0 : edit.additions.length, 0, "\r");
+        });
+      }
+    };
+    edge(edit.start, true);
+    offset += shift(edit);
+    edge(edit.end, false);
+  }
+  return joins;
+}
+
+function preserveBreaks(published, draft, merged) {
+  if (!merged.edits.length || !merged.draft.includes("\r\n")) return merged;
+  const local = pieceEdits(published, merged.pieces);
+  if (!local.length) return merged;
+  const incoming = newCRLFs(draft, merged.edits, merged.draft);
+  let changed = false;
+  for (const [at, separate] of newCRLFs(published, local, merged.draft)) {
+    if (!incoming.has(at)) continue;
+    separate();
+    incoming.get(at)();
+    changed = true;
+  }
+  return changed ? { ...resolvedFile(published, local), edits: merged.edits } : merged;
+}
+
+function applyComparison(published, draft, { groups, incoming }) {
+  const edits = incoming.map(({ start, end, choice, text }) =>
+    ({ start, end, text: choice ? choice.text : text }));
+  return preserveBreaks(published, draft, { ...resolvedFile(published, groups), edits });
+}
+
 function mergeFile(original, published, draft, pieces, remote) {
   const rebased = rebaseFile(original, published, draft, pieces, remote);
-  if (rebased) return rebased;
-  const groups = compareFile(original, pieceEdits(original, pieces), remote);
-  if (groups.some((group) => group.text === undefined)) return { groups };
-  const resolved = resolvedFile(published, groups);
-  return { ...resolved, edits: draft === resolved.draft ? [] : publicationEdits(draft, resolved.draft) };
+  if (rebased) return preserveBreaks(published, draft, rebased);
+  const comparison = compareFile(original, pieceEdits(original, pieces), remote);
+  if (comparison.groups.some((group) => group.text === undefined)) return comparison;
+  return applyComparison(published, draft, comparison);
 }
 
 function piecesFor(source, value) {
@@ -1323,7 +1377,8 @@ export class CanvasV5Editor {
     this.capturePosition();
     for (const [index, file] of files.entries()) {
       const update = updates[index];
-      const resolved = update.groups ? resolvedFile(result.files[file], update.groups) : update;
+      const resolved = update.groups ?
+        applyComparison(result.files[file], this.draft[file], update) : update;
       this.draft[file] = resolved.draft;
       this.pieces[file] = resolved.pieces;
     }

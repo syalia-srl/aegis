@@ -1465,3 +1465,52 @@ async def test_compact_source_ranges_are_atomic_and_replayable(world):
         assert current["files"][css] == "/* good */"
         assert len(current["changes"][md]) == 1025
         assert current["changes"][css] == [[0, 0, "/* good */", "inferred"]]
+
+
+@pytest.mark.parametrize(
+    "original,left,right,expected",
+    [
+        ("a\rXY\nb", [(2, 3, "")], [(3, 4, "")], "a\r\r\nb"),
+        ("🌱\rXY\nb", [(0, 1, "abc"), (2, 3, "")], [(3, 4, "")], "abc\r\r\nb"),
+        ("aXYb", [(1, 2, "\r")], [(2, 3, "\n")], "a\r\r\nb"),
+        (
+            "aXYbXYc",
+            [(1, 2, "\r"), (4, 5, "\r")],
+            [(2, 3, "\n"), (5, 6, "\n")],
+            "a\r\r\nb\r\r\nc",
+        ),
+        ("a\rX\nb", [(2, 3, "")], [(4, 5, "B")], "a\r\nB"),
+        ("a\r\nb", [(0, 2, "Z\r")], [(2, 4, "\nB")], "Z\r\nB"),
+    ],
+)
+def test_merge_keeps_breaks_and_reconstructs_both_change_sets(
+    original, left, right, expected
+):
+    md = "artifact.md"
+
+    def files(text):
+        return dict.fromkeys(canvas_v5.NAMES, "") | {md: text}
+
+    def patches(changes):
+        return {name: changes if name == md else [] for name in canvas_v5.NAMES}
+
+    def apply(text, edits):
+        return canvas_v5.apply(text, edits, 0, len(text))
+
+    for first, second in [(left, right), (right, left)]:
+        published = apply(original, first)
+        proposal = apply(original, second)
+        revisions = [
+            {"id": 1, "files": files(original)},
+            {"id": 2, "files": files(published), "source_changes": patches(first)},
+        ]
+        doc = {"revisions": revisions}
+        receipt = {}
+        args = doc, 1, files(proposal), patches(second)
+        merged, conflicts, effective = canvas_v5.merge(*args, intervening=receipt)
+        assert not conflicts and merged[md] == expected
+        assert canvas_v5.merge(*args) == (merged, conflicts, effective)
+        assert apply(published, effective[md]) == expected
+        assert apply(proposal, receipt[md]) == expected
+        revisions.append({"id": 3, "files": merged, "source_changes": effective})
+        assert apply(original, canvas_v5.published_changes(doc, 1, md)) == expected
