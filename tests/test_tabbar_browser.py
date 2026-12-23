@@ -246,14 +246,19 @@ def test_a_long_handle_on_a_phone_keeps_the_page_its_width(server, browser):  # 
 
 
 def test_the_more_button_shows_only_when_the_strip_overflows(server, browser):  # noqa: F811
-    pg = browser.new_page(viewport={"width": 900, "height": 700})
+    # One generated handle fits at this width, while six tabs overflow.
+    pg = browser.new_page(viewport={"width": 1050, "height": 700})
     pg.goto(server.url)
     pg.wait_for_selector("#a2[data-view=fleet]")
     spawn(pg)
-    assert pg.is_hidden("#tab-more")
+    strip = pg.locator("#tablist")
+    pg.wait_for_selector("#tablist .tab[data-id]")
+    pg.locator("#tab-more").wait_for(state="hidden")
+    assert strip.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     for _ in range(5):
         spawn(pg)
     pg.wait_for_selector("#tab-more:visible")
+    assert strip.evaluate("el => el.scrollWidth > el.clientWidth + 1")
     assert pg.inner_text("#tab-more").strip() == "6"
     assert pg.locator('#tab-more use[href="#g-caret-d"]').count() == 1
     pg.close()
@@ -264,7 +269,8 @@ def test_the_more_button_opens_the_switcher_and_a_row_scrolls_its_tab_into_view(
     browser,  # noqa: F811
 ):
     # #781: the button opens the session switcher in place of its menu.
-    pg = browser.new_page(viewport={"width": 900, "height": 700})
+    # This strip fits the widest generated handle, but six tabs still overflow.
+    pg = browser.new_page(viewport={"width": 1050, "height": 700})
     pg.goto(server.url)
     pg.wait_for_selector("#a2[data-view=fleet]")
     keys = [spawn(pg) for _ in range(6)]
@@ -275,6 +281,13 @@ def test_the_more_button_opens_the_switcher_and_a_row_scrolls_its_tab_into_view(
         "#switcher .sw-row", "els => els.map(e => e.dataset.id)"
     )
     assert sorted(rows) == sorted(keys)
+    strip = pg.locator("#tablist")
+    tab = strip.locator(f".tab[data-id='{keys[-1]}']")
+    strip.evaluate("el => { el.scrollLeft = 0; }")
+    strip_box = strip.bounding_box()
+    tab_box = tab.bounding_box()
+    assert tab_box["width"] <= strip_box["width"]
+    assert tab_box["x"] >= strip_box["x"] + strip_box["width"]
     pg.click(f"#switcher .sw-row[data-id='{keys[-1]}']")
     pg.wait_for_function(f"location.hash === '#s={keys[-1]}'")
     # The list scrolls the tab in after the hash changes: wait for it.
@@ -617,12 +630,25 @@ def test_session_tab_focus_follows_chromium_page_zoom(server, tmp_path):  # noqa
                 "version": "1.0",
                 "manifest_version": 3,
                 "background": {"service_worker": "zoom.js"},
-                "permissions": ["tabs"],
+                "content_scripts": [
+                    {
+                        "matches": ["http://127.0.0.1/*"],
+                        "js": ["request.js"],
+                        "run_at": "document_start",
+                    }
+                ],
             }
         )
     )
+    # Wake the extension on demand. The worker's startup event may already
+    # have passed when Playwright returns the persistent context.
+    (extension / "request.js").write_text(
+        "window.addEventListener('test-zoom', e => chrome.runtime.sendMessage(e.detail));"
+    )
     (extension / "zoom.js").write_text(
-        "chrome.runtime.onInstalled.addListener(() => {});"
+        "chrome.runtime.onMessage.addListener((zoom, sender) => {"
+        "  chrome.tabs.setZoom(sender.tab.id, zoom);"
+        "});"
     )
     with browser_slot(), playwright.sync_playwright() as pw:
         context = pw.chromium.launch_persistent_context(
@@ -637,31 +663,24 @@ def test_session_tab_focus_follows_chromium_page_zoom(server, tmp_path):  # noqa
         )
         try:
             tab = context.pages[0]
-            worker = (
-                context.service_workers[0]
-                if context.service_workers
-                else context.wait_for_event("serviceworker")
-            )
+
+            def zoom(factor):
+                tab.evaluate(
+                    "detail => dispatchEvent(new CustomEvent('test-zoom', {detail}))",
+                    factor,
+                )
+
             tab.goto(server.url)
             tab.wait_for_selector("#a2[data-view=fleet]")
             session_tabs(tab, "Vertical")
             tab.locator("#sessions-toggle").focus()
             assert tab.evaluate("innerWidth") > 760
-            worker.evaluate(
-                """async zoom => {
-                const [tab] = await chrome.tabs.query({active: true});
-                await chrome.tabs.setZoom(tab.id, zoom);
-              }""",
-                1.25,
-            )
+            zoom(1.25)
             tab.wait_for_function(
                 "innerWidth <= 760 && document.activeElement.id === 'hdr-burger'"
             )
             assert tab.get_attribute("#hdr-burger", "aria-expanded") == "false"
-            worker.evaluate("""async () => {
-                const [tab] = await chrome.tabs.query({active: true});
-                await chrome.tabs.setZoom(tab.id, 1);
-              }""")
+            zoom(1)
             tab.wait_for_function(
                 "innerWidth > 760 && document.activeElement.id === 'sessions-toggle'"
             )
@@ -739,7 +758,19 @@ def test_session_tab_names_themes_and_touch(row_server, site, browser):  # noqa:
     themes = tab.locator("#set-theme").evaluate(
         "chip => chip.options.map(option => option.label)"
     )
-    assert len(themes) == 10
+    assert set(themes) == {
+        "Ink",
+        "Logbook",
+        "Electric",
+        "Phosphor",
+        "Blueprint",
+        "Amphora",
+        "Riso",
+        "Solari",
+        "Aizome",
+        "Poster",
+        "Cobalt",
+    }
     for theme in themes:
         pick(tab, "#set-theme", theme)
         assert tab.locator("#a2").get_attribute("data-theme") == theme.lower()
@@ -786,8 +817,13 @@ def test_session_tab_names_themes_and_touch(row_server, site, browser):  # noqa:
         return document.elementFromPoint(box.x + 5, box.y + 5) === el;
     }""")
     tab.set_viewport_size({"width": 1280, "height": 800})
-    session.scroll_into_view_if_needed()
-    box = session.bounding_box()
+    tab.wait_for_selector("header.tabs[data-phone=false]")
+    box = tab.locator(f"#tablist.vertical .tab[data-id='{key}']").evaluate(
+        """row => {
+            row.scrollIntoView({block: "nearest", inline: "nearest"});
+            return row.getBoundingClientRect().toJSON();
+        }"""
+    )
     touch = tab.context.new_cdp_session(tab)
     touch.send(
         "Input.dispatchTouchEvent",
