@@ -68,4 +68,4 @@ jobs:
               sort /tmp/failed.txt | uniq -c | sort -rn | awk '{print "| `" $2 "` | " $1 " of 3 |"}'
             else
               echo "No quarantined test failed in three rounds."
-            fi; } >> "$GITHUB_STEP_SUMMARY"
+            fi; } | tee -a "$GITHUB_STEP_SUMMARY"

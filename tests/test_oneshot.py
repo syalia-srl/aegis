@@ -143,3 +143,15 @@ def test_parse_keeps_a_plain_text_transport_field_as_text():
     )
     value, _, _ = oneshot.parse(stdout, TextOut)
     assert value == TextOut(text="La revisión sigue.")
+
+
+def test_parse_preserves_json_examples_in_an_answer():
+    example = '{"text": "hello"}'
+    paragraph = f"Use the payload {example} in the request."
+    for text in (example, paragraph):
+        for result in ({"text": text}, {"structured_output": {"text": text}}):
+            value, _, _ = oneshot.parse(json.dumps(result), TextOut)
+            assert value == TextOut(text=text)
+    event = {"type": "text", "part": {"type": "text", "text": paragraph}}
+    value, _, _ = oneshot.parse(json.dumps(event), TextOut)
+    assert value == TextOut(text=paragraph)
