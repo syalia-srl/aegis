@@ -344,8 +344,7 @@ export class Transcript {
   // with no box (a hidden pane) is not above, and a row any part of which is
   // visible is not either.
   pinAbove(id, top) {
-    // A collapsed run gives its hidden entries the position of its header.
-    const row = this.nodes.get(this.headOf.get(id) ?? id);
+    const row = this.nodes.get(id);
     if (row) {
       const r = row.getBoundingClientRect();
       return r.height > 0 && r.bottom <= top + 0.5;

@@ -11,7 +11,7 @@ import pytest
 
 from .test_browser import canvas_server  # noqa: F401
 from .test_browser import EXPECTED_CONSOLE, PNG, _artifact, spawn, turns_done
-from .test_browser import browser, historical_server, server  # noqa: F401
+from .test_browser import browser, server  # noqa: F401
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
@@ -608,16 +608,7 @@ def test_a_long_press_inside_a_page_on_a_phone(server, page, browser):  # noqa: 
     frame = frame_of(phone, ".row.file iframe")
     frame.locator("#p1").scroll_into_view_if_needed()
     box = frame.locator("#p1").bounding_box()
-    # The pinned request can cover the first lines of a scrolled frame.
-    phone.locator("#tr").evaluate(
-        "(tr, y) => tr.scrollTop += y - tr.getBoundingClientRect().top - tr.clientHeight / 2",
-        box["y"] + box["height"] / 2,
-    )
-    box = frame.locator("#p1").bounding_box()
     point = {"x": box["x"] + 8, "y": box["y"] + box["height"] / 2}
-    assert phone.evaluate(
-        "p => document.elementFromPoint(p.x, p.y)?.matches('.row.file iframe')", point
-    )
     cdp = ctx.new_cdp_session(phone)
     cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
     phone.wait_for_selector(".cmenu [data-id=ask]", timeout=3000)

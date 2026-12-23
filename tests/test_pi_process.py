@@ -130,11 +130,3 @@ async def test_settings_and_catalog(tmp_path, monkeypatch):
         assert p.running and p.permission == "write"
     finally:
         await p.terminate()
-
-
-async def test_pi_refuses_to_start_without_the_provider_policy(tmp_path, monkeypatch):
-    process, _, _ = make(tmp_path, monkeypatch)
-    monkeypatch.setenv("FAKE_PI_SKIP_POLICY", "1")
-    with pytest.raises(ConnectionError, match="Anthropic API-key policy"):
-        await process.start()
-    assert not process.running

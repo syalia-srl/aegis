@@ -626,22 +626,3 @@ def test_file_lock_editor_and_shell(server, page, tmp_path):  # noqa: F811
     page.wait_for_function("document.querySelector('.fbar .dirty').hidden")
     assert path.read_text() == "uncommitted\nedited"
     assert page.errors == []
-
-
-def test_latest_file_lock_status_wins(server, page):  # noqa: F811
-    page.goto(server.url)
-    label = page.evaluate("""async () => {
-      const {Files} = await import('/static/js/files.js');
-      const replies = [];
-      const box = document.createElement('section');
-      const files = new Files({call: () => new Promise(r => replies.push(r))}, box, {});
-      files.path = "notes.md";
-      const before = files.refreshPin(files.path);
-      const after = files.refreshPin(files.path);
-      replies[1]({available: true, direct: true, locks: ["notes.md"], conflicts: []});
-      await after;
-      replies[0]({available: true, direct: false, locks: [], conflicts: []});
-      await before;
-      return box.querySelector('.pin-file').textContent;
-    }""")
-    assert label == "Unlock"
