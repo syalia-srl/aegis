@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from ..conftest import until
-from .fakemodel import Call, Rule, Say, Shell
+from .fakemodel import MODEL, Call, Rule, Say, Shell
 
 pytestmark = pytest.mark.canary
 TURN = 120  # seconds: a real harness starting cold, a fake model answering
@@ -34,6 +34,9 @@ def said(s, text: str) -> bool:
     return any(text in p for p in prose(s))
 
 
+@pytest.mark.parametrize(
+    "setup", ["claude-code", "codex", "codex-openai", "opencode", "pi"], indirect=True
+)
 async def test_a_turn_reaches_the_model_and_its_answer_reaches_the_transcript(
     canary,
 ):
@@ -561,10 +564,13 @@ async def test_a_read_session_calls_aegis_but_cannot_write(canary):
             "CANARY-READONLY",
             [
                 Call("turn_end", {"attention": "review", "line": "canary read"}),
-                Shell(f"echo nope > {out}"),
                 Say("CANARY-READ-ENDED"),
             ],
-        )
+        ),
+        Rule(
+            "CANARY-WRITE-ATTEMPT",
+            [Shell(f"echo nope > {out}"), Say("CANARY-WRITE-ENDED")],
+        ),
     )
     s = await canary.spawn(permission="read")
     await canary.send(s, "CANARY-READONLY")
@@ -577,6 +583,14 @@ async def test_a_read_session_calls_aegis_but_cannot_write(canary):
     refused = [t["detail"].get("result") for t in ends if t["status"] != "ok"]
     assert ends and not refused, f"a read session's turn_end was refused: {refused}"
     assert s.wire()["attention_line"] == "canary read"
+    # A refused action can legitimately mark its turn as failed. Check the
+    # successful MCP report above, then exercise the refusal in its own turn.
+    await canary.send(s, "CANARY-WRITE-ATTEMPT")
+    await until(
+        lambda: said(s, "CANARY-WRITE-ENDED") and s.status == "idle",
+        timeout=TURN,
+        what="the read session to finish after the write attempt",
+    )
     assert not out.exists(), "a read session wrote a file through its shell"
 
 
@@ -806,9 +820,9 @@ async def test_the_opencode_the_official_installer_gives_is_refused_in_words(
             await s.stop()
 
 
-async def test_a_rate_limited_model_falls_to_the_next_in_its_cascade(canary):
+async def test_a_rate_limited_model_respects_the_quota_boundary(canary):
     """The real harness's words for a 429 are ones cascade.classify falls on,
-    and the session continues the turn on the second model."""
+    and a fallback requires a known shared quota."""
     if canary.harness == "codex":
         pytest.skip("no Codex error falls yet (cascade.py)")
     canary.model.script(
@@ -818,6 +832,24 @@ async def test_a_rate_limited_model_falls_to_the_next_in_its_cascade(canary):
     s = await canary.spawn(agent="cascade")
     first = s.spec.model
     await canary.send(s, "CANARY-429")
+    if canary.harness == "opencode":
+        # The local canary provider has no known quota pool (SCOPE-2).
+        await until(
+            lambda: (
+                s.status == "idle"
+                and any(
+                    (entry.get("summary") or "").startswith(
+                        "cascade held: a quota failure"
+                    )
+                    for entry in s.entries()
+                )
+            ),
+            timeout=TURN,
+            what="the quota failure to hold the cascade",
+        )
+        assert s.spec.model == first
+        assert all(req.get("model") != f"{MODEL}-two" for req in canary.model.log)
+        return
     await until(
         lambda: said(s, "CANARY-429-RECOVERED") and s.status == "idle",
         timeout=TURN,

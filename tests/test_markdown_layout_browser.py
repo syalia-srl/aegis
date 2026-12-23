@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from .test_artifact_autosave_browser import click, create
+from .test_artifact_autosave_browser import create
 from .test_browser import browser, page, server  # noqa: F401
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
@@ -26,9 +26,15 @@ def test_document_fills_pane_and_viewer(server, page):  # noqa: F811
     for target in ("dock", "view"):
         page.locator(".acard ." + target).click()
         root = page.locator(".docked" if target == "dock" else "#viewer")
-        expect(root.locator(".markdown-stage")).to_be_visible()
+        stage = root.locator(".markdown-stage")
+        expect(stage).to_be_visible()
         for mode in ("Interactive", "Source", "Rich Edit"):
-            click(page, mode)
+            # A second click on Interactive captures state and replaces the
+            # iframe asynchronously, even though the old frame is visible.
+            button = stage.get_by_role("button", name=mode, exact=True)
+            if button.get_attribute("aria-pressed") != "true":
+                button.click()
+            expect(button).to_have_attribute("aria-pressed", "true")
             doc = stage.locator(
                 ".markdown-run iframe" if mode == "Interactive" else ".markdown-edit"
             )
@@ -65,6 +71,7 @@ def test_document_fills_pane_and_viewer(server, page):  # noqa: F811
                     root.screenshot(path=Path(folder) / f"{target}.png")
         if target == "dock":
             page.locator(".docked .undock").click()
+            expect(page.locator(".acard .markdown-stage")).to_be_visible()
         else:
             field = stage.locator(".cm-content:visible")
             doc.click(position={"x": 40, "y": box["height"] - 16})
