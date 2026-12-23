@@ -1892,7 +1892,9 @@ send for that artifact, including sends on the same revision, or the
 initial sources and supplied answers. Generated tables use the initial
 grid as their first answer baseline. Source excerpts are bounded and
 identify the immutable revision on overflow. A retry reuses the saved
-message even if another send has since succeeded. The transcript
+message even if another send has since succeeded. Diffing and receipt
+writes run off the event loop. An immediate SQLite transaction serializes
+the nonce check and reservation. The transcript
 also records the message nonce, so a restart between acceptance and receipt
 confirmation can replay the request without repeating the message.
 

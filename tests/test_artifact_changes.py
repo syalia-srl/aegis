@@ -158,3 +158,47 @@ def test_only_changed_cells_in_repeated_rows():
         dict(path=(12, 1), value="3"),
         dict(path=(1300, 1), value="4"),
     ]
+
+
+def test_shifted_grid_does_not_repeat_surviving_rows():
+    from aegis.artifact_changes import answers
+
+    rows = [[f"Product {i}", str(i)] for i in range(1000)]
+    changes = list(answers(rows, rows[1:] + [["New", "5"]]))
+    assert changes == [
+        dict(path=(), splice=[0, 1, []]),
+        dict(path=(), splice=[1000, 0, [["New", "5"]]]),
+    ]
+
+
+def test_repeated_body_skips_unbounded_half_match(monkeypatch):
+    from aegis.artifact_changes import edits, diff_match_patch
+
+    # The default half-match search ignores the deadline and runs for
+    # seconds on this input. Check the algorithm choice, not wall time.
+    original = diff_match_patch.diff_halfMatch
+
+    def check(self, *args):
+        assert self.Diff_Timeout <= 0
+        return original(self, *args)
+
+    monkeypatch.setattr(diff_match_patch, "diff_halfMatch", check)
+    body = "word " * 20000
+    assert list(edits("A" + body + "B", "C" + body + "D")) == [
+        [0, 1, "C"],
+        [len(body) + 1, 1, "D"],
+    ]
+
+
+def test_simultaneous_reservations(document):
+    from concurrent.futures import ThreadPoolExecutor
+
+    session, card, _, _ = document
+    nonce = str(uuid4())
+
+    def reserve(_):
+        return send(session, card, 1, 0, nonce=nonce, accept=False)
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        results = list(executor.map(reserve, range(4)))
+    assert results == [results[0]] * 4
