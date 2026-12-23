@@ -630,12 +630,25 @@ def test_session_tab_focus_follows_chromium_page_zoom(server, tmp_path):  # noqa
                 "version": "1.0",
                 "manifest_version": 3,
                 "background": {"service_worker": "zoom.js"},
-                "permissions": ["tabs"],
+                "content_scripts": [
+                    {
+                        "matches": ["http://127.0.0.1/*"],
+                        "js": ["request.js"],
+                        "run_at": "document_start",
+                    }
+                ],
             }
         )
     )
+    # Wake the extension on demand. The worker's startup event may already
+    # have passed when Playwright returns the persistent context.
+    (extension / "request.js").write_text(
+        "window.addEventListener('test-zoom', e => chrome.runtime.sendMessage(e.detail));"
+    )
     (extension / "zoom.js").write_text(
-        "chrome.runtime.onInstalled.addListener(() => {});"
+        "chrome.runtime.onMessage.addListener((zoom, sender) => {"
+        "  chrome.tabs.setZoom(sender.tab.id, zoom);"
+        "});"
     )
     with browser_slot(), playwright.sync_playwright() as pw:
         context = pw.chromium.launch_persistent_context(
@@ -650,31 +663,24 @@ def test_session_tab_focus_follows_chromium_page_zoom(server, tmp_path):  # noqa
         )
         try:
             tab = context.pages[0]
-            worker = (
-                context.service_workers[0]
-                if context.service_workers
-                else context.wait_for_event("serviceworker")
-            )
+
+            def zoom(factor):
+                tab.evaluate(
+                    "detail => dispatchEvent(new CustomEvent('test-zoom', {detail}))",
+                    factor,
+                )
+
             tab.goto(server.url)
             tab.wait_for_selector("#a2[data-view=fleet]")
             session_tabs(tab, "Vertical")
             tab.locator("#sessions-toggle").focus()
             assert tab.evaluate("innerWidth") > 760
-            worker.evaluate(
-                """async zoom => {
-                const [tab] = await chrome.tabs.query({active: true});
-                await chrome.tabs.setZoom(tab.id, zoom);
-              }""",
-                1.25,
-            )
+            zoom(1.25)
             tab.wait_for_function(
                 "innerWidth <= 760 && document.activeElement.id === 'hdr-burger'"
             )
             assert tab.get_attribute("#hdr-burger", "aria-expanded") == "false"
-            worker.evaluate("""async () => {
-                const [tab] = await chrome.tabs.query({active: true});
-                await chrome.tabs.setZoom(tab.id, 1);
-              }""")
+            zoom(1)
             tab.wait_for_function(
                 "innerWidth > 760 && document.activeElement.id === 'sessions-toggle'"
             )
