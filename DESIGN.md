@@ -1885,19 +1885,7 @@ Only Interactive has a scriptable, opaque frame. Its parser-first
 bootstrap posts state, capture confirmations and trusted keyboard events
 in order. The host checks the active window and its capability. The
 session-scoped receipt binds a request to file revisions, answer version
-and staged attachments before ordinary session delivery. The receipt keeps
-the validated response. Only the changes in the three sources and submitted
-answers enter the agent prompt. The baseline is the most recent accepted
-send for that artifact, including sends on the same revision, or the
-initial sources and supplied answers. Generated tables use the initial
-grid as their first answer baseline. On structural edits, align the old
-cells by column id, match surviving rows, then compare individual values.
-Row offsets refer to the prior grid and cell paths use the new columns.
-Source excerpts are bounded and
-identify the immutable revision on overflow. A retry reuses the saved
-message even if another send has since succeeded. Diffing and receipt
-writes run off the event loop. An immediate SQLite transaction serializes
-the nonce check and reservation. The transcript
+and staged attachments before ordinary session delivery. The transcript
 also records the message nonce, so a restart between acceptance and receipt
 confirmation can replay the request without repeating the message.
 

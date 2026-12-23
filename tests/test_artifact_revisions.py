@@ -68,7 +68,7 @@ def test_unpublished_write_is_invisible(tmp_path):
         assert db.execute("SELECT md FROM sources").fetchall() == [("a",)]
 
 
-async def test_receipt_rejects_different_content(world, monkeypatch):  # noqa: F811
+async def test_receipt_rejects_different_content(world):  # noqa: F811
     from uuid import uuid4
     from aegis.ops import OpError
 
@@ -90,17 +90,6 @@ async def test_receipt_rejects_different_content(world, monkeypatch):  # noqa: F
             "markdown.send", params | changes, Caller("user")
         )
 
-    from threading import get_ident
-    from aegis import markdown_artifacts
-
-    event_thread = get_ident()
-    original = markdown_artifacts.freeze
-
-    def freeze(*args):
-        assert get_ident() != event_thread
-        return original(*args)
-
-    monkeypatch.setattr(markdown_artifacts, "freeze", freeze)
     receipt = await send()
     assert receipt["accepted"] and await send() == receipt
     for changes in (dict(revision=2), dict(version=1), dict(attachments=["else"])):
