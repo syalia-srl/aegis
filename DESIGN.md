@@ -495,9 +495,10 @@ into the prompt with one instruction, it parses the message (a lone fenced
 session up to `retries` times. Its exit code is the contract, so a failure
 returns as a result instead of raising: 10 for no message, 11 for no JSON, 12
 for a schema violation, 13 for a timeout, 14 for a failed harness or session.
-A run that never starts raises instead, and the CLI exits 15: a bad parameter,
-an agent outside the caller's scope, a closed quota or no connection, so a
-script can tell a refusal from a crash. The CLI calls it on the server's
+The CLI exits 2 if it rejects its arguments or schema, or cannot write the
+requested metadata file. It exits 15 if it cannot connect or the server refuses
+the request, for example because the agent is outside the caller's scope or
+the quota is closed. The CLI calls the operation on the server's
 websocket as the root's admin; agents call it as the tool `run`. A run inside a
 run carries its depth in `AEGIS_RUN_DEPTH`: the child's environment gets the
 next depth, the server reads it back from the session's tag for a tool call,
@@ -2117,6 +2118,12 @@ the JS heap is read after a forced collection: single samples moved 40 to
 140% between identical runs. A metric warns when it is 20% worse and head's
 samples are worse than base's in 90% of their pairs. A regression is a warning a reader
 has to weigh.
+
+Pi sessions load an Aegis extension through Pi's native provider API. For
+the Anthropic provider, it exposes developer API keys only and checks the
+resolved key and authentication headers at request time. Pi continues to
+manage credential storage and send requests. Each RPC child confirms that
+the provider policy is active before Aegis sends it a prompt.
 
 **A harness version outside the tested range asks a person and tells everyone
 else.** Each release ships `data/tested-harnesses.toml`, a min and a max per

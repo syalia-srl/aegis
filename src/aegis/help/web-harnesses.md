@@ -19,7 +19,7 @@ session is deleted.
 | Adapter | Instrument | Effective | Clause |
 |---|---|---|---|
 | ChatGPT web | [OpenAI Terms of Use](https://openai.com/policies/row-terms-of-use/) | January 1, 2026 | Automatically or programmatically extracting data or Output is prohibited. |
-| Qwen web | [Qwen Service Agreement](https://qwen.ai/termsservice) | February 6, 2026 | Extracting data or outputting content through automated or programmatic means, and using bots to access the Service, are prohibited. |
+| Qwen web | [Qwen Service Agreement](https://qwen.ai/termsservice) | September 10, 2026 | Section II prohibits automated or programmatic extraction of data or output of content. |
 | DeepSeek web | [DeepSeek Terms of Use](https://cdn.deepseek.com/policies/en-US/deepseek-terms-of-use.html) | March 27, 2026 | Capturing or copying any content of the Services with robots or other automatic setups is prohibited. |
 | Gemini web | [Google Terms of Service](https://policies.google.com/terms) | July 30, 2026 | Automated access to content in violation of the page's machine-readable instructions is prohibited; `gemini.google.com/robots.txt` disallows `/app/` and `/chat/`. |
 

@@ -10,7 +10,10 @@ from aegis.transcript.entries import fold_records
 from aegis.transcript.store import read_store
 
 from .test_agents import mcp, turn, world  # noqa: F401
-from .test_repo_gc import repository
+
+# Use a fixed set of external references for the permission tests. The
+# real process and launcher scan is exercised separately in test_repo_gc.
+from .test_repo_gc import isolated_users, repository  # noqa: F401
 
 
 async def proposal(s):

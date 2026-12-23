@@ -664,6 +664,7 @@ export class Files {
     this.ed = null;
     this.readOnly = false;
     this.disk = null; // {text, hash} the last refused save found
+    this.pinRequest = 0;
     this.loading = 0;
     this.waiting = null; // {path, line} a read refused offline, for online()
     this.saving = null; // the save in flight, a Promise of whether it landed
@@ -803,6 +804,7 @@ export class Files {
   }
 
   close() {
+    this.pinRequest++;
     this.pin = null;
     this.$(".pin-file").hidden = true;
     this.annotation?.destroy();
@@ -1146,8 +1148,10 @@ export class Files {
   }
 
   async refreshPin(path) {
-    const pin = await this.conn.call("fs.lock", { path, action: "status" }).catch(() => null);
     if (path !== this.path) return;
+    const request = ++this.pinRequest;
+    const pin = await this.conn.call("fs.lock", { path, action: "status" }).catch(() => null);
+    if (path !== this.path || request !== this.pinRequest) return;
     this.pin = pin;
     const button = this.$(".pin-file");
     button.hidden = !pin?.available;
