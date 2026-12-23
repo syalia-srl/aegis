@@ -174,3 +174,29 @@ Verdict: pass with notes
 
 Replies: none needed unless you want me to re-check after the spec is
 reconciled.
+
+## Update after 2a5a473c
+
+Three commits follow the head I reviewed (2a5a473c): `4e679839` (spec note reconciling option B), `960e8c63` (this review's own commit), and `327e15a4` (the code commit). `git diff 2a5a473c..HEAD -- . ':!reviews'` touches only `src/aegis/acp/stream.py`, `src/aegis/acp/profile.py`, the spec, and `tests/test_acp_stream.py`; nothing outside `reviews/` changed except this update.
+
+### Articles that apply to the delta
+
+- **HARNESS-1 / HARNESS-2 / HARNESS-3.** The new parser helper reads exactly one field of the agent's own ACP stream — `p.get("_meta")` → `meta.get("cognition.ai/inferenceToolName")` — and returns `None` unless that name starts with the profile's `tool_prefix`. It reads nothing from Devin's provider, no quota, no credential, and forwards nothing: `src/aegis/acp/stream.py:348-361`. HARNESS-1/2/3 still hold; the diff adds no provider contact and no auth flow.
+
+- **`tool_prefix` is now measured.** `profile.py:60` keeps `tool_prefix=f"mcp__{SERVER}__"` and the TODO line that used to sit above it ("# TODO: measure the prefix...") is gone; the comment at `profile.py:47-50` says the prefix was confirmed in a real aegis session. The spec note at `docs/superpowers/specs/2026-11-05-generic-acp-harness-design.html:323` records Devin as the first profile under option B, measured on 3000.14.30821.
+
+- **Non-aegis tools keep their title-derived name.** `_aegis_name` returns `None` when the inferred name does not start with `tool_prefix`, so `_u_tool_call` (`stream.py:373`, `name = self._aegis_name(p) or name`) and `_u_tool_call_update` (`stream.py:399-402`) fall back to the title-derived name. The two new tests at `tests/test_acp_stream.py:248-302` pin this: `test_an_aegis_mcp_call_is_named_by_devins_own_tool_name` names `mcp__aegis__quota_read` from `_meta["cognition.ai/inferenceToolName"]` on both `tool_call` and `tool_call_update`, and `test_a_tool_that_is_not_aegis_keeps_the_name_from_its_title` feeds `inferenceToolName: "grep"` with title "Grep" and asserts `not call.name.startswith("mcp__")`.
+
+### PR body vs code
+
+`gh pr view 1289 -R syalia-srl/aegis --json body --jq .body` still matches the code: the tool prefix is now measured (real aegis session; TODO removed from `profile.py`), matching the "Measured in a real aegis session" paragraph; quota remains unmeasured — gauges stay unknown under HARNESS-1 ("Deliberately not in this PR: Quota"); mid-turn remains unmeasured — the Cursor queue is kept (`mid_turn="queue"` at `profile.py:59`). No discrepancy.
+
+### Verification
+
+`uv run pytest -q tests/test_acp_stream.py tests/test_acp_process.py`: 22 passed.
+
+### Fixes needed
+
+none.
+
+Verdict: pass with notes
