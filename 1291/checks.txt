@@ -1,0 +1,50 @@
+f37f71d4, controlled capture
+Releasing same-mode capture after element resolution
+Old iframe connected: False new iframe count: 1
+F
+=================================== FAILURES ===================================
+_____________________ test_document_fills_pane_and_viewer ______________________
+tests/test_markdown_layout_browser.py:43: in test_document_fills_pane_and_viewer
+    assert abs(area["width"] - box["width"]) <= 1
+                               ^^^^^^^^^^^^
+E   TypeError: 'NoneType' object is not subscriptable
+f37f71d4, delayed undock
+F
+=================================== FAILURES ===================================
+_____________________ test_document_fills_pane_and_viewer ______________________
+tests/test_markdown_layout_browser.py:29: in test_document_fills_pane_and_viewer
+    expect(root.locator(".markdown-stage")).to_be_visible()
+E   AssertionError: Locator expected to be visible
+E   Actual value: None
+E   Error: element(s) not found 
+E   Call log:
+E     - Expect "to_be_visible" locator("#viewer").locator(".markdown-stage") with timeout 5000ms
+E     - waiting for locator("#viewer").locator(".markdown-stage")
+957ec19c, controlled capture followed by delayed undock
+.
+1 passed in 13.87s
+.
+1 passed in 14.44s
+MCP before
+scan start 0.681s
+users start 0.682s
+users end 1.793s duration=1.111s refs=452 scripts=2327
+scan end 1.894s duration=1.213s
+gc_propose total 1.709s status=idle
+gc_read total 0.056s status=idle
+MCP after
+scan start 0.690s
+<lambda> start 0.690s
+<lambda> end 0.690s duration=0.000s refs=0 scripts=0
+scan end 0.716s duration=0.027s
+gc_propose total 0.637s status=idle
+gc_read total 0.047s status=idle
+957ec19c, simulated inherited path, then clean environment and static checks
+2 passed, 6 deselected, 2 warnings in 6.10s
+1/3 simulated parent checked
+38 passed, 2 warnings in 97.98s (0:01:37)
+2/3 neighbors checked
+14 rules: 0 errors · 0 warnings · 14 pass
+All checks passed!
+All checks passed!
+3/3 gates checked
