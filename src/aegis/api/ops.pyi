@@ -1203,7 +1203,7 @@ class _table:
         dock: str | None = ...,
         submit_label: str = ...,
     ) -> Any:
-        """Create and publish a Markdown table artifact from columns and rows, Markdown or HTML. Interactive supports search, filtering, sorting, copying and the edit policy. The person sends columns and rows. Returns id, revision and paths for artifact_read, artifact_update and artifact_close. Pass dock for a pane."""
+        """Create and publish a Markdown table artifact from columns and rows, Markdown or HTML. Interactive supports search, filtering, sorting, copying and the edit policy. Send reports changed cells and structure. Returns id, revision and paths for artifact_read, artifact_update and artifact_close. Pass dock for a pane."""
 
 class _task:
     async def cancel(self, *, task_id: str) -> Any:
