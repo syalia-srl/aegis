@@ -263,8 +263,10 @@ refreshes.
   one (on a subscription too), else the turn's tokens priced for its model.
   Cursor turns use an estimated token count (ACP sends none) priced the same
   way for the underlying model. This estimates the API value of observed
-  turn activity. Cursor plan billing is unavailable. OpenCode turns and
-  Cursor models without known API rates are recorded as unpriced.
+  turn activity. Cursor plan billing is unavailable. Devin turns report real
+  tokens and context from the agent, but Devin has no list prices in aegis,
+  so their cost stays unknown rather than estimated or priced. OpenCode turns
+  and Cursor models without known API rates are recorded as unpriced.
 - **Activity** is what a tool call's hands did: reading, testing, editing,
   committing, bookkeeping, server, web, other agents, showing; a turn with no
   tool call is talking.
