@@ -12,8 +12,8 @@ from aegis.scopes import ANY, GROUPS, TOOLS, Scope
 # SHA-256 of the unscoped primer for this session, without and with the
 # browsers paragraph. The baseline includes guidance on file pins.
 BASELINE = {
-    False: "700ef9d8f279db9aa8e769a6b7369d9a6f0a5aa241935e38657611cea4e26c85",
-    True: "4a65b3501f141521b1ad8dd819e46d42552820817954bed7372f513e89af73b3",
+    False: "4051adb7c660dba5b78223fe8e88e232457b16e9a6efb7aecfe39e2cb9fcfd9a",
+    True: "659f87c47f16fd393a8d27d774e3f7ed0a3ea1fefac7e5236d8f6846a6984e69",
 }
 
 
@@ -70,6 +70,8 @@ def test_artifact_choice_and_delivery():
         "artifact.js",
         "revision=0",
         "Send to Agent",
+        "source edits, changed answers",
+        "only when needed",
     ):
         assert phrase in t
     assert "aegis.submit" not in t

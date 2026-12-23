@@ -35,6 +35,7 @@ dependencies = [
     "pyte>=0.8",
     "html5lib>=1.1",
     "markdown-it-py>=4",
+    "diff-match-patch>=20241021",
 ]
 
 [project.optional-dependencies]
