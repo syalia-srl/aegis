@@ -494,7 +494,8 @@ def test_only_changes_reach_agent(server, page):
         ) == [dict(path=["rows", i, 1], value=value)]
 
 
-def test_replace_row_without_resending_survivors(server, page):
+@pytest.mark.parametrize("remove_column", [False, True])
+def test_structural_changes_without_resending_survivors(server, page, remove_column):
     page.goto(server.url)
     page.wait_for_selector("#a2[data-view=fleet]")
     spawn(page)
@@ -502,24 +503,34 @@ def test_replace_row_without_resending_survivors(server, page):
         title="Cafe",
         columns=["Product", "Qty"],
         rows=[[f"Product {i:04d}", str(i)] for i in range(100)],
-        edit=dict(cells=True, add_rows=True, remove_rows=True),
+        edit=dict(cells=True, add_rows=True, remove_rows=True, remove_columns=True),
     )
     page.fill("#input", "/mcp table_send " + json.dumps(args))
     page.press("#input", "Enter")
     turns_done(page, 1)
     frame = page.frame_locator(".markdown-run iframe")
-    frame.get_by_title("Remove row 1", exact=True).click(timeout=4000)
-    frame.get_by_text("+ Row", exact=True).click(timeout=3000)
-    frame.get_by_label("Product, row 100", exact=True).fill("New", timeout=3000)
+    if remove_column:
+        frame.get_by_title("Remove row 100", exact=True).click()
+        frame.get_by_title("Remove column Qty", exact=True).click()
+        expected = [
+            dict(path=["columns"], splice=[1, 1, []]),
+            dict(path=["rows"], splice=[99, 1, []]),
+        ]
+    else:
+        frame.get_by_title("Remove row 1", exact=True).click()
+        frame.get_by_text("+ Row", exact=True).click()
+        frame.get_by_label("Product, row 100", exact=True).fill("New")
+        expected = [
+            dict(path=["rows"], splice=[0, 1, []]),
+            dict(path=["rows"], splice=[100, 0, [["New", ""]]]),
+        ]
     click(page, "Send to Agent")
     turns_done(page, 2)
     (log,) = (server.root / "fake-home").glob("*.prompts")
     text = json.loads(log.read_text().splitlines()[-1])
     assert "Product " not in text
     assert len(text.encode()) < 400
-    assert json.loads(
-        text.split("Response changes (original paths, zero-based): ")[1]
-    ) == [
-        dict(path=["rows"], splice=[0, 1, []]),
-        dict(path=["rows"], splice=[100, 0, [["New", ""]]]),
-    ]
+    assert (
+        json.loads(text.split("Response changes (original paths, zero-based): ")[1])
+        == expected
+    )

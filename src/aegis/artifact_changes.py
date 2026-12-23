@@ -86,8 +86,54 @@ def answers(old, new, path=(), deadline=None):
             yield {"path": path, "value": new}
 
 
+def grid_answers(old, new):
+    """Align columns by id, then rows, then compare individual cells."""
+    deadline = time() + 0.25
+    yield from answers(old["columns"], new["columns"], ("columns",), deadline)
+    positions = {col["id"]: i for i, col in enumerate(old["columns"])}
+    layout = [positions.get(col["id"]) for col in new["columns"]]
+    before = [[row[i] if i is not None else "" for i in layout] for row in old["rows"]]
+    after = new["rows"]
+
+    # A column removal changes the width of every row. Align only on the
+    # surviving columns. Prefer a unique field shared by the most rows so
+    # edits to other fields do not disguise a removal as a replacement.
+    shared = [i for i, pos in enumerate(layout) if pos is not None]
+    keys = shared
+    best = 0
+    for i in shared:
+        a, b = ({row[i] for row in rows} for rows in (before, after))
+        if len(a) == len(before) and len(b) == len(after) and len(a & b) > best:
+            keys, best = [i], len(a & b)
+    left, right = ([[row[i] for i in keys] for row in rows] for rows in (before, after))
+    # Splices use original row offsets. Remember the original indices of
+    # retained rows, so later cell changes still point to the right row.
+    origins = list(range(len(before)))
+    shift = 0
+    for start, count, inserted in list_edits(left, right, deadline):
+        if count == len(inserted):
+            continue
+        at = start + shift
+        values = after[at : at + len(inserted)]
+        yield {"path": ("rows",), "splice": [start, count, values]}
+        origins[at : at + count] = [-1] * len(values)
+        shift += len(values) - count
+    for i, row in zip(origins, after, strict=True):
+        if i >= 0:
+            for j, value in enumerate(row):
+                yield from answers(before[i][j], value, ("rows", i, j), deadline)
+
+
 def message(
-    current, before, version, previous_version, response, previous_response, files
+    current,
+    before,
+    version,
+    previous_version,
+    response,
+    previous_response,
+    files,
+    *,
+    grid=False,
 ):
     aid, revision = current["id"], current["revision"]
     lines = [
@@ -112,8 +158,19 @@ def message(
                 lines.append(line)
     if previous_response is None and response is not None:
         lines.append("Response: " + encode(response))
-    elif delta := list(answers(previous_response, response)):
-        lines.append("Response changes (original paths, zero-based): " + encode(delta))
+    else:
+        changes = grid_answers if grid else answers
+        delta = list(changes(previous_response, response))
+        if grid and [c["id"] for c in previous_response["columns"]] != [
+            c["id"] for c in response["columns"]
+        ]:
+            lines.append(
+                "Apply columns first. Match cells by column id, starting new columns blank."
+            )
+        if delta:
+            lines.append(
+                "Response changes (original paths, zero-based): " + encode(delta)
+            )
     if len(lines) == 1:
         lines.append("No changes.")
     return "\n".join(lines)
