@@ -234,3 +234,69 @@ def test_usage_and_context_come_from_the_agent_not_the_subagent_copy():
     assert len(results) == 1
     # The window ``size`` surfaces on the Result so the sidebar shows a pct.
     assert results[0].context_window == 262144
+
+
+def _update(update: dict) -> str:
+    return json.dumps(
+        {
+            "method": "session/update",
+            "params": {"sessionId": SESSION_ID, "update": update},
+        }
+    )
+
+
+def test_an_aegis_mcp_call_is_named_by_devins_own_tool_name():
+    """Measured on devin 3000.14.30821 in a real aegis session: Devin calls
+    aegis's tools through a generic ``mcp_call_tool``, titles the card "Calling
+    quota_read from aegis", and names the tool ``mcp__aegis__quota_read`` in
+    ``_meta["cognition.ai/inferenceToolName"]``, on every update of the call."""
+    from aegis.claude.stream import ToolCall
+
+    meta = {"cognition.ai/inferenceToolName": "mcp__aegis__quota_read"}
+    p = Parser(DEVIN)
+    first = p.feed(
+        _update(
+            {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "call-1",
+                "title": "Calling quota_read from aegis",
+                "rawInput": {},
+                "_meta": meta,
+            }
+        )
+    )
+    calls = [e for e in first if isinstance(e, ToolCall)]
+    assert [c.name for c in calls] == ["mcp__aegis__quota_read"]
+    later = p.feed(
+        _update(
+            {
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "call-1",
+                "status": "in_progress",
+                "title": "Called quota_read from aegis",
+                "_meta": meta,
+            }
+        )
+    )
+    assert all(
+        c.name == "mcp__aegis__quota_read" for c in later if isinstance(c, ToolCall)
+    )
+
+
+def test_a_tool_that_is_not_aegis_keeps_the_name_from_its_title():
+    from aegis.claude.stream import ToolCall
+
+    p = Parser(DEVIN)
+    events = p.feed(
+        _update(
+            {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "call-2",
+                "title": "Grep",
+                "rawInput": {"pattern": "x"},
+                "_meta": {"cognition.ai/inferenceToolName": "grep"},
+            }
+        )
+    )
+    (call,) = [e for e in events if isinstance(e, ToolCall)]
+    assert not call.name.startswith("mcp__")

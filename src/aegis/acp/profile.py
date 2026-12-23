@@ -44,9 +44,10 @@ class Profile:
     install: str
 
 
-# Measured on devin 3000.14.30821, ``devin acp --process-model in-process``
-# (FINDINGS.md). tool_prefix is not measured yet; it must be confirmed with a
-# real aegis session against a real Devin CLI.
+# Measured on devin 3000.14.30821, ``devin acp --process-model in-process``.
+# tool_prefix was confirmed in a real aegis session: Devin calls aegis's tools
+# through a generic ``mcp_call_tool`` and names them ``mcp__aegis__<tool>`` in
+# ``_meta["cognition.ai/inferenceToolName"]``, which the parser reads.
 DEVIN = Profile(
     name="devin",
     label="Devin",
@@ -56,7 +57,6 @@ DEVIN = Profile(
     modes={"read": "ask", "write": "accept-edits", "auto": "bypass", "full": "bypass"},
     cancel="rpc",
     mid_turn="queue",
-    # TODO: measure the prefix aegis's MCP tools get under a real Devin session.
     tool_prefix=f"mcp__{SERVER}__",
     login="Run 'devin auth login' first",
     install="curl -fsSL https://cli.devin.ai/install.sh | sh",

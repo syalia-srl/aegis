@@ -345,6 +345,21 @@ class Parser:
     def _u_agent_message_chunk(self, p: dict) -> list[Event]:
         return self._chunk(p, "prose")
 
+    def _aegis_name(self, p: dict) -> str | None:
+        """The agent's own name for one of aegis's MCP tools. Devin calls them
+        through a generic ``mcp_call_tool`` whose card reads "Calling X from
+        aegis", and names the tool ``mcp__aegis__X`` in ``_meta`` on every
+        update of the call (measured on devin 3000.14.30821)."""
+        meta = p.get("_meta")
+        named = (
+            meta.get("cognition.ai/inferenceToolName")
+            if isinstance(meta, dict)
+            else None
+        )
+        if isinstance(named, str) and named.startswith(self.profile.tool_prefix):
+            return named
+        return None
+
     def _u_tool_call(self, p: dict) -> list[Event]:
         tid = _str(p.get("toolCallId"))
         if not tid:
@@ -355,6 +370,7 @@ class Parser:
             str(p.get("title") or ""),
             raw if isinstance(raw, dict) else {},
         )
+        name = self._aegis_name(p) or name
         self.tools[tid] = [name, inp]
         self._note_tool_input(tid, inp)
         return [ToolCall(id=tid, name=name, input=inp, parent=None, usage=None)]
@@ -380,6 +396,10 @@ class Parser:
         name = str(state[0])
         inp = state[1] if isinstance(state[1], dict) else {}
         changed = False
+        known = self._aegis_name(p)
+        if known and name != known:
+            state[0] = name = known
+            changed = True
         if title.startswith(f"{SERVER}: ") and not name.startswith("mcp__"):
             state[0] = name = f"mcp__{SERVER}__{title.partition(': ')[2]}"
             changed = True
