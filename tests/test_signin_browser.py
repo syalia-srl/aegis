@@ -119,9 +119,11 @@ def test_opencode_go_is_picked_on_the_card_and_its_key_signs_in(settings_server,
     row = '#set-harnesses .set-harness[data-harness="opencode"]'
     page.wait_for_selector(f"{row} button:has-text('Sign in')")
     page.click(f"{row} button:has-text('Sign in')")
-    page.wait_for_selector(f"{CARD} button:has-text('OpenCode Console')", timeout=15000)
-    assert "Which OpenCode subscription" in page.inner_text(CARD)
-    page.click(f"{CARD} button:has-text('OpenCode Go')")
+    chooser = page.locator(CARD).filter(has_text="Which OpenCode subscription")
+    chooser.get_by_role("button", name="OpenCode Console", exact=True).wait_for(
+        timeout=15000
+    )
+    chooser.get_by_role("button", name="OpenCode Go", exact=True).click()
     page.wait_for_selector(f"{CARD}:has-text('Paste your OpenCode Go API key')")
     assert page.query_selector(f"{CARD} a:has-text('Open sign-in page')") is None
     page.fill(f"{CARD} input[aria-label='sign-in code']", "sk-FAKEKEY")

@@ -22,7 +22,7 @@ jobs:
       revision: ${{ steps.tag.outputs.revision }}
     name: Build wheel and sdist
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60  # v2.22.0 took 21 minutes for the serial suite alone.
     permissions:
       contents: read
     steps:

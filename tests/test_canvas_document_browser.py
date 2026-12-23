@@ -369,6 +369,21 @@ def test_chart_filter_and_caption_send_from_focused_component(server, page):  # 
     control.focus()
     expect(control).to_be_focused()
     expect(page.locator(f"iframe[data-artifact={aid}]")).to_be_focused()
+    # Exercise the ordering when the browser paints only after the send chord.
+    control.evaluate("""() => {
+        const frame = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = (cb) => {
+            window.addEventListener("keyup", function release(e) {
+                if (e.key !== "Alt") return;
+                window.removeEventListener("keyup", release);
+                frame(cb);
+            });
+            return 1;
+        };
+        window.addEventListener("keyup", (e) => {
+            if (e.key === "Alt") window.requestAnimationFrame = frame;
+        });
+    }""")
     page.keyboard.press("End")  # Native select change immediately before the chord.
     page.keyboard.down("Alt")
     page.keyboard.down("Enter")

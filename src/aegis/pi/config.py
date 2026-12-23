@@ -120,7 +120,8 @@ def agent_dir(
 def argv(
     bin: str, launch: Launch, session_dir: Path | None, session_file: str | None
 ) -> list[str]:
-    cmd = [bin, "--mode", "rpc"]
+    policy = Path(__file__).with_name("anthropic-api-key.mjs")
+    cmd = [bin, "--mode", "rpc", "--extension", str(policy)]
     cmd += ["--session-dir", str(session_dir)] if session_dir else ["--no-session"]
     if launch.model:
         cmd += ["--model", launch.model]
