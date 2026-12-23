@@ -51,6 +51,9 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$version"
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
 
+      # The annotation.view tests launch Chromium through the server.
+      - uses: ./.github/actions/chromium
+
       - name: Run hermetic tests
         run: uv run pytest -q -m "not live and not browser and not quarantine"
 

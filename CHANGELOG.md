@@ -5,7 +5,11 @@ The format follows Keep a Changelog; this project uses SemVer (0.x).
 
 ## [Unreleased]
 
-## [2.23.0] - 2026-12-23
+## [2.23.1] - 2026-12-23
+
+This is the first published version in the 2.23 series. The 2.23.0 build
+stopped before packaging because the annotation tests needed Chromium.
+The release workflow now installs it before running those tests (#1299).
 
 This release removes standalone multi-user mode and requires aegis 2.23.0 or
 newer on both ends of a server link. Hosts that need several users can use the
