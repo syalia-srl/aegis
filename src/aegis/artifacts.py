@@ -1,6 +1,6 @@
 """Artifacts: interactive pages an agent hands to the person.
 
-The pure parts live here: the skeleton ``artifact_create`` writes, the static
+The pure parts live here: the historical HTML skeleton, the static
 checks a send runs before anything is served, the inbox text a page's answer
 arrives under, and the caps. The per-session runtime (drafts, the latest
 state, coalescing, probes, one error wake per landed page) is ``Board`` below, held by
@@ -184,6 +184,7 @@ class Artifact:
     title: str
     status: str = "draft"  # draft | live | submitted | closed
     canvas_version: int = 0
+    markdown: bool = False
     file_id: str | None = None
     name: str = "index.html"
     caption: str | None = None
@@ -280,6 +281,7 @@ class Board:
                 "state": a.state,
                 "started": started,
                 "canvas_version": a.canvas_version,
+                "markdown": a.markdown,
             }
         )
 
@@ -430,6 +432,7 @@ class Board:
             self.items[e["id"]] = Artifact(
                 id=e["id"],
                 title=e["title"],
+                markdown=d.get("markdown", False),
                 canvas_version=d.get("canvas_version") or 0,
                 status=e["status"],
                 file_id=d.get("file_id"),

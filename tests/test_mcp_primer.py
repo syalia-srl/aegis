@@ -12,8 +12,8 @@ from aegis.scopes import ANY, GROUPS, TOOLS, Scope
 # SHA-256 of the unscoped primer for this session, without and with the
 # browsers paragraph. The baseline includes guidance on file pins.
 BASELINE = {
-    False: "c426b3f6a00c0edee787731e2514e9aa9d925d6ac9e84ac545125e19c719132f",
-    True: "f4abc862a385d15fa47dd9520776e382b3a913d3b97e5af1cdc17a79af7e2be9",
+    False: "4051adb7c660dba5b78223fe8e88e232457b16e9a6efb7aecfe39e2cb9fcfd9a",
+    True: "659f87c47f16fd393a8d27d774e3f7ed0a3ea1fefac7e5236d8f6846a6984e69",
 }
 
 
@@ -56,3 +56,22 @@ def test_discovery_guidance_only_names_available_delegation_tools():
     assert "Read agents_list" in text(ANY)
     narrow = text(Scope(frozenset({"turn_end", "queue_enqueue"})))
     assert "queues_list" not in narrow and "agents_list" not in narrow
+
+
+def test_artifact_choice_and_delivery():
+    t = text(ANY)
+    for phrase in (
+        "static Markdown table",
+        "file_send",
+        "standalone HTML",
+        "shared editing",
+        "artifact.md",
+        "artifact.css",
+        "artifact.js",
+        "revision=0",
+        "Send to Agent",
+        "source edits, changed answers",
+        "only when needed",
+    ):
+        assert phrase in t
+    assert "aegis.submit" not in t

@@ -1120,6 +1120,7 @@ class Fold:
                 file_id=rec.get("file_id"),
                 url=files.url(str(rec.get("file_id")), str(rec.get("name"))),
                 started=rec.get("started"),
+                markdown=rec.get("markdown", False),
                 canvas_version=rec.get("canvas_version") or 0,
             )
             status = old["status"] if old else "live"
@@ -1139,6 +1140,7 @@ class Fold:
         if kind in (
             "artifact_state",
             "artifact_canvas",
+            "artifact_markdown",
             "artifact_event",
             "artifact_submit",
             "artifact_close",
@@ -1154,6 +1156,8 @@ class Fold:
                     rec.get("by") or "page",
                     i,
                 )
+            elif kind == "artifact_markdown":
+                det["markdown_revision"] = rec["revision"]
             elif kind == "artifact_canvas":
                 det["canvas_revision"] = rec["revision"]
             elif kind == "artifact_event":

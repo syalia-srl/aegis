@@ -47,7 +47,7 @@
 import { annotatable, annotate } from "./annotations.js";
 import { Tray } from "./comments.js";
 import { drawArtifact, drawFile } from "./viewer.js";
-import { DOCKED, entryFiles, fileUrl, fillWorkflow, hold, inWindow, paneFile, popButton, workflowTitle, patchCanvasFrame } from "./entries.js";
+import { DOCKED, entryFiles, fileUrl, fillWorkflow, hold, inWindow, paneFile, popButton, workflowTitle, patchCanvasFrame, patchMarkdownStage } from "./entries.js";
 import { icon, iconText } from "./glyphs.js";
 import * as menu from "./menu.js";
 
@@ -644,6 +644,7 @@ export class Canvas {
       this.draw(e.id, e);
       return this.syncStrip(); // its tab gets its title
     }
+    if (patchMarkdownStage(node, e)) return;
     const frame = node.querySelector("iframe[data-artifact]");
     if (patchCanvasFrame(frame, e)) return;
     if (frame && frame.dataset.status === e.status && frame.getAttribute("src") === fileUrl(e.detail?.url)) {

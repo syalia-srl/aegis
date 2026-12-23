@@ -1,7 +1,7 @@
 # aegis
 
 aegis is the programmable meta-harness that grows with you. It runs the coding
-agents you already pay for, Claude Code, OpenCode and Codex, side by side in one
+agents you use, including Claude Code, OpenCode, Codex, Cursor and Pi, in one
 browser workplace. You start with one agent in a tab. As you need more, you shape
 the workplace with what is already there: agent presets and queues in one file,
 agents that hand work to each other and wait on each other, and pages they write
@@ -17,6 +17,11 @@ aegis
 
 The last line starts the server and opens it in a browser window. Python 3.13 or
 newer, MIT license.
+
+For disconnected CPython 3.13 x86-64 Linux hosts, download the offline
+wheelhouse and its checksum from [GitHub Releases](https://github.com/syalia-srl/aegis/releases).
+Follow the [offline install guide](scripts/wheelhouse/README.txt) to verify
+provenance and install the locked runtime dependencies.
 
 ## From one agent to a studio
 
@@ -47,22 +52,20 @@ code. The vision behind this is in
 
 ## Bring your own subscriptions
 
-aegis calls no model. Each session is the vendor's own command-line agent,
-`claude`, `opencode` or `codex`, started by aegis under the account you already
-use: a Claude Pro or Max plan, OpenCode Go, OpenCode Zen, a ChatGPT plan, or any
-provider OpenCode or Codex reaches. aegis holds no API key and charges nothing per token, and your prompts go
-from the CLI to the vendor as they would from a terminal.
-
-On top of the three CLIs, aegis adds what none has on its own:
+Each session runs a command-line agent under the account you configure
+for it. Aegis supports Claude Code, OpenCode, Codex, Cursor and Pi.
+For Anthropic models in Pi, use a Claude Console developer API key.
+For a Claude subscription, use Claude Code. The Gemini, DeepSeek, Qwen
+and ChatGPT consumer web adapters are disabled. Existing transcripts
+remain readable.
 
 - Sessions of every harness in one tab bar, each with its own model, effort and
   permission. `/model`, `/effort` and `/permission` change them on a running
   session.
-- The quota of each subscription: Claude's 5-hour and weekly windows, OpenCode
-  Go's 5-hour, weekly and monthly ones, and Cursor's two monthly pools, Auto and
-  API. Each gauge shows how much of the window
-  is spent, how much of its time has gone, and where it will land at the reset,
-  from its rate so far and what your finished windows usually spend. A session's panel shows the windows that session spends.
+- Claude Code, Codex and OpenCode Go can report subscription usage. Each
+  gauge shows the share spent and projects usage at reset. Readings stay
+  unknown when the client or a supported quota source supplies no value,
+  including for Cursor.
 - The Usage page shows what the agents' work cost, live: spend per week by
   purpose, repo, owner, mode or model, agent hours against time waiting on you,
   the cost per merged pull request, and each subscription's fee shared over
@@ -70,8 +73,8 @@ On top of the three CLIs, aegis adds what none has on its own:
   `usage_read` tool answer the same questions from the shell and from agents.
 - Cascades: an agent can name an ordered list of models (`models:`). A session
   starts on the first one that is not cooling and whose quota is open, and a
-  turn that fails on quota, a rate limit or an overload falls to the next
-  model and continues. Every model pick shows the model's rank, its
+  quota or rate-limit failure keeps that turn within the same quota pool.
+  A provider outage can move it to another provider. Every model pick shows the model's rank, its
   Intelligence Index from Artificial Analysis and its price, or "free".
 - Each release names the harness versions it was tested with. On a version
   outside them, a session you start asks first, and every message names the
@@ -176,21 +179,21 @@ card that shows it whole and unpauses it.
 
 ## Agents that write their own interface
 
-An agent that needs more than a reply in prose writes a page. `artifact_create`
-gives it a working skeleton to edit, and `artifact_send` puts the page in the
-transcript, live. You click, drag, pick or type, and the page answers the agent:
+Use chat for conversation, code and static tables. Use `file_send` for files
+to keep, including standalone HTML. For shared work, `artifact_create` gives
+the agent three paths. It writes Markdown with inline HTML in artifact.md,
+styles in artifact.css and behavior in artifact.js. Then `artifact_send`
+publishes revision 1 from base revision 0.
 
-- a submit wakes the agent with the result and folds the page to one line;
-- an event wakes the agent and leaves the page live;
-- a state write waits until the agent reads it with `artifact_read`.
-
-The agent pushes new state or a new version of the page with `artifact_update`,
-and takes it back with `artifact_close`.
-
-Before you see a page, aegis runs it in a hidden frame in your browser. A page
-that throws goes back to the agent with the error, so the agent fixes it and you
-only ever see a version that starts. Every page runs in its own sandboxed frame
-and can use the theme's colors and type.
+Interactive runs the program in a sandbox. In Rich Edit you can type
+around a table and tap the table to edit its HTML. Source exposes all
+three files. Edits save silently and appear in Interactive automatically.
+**Send to Agent** or Alt+Enter reports changes since the last accepted
+send, along with selected attachments. The first send compares against
+the original document and answers. Older HTML and Canvas cards remain
+accessible in their original format. Use `artifact_read` for an exact
+revision, `artifact_update` to publish a change against a known revision
+and `artifact_close` to finish editing.
 
 This is how an agent asks you to pick one of three layouts, tune a value and
 confirm it, explore a chart, or answer a question with more structure than a

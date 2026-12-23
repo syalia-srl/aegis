@@ -18,7 +18,7 @@
 
 import { annotatable, annotate } from "./annotations.js";
 import { Tray } from "./comments.js";
-import { artifactStage, dockButton, fileActions, fileUrl, fillWorkflow, hold, markdown, phoneButton, popButton, preview, swipe, patchCanvasFrame } from "./entries.js";
+import { artifactStage, dockButton, fileActions, fileUrl, fillWorkflow, hold, markdown, phoneButton, popButton, preview, swipe, patchCanvasFrame, patchMarkdownStage } from "./entries.js";
 import { entryIcon, icon } from "./glyphs.js";
 import { colour, langOfPath, paint } from "./highlight.js";
 import { filesHash } from "./files.js";
@@ -158,7 +158,7 @@ async function drawText(f, body, line, isCurrent, drawn) {
 export function drawArtifact(e, { bar, body, acts, popout = null, base = null }) {
   acts.append(phoneButton(e.id));
   if (popout) acts.append(popout);
-  else {
+  else if (!e.detail?.markdown) {
     const open = el("a", "btn icon open");
     open.append(icon("open"));
     open.title = "Open in a new tab";
@@ -171,7 +171,8 @@ export function drawArtifact(e, { bar, body, acts, popout = null, base = null })
   bar.append(entryIcon(e.glyph), el("span", "fn", e.title), el("span", "fs", e.summary));
   body.dataset.preview = "html";
   const stage = artifactStage(e, { base: base ?? undefined });
-  stage.querySelector("iframe").loading = "eager";
+  const frame = stage.querySelector("iframe");
+  if (frame) frame.loading = "eager";
   body.append(stage);
 }
 
@@ -442,6 +443,7 @@ export class Viewer {
   onArtifact(e) {
     const item = this.isOpen ? this.items.get(this.key) : null;
     if (item?.artifact !== e.id) return;
+    if (patchMarkdownStage(this.root, e)) return;
     const frame = this.root.querySelector("iframe[data-artifact]");
     if (patchCanvasFrame(frame, e, this.base ?? undefined)) return;
     if (frame && frame.dataset.status === e.status && frame.getAttribute("src") === fileUrl(e.detail?.url, this.base ?? undefined)) return;

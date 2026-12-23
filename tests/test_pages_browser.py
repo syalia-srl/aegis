@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from .test_browser import canvas_server  # noqa: F401
 from .test_browser import EXPECTED_CONSOLE, PNG, _artifact, spawn, turns_done
 from .test_browser import browser, historical_server, server  # noqa: F401
 
@@ -528,9 +529,9 @@ def test_a_right_click_in_a_sent_page_asks_about_that_element(server, page):  # 
     assert page.errors == []
 
 
-def test_comments_in_a_page_and_an_artifact(server, page):  # noqa: F811
-    (server.root / "page.html").write_text(PAGE)
-    page.goto(server.url)
+def test_comments_in_a_page_and_an_artifact(canvas_server, page):  # noqa: F811
+    (canvas_server.root / "page.html").write_text(PAGE)
+    page.goto(canvas_server.url)
     spawn(page)
     send(page, 1, ["page.html"])
     page.fill("#input", "later")
@@ -556,7 +557,7 @@ def test_comments_in_a_page_and_an_artifact(server, page):  # noqa: F811
     # An artifact's page: its id names it.
     art, _ = _artifact(
         page,
-        server,
+        canvas_server,
         ("<h3>Pick</h3><p id=q>mango</p>", "aegis.state({});"),
         1,
     )
@@ -867,15 +868,15 @@ def test_a_second_right_click_in_a_page_keeps_its_menu_closable(server, page):  
     assert page.errors == []
 
 
-def test_ask_from_a_window_tab_goes_to_the_sessions_composer(server, page):  # noqa: F811
+def test_ask_from_a_window_tab_goes_to_the_sessions_composer(canvas_server, page):  # noqa: F811
     """A window tab (#w=) follows the session but draws no composer: Ask
     takes the tab to the session, where the quote is seen."""
     from .test_canvas_browser import mcp
 
-    page.goto(server.url)
+    page.goto(canvas_server.url)
     sid = spawn(page)
     aid, _ = _artifact(
-        page, server, ("<h3>Pick</h3><p id=q>mango</p>", "aegis.state({});"), 0
+        page, canvas_server, ("<h3>Pick</h3><p id=q>mango</p>", "aegis.state({});"), 0
     )
     mcp(
         page,
@@ -892,7 +893,7 @@ def test_ask_from_a_window_tab_goes_to_the_sessions_composer(server, page):  # n
     win = page.context.new_page()
     win.errors = []
     win.on("pageerror", lambda e: win.errors.append(str(e)))
-    win.goto(f"{server.url.split('#')[0]}#w=2:{sid}")
+    win.goto(f"{canvas_server.url.split('#')[0]}#w=2:{sid}")
     frame = frame_of(win, f'#canvas iframe[data-artifact="{aid}"]')
     frame.locator("#q").click(button="right")
     pick(win, "ask")
@@ -935,14 +936,14 @@ def test_a_press_in_another_page_closes_a_pages_menu_and_bar(server, page):  # n
     assert page.errors == []
 
 
-def test_a_pages_menu_closes_when_its_frame_is_drawn_again(server, page):  # noqa: F811
+def test_a_pages_menu_closes_when_its_frame_is_drawn_again(canvas_server, page):  # noqa: F811
     """The agent resends the artifact while its menu is open in the viewer:
     the frame it was about is gone, so the menu goes, and a new Comment lands
     in the tray now shown."""
-    page.goto(server.url)
+    page.goto(canvas_server.url)
     sid = spawn(page)
     aid, _ = _artifact(
-        page, server, ("<h3>Pick</h3><p id=q>mango</p>", "aegis.state({});"), 0
+        page, canvas_server, ("<h3>Pick</h3><p id=q>mango</p>", "aegis.state({});"), 0
     )
     page.locator(".row.artifact .fbar .view").last.click()
     frame = frame_of(page, "#viewer iframe[data-artifact]")
@@ -951,7 +952,7 @@ def test_a_pages_menu_closes_when_its_frame_is_drawn_again(server, page):  # noq
     page.wait_for_selector(".cmenu [data-id=comment]")
     # The agent, driven from a second tab of the same session.
     other = page.context.new_page()
-    other.goto(f"{server.url.split('#')[0]}#s={sid}")
+    other.goto(f"{canvas_server.url.split('#')[0]}#s={sid}")
     other.fill(
         "#input", f"/mcp artifact_update {json.dumps({'id': aid, 'resend': True})}"
     )
@@ -995,14 +996,11 @@ def test_a_page_with_its_own_right_click_keeps_it(server, page):  # noqa: F811
     assert page.errors == []
 
 
-def test_a_note_being_typed_keeps_the_focus_through_a_resend(historical_server, page):  # noqa: F811
-    page.goto(historical_server.url)
+def test_a_note_being_typed_keeps_the_focus_through_a_resend(canvas_server, page):  # noqa: F811
+    page.goto(canvas_server.url)
     sid = spawn(page)
     aid, _ = _artifact(
-        page,
-        historical_server,
-        ("<h3>Pick</h3><p id=q>mango</p>", "aegis.state({});"),
-        0,
+        page, canvas_server, ("<h3>Pick</h3><p id=q>mango</p>", "aegis.state({});"), 0
     )
     page.locator(".row.artifact .fbar .view").last.click()
     frame = frame_of(page, "#viewer iframe[data-artifact]")
@@ -1011,7 +1009,7 @@ def test_a_note_being_typed_keeps_the_focus_through_a_resend(historical_server, 
     pick(page, "comment")
     page.keyboard.type("ri")
     other = page.context.new_page()
-    other.goto(f"{historical_server.url.split('#')[0]}#s={sid}")
+    other.goto(f"{canvas_server.url.split('#')[0]}#s={sid}")
     other.fill(
         "#input", f"/mcp artifact_update {json.dumps({'id': aid, 'resend': True})}"
     )

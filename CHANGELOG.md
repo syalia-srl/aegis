@@ -5,7 +5,7 @@ The format follows Keep a Changelog; this project uses SemVer (0.x).
 
 ## [Unreleased]
 
-## [2.23.0] - 2026-12-12
+## [2.23.0] - 2026-12-23
 
 This release removes standalone multi-user mode and requires aegis 2.23.0 or
 newer on both ends of a server link. Hosts that need several users can use the
@@ -16,9 +16,9 @@ host policy and embed the client.
 - Anthropic models in Pi require a Claude Console developer API key. Use
   Claude Code for a Claude subscription. See `config` in the help.
 
-- The release candidate targets Claude Code 2.1.296–2.1.346, Codex 0.163.0–0.177.4,
-  OpenCode 2.4.2–2.5.1, Cursor 2026.10.14-0f9edde–2026.12.10-bbb5732,
-  and Pi 1.5.0–1.10.0.
+- The release candidate targets Claude Code 2.1.296–2.1.357, Codex 0.163.0–0.180.0,
+  OpenCode 2.4.2–2.6.7, Cursor 2026.10.14-0f9edde–2026.12.15-99da7c2,
+  and Pi 1.5.0–1.11.0.
 - The Claude Code sign-in card recognizes both authorization URLs from
   `claude auth login`. OpenCode's prompt startup reconciles the MCP tool registry
   before choosing tools (#540).
@@ -34,8 +34,23 @@ host policy and embed the client.
   (3.07 to 3.72 ms). These are per-PR comparisons on GitHub runners. The
   comparisons for #1073, #1077 and #1080 had failed samples, leaving those
   measurements incomplete.
+- The file picker median rose from 72.47 to 87.86 ms in #1282. Samples
+  varied between runs. In #1288 it fell from 88.60 to 71.23 ms. These
+  comparisons do not establish a sustained change.
 
 ### Added
+
+- **Edit a shared Markdown document.** Interactive runs the document,
+  Rich Edit lets you edit prose and open a table's HTML in place, and
+  Source exposes Markdown, CSS and JavaScript. All three views fill the
+  dock or viewer. A standalone demo ships in the source checkout at
+  `scripts/demo/markdown-artifact.html`.
+  help: artifacts#edit-and-send
+
+- **Install Aegis on a disconnected Linux host.** The GitHub release
+  includes an offline archive and checksum for standard CPython 3.13
+  on x86-64 Linux. The build tests installation on glibc 2.39. Follow
+  `scripts/wheelhouse/README.txt` to verify and transfer the archive.
 
 `aegis gc` reclaims the disk old sessions hold. For every session archived more than 7 days ago (`--days`), it packs the transcript (base64 images emptied, the rest gzipped; `peer_read`, the archive and the journal still read it) and deletes its uploads, sent files, stderr log, browser folders and the harness's own transcript, and it deletes every browser profile unused for as long. It lists what would go until you pass `--apply`. The disk notice now tells agents about it.
   help: commands#the-aegis-program
@@ -173,18 +188,12 @@ host policy and embed the client.
   Free-only sessions revalidate availability and prices before each use.
   help: config#the-models-page
 
-- **Run Gemini, DeepSeek, Qwen and ChatGPT as native aegis sessions.** Choose a web provider in the composer and grant its fresh Chrome tab through the extension. Completed responses can request explicitly marked Bash with real local output and session-scoped aegis tools; durable execution state prevents blind replay. Model modes remain in Chrome.
-  help: web-harnesses
-
 - **Images and PDFs can be annotated for an agent.** Point, area, and off
   are icons on the preview, with the name on hover. A click marks a point, a
   drag outlines a region, and the note takes more than one line. Send stable
   normalized coordinates with the file and PDF page instead of describing a
   visual area by hand.
   help: files#annotating-images-and-pdfs
-
-- **Cursor's two quota pools show on the gauges.** Auto and API, both resetting with the billing month, read from the account `cursor-agent` is signed in to. The dollar included-usage figure is not a third pool.
-  help: schedules#quota-lines
 
 - **Left and right page a card that holds several files.** With that row selected, and the message box not focused, ← and → move through the files and wrap from the last to the first, as the ‹ › buttons do. The same keys do it while the set is open in the viewer, and both are in the ? list.
   help: transcript#files-and-the-viewer
@@ -423,10 +432,28 @@ host policy and embed the client.
   attested instead of vanishing.
   help: attest
 
-- **Edit artifacts together in Canvas.** Add Markdown to an artifact or table, edit component prose and annotate a region. Use Send to Agent to send your changes into the session while you keep editing.
-  help: artifacts
-
 ### Changed
+
+- **Send only the changes.** Edits save silently. Send to Agent and
+  Alt+Enter report text edits and changed answers since the last accepted
+  submission. The first submission compares against the initial files and
+  answers. Attachments go with the message. Retries reuse that submission,
+  even if you have edited the document since. For source changes larger
+  than 4 KiB, use the revision in the message to read the complete files.
+  help: artifacts#edit-and-send
+
+- **Saved edits appear in Interactive automatically.** If the same cell
+  changes in both views, the source value wins. Compatible answers and
+  view settings survive, including identifiable row additions and removals.
+  Repairing an incomplete table restores compatible edits. Incompatible
+  forms start with fresh answers.
+  help: artifacts#send-a-table
+
+- **Upgrade artifact integrations.** Write all three paths returned by
+  `artifact_create`. Send with revision 0 and update against a known
+  revision. Use `file_send` for standalone HTML. Existing HTML and Canvas
+  documents keep their original format and remain accessible.
+  help: artifacts#historical-artifacts
 
 `peer_read` reads any archived session the caller can see, by handle or id, including one `aegis gc` packed. Before, it read only the archived session the caller continued after a handoff.
   help: handoffs#read-a-peer
@@ -485,15 +512,6 @@ Alt+J lands with the start of the session's last message at the top of the trans
   Agents can query advertised offers with `models_catalog`, filtered by provider
   or free status, without provider logins.
   help: config#models
-
-- Starting a web session opens and assigns its provider tab with Scripts enabled automatically. Later manual pause, Scripts disabling and revocation remain effective.
-  help: web-harnesses#start-a-session
-
-- Web sessions start with a compact dedicated bridge brief instead of the full coding-agent primer and ancestor instruction files. Context is discovered on demand and the task is sent separately.
-  help: web-harnesses#local-commands
-
-- Web sessions no longer receive automatic operational notices, knowledge hints or idle reminders. Normal replies finish without calling `turn_end`; explicitly requested Bash and Aegis calls remain available, including queues. Existing web sessions adopt the same behavior when resumed.
-  help: web-harnesses#simple-conversations
 
 - **In the full client, interrupt is Esc Esc.** One Esc while typing interrupted the turn by accident. The second Esc within a second interrupts; one Esc still closes a dialog or a menu. Embedded chat and tabs use the composer’s Interrupt button.
   help: sessions#steer-a-running-session
@@ -604,14 +622,6 @@ Alt+J lands with the start of the session's last message at the top of the trans
 
 - **Models has a navigation icon.** The top bar now shows a model chip symbol, with the Models label beside it in the phone menu.
 
-- Web sessions no longer import nested Gemini prompt wrappers as person messages. Existing internal bridge copies render once as collapsed notices instead of repeated From Chrome messages.
-
-- Qwen and ChatGPT submit through their enabled Send button instead of leaving the prompt in the editor. DeepSeek recognizes its completed answer toolbar even when Copy has no accessibility label. Qwen recognizes the matching answer’s explicit finished state when its toolbar is absent. ChatGPT pins the definitive conversation URL rather than its temporary local route.
-
-- Chrome extension 0.5.2 processes storage-backed control messages in order, so automatic web-session launch cannot accept a request before it is saved. Browser calls remain concurrent.
-
-- Chrome extension 0.5.3 activates native web pages in the background without switching the visible tab. Native input waits for composer readiness and uses trusted clicks. DeepSeek and ChatGPT accept virtualized older history while exact executable sources remain validated; newly opened blank documents wait for navigation. Qwen preserves original Markdown from its rendered message instead of reading Monaco line numbers and display whitespace. Send clicks wait for stable positions, and DeepSeek sign-in pages ask for the person. Qwen sends with a settled Enter action after composer readiness.
-
 - **Esc stops a Cursor agent.** Closing its stdin left the turn running, and the lines it kept sending put the session back to work, so the interrupt showed and the agent did not stop. An interrupt now kills the process group at once and drops those lines.
 
 - **The list of marks sits beside the picture.** It used to grow under the preview and shrink it as marks were added.
@@ -696,13 +706,12 @@ Alt+J lands with the start of the session's last message at the top of the trans
   its first grammar fetch. wayfind 0.1.2 bounds the pack below 2 until the API
   port lands (syalia-srl/wayfind#8).
 
-- Alt+Enter sends the current Canvas revision while keyboard focus is inside the HTML component. The component retains focus for continued editing.
-
 - Fleet and session gauges read OpenCode Go limits from the CLI or the documented Go usage API. Claude Code can report subscription usage before a model turn.
 
 - **A workflow run stuck waiting for room now tells its main agent.** A step could wait for a slot for good, with no agent working and nobody told, when the slot was held by a session a later step still needs. The main agent is now woken once, with the sessions holding the slots named, and can raise the limits or stop the run.
 
-Keep the declared sources of model prices, scores and offers, and leave unsourced values unknown. See `help config`.
+- Model prices, scores and offers retain their sources. Unsourced values stay unknown.
+  help: config#models
 
 ### Security
 
@@ -715,12 +724,10 @@ Keep the declared sources of model prices, scores and offers, and leave unsource
   A host's `can()` must now accept `session=None` and the `"spawn"` action:
   return true for what its callers may start, or they are refused.
 
-- Merges to `main` require a signed reviewer receipt for the pull request and
-  its reviewed commit. Changes to `CONSTITUTION.md` also require a transition
-  signed by the maintainer, who signs the enrollment of the reviewer's key.
-- Before publishing to PyPI, the release workflow verifies a separate reviewer
-  receipt for the version tag. The publish job checks the wheel and source
-  distribution against the checksums recorded by the build.
+- The release workflow checks the tagged commit, package version and
+  distribution checksums. It verifies the provenance of the offline archive
+  and checksum before publishing the GitHub release. Independent reviewers
+  record PR and release reviews under `reviews/`.
 
 ## [2.22.0] - 2026-11-04
 

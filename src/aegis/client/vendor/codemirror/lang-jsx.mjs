@@ -1,1 +1,1 @@
-import{e as r}from"./chunk-L7GSWAE5.mjs";import"./chunk-KM5KFX4M.mjs";import"./chunk-XFBEJDYB.mjs";import"./chunk-KLEZ7NUJ.mjs";var o=()=>r({jsx:!0});export{o as lang};
+import{e as r}from"./chunk-SA4TMGXJ.mjs";import"./chunk-PU6CIPGQ.mjs";import"./chunk-F3MIE2NX.mjs";import"./chunk-SPVTYSCJ.mjs";var o=()=>r({jsx:!0});export{o as lang};

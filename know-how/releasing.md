@@ -2,12 +2,23 @@
 when: bumping the version and cutting a release of aegis-harness, before editing pyproject.toml or pushing a vX.Y.Z tag; covers the uv.lock gate that has failed the publish twice
 ---
 
-# Cutting a release (tag → CI → PyPI)
+# Cutting a release (tag → CI → PyPI and GitHub Releases)
 
-Releases are **tag-driven**. Pushing a `v*` tag triggers
-`.github/workflows/release.yml`, which sanity-checks the tag against
-`pyproject.toml`, runs the hermetic suite behind `uv sync --locked`,
-builds, and publishes to PyPI via trusted publishing (no stored token).
+Before tagging, have an independent agent review the final release candidate
+against every article in `CONSTITUTION.md`. Include the compatibility results
+below and commit the review to `reviews/vX.Y.Z/review.md` for that version.
+Resolve discrepancies and refresh the review if the candidate changes.
+
+Pushing a version tag starts `.github/workflows/release.yml`. It checks
+that the event identifies the exact tagged commit and packaged version, tests
+it behind `uv sync --locked` and builds the wheel and sdist once.
+
+The offline wheelhouse uses that same wheel and its tagged `uv.lock`.
+CI tests the resulting archive on CPython 3.13 x86-64 Linux with glibc
+2.39. The PyPI job publishes the wheel and sdist via trusted publishing.
+A separate job verifies the signed GitHub provenance for the archive
+and checksum, creates a draft GitHub Release, uploads both files, and
+compares their downloaded bytes before publishing the draft.
 
 ## The one that bites: `uv.lock` must be re-locked in the same bump
 
@@ -143,10 +154,14 @@ no user-facing doc.
    Run the full gates locally, once, here and not per PR: `make check`,
    `make test-slow` and `make bench`. A red run is a regression; do not
    re-roll it.
-8. Commit `chore(release): vX.Y.Z`, push `main`.
+8. Include the independent review in `reviews/vX.Y.Z/review.md` before
+   committing `chore(release): vX.Y.Z`. Push `main`.
 9. `git tag -a vX.Y.Z -m "Release vX.Y.Z"` and `git push origin vX.Y.Z`.
 10. Watch the run: `gh run watch $(gh run list --workflow=release.yml --limit 1 --json databaseId --jq '.[0].databaseId') --exit-status`.
-11. `gh release create vX.Y.Z --generate-notes --title vX.Y.Z`.
+11. Open the automatically created GitHub Release. Download its archive
+    and checksum, follow the provenance commands in
+    [the offline install guide](../scripts/wheelhouse/README.txt), and
+    run `sha256sum -c` on the downloaded checksum file.
 12. Verify PyPI by **installing it**, not by asking the JSON API:
 
     ```bash
@@ -230,9 +245,8 @@ version of each supported versioned harness at publication time.
    keeps one pending run and cancels the older, which at 2.13.0 cancelled
    the `min` run queued behind `latest`.
 
-3. Before signing the release, check the official stable versions again and
-   run `python -m scripts.constitution verify-article HARNESS-4` with the
-   candidate's compatibility evidence. If a new stable appeared, update the
+3. Before tagging, check the official stable versions again (HARNESS-4).
+   If a new stable appeared, update the
    candidate and test its range before publication.
 
 The canary's own server turns the version warning off so it can exercise
@@ -240,17 +254,13 @@ versions outside the candidate's declared range.
 
 ## Recovering a failed publish
 
-If the run fails *before* the publish step (e.g. the `uv.lock` gate), nothing
-reached PyPI — safe to re-point the tag. Fix the cause, commit, push `main`,
-then re-cut the tag cleanly:
+Use GitHub Actions' **Re-run failed jobs** on the original release run
+while its artifacts are retained. The two destination jobs can be retried
+independently. The GitHub Release job resumes drafts owned by the original
+run, verifies all uploaded bytes, and never overwrites an asset. A digest
+mismatch or a draft owned by another run needs maintainer investigation.
 
-```bash
-gh release delete vX.Y.Z --yes            # if you already created it
-git push origin :refs/tags/vX.Y.Z         # delete remote tag
-git tag -d vX.Y.Z && git tag -a vX.Y.Z -m "Release vX.Y.Z"
-git push origin vX.Y.Z                     # re-triggers the workflow
-```
-
-PyPI does **not** allow re-uploading a version that already published, so if
-the publish step itself succeeded you must bump to the next patch — never try
-to overwrite an existing PyPI version.
+If PyPI already accepted a file, it cannot be overwritten. Use a new
+patch version if the distribution bytes need to change. The read-only wheelhouse PR workflow tests the latest published web wheel
+(v2.22.0) and the current build. It also runs a local release recovery
+challenge. See `scripts/wheelhouse/CHECKS.md` for reproduction commands.

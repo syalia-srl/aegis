@@ -1,7 +1,6 @@
 """Artifacts end to end: the fake claude calls the real tools over /mcp, and
 the person's side is called through the registry as the browser would."""
 
-import asyncio
 import json
 from pathlib import Path
 
@@ -38,13 +37,15 @@ PAGE = (
 )
 
 
-async def test_create_send_read_update_close(world, tmp_path):
+def old_draft(session, title="T", caption=None, state=None):
+    a = session.artifacts.create(title, caption, state)
+    path = artifacts.draft_path(session.drafts, a.id)
+    return dict(id=a.id, path=str(path), html=path.read_text())
+
+
+async def test_historical_send_read_update_close(world, tmp_path):
     a = await world.spawn()
-    made = ok(
-        await turn(
-            a, mcp("artifact_create", title="Pick", caption="Pick one", state={"n": 0})
-        )
-    )
+    made = old_draft(a, "Pick", "Pick one", {"n": 0})
     assert made["id"].startswith("art-") and made["html"] == artifacts.skeleton("Pick")
     path = tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
     assert made["path"] == str(path) and path.read_text() == made["html"]
@@ -100,7 +101,7 @@ async def test_create_send_read_update_close(world, tmp_path):
 @pytest.mark.parametrize("resend", [False, True])
 async def test_canvas_send_checks_theme_tokens(world, resend):
     session = await world.spawn()
-    made = ok(await turn(session, mcp("artifact_create", title="Theme")))
+    made = old_draft(session, "Theme")
     path = Path(made["path"])
     aid = made["id"]
     compliant = f'<link rel="stylesheet" href="{artifacts.STYLE_HREF}"><p>Body</p>'
@@ -124,7 +125,7 @@ async def test_canvas_send_checks_theme_tokens(world, resend):
 
 async def test_plain_html_is_imported_even_without_widget_integration(world, tmp_path):
     a = await world.spawn()
-    made = ok(await turn(a, mcp("artifact_create", title="T")))
+    made = old_draft(a)
     Path(made["path"]).write_text('<h1 id="title">Title</h1><p>Body</p>')
     ok(await turn(a, mcp("artifact_send", id=made["id"])))
     got = ok(await turn(a, mcp("artifact_read", id=made["id"])))
@@ -138,7 +139,7 @@ async def test_a_failed_probe_deletes_the_snapshot_and_lands_nothing(
 ):
     monkeypatch.setattr(artifacts, "PROBE_TIMEOUT_S", 2.0)
     a = await world.spawn()
-    made = ok(await turn(a, mcp("artifact_create", title="T")))
+    made = old_draft(a)
     (
         tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
     ).write_text(PAGE)
@@ -194,7 +195,7 @@ async def test_a_probe_nobody_answers_says_a_browser_was_watching(
 ):
     monkeypatch.setattr(artifacts, "PROBE_TIMEOUT_S", 0.2)
     a = await world.spawn()
-    made = ok(await turn(a, mcp("artifact_create", title="T")))
+    made = old_draft(a)
     (
         tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
     ).write_text(PAGE)
@@ -207,7 +208,7 @@ async def test_a_probe_nobody_answers_says_a_browser_was_watching(
 
 async def landed(world, tmp_path, page=PAGE):
     a = await world.spawn()
-    made = ok(await turn(a, mcp("artifact_create", title="T")))
+    made = old_draft(a)
     # Recreate a historical artifact record with the unversioned Board API.
     draft = Path(made["path"])
     draft.write_text(page)
@@ -218,9 +219,8 @@ async def landed(world, tmp_path, page=PAGE):
 
 
 async def test_a_submit_during_a_resend_probe_wins_and_the_new_page_is_dropped(
-    world, tmp_path, monkeypatch
+    world, tmp_path
 ):
-    monkeypatch.setattr(artifacts, "PROBE_TIMEOUT_S", 2.0)
     a, aid = await landed(world, tmp_path)
     (tmp_path / ".aegis" / "state" / "artifacts" / aid / "index.html").write_text(
         PAGE.replace("B<", "C<")
@@ -229,8 +229,9 @@ async def test_a_submit_during_a_resend_probe_wins_and_the_new_page_is_dropped(
         a.channel, lambda msg: None
     )  # a browser, so the probe waits
     await a.send(mcp("artifact_update", id=aid, resend=True))
-    await until(lambda: a.status == "working", what="the resend")
-    await asyncio.sleep(0.2)
+    # Submit only after the replacement page is waiting for its browser.
+    await until(lambda: a.artifacts._probes, what="the resend probe")
+    (probe_id,) = a.artifacts._probes
     await world.app.registry.call(
         "artifact.submit",
         {
@@ -240,8 +241,19 @@ async def test_a_submit_during_a_resend_probe_wins_and_the_new_page_is_dropped(
             "label": "Picked B",
         },
     )
+    assert (
+        await world.app.registry.call(
+            "artifact.probed",
+            {"log_id": a.log_id, "probe_id": probe_id, "started": True},
+        )
+        == "ok"
+    )
     await until(
-        lambda: a.status == "idle" and len(inbox(a)) == 1,
+        lambda: (
+            a.status == "idle"
+            and len(inbox(a)) == 1
+            and sum(e["kind"] == "prose" for e in a.entries()) == 2
+        ),
         timeout=10,
         what="the late submit and the refused resend",
     )
@@ -426,7 +438,7 @@ async def test_a_probes_error_is_truncated_in_the_failed_send(
 ):
     monkeypatch.setattr(artifacts, "PROBE_TIMEOUT_S", 2.0)
     a = await world.spawn()
-    made = ok(await turn(a, mcp("artifact_create", title="T")))
+    made = old_draft(a)
     (
         tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
     ).write_text(PAGE)
@@ -550,14 +562,27 @@ async def test_table_send_lands_view_and_edit_tables(world, tmp_path):
             ),
         )
     )
-    assert view["id"].startswith("art-") and view["started"] is None
-    (e,) = arts(a)
-    assert e["status"] == "live" and e["detail"]["state"]["edit"] is None
-    assert e["detail"]["state"]["rows"] == [["Ada", "12"], ["Grace", "9"]]
-    page = (
-        tmp_path / ".aegis" / "state" / "artifacts" / view["id"] / "index.html"
-    ).read_text()
-    assert "table-artifact.js" in page and "aegis.state(" in page
+    assert view["revision"] == 1
+    assert arts(a)[0]["detail"]["markdown"]
+    assert "<td>Ada</td>" in Path(view["paths"]["md"]).read_text()
+    params = dict(log_id=a.log_id, artifact_id=view["id"], revision=1)
+    call = world.app.registry.call
+    response = dict(
+        columns=[dict(id=k, label=k) for k in ("name", "score")],
+        rows=[["Ada", "99"], ["Grace", "9"]],
+    )
+    await call(
+        "markdown.state", params | dict(version=0, value=dict(response=response))
+    )
+    with pytest.raises(OpError, match="policy"):
+        await call(
+            "markdown.send",
+            params
+            | dict(
+                version=1, nonce="00000000-0000-0000-0000-000000000001", attachments=[]
+            ),
+        )
+    assert not inbox(a)
 
     edit = ok(
         await turn(
@@ -573,24 +598,31 @@ async def test_table_send_lands_view_and_edit_tables(world, tmp_path):
     )
     assert len(arts(a)) == 2
     got = ok(await turn(a, mcp("artifact_read", id=edit["id"])))
-    assert got["state"]["edit"]["add_rows"] is True
-    assert got["state"]["submit_label"] == "Save"
-    params = {"log_id": a.log_id, "artifact_id": edit["id"]}
-    state = got["state"] | {"rows": [["1"], ["2"], ["3"]]}
-    await world.app.registry.call(
-        "canvas.edit",
-        params
-        | {
-            "since": 0,
-            "nonce": "00000000-0000-0000-0000-000000000001",
-            "edit": {"kind": "state", "block": "component", "value": state},
-        },
+    assert "<td>2</td>" in got["md"]
+    params["artifact_id"] = edit["id"]
+    response = dict(columns=[dict(id="n", label="n")], rows=[["1"], ["2"], ["3"]])
+    await call(
+        "markdown.state", params | dict(version=0, value=dict(response=response))
     )
     assert not inbox(a)
-    params |= {"revision": 1, "nonce": "00000000-0000-0000-0000-000000000002"}
-    receipt = await world.app.registry.call("canvas.send", params)
-    assert receipt["accepted"] and '"3"' in receipt["text"]
-    assert await world.app.registry.call("canvas.send", params) == receipt
+    params.update(
+        version=1, nonce="00000000-0000-0000-0000-000000000002", attachments=[]
+    )
+    html = ok(
+        await turn(
+            a,
+            mcp(
+                "table_send",
+                title="HTML",
+                html="<table><tr><th>Title</th></tr><tr><td>Cell</td></tr></table>",
+            ),
+        )
+    )
+    assert "<td>Cell</td>" in Path(html["paths"]["md"]).read_text()
+
+    receipt = await call("markdown.send", params)
+    assert receipt["accepted"] and receipt["response"] == response
+    assert await call("markdown.send", params) == receipt
 
 
 async def test_table_send_refuses_mixed_sources(world):
@@ -620,7 +652,10 @@ async def test_canvas_steers_an_active_codex_tool_in_order(
         # A fake Codex app-server receives turn/steer over its actual RPC pipe.
         spawned = await world.app.registry.call("session.spawn", {"agent": "cx"})
         agent = world.session(spawned["log_id"])
-        await turn(agent, mcp("table_send", title="Steer", columns=["Input"], rows=[]))
+        await turn(
+            agent,
+            mcp("table_send", title="Steer", columns=["Input"], rows=[[""]], edit=True),
+        )
         (card,) = arts(agent)
         await agent.send("/busy 4")
         await until(
@@ -633,21 +668,28 @@ async def test_canvas_steers_an_active_codex_tool_in_order(
         common = {"log_id": agent.log_id, "artifact_id": card["id"]}
         for index, correction in enumerate(("FIRST-CORRECTION", "SECOND-CORRECTION")):
             await world.app.registry.call(
-                "canvas.edit",
+                "markdown.state",
                 common
-                | {
-                    "since": index,
-                    "nonce": f"00000000-0000-0000-0000-00000000001{index}",
-                    "edit": {"kind": "text", "block": "intro", "text": correction},
-                },
+                | dict(
+                    revision=1,
+                    version=index,
+                    value=dict(
+                        response=dict(
+                            columns=[dict(id="input", label="Input")],
+                            rows=[[correction]],
+                        )
+                    ),
+                ),
             )
             sent = await world.app.registry.call(
-                "canvas.send",
+                "markdown.send",
                 common
-                | {
-                    "revision": index + 1,
-                    "nonce": f"00000000-0000-0000-0000-00000000002{index}",
-                },
+                | dict(
+                    revision=1,
+                    version=index + 1,
+                    attachments=[],
+                    nonce=f"00000000-0000-0000-0000-00000000002{index}",
+                ),
             )
             assert sent["accepted"] and correction in sent["text"]
             assert agent.status == "working"
