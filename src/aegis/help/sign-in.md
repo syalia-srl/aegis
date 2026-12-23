@@ -78,11 +78,12 @@ aegis does not recognise ends the card as failed with the reason and the
 login's last lines. The sessions keep waiting: **Start again** opens a new
 card for them. A server restart ends an open card the same way.
 
-For OpenCode the card runs `opencode auth login` and asks which subscription:
-**OpenCode Go** asks for your API key, which aegis types into the login and
-then tries with one short turn on the first OpenCode agent's model; **OpenCode
-Console** shows a code and a link where you approve it. A turn that OpenCode's
-provider refuses (a wrong or revoked key) opens the card by itself.
+For OpenCode the card runs `opencode auth login`. In 2.4.2, choose
+**OpenCode**, then choose **OpenCode account** for a browser sign-in or **API
+key (service account)** to paste a service account key. Older versions list
+**OpenCode Go** and **OpenCode Console** separately. After the terminal
+accepts a key, aegis checks it with one short turn on the first OpenCode
+agent's model. A turn that OpenCode's provider refuses opens the card by itself.
 
 **Show terminal** opens the terminal the login runs in, to see what it shows.
 That terminal keeps nothing on disk, and any token on its screen is replaced
@@ -92,11 +93,10 @@ see that a card is open but can never answer it.
 
 ## Quota with the harness's login
 
-A harness login signs a Claude session in; it does not give aegis a second way
-to read the account. Claude Code reports the five-hour, weekly and Opus windows
-on each turn, and the gauges show those readings. They update as sessions run
-and keep their last reading while none does; before the first turn reports,
-the reading is unknown.
+Aegis asks the installed Claude Code client for plan usage every five minutes.
+When that client reports a five-hour or weekly limit, the gauge can show it
+before you send a prompt. Claude Code can also report usage during a turn.
+If the client has no usable reading for the account, its quota is unknown.
 
 `aegis doctor` has no `claude.token` finding any more: there is no aegis-owned
 Claude token file to report.

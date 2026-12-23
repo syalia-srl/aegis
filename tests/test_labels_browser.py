@@ -43,6 +43,10 @@ def test_a_chat_mounts_in_spanish(host, browser):  # noqa: F811
     page, errors = open_page(browser, 390)
     page.goto(spanish(host["url"]))
     page.wait_for_selector("#chat > .aegis")
+    # The composer draws its hint when the session arrives, after the root mounts.
+    page.wait_for_function(
+        "() => window.__wsMsgs.some(m => m.t === 'snapshot' && m.channel === 'sessions')"
+    )
     assert page.get_attribute("#chat textarea#input", "placeholder").startswith(
         "Escríbele al agente."
     )

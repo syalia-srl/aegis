@@ -178,7 +178,7 @@ class Ranking:
             if not isinstance(alias, str) or not alias.strip():
                 sources.pop("aa", None)
                 alias = None
-            if any(field in sources for field in SCORE_FIELDS):
+            if sources:
                 models[key] = Score(
                     alias,
                     *(values.get(field) for field in SCORE_FIELDS),
@@ -455,7 +455,9 @@ def annotate(models: Sequence[Model], r: Ranking | None = None) -> tuple[Model, 
     price where the harness gave none. Pass one harness's catalog: the rank
     is among the models given."""
     r = r or ranking()
-    among = [m.value for m in models]
+    positions: dict[str, int] = {}
+    for index, key in enumerate(r.order([m.value for m in models]), start=1):
+        positions.setdefault(key, index)
     out = []
     for m in models:
         s = r.score(m.value)
@@ -470,7 +472,7 @@ def annotate(models: Sequence[Model], r: Ranking | None = None) -> tuple[Model, 
         out.append(
             replace(
                 m,
-                rank=r.rank(m.value, among),
+                rank=positions[m.value] if s.intelligence is not None else None,
                 coding=s.coding if s.coding is not None else m.coding,
                 intelligence=s.intelligence
                 if s.intelligence is not None
