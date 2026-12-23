@@ -1892,9 +1892,12 @@ send for that artifact, including sends on the same revision, or the
 initial sources and supplied answers. Generated tables use the initial
 grid as their first answer baseline. On structural edits, align the old
 cells by column id, match surviving rows, then compare individual values.
-When row replacement is forbidden, equal-length grids retain their row
-positions. Otherwise prefer the alignment preserving the most locked cells,
-then the most shared cells, with positional matches winning ties. Row offsets
+With the same Markdown source, equal-length grids retain their row
+positions if Interactive forbids row replacement. Otherwise prefer the
+alignment preserving the most locked cells, then the most shared cells,
+with positional matches winning ties. When the Markdown changes, Source
+and Rich Edit can redefine any cell, so compare all surviving columns
+without treating the Interactive policy as a constraint on source edits. Row offsets
 refer to the prior grid and cell paths use the new columns.
 Source excerpts are bounded and
 identify the immutable revision on overflow. A retry reuses the saved
