@@ -256,6 +256,12 @@ def test_an_attachment_only_request_pins_its_file_name(server, page, tmp_path): 
         ".some(b => /^(done in|interrupted)/.test(b.textContent))",
         timeout=60_000,
     )
+    # Turn completion does not establish which rows are still in view (#1200).
+    visible = place(page, 0, "bottom", -60)
+    assert visible["bottom"] > 0, visible
+    wait_pin(page, on=False)
+    above = place(page, 0, "bottom", 60)
+    assert above["bottom"] < 0, above
     wait_pin(page)
     state = pin(page)
     assert "00-release" in state["text"] and "19-release" in state["text"], state

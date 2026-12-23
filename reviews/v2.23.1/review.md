@@ -92,3 +92,30 @@ tagging. Revisit this review if the candidate or stable channels change.
 I did not run a guided smoke test, the full suite or the hosted release
 workflow. The earlier timing exception (#1169) and film follow-up
 (#1165) remain documented in #1164.
+
+## Incremental review after #1302, 23 December 2026
+
+**Approved for all six articles** at `5716c5ffd4529773257e07b484d8bf00b0390af1`.
+I compared the prior candidate `b8c9ca0e` with `e40eab58` and found only
+the two review records. The [#1302 review](../1302/review.md) covers the
+only subsequent change, six lines in a browser test. I reproduced both
+header states and found no loss of coverage. The earlier findings and
+limitations carry forward.
+
+- **HARNESS-1**. The new measurements come from the transcript DOM. Provider sources, attribution and unknown values are unchanged.
+- **HARNESS-2**. The installed clients retain authentication. The read-only Go lookup is unchanged.
+- **HARNESS-3**. No provider interaction changes. The adapter restrictions and credential checks reviewed above remain in force.
+- **HARNESS-4**. I checked the version lists and JUnit reports on `e40eab584421b7440d5a258747aae7cb00912592`.
+  All ten installations match the table above. The
+  [minimum run](https://github.com/syalia-srl/aegis/actions/runs/51455141191)
+  passed 112 and skipped 15. The
+  [maximum run](https://github.com/syalia-srl/aegis/actions/runs/51454523087)
+  passed 114 and skipped 13. Neither had failures or errors.
+  Product, manifest and canary inputs are identical at the reviewed head.
+  I relied on the coordinator's confirmation that the five official stables still match.
+- **SCOPE-1**. The host still owns identities. The test adds no user model or ownership path.
+- **SCOPE-2**. Quota sources, shared-pool checks and retry behavior remain unchanged.
+
+These runs cover the base. The coordinator retains CI, final nightly,
+benchmarks, both bounds on the integrated candidate and the pre-tag
+stable check. Revisit this verdict if the candidate or stable versions change.
