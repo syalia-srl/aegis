@@ -232,11 +232,26 @@ def verify_grid_delivery(pg, srv, qty, label, coffee):
         ],
         rows=[["Tea", qty], ["Coffee", coffee]],
     )
-    assert json.loads(msg.inner_text().split("Response: ")[1]) == expected
+    changes = []
+    if label != "Quantity":
+        changes.append(dict(path=["columns", 1, "label"], value=label))
+    for n, (old, value) in enumerate([("2", qty), ("8", coffee)]):
+        if old != value:
+            changes.append(dict(path=["rows", n, 1], value=value))
     (prompts,) = (srv.root / "fake-home").glob("*.prompts")
     delivered = [json.loads(line) for line in prompts.read_text().splitlines()]
     assert len(delivered) == 2
-    assert json.loads(delivered[-1].split("Response: ")[1]) == expected
+    for text in (msg.inner_text(), delivered[-1]):
+        assert "Response: " not in text
+        if changes:
+            assert (
+                json.loads(
+                    text.split("Response changes (original paths, zero-based): ")[1]
+                )
+                == changes
+            )
+        else:
+            assert "No changes." in text
     (path,) = (srv.root / ".aegis/state/markdown").glob("*/receipts.db")
     with closing(sqlite3.connect(path)) as db:
         (receipt,) = db.execute("SELECT receipt FROM sends WHERE accepted=1").fetchall()
@@ -439,3 +454,157 @@ def test_grid_send_cannot_follow_conflict(server, page):
     page.reload()
     expect(status).to_contain_text("Content changed")
     assert not any(m["op"] == "markdown.send" for m in wire.calls)
+
+
+def test_only_changes_reach_agent(server, page):
+    result = table(page, server)
+    source = Path(result["paths"]["md"]).read_text()
+    click(page, "Source")
+    replace(page, "md", source.replace("# Cafe", "# Cafe today") + "here")
+    status = page.locator(".markdown-stage [role=status]")
+    expect(status).to_have_text("Saved r2")
+    click(page, "Send to Agent")
+    turns_done(page, 2)
+    (log,) = (server.root / "fake-home").glob("*.prompts")
+    first = json.loads(log.read_text().splitlines()[-1])
+    assert " today" in first and "here" in first
+    assert not any(
+        word in first
+        for word in ("Coffee", "Tea", "Quantity", "Response", "artifact_read")
+    )
+    if folder := os.getenv("AEGIS_MD_SHOTS"):
+        for width in (1440, 390):
+            page.set_viewport_size(dict(width=width, height=920))
+            page.locator(".row.user", has_text="Markdown art-").screenshot(
+                path=Path(folder) / f"changes-{width}.png"
+            )
+    click(page, "Interactive")
+    frame = page.frame_locator(".markdown-run iframe")
+    frame.get_by_label("Quantity, row 1").fill("4")
+    click(page, "Send to Agent")
+    turns_done(page, 3)
+    frame.get_by_label("Quantity, row 2").fill("9")
+    click(page, "Send to Agent")
+    turns_done(page, 4)
+    _, _, second, third = map(json.loads, log.read_text().splitlines())
+    for i, (text, value) in enumerate([(second, "4"), (third, "9")]):
+        assert "artifact.md" not in text and "Coffee" not in text
+        assert json.loads(
+            text.split("Response changes (original paths, zero-based): ")[1]
+        ) == [dict(path=["rows", i, 1], value=value)]
+
+
+@pytest.mark.parametrize("remove_column", [False, True])
+def test_structural_changes_without_resending_survivors(server, page, remove_column):
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    spawn(page)
+    args = dict(
+        title="Cafe",
+        columns=["Product", "Qty"],
+        rows=[[f"Product {i:04d}", str(i)] for i in range(100)],
+        edit=dict(cells=True, add_rows=True, remove_rows=True, remove_columns=True),
+    )
+    page.fill("#input", "/mcp table_send " + json.dumps(args))
+    page.press("#input", "Enter")
+    turns_done(page, 1)
+    frame = page.frame_locator(".markdown-run iframe")
+    if remove_column:
+        frame.get_by_title("Remove row 100", exact=True).click()
+        frame.get_by_title("Remove column Qty", exact=True).click()
+        expected = [
+            dict(path=["columns"], splice=[1, 1, []]),
+            dict(path=["rows"], splice=[99, 1, []]),
+        ]
+    else:
+        frame.get_by_title("Remove row 1", exact=True).click()
+        frame.get_by_text("+ Row", exact=True).click()
+        frame.get_by_label("Product, row 100", exact=True).fill("New")
+        expected = [
+            dict(path=["rows"], splice=[0, 1, []]),
+            dict(path=["rows"], splice=[100, 0, [["New", ""]]]),
+        ]
+    click(page, "Send to Agent")
+    turns_done(page, 2)
+    (log,) = (server.root / "fake-home").glob("*.prompts")
+    text = json.loads(log.read_text().splitlines()[-1])
+    assert "Product " not in text
+    assert len(text.encode()) < 400
+    assert (
+        json.loads(text.split("Response changes (original paths, zero-based): ")[1])
+        == expected
+    )
+
+
+@pytest.mark.parametrize("structural", [False, True])
+def test_swap_qty(server, page, structural):
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    spawn(page)
+    args = dict(
+        title="Cafe",
+        columns=["Qty", "Product"],
+        rows=[["2", "Tea"], ["8", "Coffee"]],
+        edit=dict(cells=["qty"], add_rows=structural, remove_rows=structural),
+    )
+    page.fill("#input", "/mcp table_send " + json.dumps(args))
+    page.press("#input", "Enter")
+    turns_done(page, 1)
+    frame = page.frame_locator(".markdown-run iframe")
+    frame.get_by_label("Qty, row 1", exact=True).fill("8", timeout=4000)
+    frame.get_by_label("Qty, row 2", exact=True).fill("2", timeout=4000)
+    click(page, "Send to Agent")
+    turns_done(page, 2)
+    (log,) = (server.root / "fake-home").glob("*.prompts")
+    text = json.loads(log.read_text().splitlines()[-1])
+    assert "Tea" not in text and "Coffee" not in text
+    assert json.loads(text.split("zero-based): ")[-1]) == [
+        dict(path=["rows", 0, 0], value="8"),
+        dict(path=["rows", 1, 0], value="2"),
+    ]
+
+
+@pytest.mark.parametrize("mode", ["Source", "Rich Edit"])
+def test_source_rows(server, page, mode):
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    spawn(page)
+    args = dict(
+        title="Cafe",
+        columns=["Product", "Qty"],
+        rows=[[f"Product {i:04d}", str(i)] for i in range(100)],
+        edit=dict(cells=["qty"]),
+    )
+    page.fill("#input", "/mcp table_send " + json.dumps(args))
+    page.press("#input", "Enter")
+    turns_done(page, 1)
+    result = json.loads(
+        page.locator(".row.prose .md").last.text_content().split("mcp ok: ")[1]
+    )
+    old = Path(result["paths"]["md"]).read_text()
+    new = old.replace("<tr><td>Product 0000</td><td>0</td></tr>\n", "").replace(
+        "</tbody>", "\n<tr><td>New</td><td>1</td></tr></tbody>"
+    )
+    assert new.count("<tr>") == old.count("<tr>") and "Product 0000" not in new
+
+    click(page, mode)
+    if mode == "Source":
+        replace(page, "md", new)
+    else:
+        page.locator(".markdown-edit iframe").locator("..").click()
+        page.locator(".markdown-edit .cm-content:visible").focus()
+        page.keyboard.press("Control+a")
+        page.keyboard.insert_text(new)
+    expect(page.locator(".markdown-stage [role=status]")).to_have_text("Saved r2")
+    click(page, "Send to Agent")
+    turns_done(page, 2)
+    (log,) = (server.root / "fake-home").glob("*.prompts")
+    text = json.loads(log.read_text().splitlines()[-1])
+    assert "Product " not in text
+    assert "artifact.md" in text
+    assert json.loads(
+        text.split("Response changes (original paths, zero-based): ")[1]
+    ) == [
+        dict(path=["rows"], splice=[0, 1, []]),
+        dict(path=["rows"], splice=[100, 0, [["New", "1"]]]),
+    ]
