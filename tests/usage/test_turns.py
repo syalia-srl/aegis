@@ -390,6 +390,39 @@ def test_an_opencode_turn_has_its_step_tokens_and_no_price():
     assert {p.activity: p.tokens for p in d.parts} == {"editing": 1340, "reading": 2110}
 
 
+def test_a_devin_turn_counts_real_tokens_and_stays_unpriced():
+    """Devin's Step carries real usage from the ACP stream. Its tokens and
+    context count, but Devin has no list prices in aegis, so the cost stays
+    unknown (None) rather than zero and is not an estimate."""
+    from aegis.claude.stream import Step, Usage
+
+    d = _feed(
+        "devin",
+        "devin",
+        [
+            (None, _call("a", "Read", {"file_path": "/w/a.py"})),
+            (
+                None,
+                [
+                    Step(
+                        usage=Usage(
+                            input=38524, cache_creation=0, cache_read=384, output=16
+                        ),
+                        context_tokens=38540,
+                    ),
+                    *_result(),
+                ],
+            ),
+        ],
+        model="swe-2-flash-medium",
+    )
+    t = d.turns[0]
+    assert (t.tok_in, t.tok_out, t.tok_cr) == (38524, 16, 384)
+    assert (t.ctx_start, t.ctx_peak) == (38540, 38540)
+    assert t.cost_kind == "unpriced"
+    assert t.cost is None
+
+
 def test_a_cursor_turn_has_parts_with_no_tokens():
     d = _feed(
         "cursor",

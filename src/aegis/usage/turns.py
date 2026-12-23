@@ -92,7 +92,7 @@ class TurnRow:
     model: str
     mode: str
     billing: str
-    cost: Decimal
+    cost: Decimal | None
     cost_kind: str
     tok_in: int
     tok_out: int
@@ -119,7 +119,7 @@ class PartRow:
     purpose: str
     activity: str
     settled: bool
-    cost: Decimal
+    cost: Decimal | None
     tokens: int
     secs: float
     calls: int = 0
@@ -406,9 +406,10 @@ class UsageDeriver:
         if isinstance(ev, ToolOutput):
             self._output(ts, ev)
             return Derived()
-        if isinstance(ev, Step) and self._src == "cursor":
-            # Cursor's estimate (#1119): one Step per turn_done. OpenCode's
-            # steps are read from the raw line in _usage_line instead.
+        if isinstance(ev, Step) and self._src in ("cursor", "devin"):
+            # One Step per turn_done: Cursor's is an estimate (#1119), Devin's
+            # is real usage read from the ACP stream. Both count tokens and
+            # context; only Cursor's is priced at API list rates (#1132).
             self._cursor_usage(ts, ev.usage, ev.context_tokens)
             return Derived()
         if isinstance(ev, Result):
@@ -692,7 +693,13 @@ class UsageDeriver:
             if interrupted:
                 self._priced_since += priced
         else:
-            cost, cost_kind = Decimal(0), "unpriced"
+            # No price at all. Devin has no list prices in aegis, so its cost
+            # stays unknown (None) rather than zero; other unpriced harnesses
+            # record Decimal(0).
+            if self.harness == "devin":
+                cost, cost_kind = None, "unpriced"
+            else:
+                cost, cost_kind = Decimal(0), "unpriced"
         secs = (duration_ms / 1000) if duration_ms else max(ts - t.first_ts, 0.0)
         tok = [
             sum(getattr(m, k) for m in msgs) for k in ("inp", "out", "cc5", "cc1", "cr")
@@ -738,7 +745,7 @@ class UsageDeriver:
         return out
 
     def _context(
-        self, i: int, msgs: list[_Msg], prices: dict, cost: Decimal
+        self, i: int, msgs: list[_Msg], prices: dict, cost: Decimal | None
     ) -> tuple[list[BandRow], list[WhatIfRow]]:
         """The turn's calls, cost and cache reads per context band, its cost
         shared by the calls' weight with the last band taking the rounding,
@@ -755,7 +762,7 @@ class UsageDeriver:
             )
             b.calls += 1
             b.tok_cr += m.cr
-            if whole:
+            if cost is not None and whole:
                 b.cost += _dec(Fraction(cost) * w[id(m)] / whole)
             rates = self._rates(m)
             if rates is None or m.estimated_context is not None:
@@ -766,7 +773,7 @@ class UsageDeriver:
                 r.saved += saved
                 r.rewrite += rewrite
         rows = list(bands.values())
-        if rows and whole:
+        if rows and whole and cost is not None:
             rows[-1].cost = cost - sum((b.cost for b in rows[:-1]), Decimal(0))
         return rows, list(whatif.values())
 
@@ -817,7 +824,7 @@ class UsageDeriver:
         t: _Turn,
         msgs: list[_Msg],
         prices: dict,
-        cost: Decimal,
+        cost: Decimal | None,
         secs: float,
         tokens: int,
     ) -> list[PartRow]:
@@ -847,8 +854,14 @@ class UsageDeriver:
         parts, spent = [], Decimal(0)
         for n, key in enumerate(keys):
             share = groups[key]
-            c = cost - spent if n == len(keys) - 1 else cost * _dec(share)
-            spent += c
+            if cost is None:
+                c = None
+            elif n == len(keys) - 1:
+                c = cost - spent
+            else:
+                c = cost * _dec(share)
+            if c is not None:
+                spent += c
             repo, purpose, act, settled = key
             parts.append(
                 PartRow(
