@@ -284,6 +284,9 @@ def tool(
 def turn(rid: int, p: dict, cancel_event: threading.Event) -> None:
     sid = str(p.get("sessionId") or "")
     text = " ".join(str(x.get("text") or "") for x in p.get("prompt") or []).strip()
+    # Each turn starts with a clean cancel decision: the previous turn's
+    # interrupt must not carry into this one.
+    cancel_event.clear()
     word, _, args = text.partition(" ")
     if word.startswith("/"):
         word = word[1:]  # aegis sends a slash line as written; scripts are bare
@@ -383,11 +386,45 @@ def turn(rid: int, p: dict, cancel_event: threading.Event) -> None:
         say(sid, "big done")
     else:
         say(sid, f"you said: {text}")
+    # The turn's usage, as devin 3000.14.30821 sends it: a usage_update
+    # (tokens now in the context window and the window size) that arrives
+    # twice per turn, once for this session and once tagged as a subagent's,
+    # plus the usage carried by the session/prompt answer.
+    usage = {
+        "totalTokens": 38540,
+        "inputTokens": 38524,
+        "outputTokens": 16,
+        "cachedReadTokens": 384,
+    }
+    update(
+        sid,
+        sessionUpdate="usage_update",
+        used=38540,
+        size=262144,
+        _meta={
+            "cognition.ai/inputTokens": 38524,
+            "cognition.ai/outputTokens": 16,
+            "cognition.ai/cachedReadTokens": 384,
+        },
+    )
+    update(
+        sid,
+        sessionUpdate="usage_update",
+        used=38540,
+        size=262144,
+        _meta={
+            "cognition.ai/inputTokens": 38524,
+            "cognition.ai/outputTokens": 16,
+            "cognition.ai/cachedReadTokens": 384,
+            "cognition.ai/subagent_context": {"parentAgentId": "root"},
+        },
+    )
     send(
         {
             "id": rid,
             "result": {
-                "stopReason": "cancelled" if cancel_event.is_set() else "end_turn"
+                "stopReason": "cancelled" if cancel_event.is_set() else "end_turn",
+                "usage": usage,
             },
         }
     )

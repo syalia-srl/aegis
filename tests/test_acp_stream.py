@@ -16,6 +16,7 @@ from aegis.acp.profile import DEVIN
 from aegis.transcript.entries import fold_records
 
 FIXTURE = Path(__file__).parent / "fixtures" / "devin" / "acp-turn.jsonl"
+USAGE_FIXTURE = Path(__file__).parent / "fixtures" / "devin" / "turn-usage.jsonl"
 SESSION_ID = "sess-1"  # the capture's own session
 
 
@@ -181,3 +182,55 @@ def test_a_line_longer_than_sixty_kib_is_read():
 
 def test_login_line_is_the_devin_auth_line():
     assert DEVIN.login == "Run 'devin auth login' first"
+
+
+def test_usage_and_context_come_from_the_agent_not_the_subagent_copy():
+    """The fixture's two usage_update lines are this session's and a subagent's;
+    only the plain one counts, and the prompt result's usage becomes a real Step."""
+    from aegis.claude.stream import Result, Step, Usage
+
+    p = Parser(DEVIN)
+    fixture = USAGE_FIXTURE.read_text().splitlines()
+    updates = [
+        json.loads(line)["params"]["update"]
+        for line in fixture
+        if (json.loads(line).get("params") or {}).get("update", {}).get("sessionUpdate")
+        == "usage_update"
+    ]
+    prompt = json.loads(fixture[-1])
+    usage = (prompt.get("result") or {}).get("usage")
+
+    for update in updates:
+        p.feed(
+            json.dumps(
+                {
+                    "method": "session/update",
+                    "params": {"sessionId": SESSION_ID, "update": update},
+                }
+            )
+        )
+    events = p.feed(
+        json.dumps(
+            {
+                "method": "aegis/turn_done",
+                "params": {
+                    "stop_reason": "end_turn",
+                    "duration_ms": 1000,
+                    "usage": usage,
+                },
+            }
+        )
+    )
+    steps = [ev for ev in events if isinstance(ev, Step)]
+    assert len(steps) == 1
+    u = steps[0].usage
+    assert isinstance(u, Usage)
+    # Real usage from the session/prompt answer: input, output, cache_read,
+    # cache_creation 0.
+    assert (u.input, u.cache_creation, u.cache_read, u.output) == (38524, 0, 384, 16)
+    # Context tokens from the last non-subagent usage_update's ``used``.
+    assert steps[0].context_tokens == 38540
+    results = [ev for ev in events if isinstance(ev, Result)]
+    assert len(results) == 1
+    # The window ``size`` surfaces on the Result so the sidebar shows a pct.
+    assert results[0].context_window == 262144

@@ -125,6 +125,16 @@ async def test_a_prompt_runs_a_turn_with_the_model_and_the_session(dx):
     assert any(e["summary"] == "Devin · swe-2-flash-medium" for e in s.entries())
 
 
+async def test_a_turn_reads_real_usage_and_context_from_devin(dx):
+    await dx.turn("hello")
+    s = dx.session
+    # Real usage from the session/prompt answer, and context from the
+    # usage_update (not the subagent copy).
+    assert s.context_tokens == 38540
+    assert s.context_window == 262144
+    assert s.turn_tokens == [38524, 16]
+
+
 async def test_the_http_mcp_entry_reaches_session_new(tmp_path, fake_acp):
     class McpHost(Host):
         def spawn_args(self, session):

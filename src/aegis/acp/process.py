@@ -539,6 +539,7 @@ class AcpProcess:
             },
         )
         self._emit("aegis/echo", {"text": text})
+        usage: dict | None = None
         try:
             msg = await self._await(rid, fut, None)  # it answers at the end
         except (Exited, ConnectionResetError):
@@ -547,12 +548,17 @@ class AcpProcess:
             self._note(f"the prompt was refused: {e}")
             stop = "error"
         else:
-            stop = str(_dict(msg.get("result")).get("stopReason") or "end_turn")
+            # ``_await`` already unwrapped the outer ``result`` envelope, so
+            # ``msg`` is the inner result carrying ``stopReason`` and ``usage``.
+            stop = str(msg.get("stopReason") or "end_turn")
+            usage = msg.get("usage")
+            usage = usage if isinstance(usage, dict) else None
         self._emit(
             "aegis/turn_done",
             {
                 "stop_reason": stop,
                 "duration_ms": int((time.monotonic() - started) * 1000),
+                "usage": usage,
             },
         )
 

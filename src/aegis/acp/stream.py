@@ -25,8 +25,11 @@ Measured on devin 3000.14.30821 (FINDINGS.md):
   really did; the fold upserts it by id.
 - ``session_info_update`` carries the title. ``available_commands_update``
   carries the command list, which process.py keeps for the catalog instead of
-  an event. Devin reports usage (measured: the ``session/prompt`` answer
-  carries ``usage``), but token counts are not read in this slice.
+  an event. A ``session/update`` carrying ``sessionUpdate: "usage_update"``
+  reports ``used`` (tokens now in the context window) and ``size`` (the
+  window), and the ``session/prompt`` answer carries ``usage``; both are read
+  here, the latter turned into a real ``Step`` on ``aegis/turn_done`` and the
+  former into the turn's context tokens and the session's context window.
 """
 
 from __future__ import annotations
@@ -41,11 +44,13 @@ from ..claude.stream import (
     Ignored,
     Init,
     Result,
+    Step,
     Text,
     Thinking,
     Title,
     ToolCall,
     ToolOutput,
+    Usage,
 )
 from .config import SERVER, tool_name
 from .profile import Profile
@@ -134,6 +139,11 @@ class Parser:
         self.turn_in_chars = 0
         self.turn_out_chars = 0
         self.tool_in: dict[str, int] = {}
+        # Usage read from the agent: ``used`` of the last non-subagent
+        # ``usage_update`` and the window ``size``; the prompt result's ``usage``
+        # arrives on ``aegis/turn_done`` from process.py and becomes a real Step.
+        self.turn_used: int | None = None
+        self.context_window: int | None = None
 
     def end_turn(self) -> None:
         """The turn ended: nothing of it may reach the next."""
@@ -143,6 +153,8 @@ class Parser:
         self.turn_in_chars = 0
         self.turn_out_chars = 0
         self.tool_in.clear()
+        self.turn_used = None
+        self.context_window = None
 
     def _note(self, n: int, *, out: bool = False) -> None:
         if n <= 0:
@@ -229,10 +241,35 @@ class Parser:
         """The turn's last line: flush the text the chunks drew as the whole
         blocks the store keeps, then close the turn with a Result.
 
+        The ``session/prompt`` answer's ``usage`` travels here on
+        ``aegis/turn_done`` from process.py and becomes a real ``Step``
+        (input, output, cache_read from the agent; cache_creation 0). The turn's
+        context tokens are the ``used`` of the last non-subagent ``usage_update``
+        (tracked by ``_u_usage_update``), falling back to the prompt result's
+        ``totalTokens`` when no usage_update arrived. The window ``size`` from
+        the usage_update becomes the Result's context window, so the sidebar can
+        show the percentage.
+
         ``stop_reason`` is the agent's own ``stopReason`` (``end_turn``,
         ``cancelled``, ``refusal``, ``max_tokens``), or ``interrupted`` when
         aegis killed the child to stop it."""
         out = self._flush()
+        usage = _dict(p.get("usage")) or {}
+        total = int(usage.get("totalTokens") or 0)
+        if usage or self.turn_used is not None:
+            out.append(
+                Step(
+                    usage=Usage(
+                        input=int(usage.get("inputTokens") or 0),
+                        cache_creation=0,
+                        cache_read=int(usage.get("cachedReadTokens") or 0),
+                        output=int(usage.get("outputTokens") or 0),
+                    ),
+                    context_tokens=self.turn_used
+                    if self.turn_used is not None
+                    else total,
+                )
+            )
         stop = str(p.get("stop_reason") or "end_turn")
         span = p.get("duration_ms")
         out.append(
@@ -248,7 +285,7 @@ class Parser:
                 duration_ms=span if isinstance(span, int) else None,
                 cost_usd=None,
                 stop_reason="end_turn" if stop == "end_turn" else None,
-                context_window=None,
+                context_window=self.context_window,
             )
         )
         self.end_turn()
@@ -378,6 +415,22 @@ class Parser:
 
     def _u_available_commands_update(self, p: dict) -> list[Event]:
         # The list itself is process.py's (the catalog), never an entry.
+        return []
+
+    def _u_usage_update(self, p: dict) -> list[Event]:
+        """The agent's own context-window usage: ``used`` tokens in the window
+        and the window ``size``. An update whose ``_meta`` carries
+        ``cognition.ai/subagent_context`` is a subagent's copy and is ignored;
+        only this session's usage counts toward the turn's context tokens."""
+        meta = p.get("_meta")
+        if isinstance(meta, dict) and "subagent_context" in meta:
+            return []
+        used = p.get("used")
+        size = p.get("size")
+        if isinstance(used, int):
+            self.turn_used = used
+        if isinstance(size, int):
+            self.context_window = size
         return []
 
 
