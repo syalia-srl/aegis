@@ -2802,3 +2802,21 @@
 .aegis .canvas-comment-row{flex:1 1 16rem;min-width:0;overflow-wrap:anywhere}
 .aegis .canvas-stage.phone .canvas-component{width:min(390px,100%);margin-inline:auto}
 .aegis .acard:has(>.canvas-stage){overflow:clip}
+
+.aegis .stage.markdown-stage{display:block;min-width:0;overflow:auto}
+.aegis .markdown-stage [hidden]{display:none!important}
+.aegis .markdown-stage .btn[aria-pressed=true]{color:var(--on-accent);background:var(--accent)}
+.aegis .markdown-edit,.aegis .markdown-conflict{padding:10px;overflow:auto;max-height:48vh}
+.aegis .markdown-conflict{white-space:pre-wrap;overflow-wrap:anywhere}
+.aegis .markdown-stage .markdown-run iframe{display:block;width:100%;height:38vh;background:white;border:0}
+.aegis .markdown-edit .cm-editor{font-size:16px;min-height:180px}
+.aegis .markdown-stage input[type=file]{font:inherit;max-width:100%;min-width:0;color:var(--muted)}
+.aegis .markdown-stage input::file-selector-button{border:1px solid var(--rule);border-radius:var(--r);background:var(--surface);color:var(--ink);font:inherit;padding:5px 10px;cursor:pointer}
+
+/* Full-size Markdown stages reserve exactly the space their toolbars need. */
+.aegis :is(.viewer,.docked) .stage.markdown-stage{display:flex;flex-direction:column}
+.aegis :is(.viewer,.docked) .markdown-stage>.canvas-controls{flex:none;position:static}
+.aegis :is(.viewer,.docked) .markdown-stage>:is(.markdown-edit,.markdown-run){flex:1;min-height:80px;max-height:none;min-width:0}
+.aegis :is(.viewer,.docked) .markdown-stage .markdown-run iframe{height:100%}
+.aegis :is(.viewer,.docked) .markdown-edit .cm-editor{min-height:100%}
+.aegis .markdown-stage:has(>.canvas-controls[hidden]) .cm-activeLine{background:transparent}

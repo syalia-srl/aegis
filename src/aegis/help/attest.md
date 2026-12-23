@@ -5,7 +5,7 @@ when: a reviewer must sign a verdict about one exact commit, tag, pull request o
 hints:
   - aegis attest runs one alias at one fixed subject and signs it with the server's key. #the-command
   - Verify it with aegis attest verify or plain ssh-keygen -Y verify. #verify
-  - key export prints the line .constitution/trust/aegis.pub holds. #the-key
+  - key export prints a public key for an allowed signers file. #the-key
 ---
 
 `aegis attest` runs one command from the server's `attest:` block at one
@@ -23,10 +23,10 @@ revision being merged or published.
 ```bash
 aegis attest test --ref 8fca5371
 aegis attest review --pr 1223 --verdict pass \
-  --note "Read the diff and the applicable articles; they pass." \
-  --out .constitution/review.json
+  --note "Reviewed the diff and ran the regression tests." \
+  --out review.json
 aegis attest release-check --tag v2.4.0 --verdict pass \
-  --out .constitution/release.json
+  --out release.json
 ```
 
 | flag | what it means |
@@ -83,10 +83,10 @@ a verifier recomputes it from the document alone.
   "author": {"agent": "coder", "session": "..."},
   "issuer": {"agent": "reviewer", "session": "..."},
   "verdict": "pass",
-  "note": "Read the diff; the applicable articles pass.",
+  "note": "Reviewed the diff and ran the regression tests.",
   "result": {"exit": 0, "duration_ms": 41230, "output_sha256": "...", "log": "attest/logs/..."},
   "evidence": [],
-  "schema": {"path": ".constitution/schema/review.json", "sha256": "..."},
+  "schema": {"path": "schemas/review.json", "sha256": "..."},
   "checks": ["subject-resolved", "agent-allowed", "independent-session", "subject-unchanged"],
   "issued_at": "2026-12-09T14:10:00Z",
   "expires_at": "2026-12-12T14:10:00Z"
@@ -101,7 +101,7 @@ never printed.
 ## Verify
 
 ```bash
-aegis attest verify .constitution/review.json \
+aegis attest verify review.json --signers allowed_signers \
   --expect claim=review \
   --expect repository=syalia-srl/aegis \
   --expect commit=8fca5371
@@ -123,9 +123,9 @@ only that the document agrees with itself.
 The same check without aegis:
 
 ```bash
-ssh-keygen -Y verify -f .constitution/trust/aegis.pub -I aegis@vps \
-  -n aegis-attestation -s .constitution/review.json.sig \
-  < .constitution/review.json
+ssh-keygen -Y verify -f allowed_signers -I aegis@vps \
+  -n aegis-attestation -s review.json.sig \
+  < review.json
 ```
 
 ## The key
@@ -135,8 +135,7 @@ aegis attest key export
 aegis attest key rotate
 ```
 
-`key export` prints the public line, principal first, exactly as
-`.constitution/trust/aegis.pub` holds it:
+`key export` prints the public line, principal first, in the allowed signers format:
 
 ```text
 aegis@vps ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA...
@@ -180,10 +179,10 @@ attest:
       agents: [reviewer, releaser]
       timeout: 900
     review:
-      run: "python -m scripts.constitution check --repository {repository} --revision {sha} --base {base}"
+      run: "git diff --check {base} {sha}"
       agents: [reviewer]
       timeout: 1800
-      schema: .constitution/schema/review.json
+      schema: schemas/review.json
       independence: true
 ```
 

@@ -11,12 +11,13 @@ with the artifact id the host holds, never one the page sent.
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 import shutil
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from . import artifacts, dictation, files, tables
+from . import artifacts, dictation, files, tables, markdown_artifacts as md
 from . import canvas as document
 from .canvas_ops import apply_edit, document_path, register_canvas_ops
 from . import attachments as att
@@ -39,6 +40,7 @@ ERROR_MESSAGE_MAX = 4000
 
 
 class ArtifactCreate(_Strict):
+    format: Literal["markdown"] = "markdown"
     title: str = Field(
         min_length=1,
         max_length=artifacts.TITLE_MAX,
@@ -56,13 +58,17 @@ class ArtifactId(_Strict):
 
 
 class ArtifactRead(ArtifactId):
+    revision: int | None = Field(None, ge=0)
     since: int = Field(0, ge=0)
     through: int | None = Field(None, ge=0)
 
 
 class ArtifactSend(ArtifactId):
+    revision: int | None = Field(None, ge=0)
     markdown: str = Field(
-        "", max_length=65536, description="Initial Markdown above the component."
+        "",
+        max_length=65536,
+        description="Historical Canvas only. Write artifact.md for new drafts.",
     )
     dock: str | None = Field(None, description=canvas.DOCK_DOC)
 
@@ -118,8 +124,7 @@ class TableSend(_Strict):
     edit: TableEdit | bool | None = Field(
         None,
         description="Omit or false for view-only (filter/search/sort). "
-        "true or an object enables edits the person may make; Done submits "
-        "{columns, rows}.",
+        "true or an object enables edits. Send to Agent delivers changes to the grid.",
     )
     caption: str | None = Field(
         None, description="One line of Markdown shown above the card."
@@ -130,7 +135,7 @@ class TableSend(_Strict):
         min_length=1,
         max_length=artifacts.LABEL_MAX,
         pattern=r"^[^\n]+$",
-        description="Label on the Done button and on the collapsed card after submit.",
+        description="Legacy parameter, ignored. The host labels Send to Agent.",
     )
 
 
@@ -206,6 +211,7 @@ def register_artifact_ops(app: App) -> None:
         return reg.sessions[caller.log_id]
 
     register_canvas_ops(app)
+    md.register(app)
 
     async def land(s, a, caption: str | None, markdown: str = ""):
         """Checks, snapshot, probe, record; the snapshot goes when the probe fails."""
@@ -264,34 +270,26 @@ def register_artifact_ops(app: App) -> None:
     # -- agents ------------------------------------------------------------------
     @r.op("artifact.create", ArtifactCreate, agent=True)
     async def create(p: ArtifactCreate, caller):
-        """Create a draft HTML component for a collaborative Canvas. Writes a
-        working skeleton and returns its path and text. Edit the file, then
-        call artifact_send. The host provides Markdown, annotations and
-        Send to Agent. Use window.aegis.ready(fn) to receive component state
-        and theme, aegis.state(value) to persist controls silently, and
-        aegis.onState(fn) to receive updates. The host sends human messages
-        after a deliberate gesture. Use file_send for final presentations.
-        With the skeleton stylesheet, use the host theme tokens as given
-        and use button.secondary for secondary actions.
+        """Create a shared Markdown document. Write paths.md, paths.css
+        and paths.js, then artifact_send with id and revision=0. Use
+        aegis.state({response,view}) for silent saves. Only the person sends
+        answers. Use file_send for standalone files.
         """
         s = own(caller)
         if p.state is not None:
             _sized(p.state, "state")
         a = s.artifacts.create(p.title, p.caption, p.state, write=False)
-        run = asyncio.to_thread
-        path = await run(artifacts.write_draft, s.drafts, a.id, p.title)
-        return {"id": a.id, "path": str(path), "html": artifacts.skeleton(p.title)}
+        a.markdown = True
+        return md.draft(s, a)
 
     @r.op("table.send", TableSend, agent=True)
     async def table_send(p: TableSend, caller):
-        """Land a built-in interactive table for the person. Pass columns and
-        rows, or a Markdown/HTML table; they get filter, search and sort.
-        Omit edit (or pass false) for a view-only table; pass true or an
-        object to let them edit cells and/or add or remove rows and columns
-        as you allow. The Canvas toolbar sends Markdown and table changes.
-        Returns the same shape as artifact_send (id, url, started, watching);
-        use artifact_read / artifact_update / artifact_close on the id. With
-        dock, the page also opens beside the transcript."""
+        """Create and publish a Markdown table artifact from columns and rows, Markdown
+        or HTML. Interactive supports search, filtering, sorting, copying
+        and the edit policy. Send reports changed cells and structure. Returns id,
+        revision and paths for artifact_read, artifact_update and
+        artifact_close. Pass dock for a pane.
+        """
         s = own(caller)
         edit = p.edit
         if isinstance(edit, TableEdit):
@@ -307,15 +305,18 @@ def register_artifact_ops(app: App) -> None:
             )
         except TableError as e:
             raise OpError(e.code, e.message) from e
-        a = s.artifacts.create(p.title, p.caption, state, write=False)
+        a = s.artifacts.create(p.title, p.caption, None, write=False)
+        a.markdown = True
         try:
-            await asyncio.to_thread(tables.write_draft, s.drafts, a.id, p.title)
+            draft = md.draft(s, a)
+            for key, text in tables.sources(p.title, state).items():
+                Path(draft["paths"][key]).write_text(text)
             if p.dock is not None:
                 try:
                     canvas.place(s.layout, a.id, p.dock, s.dockable)
                 except canvas.LayoutError as e:
                     raise OpError("bad_params", str(e)) from e
-            out = await land(s, a, p.caption)
+            out = draft | md.publish(s, a, 0, table=state)
         except Exception:
             # Nothing for the agent to edit: drop the draft on any failure.
             if a.id in s.artifacts.items and s.artifacts.items[a.id].status == "draft":
@@ -330,11 +331,8 @@ def register_artifact_ops(app: App) -> None:
 
     @r.op("artifact.send", ArtifactSend, agent=True)
     async def send(p: ArtifactSend, caller):
-        """Open a collaborative Canvas in the transcript. Pass markdown to
-        seed the document, and dock to place it beside the transcript.
-        A watching browser probes the sandboxed component before it lands.
-        A page that throws is refused with page_error. A result with started
-        null landed without a completed probe.
+        """Publish the three draft files at the given base revision. Pass revision=0 on
+        first publication. Use dock to place the card beside the transcript.
         """
         s = own(caller)
         try:
@@ -344,7 +342,7 @@ def register_artifact_ops(app: App) -> None:
         if a.status != "draft":
             raise OpError(
                 "not_draft",
-                f"{p.id} is {a.status}; artifact_update with resend to swap a live page",
+                f"{p.id} is {a.status}; use artifact_update for a live document",
             )
         # place() lets the page through before it has landed; a bad dock is
         # refused before anything is stored or probed.
@@ -353,7 +351,15 @@ def register_artifact_ops(app: App) -> None:
                 canvas.place(s.layout, a.id, p.dock, s.dockable)
             except canvas.LayoutError as e:
                 raise OpError("bad_params", str(e)) from e
-        out = await land(s, a, a.caption, p.markdown)
+        if a.markdown:
+            if "markdown" in p.model_fields_set or p.revision is None:
+                raise OpError(
+                    "bad_params",
+                    "Upgrade your client. Edit artifact.md and publish with revision=0. The draft is unchanged.",
+                )
+            out = md.publish(s, a, p.revision)
+        else:
+            out = await land(s, a, a.caption, p.markdown)
         if p.dock is not None:
             # Against the layout as it is now: the probe can take 3 s, and the
             # person may have moved a pane meanwhile. The page has landed, so a
@@ -366,13 +372,15 @@ def register_artifact_ops(app: App) -> None:
 
     @r.op("artifact.read", ArtifactRead, agent=True, access="read")
     async def read(p: ArtifactRead, caller):
-        """Read an artifact and its Canvas document, revision, component
-        state and attributed edits. Pass since for operations after a known
-        revision and through for the snapshot at a captured revision.
-        Historical artifacts return their original state and events.
+        """Read all three files at a published revision (latest by default), or read an
+        older HTML or Canvas record with its saved contributions.
         """
         s = own(caller)
         try:
+            a = s.artifacts.get(p.id)
+            if a.markdown:
+                with md.database(md.path_for(s, a)) as db:
+                    return md.snapshot(db, a, p.revision)
             out = s.artifacts.read(p.id)
             if s.artifacts.get(p.id).canvas_version:
                 doc = document.load(document_path(app, s, p.id))
@@ -384,12 +392,22 @@ def register_artifact_ops(app: App) -> None:
 
     @r.op("artifact.update", ArtifactUpdate, agent=True)
     async def update(p: ArtifactUpdate, caller):
-        """Apply a scoped edit to a Canvas at a known revision. Text offsets
-        are Unicode code points. A stale overlapping change reports a
-        conflict. Component state accepts an optional path into the value.
-        A caption change or renderer resend keeps the Canvas document.
+        """Publish all three draft files using id and the base revision. Resolve
+        conflicts with the person. The edit, state, caption and resend
+        fields apply to historical records only.
         """
         s = own(caller)
+        try:
+            a = s.artifacts.live(p.id)
+        except ArtifactError as e:
+            raise _err(e) from e
+        if a.markdown:
+            if p.revision is None or p.model_fields_set - {"id", "revision"}:
+                raise OpError(
+                    "bad_params",
+                    "Upgrade your client. Publish the three Markdown files with id and revision",
+                )
+            return md.publish(s, a, p.revision)
         if p.edit is not None:
             if (
                 p.revision is None
@@ -473,7 +491,8 @@ def register_artifact_ops(app: App) -> None:
     def page(p: PageRef):
         s = reg.open(p.log_id)
         try:
-            s.artifacts.get(p.artifact_id)
+            if s.artifacts.get(p.artifact_id).markdown:
+                raise OpError("markdown_host_only", "Use the Markdown host")
         except ArtifactError as e:
             raise _err(e) from e
         return s

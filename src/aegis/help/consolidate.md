@@ -12,7 +12,7 @@ skills and memories in aegis (help_read knowledge); over months some
 repeat each other, some expire, some quote files that moved, and some are
 offered under every message and never read. You gather that evidence,
 propose on one page what to do with each item, and apply only the rows
-they tick. Nothing changes before their submit.
+they tick. Nothing changes before their message.
 
 ## Gather
 
@@ -41,11 +41,15 @@ broken link.
 
 ## Propose
 
-Send one artifact (`artifact_create`, then `artifact_send`) with a row per
+Call `artifact_create` with `format="markdown"`. Write the rows into
+artifact.md, styles into artifact.css and behavior into artifact.js.
+Restore selections with `aegis.ready(({state}) => { … })` and save
+`aegis.state({response: {keys}})` as the selections change. Publish with
+`artifact_send(id=…, revision=0)`. Ask the person to press Send to Agent.
+Include one row per
 proposal, grouped by key. Each row names the items, says what you found and
 what you would do, shows the evidence (the score, the flag, the hint and
-read counts, the last use) and has a checkbox, unticked. The page ends with
-one submit that returns the ticked keys. End your turn needs_you.
+read counts, the last use) and has a checkbox, unticked. End your turn needs_you.
 
 | key | found | the row proposes |
 |---|---|---|
@@ -63,7 +67,7 @@ to propose, say so in one line and send no page.
 
 ## Apply
 
-The person's submit begins a turn of theirs, so what you save in it is
+The person's message begins a turn of theirs, so what you save in it is
 saved approved, with `asked=true`. Apply only the ticked rows, each through
 its tool, one commit each:
 
@@ -84,7 +88,7 @@ report: apply the other rows and say which one failed and why.
 ## Run it every month
 
 A schedule can start the review on a clock. The person still ticks the
-rows: the run ends at its proposal page and waits for their submit, which
+rows: the run ends at its proposal page and waits for their message, which
 applies them as above. Create it with `schedule_create`:
 
 - `name`: `knowledge-review`;

@@ -90,7 +90,7 @@ function cm() {
 }
 
 const langs = new Map(); // name -> Promise of an Extension
-function language(name) {
+export function language(name) {
   if (!name) return Promise.resolve([]);
   if (!langs.has(name)) {
     langs.set(

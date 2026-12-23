@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from .test_browser import canvas_server  # noqa: F401
 from .test_browser import (  # noqa: F401
     EXPECTED_CONSOLE,
     PICK,
@@ -672,9 +673,9 @@ def test_a_journal_entry_opens_its_commit_and_goes_to_its_session(
 
 
 @pytest.mark.quarantine("#709")
-def test_a_sent_cards_menu_docks_opens_a_window_and_downloads(server, page):  # noqa: F811
-    (server.root / "r.md").write_text("# One\n")
-    page.goto(server.url)
+def test_a_sent_cards_menu_docks_opens_a_window_and_downloads(canvas_server, page):  # noqa: F811
+    (canvas_server.root / "r.md").write_text("# One\n")
+    page.goto(canvas_server.url)
     page.wait_for_selector("#a2[data-view=fleet]")
     sid = spawn(page)
     mcp(page, 1, "file_send", {"paths": ["r.md"]})
@@ -703,7 +704,7 @@ def test_a_sent_cards_menu_docks_opens_a_window_and_downloads(server, page):  # 
     two.wait_for_function(f"location.hash === '#w=2:{sid}'")
     two.locator(f'#canvas .pane[data-pane="{fkey}"]').wait_for()
 
-    aid, _ = _artifact(page, server, PICK, 1)
+    aid, _ = _artifact(page, canvas_server, PICK, 1)
     page.click(".row.artifact .fbar", button="right", position={"x": 60, "y": 10})
     assert item_ids(page) == ["dock-right", "dock-left", "window"]
     page.click(".cmenu [data-id=dock-right]")

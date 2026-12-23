@@ -33,6 +33,9 @@ dependencies = [
     "websockets>=13.0",
     "jsonschema>=4.26",
     "pyte>=0.8",
+    "html5lib>=1.1",
+    "markdown-it-py>=4",
+    "diff-match-patch>=20241021",
 ]
 
 [project.optional-dependencies]

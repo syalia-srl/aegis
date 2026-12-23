@@ -1,6 +1,7 @@
 """The canvas end to end: the fake claude calls the real tools over /mcp, and
 the person's side is called through the registry as the browser would."""
 
+from pathlib import Path
 import pytest
 
 from aegis import layout
@@ -20,10 +21,8 @@ async def world(tmp_path, fake_claude):
 
 async def live_page(world, a, tmp_path):
     made = ok(await turn(a, mcp("artifact_create", title="Knobs")))
-    (
-        tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
-    ).write_text(PAGE)
-    ok(await turn(a, mcp("artifact_send", id=made["id"])))
+    Path(made["paths"]["md"]).write_text(PAGE)
+    ok(await turn(a, mcp("artifact_send", revision=0, id=made["id"])))
     return made["id"]
 
 
@@ -193,10 +192,10 @@ async def test_a_closed_page_left_in_a_standing_layout_never_blocks_a_dock(
 async def test_the_agent_docks_as_it_sends(world, tmp_path):
     a = await world.spawn()
     made = ok(await turn(a, mcp("artifact_create", title="Knobs")))
-    (
-        tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
-    ).write_text(PAGE)
-    sent = ok(await turn(a, mcp("artifact_send", id=made["id"], dock="right")))
+    Path(made["paths"]["md"]).write_text(PAGE)
+    sent = ok(
+        await turn(a, mcp("artifact_send", revision=0, id=made["id"], dock="right"))
+    )
     assert sent["id"] == made["id"] and "docked" not in sent
     (a.spec.cwd / "r.md").write_text("x")
     (a.spec.cwd / "p.md").write_text("y")
@@ -229,10 +228,10 @@ async def test_a_bad_dock_sends_nothing(world, tmp_path):
     assert not [e for e in a.entries() if e["kind"] == "file"]
     assert (set(store.glob("*")) if store.exists() else set()) == before
     made = ok(await turn(a, mcp("artifact_create", title="Knobs")))
-    (
-        tmp_path / ".aegis" / "state" / "artifacts" / made["id"] / "index.html"
-    ).write_text(PAGE)
-    said = await turn(a, mcp("artifact_send", id=made["id"], dock="sideways"))
+    Path(made["paths"]["md"]).write_text(PAGE)
+    said = await turn(
+        a, mcp("artifact_send", revision=0, id=made["id"], dock="sideways")
+    )
     assert said.startswith("mcp error: bad_params"), said
     assert a.artifacts.get(made["id"]).status == "draft"
     assert a.standing["layout"] is None

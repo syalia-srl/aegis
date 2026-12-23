@@ -18,6 +18,11 @@ aegis
 The last line starts the server and opens it in a browser window. Python 3.13 or
 newer, MIT license.
 
+For disconnected CPython 3.13 x86-64 Linux hosts, download the offline
+wheelhouse and its checksum from [GitHub Releases](https://github.com/syalia-srl/aegis/releases).
+Follow the [offline install guide](scripts/wheelhouse/README.txt) to verify
+provenance and install the locked runtime dependencies.
+
 ## From one agent to a studio
 
 Climb only as far as the work needs. Each rung adds one kind of thing, and the
@@ -176,21 +181,18 @@ card that shows it whole and unpauses it.
 
 ## Agents that write their own interface
 
-An agent that needs more than a reply in prose writes a page. `artifact_create`
-gives it a working skeleton to edit, and `artifact_send` puts the page in the
-transcript, live. You click, drag, pick or type, and the page answers the agent:
+Use chat for conversation, code and static tables. Use `file_send` for files
+to keep, including standalone HTML. For shared work, `artifact_create` gives
+the agent three paths. It writes Markdown with inline HTML in artifact.md,
+styles in artifact.css and behavior in artifact.js. Then `artifact_send`
+publishes revision 1 from base revision 0.
 
-- a submit wakes the agent with the result and folds the page to one line;
-- an event wakes the agent and leaves the page live;
-- a state write waits until the agent reads it with `artifact_read`.
-
-The agent pushes new state or a new version of the page with `artifact_update`,
-and takes it back with `artifact_close`.
-
-Before you see a page, aegis runs it in a hidden frame in your browser. A page
-that throws goes back to the agent with the error, so the agent fixes it and you
-only ever see a version that starts. Every page runs in its own sandboxed frame
-and can use the theme's colors and type.
+Interactive runs the program in a sandbox. In Rich Edit you can type
+around a table and tap the table to edit its HTML. Source exposes all
+three files. Edits save silently. **Send to Agent** or Alt+Enter delivers
+the revision, response and attachments. Use `artifact_read` for an exact
+revision, `artifact_update` to publish a change against a known revision
+and `artifact_close` to finish editing.
 
 This is how an agent asks you to pick one of three layouts, tune a value and
 confirm it, explore a chart, or answer a question with more structure than a

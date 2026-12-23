@@ -95,7 +95,10 @@ SERVER = {
         "classify",
     },
     # A dropped snapshot's file and the record of its session (#959).
-    "artifact_ops.py": {"register_artifact_ops.land"},
+    "artifact_ops.py": {
+        "register_artifact_ops.land",
+        "register_artifact_ops.table_send",
+    },
     "attachments.py": {
         "_staged",
         "_file",
