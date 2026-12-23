@@ -244,3 +244,17 @@ def test_row_alignment_uses_all_surviving_cells(editable):
         dict(path=("rows",), splice=[0, 1, []]),
         dict(path=("rows",), splice=[3, 0, [["2", "Juice"]]]),
     ]
+
+
+def test_replaced_source_rows_with_other_cell_edits():
+    from aegis.artifact_changes import grid_answers
+
+    columns = [dict(id="qty"), dict(id="name")]
+    old = dict(columns=columns, rows=[["2", "Tea"], ["8", "Coffee"], ["5", "Milk"]])
+    new = dict(columns=columns, rows=[["3", "Coffee"], ["6", "Milk"], ["2", "Juice"]])
+    assert list(grid_answers(old, new, None)) == [
+        dict(path=("rows",), splice=[0, 1, []]),
+        dict(path=("rows",), splice=[3, 0, [["2", "Juice"]]]),
+        dict(path=("rows", 1, 0), value="3"),
+        dict(path=("rows", 2, 0), value="6"),
+    ]

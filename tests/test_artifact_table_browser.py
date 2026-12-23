@@ -562,3 +562,49 @@ def test_swap_qty(server, page, structural):
         dict(path=["rows", 0, 0], value="8"),
         dict(path=["rows", 1, 0], value="2"),
     ]
+
+
+@pytest.mark.parametrize("mode", ["Source", "Rich Edit"])
+def test_source_rows(server, page, mode):
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    spawn(page)
+    args = dict(
+        title="Cafe",
+        columns=["Product", "Qty"],
+        rows=[[f"Product {i:04d}", str(i)] for i in range(100)],
+        edit=dict(cells=["qty"]),
+    )
+    page.fill("#input", "/mcp table_send " + json.dumps(args))
+    page.press("#input", "Enter")
+    turns_done(page, 1)
+    result = json.loads(
+        page.locator(".row.prose .md").last.text_content().split("mcp ok: ")[1]
+    )
+    old = Path(result["paths"]["md"]).read_text()
+    new = old.replace("<tr><td>Product 0000</td><td>0</td></tr>\n", "").replace(
+        "</tbody>", "\n<tr><td>New</td><td>1</td></tr></tbody>"
+    )
+    assert new.count("<tr>") == old.count("<tr>") and "Product 0000" not in new
+
+    click(page, mode)
+    if mode == "Source":
+        replace(page, "md", new)
+    else:
+        page.locator(".markdown-edit iframe").locator("..").click()
+        page.locator(".markdown-edit .cm-content:visible").focus()
+        page.keyboard.press("Control+a")
+        page.keyboard.insert_text(new)
+    expect(page.locator(".markdown-stage [role=status]")).to_have_text("Saved r2")
+    click(page, "Send to Agent")
+    turns_done(page, 2)
+    (log,) = (server.root / "fake-home").glob("*.prompts")
+    text = json.loads(log.read_text().splitlines()[-1])
+    assert "Product " not in text
+    assert "artifact.md" in text
+    assert json.loads(
+        text.split("Response changes (original paths, zero-based): ")[1]
+    ) == [
+        dict(path=["rows"], splice=[0, 1, []]),
+        dict(path=["rows"], splice=[100, 0, [["New", "1"]]]),
+    ]

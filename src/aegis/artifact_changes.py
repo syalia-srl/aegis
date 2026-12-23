@@ -89,7 +89,11 @@ def answers(old, new, path=(), deadline=None):
 def align_rows(before, after, shared, locked, policy, deadline):
     """Return original row indices and structural edits, favoring stable positions."""
     n, m = len(before), len(after)
-    if n == m and not (policy.get("remove_rows") and policy.get("add_rows")):
+    if (
+        policy is not None
+        and n == m
+        and not (policy.get("remove_rows") and policy.get("add_rows"))
+    ):
         return range(n), []
 
     def candidates():
@@ -97,10 +101,10 @@ def align_rows(before, after, shared, locked, policy, deadline):
         # cheapest explanation when the surviving cells match equally well.
         yield [] if n == m else [(min(n, m), max(0, n - m), after[n:])]
         # Use the joint locked values and whole rows as anchors. For
-        # unequal counts without locks, also try partial matches to
-        # preserve edits on rows next to an insertion or deletion.
+        # grids without locks, try partial matches too. A replacement can
+        # leave the same number of rows with other edits on retained rows.
         groups = [locked, shared] if locked else [shared]
-        if not locked and n != m and len(shared) > 1:
+        if not locked and len(shared) > 1:
             groups.extend([i] for i in shared)
         for keys in groups:
             if time() >= deadline:
@@ -148,7 +152,7 @@ def grid_answers(old, new, policy):
     after = new["rows"]
 
     shared = [i for i, pos in enumerate(layout) if pos is not None]
-    editable = policy.get("cells", False)
+    editable = True if policy is None else policy.get("cells", False)
     locked = [
         i
         for i in shared
@@ -198,11 +202,13 @@ def message(
     if previous_response is None and response is not None:
         lines.append("Response: " + encode(response))
     else:
-        delta = list(
-            grid_answers(previous_response, response, grid["edit"] or {})
-            if grid
-            else answers(previous_response, response)
-        )
+        if grid:
+            # Interactive permissions constrain edits only within a fixed
+            # document. Source and Rich Edit can replace any row or cell.
+            policy = None if "artifact.md" in files else (grid["edit"] or {})
+            delta = list(grid_answers(previous_response, response, policy))
+        else:
+            delta = list(answers(previous_response, response))
         if grid and [c["id"] for c in previous_response["columns"]] != [
             c["id"] for c in response["columns"]
         ]:
