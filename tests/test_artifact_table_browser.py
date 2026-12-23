@@ -232,11 +232,26 @@ def verify_grid_delivery(pg, srv, qty, label, coffee):
         ],
         rows=[["Tea", qty], ["Coffee", coffee]],
     )
-    assert json.loads(msg.inner_text().split("Response: ")[1]) == expected
+    changes = []
+    if label != "Quantity":
+        changes.append(dict(path=["columns", 1, "label"], value=label))
+    for n, (old, value) in enumerate([("2", qty), ("8", coffee)]):
+        if old != value:
+            changes.append(dict(path=["rows", n, 1], value=value))
     (prompts,) = (srv.root / "fake-home").glob("*.prompts")
     delivered = [json.loads(line) for line in prompts.read_text().splitlines()]
     assert len(delivered) == 2
-    assert json.loads(delivered[-1].split("Response: ")[1]) == expected
+    for text in (msg.inner_text(), delivered[-1]):
+        assert "Response: " not in text
+        if changes:
+            assert (
+                json.loads(
+                    text.split("Response changes (original paths, zero-based): ")[1]
+                )
+                == changes
+            )
+        else:
+            assert "No changes." in text
     (path,) = (srv.root / ".aegis/state/markdown").glob("*/receipts.db")
     with closing(sqlite3.connect(path)) as db:
         (receipt,) = db.execute("SELECT receipt FROM sends WHERE accepted=1").fetchall()
@@ -439,3 +454,41 @@ def test_grid_send_cannot_follow_conflict(server, page):
     page.reload()
     expect(status).to_contain_text("Content changed")
     assert not any(m["op"] == "markdown.send" for m in wire.calls)
+
+
+def test_only_changes_reach_agent(server, page):
+    result = table(page, server)
+    source = Path(result["paths"]["md"]).read_text()
+    click(page, "Source")
+    replace(page, "md", source.replace("# Cafe", "# Cafe today") + "here")
+    status = page.locator(".markdown-stage [role=status]")
+    expect(status).to_have_text("Saved r2")
+    click(page, "Send to Agent")
+    turns_done(page, 2)
+    (log,) = (server.root / "fake-home").glob("*.prompts")
+    first = json.loads(log.read_text().splitlines()[-1])
+    assert " today" in first and "here" in first
+    assert not any(
+        word in first
+        for word in ("Coffee", "Tea", "Quantity", "Response", "artifact_read")
+    )
+    if folder := os.getenv("AEGIS_MD_SHOTS"):
+        for width in (1440, 390):
+            page.set_viewport_size(dict(width=width, height=920))
+            page.locator(".row.user", has_text="Markdown art-").screenshot(
+                path=Path(folder) / f"changes-{width}.png"
+            )
+    click(page, "Interactive")
+    frame = page.frame_locator(".markdown-run iframe")
+    frame.get_by_label("Quantity, row 1").fill("4")
+    click(page, "Send to Agent")
+    turns_done(page, 3)
+    frame.get_by_label("Quantity, row 2").fill("9")
+    click(page, "Send to Agent")
+    turns_done(page, 4)
+    _, _, second, third = map(json.loads, log.read_text().splitlines())
+    for i, (text, value) in enumerate([(second, "4"), (third, "9")]):
+        assert "artifact.md" not in text and "Coffee" not in text
+        assert json.loads(
+            text.split("Response changes (original paths, zero-based): ")[1]
+        ) == [dict(path=["rows", i, 1], value=value)]
