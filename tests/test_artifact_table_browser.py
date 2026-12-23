@@ -534,3 +534,31 @@ def test_structural_changes_without_resending_survivors(server, page, remove_col
         json.loads(text.split("Response changes (original paths, zero-based): ")[1])
         == expected
     )
+
+
+@pytest.mark.parametrize("structural", [False, True])
+def test_swap_qty(server, page, structural):
+    page.goto(server.url)
+    page.wait_for_selector("#a2[data-view=fleet]")
+    spawn(page)
+    args = dict(
+        title="Cafe",
+        columns=["Qty", "Product"],
+        rows=[["2", "Tea"], ["8", "Coffee"]],
+        edit=dict(cells=["qty"], add_rows=structural, remove_rows=structural),
+    )
+    page.fill("#input", "/mcp table_send " + json.dumps(args))
+    page.press("#input", "Enter")
+    turns_done(page, 1)
+    frame = page.frame_locator(".markdown-run iframe")
+    frame.get_by_label("Qty, row 1", exact=True).fill("8", timeout=4000)
+    frame.get_by_label("Qty, row 2", exact=True).fill("2", timeout=4000)
+    click(page, "Send to Agent")
+    turns_done(page, 2)
+    (log,) = (server.root / "fake-home").glob("*.prompts")
+    text = json.loads(log.read_text().splitlines()[-1])
+    assert "Tea" not in text and "Coffee" not in text
+    assert json.loads(text.split("zero-based): ")[-1]) == [
+        dict(path=["rows", 0, 0], value="8"),
+        dict(path=["rows", 1, 0], value="2"),
+    ]

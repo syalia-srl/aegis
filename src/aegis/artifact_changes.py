@@ -86,7 +86,59 @@ def answers(old, new, path=(), deadline=None):
             yield {"path": path, "value": new}
 
 
-def grid_answers(old, new):
+def align_rows(before, after, shared, locked, policy, deadline):
+    """Return original row indices and structural edits, favoring stable positions."""
+    n, m = len(before), len(after)
+    if n == m and not (policy.get("remove_rows") and policy.get("add_rows")):
+        return range(n), []
+
+    def candidates():
+        # Positional changes and trailing additions/deletions are the
+        # cheapest explanation when the surviving cells match equally well.
+        yield [] if n == m else [(min(n, m), max(0, n - m), after[n:])]
+        # Use the joint locked values and whole rows as anchors. For
+        # unequal counts without locks, also try partial matches to
+        # preserve edits on rows next to an insertion or deletion.
+        groups = [locked, shared] if locked else [shared]
+        if not locked and n != m and len(shared) > 1:
+            groups.extend([i] for i in shared)
+        for keys in groups:
+            if time() >= deadline:
+                break
+            left, right = (
+                [[row[i] for i in keys] for row in rows] for rows in (before, after)
+            )
+            shift = 0
+            splices = []
+            for start, count, inserted in list_edits(left, right, deadline):
+                if count == len(inserted):
+                    continue
+                at = start + shift
+                splices.append((start, count, after[at : at + len(inserted)]))
+                shift += len(inserted) - count
+            yield splices
+
+    best = (-1, -1)
+    for splices in candidates():
+        origins = list(range(n))
+        for start, count, values in reversed(splices):
+            origins[start : start + count] = [-1] * len(values)
+        pairs = [
+            (before[i], row) for i, row in zip(origins, after, strict=True) if i >= 0
+        ]
+        score = tuple(
+            sum(a[j] == b[j] for a, b in pairs for j in indices)
+            for indices in (locked, shared)
+        )
+        if score > best:
+            best = score
+            result = origins, splices
+        if best[1] == min(n, m) * len(shared):
+            break
+    return result
+
+
+def grid_answers(old, new, policy):
     """Align columns by id, then rows, then compare individual cells."""
     deadline = time() + 0.25
     yield from answers(old["columns"], new["columns"], ("columns",), deadline)
@@ -95,29 +147,16 @@ def grid_answers(old, new):
     before = [[row[i] if i is not None else "" for i in layout] for row in old["rows"]]
     after = new["rows"]
 
-    # A column removal changes the width of every row. Align only on the
-    # surviving columns. Prefer a unique field shared by the most rows so
-    # edits to other fields do not disguise a removal as a replacement.
     shared = [i for i, pos in enumerate(layout) if pos is not None]
-    keys = shared
-    best = 0
-    for i in shared:
-        a, b = ({row[i] for row in rows} for rows in (before, after))
-        if len(a) == len(before) and len(b) == len(after) and len(a & b) > best:
-            keys, best = [i], len(a & b)
-    left, right = ([[row[i] for i in keys] for row in rows] for rows in (before, after))
-    # Splices use original row offsets. Remember the original indices of
-    # retained rows, so later cell changes still point to the right row.
-    origins = list(range(len(before)))
-    shift = 0
-    for start, count, inserted in list_edits(left, right, deadline):
-        if count == len(inserted):
-            continue
-        at = start + shift
-        values = after[at : at + len(inserted)]
+    editable = policy.get("cells", False)
+    locked = [
+        i
+        for i in shared
+        if editable is not True and new["columns"][i]["id"] not in (editable or [])
+    ]
+    origins, splices = align_rows(before, after, shared, locked, policy, deadline)
+    for start, count, values in splices:
         yield {"path": ("rows",), "splice": [start, count, values]}
-        origins[at : at + count] = [-1] * len(values)
-        shift += len(values) - count
     for i, row in zip(origins, after, strict=True):
         if i >= 0:
             for j, value in enumerate(row):
@@ -133,7 +172,7 @@ def message(
     previous_response,
     files,
     *,
-    grid=False,
+    grid=None,
 ):
     aid, revision = current["id"], current["revision"]
     lines = [
@@ -159,8 +198,11 @@ def message(
     if previous_response is None and response is not None:
         lines.append("Response: " + encode(response))
     else:
-        changes = grid_answers if grid else answers
-        delta = list(changes(previous_response, response))
+        delta = list(
+            grid_answers(previous_response, response, grid["edit"] or {})
+            if grid
+            else answers(previous_response, response)
+        )
         if grid and [c["id"] for c in previous_response["columns"]] != [
             c["id"] for c in response["columns"]
         ]:
