@@ -76,3 +76,64 @@ stage and checks focus on both sides of publication. I reran the viewer
 and dock cases with the delay probe. Both passed in 26.22 seconds, with
 focus inside the dock at both probe readings. This verifies the specific
 regression. Final CI and publication remain with the release coordinator.
+
+## Independent incremental review on 23 December 2026 at `6574aae802c5efbde18f7f7f84c954d703fc08e7`
+
+**Approved for all six articles.** I compared the prior reviewed candidate
+`13bd0e81` with the #1297 merge `d35cab05`. Only the two review records
+changed. The merge tree matches `e7938d84`. [PR #1298](https://github.com/syalia-srl/aegis/pull/1298)
+then changed only the Cursor maximum in the manifest and changelog.
+
+HARNESS-1 through HARNESS-3 retain the provider sources, CLI authentication
+and permitted uses reviewed above. Cursor reports its own login requirement
+and private usage remains unknown. SCOPE-1 and SCOPE-2 retain the same
+host identity and quota restrictions. No account or pool switching changed.
+
+For HARNESS-4, [Cursor's installer](https://cursor.com/install) now selects
+2026.12.23-045d656, superseding the earlier table's 2026.12.15-99da7c2.
+I checked the four npm latest endpoints linked above and matched both
+installed version reports to the candidate.
+
+| Harness | [Minimum at d35cab05](https://github.com/syalia-srl/aegis/actions/runs/51434347599) | [Maximum at 6574aae8](https://github.com/syalia-srl/aegis/actions/runs/51435356067) |
+| --- | --- | --- |
+| Claude Code | 2.1.296 | 2.1.357 |
+| Codex | 0.163.0 | 0.180.0 |
+| OpenCode | 2.4.2 | 2.6.7 |
+| Cursor | 2026.10.14-0f9edde | 2026.12.23-045d656 |
+| Pi | 1.5.0 | 1.11.0 |
+
+The minimum JUnit report has 112 passes and 15 skips. The maximum has
+114 passes and 13 skips. Both have zero failures and errors. The two
+additional passes are Codex native shell cases. I accept the base minimum
+evidence because all five minima, canaries and runtime code are identical.
+The maximum report verifies the new Cursor build directly.
+
+Both signed-out binaries negotiated ACP v1 and required authentication
+on session creation. Transcript replay and a test double covered turns.
+The other four clients used simulated model responses. No paid inference,
+authenticated Cursor turn or personal quota check was performed.
+
+All 100 focused local tests and 14 pinned Rift v0.9.0 rules passed.
+I rechecked both successful [offline jobs](https://github.com/syalia-srl/aegis/actions/runs/51428009563)
+at `38fe44f5`. That evidence predates the new manifest. The earlier smoke,
+timing and release limitations still apply. The tag and version checks,
+wheelhouse gate, distribution hash verification and PyPI trusted publishing
+are unchanged. Accepted PyPI files cannot be replaced.
+
+Final CI, nightly, benchmarks and integration remain with the coordinator.
+Recheck stable channels and both bounds on the final candidate before
+tagging. Refresh the review if the candidate or stable builds change.
+
+## Independent review at `866962b65a269c5b7cce164c829aeb598e9fc3b8`
+
+**Approved for all six articles.** The only change since `f5ed68c1`
+makes the Spanish chat test wait for session data. I reproduced the
+missing placeholder with a 700 ms hello delay and verified that the
+unchanged assertions pass after the snapshot. HARNESS-1 through HARNESS-3
+retain the same provider sources, authentication and permitted uses.
+SCOPE-1 and SCOPE-2 retain the same identity and quota restrictions.
+
+For HARNESS-4, all five ranges, runtime code and canary tests match
+`6574aae8`. The minimum and maximum evidence above still applies with
+the same signed-out Cursor coverage. Final release checks, including
+stable versions and both bounds before tagging, remain open.

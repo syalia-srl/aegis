@@ -23,7 +23,7 @@ hint = "aegis drives OpenCode 2, published as @opencode/cli."
 # The canary negotiates ACP with the published binary in a signed-out home.
 package = "cursor-agent"
 min = "2026.10.14-0f9edde"
-max = "2026.12.15-99da7c2"
+max = "2026.12.23-045d656"
 hint = "cursor-agent comes from Cursor's installer, not npm."
 
 [pi]
