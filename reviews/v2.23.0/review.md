@@ -123,3 +123,17 @@ are unchanged. Accepted PyPI files cannot be replaced.
 Final CI, nightly, benchmarks and integration remain with the coordinator.
 Recheck stable channels and both bounds on the final candidate before
 tagging. Refresh the review if the candidate or stable builds change.
+
+## Independent review at `866962b65a269c5b7cce164c829aeb598e9fc3b8`
+
+**Approved for all six articles.** The only change since `f5ed68c1`
+makes the Spanish chat test wait for session data. I reproduced the
+missing placeholder with a 700 ms hello delay and verified that the
+unchanged assertions pass after the snapshot. HARNESS-1 through HARNESS-3
+retain the same provider sources, authentication and permitted uses.
+SCOPE-1 and SCOPE-2 retain the same identity and quota restrictions.
+
+For HARNESS-4, all five ranges, runtime code and canary tests match
+`6574aae8`. The minimum and maximum evidence above still applies with
+the same signed-out Cursor coverage. Final release checks, including
+stable versions and both bounds before tagging, remain open.

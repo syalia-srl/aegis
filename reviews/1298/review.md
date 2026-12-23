@@ -38,3 +38,17 @@ I ran 100 focused tests covering versions, Cursor, canary configuration,
 provider sources, terms, rankings and quota restrictions. All passed.
 Rift v0.9.0 passed all 14 rules. Final CI, benchmark review and the
 pre-tag stable check remain with the release coordinator.
+
+## Independent review at `866962b65a269c5b7cce164c829aeb598e9fc3b8`
+
+**Approved for all six articles.** Since `f5ed68c1`, four test lines
+wait for the sessions snapshot. At 390 px with WebSocket hello delayed
+700 ms, I reproduced the [nightly failure](https://github.com/syalia-srl/aegis/actions/runs/51433569551/job/158932509498)
+on the prior test. The placeholder was absent at mount. The revised test
+passed with the same delay and all five assertions intact. All 14 label
+tests passed without the delay.
+
+HARNESS-1 through HARNESS-3 and SCOPE-1 and SCOPE-2 retain the same
+provider sources, authentication, permitted uses, identity and quota
+behavior. The HARNESS-4 evidence above still applies. Only review records
+and this test differ from the maximum run at `6574aae8`.
