@@ -1807,7 +1807,7 @@ its card can Dock and the canvas can recover it from the person's row after a
 reload. Each harness is started with read access to its inbox, and a chunk's
 bytes never reach the log (`attachments.py`).
 
-**An artifact is a sent page with a way back, and the way back is the bridge.**
+**Historical HTML artifacts use the original bridge.**
 An agent's interactive page (`artifacts.py`, `artifact_ops.py`) is served and
 framed exactly like a sent HTML file, so its script runs in an opaque origin
 that the websocket refuses. Its only path to the server is `postMessage` to
@@ -1828,11 +1828,18 @@ Phone width toggle (`entries.phoneButton`): it narrows the frame to 390 px so
 the page's own media queries answer as on a phone, and the choice is a
 per-tab set of artifact ids, so every frame of one page agrees and a redrawn
 stage keeps it. It is client-only; agents are told to lay pages out for both
-widths because the person will look at both. `table.send` (#928) is the same
-bridge with a built-in page (`tables.py`, `client/js/table-artifact.js`): the
-agent passes columns and rows (or Markdown/HTML) and an optional edit policy;
-aegis writes the draft and lands it in one call, so filter/search/sort (and
-edits the policy allows) do not need a hand-rolled artifact.
+widths because the person will look at both.
+
+**New tables are ordinary Markdown documents.** `tables.py` generates an
+HTML table in the source, copies the packaged stylesheet and embeds the
+grid program from `client/js/table-artifact.js`. A separate SQLite row
+holds the edit policy. The server validates the frozen response against
+that policy and the source revision. Markdown rendering followed by HTML5
+parsing selects the same single `table.tbl-data` as Interactive. The source
+supplies headings and initial rows, including on a send immediately after
+a reset. Column ids, types and permissions stay bound to the original
+schema. Search, filters and sorting stay in
+interaction state. Only columns and rows enter the response.
 
 **The Markdown editor prototype runs separately.** The static demo
 (`scripts/demo/markdown-artifact.html`) keeps three CodeMirror buffers and
@@ -1841,8 +1848,50 @@ inert HTML previews. Interactive creates a fresh opaque-origin frame for the
 whole document. Only the three buffers enter local storage. The demo has no
 agent bridge and no entry in the application.
 
-**New artifacts open a collaborative Canvas.** The artifact record versions the
-experience, so records without a Canvas version still use the original bridge.
+**New artifacts use Markdown.** Creation returns three working paths and
+revision zero. Publishing with an older one-path client is refused. The session board owns its lifecycle.
+`markdown_artifacts.py` stores immutable source revisions and interaction
+versions in SQLite under the session's state directory. A revision check
+and the three texts commit together. The agent's editable files stay
+separate from published snapshots. Publication appends reconciled
+state in the same transaction. Form answers survive ordinary prose and CSS
+changes. A different program or incompatible form starts with empty state.
+Generated grids use the stored policy and both source grids. They match
+columns by id and rows by unique locked values (the first source column
+when all are editable). Changed cells and ambiguous rows take source
+values. Where policy permits, an unchanged row deleted in Interactive
+stays deleted and uniquely identifiable additions follow the source rows.
+A malformed grid publishes empty state. A private SQLite row retains the
+previous source revision number and interaction until repair. A program
+change clears that row. Repair validates the old response, merges against
+the repaired grid and validates the result. This also works for immutable
+copies of older grid programs.
+A pending review from an older server is replayed from the last confirmed
+version on first access. Frozen sends still refer to the original versions.
+Agent publications notify the existing card through an `artifact_markdown` transcript record. An idle card
+reloads the snapshot. A focused editor or pending write keeps its base and
+shows the new revision until the person loads it or resolves a conflict.
+
+`markdown-card.js` orders pending edits and human send requests in tab
+storage. Each send keeps its own files and state. While local grid saves
+are pending, the client can follow the captured state through consecutive
+server reconciliations to a specific interaction version. The files must
+still match the gesture. Conflict recovery drops this allowance and replays
+the queue from its confirmed source. A changed snapshot then requires a new
+gesture. Only competing writes require a choice between the local
+draft and the published version. Interactive waits for queued source
+saves before mounting with the confirmed state.
+Only Interactive has a scriptable, opaque frame. Its parser-first
+bootstrap posts state, capture confirmations and trusted keyboard events
+in order. The host checks the active window and its capability. The
+session-scoped receipt binds a request to file revisions, answer version
+and staged attachments before ordinary session delivery. The transcript
+also records the message nonce, so a restart between acceptance and receipt
+confirmation can replay the request without repeating the message.
+
+**Existing Canvas documents remain editable until closed.** The record
+identifies the format. Closed Canvas and Markdown cards can read snapshots
+without enabling the live editing and delivery operations.
 Canvas stores attributed, revisioned edits in a per-artifact document.
 Transcript notifications carry the revision, and mounted editors use it to
 read ordered operations. Text ranges rebase against intervening edits. The
@@ -1894,7 +1943,7 @@ reply row as its last row for keyboard navigation. Tab cycles its chips
 when the row is selected and focus is on the transcript or one of its chips.
 
 **A page proposes what the person points at; only the host acts on it.** Every
-HTML preview, a sent page's, a Files page's and an artifact's, is served with a
+stored HTML preview, including a historical artifact, is served with a
 `<script src="/static/js/pagepoint.js">` added before its `</body>`
 (`web.inject_point`); a download is the file's own bytes. A tag, not the script
 inline, because previews are cached as immutable and the static script follows

@@ -73,6 +73,8 @@ class Ops:
     @property
     def link(self) -> _link: ...
     @property
+    def markdown(self) -> _markdown: ...
+    @property
     def mcp(self) -> _mcp: ...
     @property
     def memory(self) -> _memory: ...
@@ -185,9 +187,14 @@ class _artifact:
     async def close(self, *, id: str, label: str | None = ...) -> Any:
         """Withdraw a page; the card collapses to `label`. A draft never sent is simply discarded."""
     async def create(
-        self, *, title: str, caption: str | None = ..., state: Any = ...
+        self,
+        *,
+        format: Literal["markdown"] = ...,
+        title: str,
+        caption: str | None = ...,
+        state: Any = ...,
     ) -> Any:
-        """Create a draft HTML component for a collaborative Canvas. Writes a working skeleton and returns its path and text. Edit the file, then call artifact_send. The host provides Markdown, annotations and Send to Agent. Use window.aegis.ready(fn) to receive component state and theme, aegis.state(value) to persist controls silently, and aegis.onState(fn) to receive updates. The host sends human messages after a deliberate gesture. Use file_send for final presentations. With the skeleton stylesheet, use the host theme tokens as given and use button.secondary for secondary actions."""
+        """Create a shared Markdown document. Write paths.md, paths.css and paths.js, then artifact_send with id and revision=0. Use aegis.state({response,view}) for silent saves. Only the person sends answers. Use file_send for standalone files."""
     async def emit(
         self,
         *,
@@ -213,13 +220,23 @@ class _artifact:
     ) -> Any:
         """artifact.probed"""
     async def read(
-        self, *, id: str, since: int = ..., through: int | None = ...
+        self,
+        *,
+        id: str,
+        revision: int | None = ...,
+        since: int = ...,
+        through: int | None = ...,
     ) -> Any:
-        """Read an artifact and its Canvas document, revision, component state and attributed edits. Pass since for operations after a known revision and through for the snapshot at a captured revision. Historical artifacts return their original state and events."""
+        """Read all three files at a published revision (latest by default), or read an older HTML or Canvas record with its saved contributions."""
     async def send(
-        self, *, id: str, markdown: str = ..., dock: str | None = ...
+        self,
+        *,
+        id: str,
+        revision: int | None = ...,
+        markdown: str = ...,
+        dock: str | None = ...,
     ) -> Any:
-        """Open a collaborative Canvas in the transcript. Pass markdown to seed the document, and dock to place it beside the transcript. A watching browser probes the sandboxed component before it lands. A page that throws is refused with page_error. A result with started null landed without a completed probe."""
+        """Publish the three draft files at the given base revision. Pass revision=0 on first publication. Use dock to place the card beside the transcript."""
     async def state(self, *, log_id: str, artifact_id: str, state: Any = ...) -> Any:
         """artifact.state"""
     async def submit(
@@ -242,7 +259,7 @@ class _artifact:
         caption: str | None = ...,
         resend: bool = ...,
     ) -> Any:
-        """Apply a scoped edit to a Canvas at a known revision. Text offsets are Unicode code points. A stale overlapping change reports a conflict. Component state accepts an optional path into the value. A caption change or renderer resend keeps the Canvas document."""
+        """Publish all three draft files using id and the base revision. Resolve conflicts with the person. The edit, state, caption and resend fields apply to historical records only."""
     async def upload(self, *, log_id: str, artifact_id: str, upload_id: str) -> Any:
         """Move a file the page uploaded (attachment.begin and .put) into the session's inbox and wake the agent with its path. It counts as an event, and the count comes first, so a refused file stays staged and reaches nobody. The page gets the record, for the person to see."""
 
@@ -696,6 +713,37 @@ class _link:
         """The servers this one links, with their state; never their tokens."""
     async def remove(self, *, name: str) -> Any:
         """link.remove"""
+
+class _markdown:
+    async def read(self, *, log_id: str, artifact_id: str) -> Any:
+        """markdown.read"""
+    async def save(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        version: int = ...,
+        revision: int,
+        md: str,
+        css: str,
+        js: str,
+    ) -> Any:
+        """markdown.save"""
+    async def send(
+        self,
+        *,
+        log_id: str,
+        artifact_id: str,
+        nonce: str,
+        revision: int,
+        version: int,
+        attachments: builtins.list[str],
+    ) -> Any:
+        """markdown.send"""
+    async def state(
+        self, *, log_id: str, artifact_id: str, revision: int, version: int, value: Any
+    ) -> Any:
+        """markdown.state"""
 
 class _mcp:
     async def test(self, *, entry: dict[str, Any]) -> Any:
@@ -1155,7 +1203,7 @@ class _table:
         dock: str | None = ...,
         submit_label: str = ...,
     ) -> Any:
-        """Land a built-in interactive table for the person. Pass columns and rows, or a Markdown/HTML table; they get filter, search and sort. Omit edit (or pass false) for a view-only table; pass true or an object to let them edit cells and/or add or remove rows and columns as you allow. The Canvas toolbar sends Markdown and table changes. Returns the same shape as artifact_send (id, url, started, watching); use artifact_read / artifact_update / artifact_close on the id. With dock, the page also opens beside the transcript."""
+        """Create and publish a Markdown table artifact from columns and rows, Markdown or HTML. Interactive supports search, filtering, sorting, copying and the edit policy. The person sends columns and rows. Returns id, revision and paths for artifact_read, artifact_update and artifact_close. Pass dock for a pane."""
 
 class _task:
     async def cancel(self, *, task_id: str) -> Any:

@@ -277,6 +277,25 @@ async def test_real_claude_sends_a_file_and_the_link_serves_it(tmp_path: Path):
         await asyncio.wait_for(task, 30)
 
 
+async def send_response(app, session, art, response):
+    import uuid
+
+    call = app.registry.call
+    params = dict(log_id=session.log_id, artifact_id=art["id"])
+    initial = await call("markdown.read", params)
+    params["revision"] = initial["revision"]
+    saved = await call(
+        "markdown.state",
+        params | dict(version=initial["version"], value=dict(response=response)),
+    )
+    receipt = await call(
+        "markdown.send",
+        params
+        | dict(version=saved["version"], nonce=str(uuid.uuid4()), attachments=[]),
+    )
+    assert receipt["accepted"]
+
+
 async def test_real_claude_lands_an_artifact_and_hears_the_pick(tmp_path: Path):
     """The real binary finds artifact_create and artifact_send from their
     descriptions, lands a page with two choices, and answers the pick the
@@ -322,15 +341,7 @@ async def test_real_claude_lands_an_artifact_and_hears_the_pick(tmp_path: Path):
         )
         (art,) = [e for e in s.entries() if e["kind"] == "artifact"]
         assert art["status"] == "live"
-        await app.registry.call(
-            "artifact.submit",
-            {
-                "log_id": s.log_id,
-                "artifact_id": art["id"],
-                "data": {"layout": "B"},
-                "label": "Picked B",
-            },
-        )
+        await send_response(app, s, art, {"layout": "B"})
         await until(
             lambda: (
                 s.status == "idle"
@@ -350,9 +361,6 @@ async def test_real_claude_builds_a_controls_and_preview_canvas(tmp_path: Path):
     one under the other, from dock= alone; a slider's release reaches it as
     the browser would send it, and it sends the report's next version."""
     import asyncio
-    import re
-
-    import httpx
     import uvicorn
 
     from aegis.app import App
@@ -402,8 +410,8 @@ async def test_real_claude_builds_a_controls_and_preview_canvas(tmp_path: Path):
         s = app.sessions.sessions[r["log_id"]]
         await s.send(
             "Send me report.md and a page with a font-size slider, dock the page "
-            "to the right and the report below it, and when the slider is "
-            "released, rewrite report.md with that size noted in its first line "
+            "to the right and the report below it, and when I send the size, "
+            "rewrite report.md with that size noted in its first line "
             "and send it again. Then end your turn and wait for the slider."
         )
         await until(
@@ -425,20 +433,7 @@ async def test_real_claude_builds_a_controls_and_preview_canvas(tmp_path: Path):
             if f["name"] == "report.md"
         }
         assert column_of(art["id"]) == [art["id"], key], s.layout
-        # The slider's release, as the page's own code emits it.
-        async with httpx.AsyncClient() as c:
-            page = (await c.get(base + art["detail"]["url"])).text
-        named = re.search(r"aegis\.emit\(\s*[\"'`]([a-z][a-z0-9_-]*)", page)
-        assert named, "the page emits nothing"
-        await app.registry.call(
-            "artifact.emit",
-            {
-                "log_id": s.log_id,
-                "artifact_id": art["id"],
-                "name": named.group(1),
-                "data": {"size": 22},
-            },
-        )
+        await send_response(app, s, art, {"size": 22})
         await until(
             lambda: s.status == "idle" and 2 in report_versions(),
             timeout=240,

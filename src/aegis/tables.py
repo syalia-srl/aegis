@@ -2,13 +2,14 @@
 
 The agent passes columns and rows (or Markdown / HTML that parses to them)
 and an optional edit policy. This module validates that payload, builds the
-state the page runs from, and writes the draft HTML. Landing reuses the
-artifact board: same probe, card, dock and inbox as a free-form page.
+three sources and checks responses against the original edit policy.
 """
 
 from __future__ import annotations
 
 import html
+from collections import Counter
+import json
 import re
 from html.parser import HTMLParser
 from pathlib import Path
@@ -20,9 +21,6 @@ COL_ID = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 # GFM table: header row, separator, then body rows.
 _MD_ROW = re.compile(r"^\|(.+)\|\s*$")
 _MD_SEP = re.compile(r"^\|[\s:\-|]+\|\s*$")
-SCRIPT_SRC = "/static/js/artifact.js"
-TABLE_SRC = "/static/js/table-artifact.js"
-STYLE_HREF = "/static/css/artifact.css"
 
 
 class TableError(Exception):
@@ -317,7 +315,8 @@ class _TableHTML(HTMLParser):
         elif not self.in_table:
             return
         elif t in ("th", "td") and self.in_cell:
-            self.row.append("".join(self.cell).strip())
+            value = "".join(self.cell)
+            self.row.append(value.strip())
             self.in_cell = False
         elif t == "tr" and self.row:
             if self.header is None:
@@ -399,37 +398,133 @@ def build_state(
     return state
 
 
-def page_html(title: str) -> str:
-    t = html.escape(title)
-    return f"""\
-<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<title>{t}</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="{STYLE_HREF}">
-<script src="{SCRIPT_SRC}"></script>
-<script src="{TABLE_SRC}"></script>
-<body>
-<h2>{t}</h2>
-<div id="tools" class="row tbl-tools"></div>
-<div id="wrap" class="tbl-wrap"></div>
-<div id="foot" class="row tbl-foot"></div>
-<script>
-  // table-artifact.js calls aegis.state( and aegis.submit(; named here so
-  // artifacts.check sees an answer path in this file.
-  aegis.ready((state, theme) => aegisTable.mount(state, theme));
-</script>
-</body>
-</html>
-"""
+def sources(title: str, state: dict) -> dict[str, str]:
+    def cell(text):
+        return html.escape(text).replace("\n", "&#10;").replace("\r", "&#13;")
+
+    client = Path(__file__).parent / "client"
+    labels = "".join(f"<th>{cell(c['label'])}</th>" for c in state["columns"])
+    rows = "\n".join(
+        "<tr>" + "".join(f"<td>{cell(v)}</td>" for v in row) + "</tr>"
+        for row in state["rows"]
+    )
+    config = json.dumps(
+        dict(columns=state["columns"], edit=state["edit"]), ensure_ascii=False
+    )
+    return dict(
+        md=f"""# {re.sub(r"([^\w ])", r"\\\1", title)}
+
+<table class="tbl-data">
+<thead><tr>{labels}</tr></thead>
+<tbody>
+{rows}</tbody>
+</table>
+
+""",
+        css=(client / "css/artifact.css").read_text(),
+        js=(client / "js/table-artifact.js").read_text()
+        + f"\naegisTable.document({config});\n",
+    )
 
 
-def write_draft(state_root: Path, id: str, title: str) -> Path:
-    p = artifacts.draft_path(state_root, id)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(page_html(title), encoding="utf-8")
-    return p
+def source_grid(binding, source):
+    """Match Interactive's table.tbl-data after Markdown and HTML parsing."""
+    # A literal table in a fence or raw text element isn't an interactive grid.
+    from html5lib import parse
+    from markdown_it import MarkdownIt
+
+    rendered = MarkdownIt("commonmark", {"html": True}).render(source)
+    doc = parse(rendered, namespaceHTMLElements=False, scripting=True)
+    grids = [t for t in doc.iter("table") if "tbl-data" in t.get("class", "").split()]
+    columns = binding["columns"]
+
+    def check(ok):
+        if not ok:
+            raise TableError(
+                "table_policy",
+                f"In Source, restore one table.tbl-data with one header row and {len(columns)} cells per row, without merged cells.",
+            )
+
+    check(len(grids) == 1)
+    grid = grids[0]
+    check(
+        len(grid.findall("thead/tr")) == 1
+        and len(grid.findall("tbody")) == 1
+        and grid.find("tfoot") is None
+    )
+
+    def cells(row, tag):
+        items = [c for c in row if isinstance(c.tag, str)]
+        check(
+            len(items) == len(columns)
+            and all(
+                c.tag == tag and "colspan" not in c.attrib and "rowspan" not in c.attrib
+                for c in items
+            )
+        )
+        return ["".join(c.itertext()) for c in items]
+
+    labels = cells(grid.find("thead/tr"), "th")
+    check(all(label.strip() for label in labels))
+    columns = [
+        col | dict(label=label.strip())
+        for col, label in zip(columns, labels, strict=True)
+    ]
+    rows = [cells(row, "td") for row in grid.findall("tbody/tr")]
+    try:
+        normalize_rows(rows, columns)
+    except TableError as e:
+        raise TableError(
+            "table_policy", "Correct the initial values in Source. " + e.message
+        ) from e
+    return columns, rows
+
+
+def validate_response(binding, response, source, *, from_source=False):
+    """Check the stored policy even when the document script was replaced."""
+
+    return _validate(
+        binding, response, *source_grid(binding, source), from_source=from_source
+    )
+
+
+def _validate(binding, response, original, prior, *, from_source=False):
+    def require(ok):
+        if not ok:
+            raise TableError("table_policy", "Response violates the table edit policy")
+
+    if from_source:
+        require(response is None)
+        response = dict(columns=original, rows=prior)
+    require(isinstance(response, dict) and set(response) == {"columns", "rows"})
+    cols, rows = response["columns"], response["rows"]
+    require(isinstance(cols, list) and isinstance(rows, list))
+    require(cols == normalize_columns(cols))
+    require(rows == normalize_rows(rows, cols))
+    policy = binding["edit"] or {}
+    ids = [c["id"] for c in original]
+    keep = [c for c in cols if c["id"] in ids]
+    require(policy.get("remove_columns") or keep == original)
+    require(policy.get("add_columns") or cols == keep)
+    require(keep == [c for c in original if c in keep])
+    require(cols[: len(keep)] == keep)
+    editable = policy.get("cells", False)
+    locked = [
+        (j, ids.index(c["id"]))
+        for j, c in enumerate(keep)
+        if editable is not True and c["id"] not in (editable or [])
+    ]
+    # Source edits redefine initial cell values. Interactive edits may
+    # only drop existing rows in order and append new rows as permitted.
+    index = 0
+    for row in rows:
+        while index < len(prior) and any(row[j] != prior[index][k] for j, k in locked):
+            require(policy.get("remove_rows"))
+            index += 1
+        require(index < len(prior) or policy.get("add_rows"))
+        index += 1
+    require(index >= len(prior) or policy.get("remove_rows"))
+    return response
 
 
 def columns_as_dicts(state: dict[str, Any]) -> list[dict[str, Any]]:
@@ -439,3 +534,98 @@ def columns_as_dicts(state: dict[str, Any]) -> list[dict[str, Any]]:
 def rows_as_objects(state: dict[str, Any]) -> list[dict[str, Any]]:
     ids = [c["id"] for c in state["columns"]]
     return [{cid: row[i] for i, cid in enumerate(ids)} for row in state["rows"]]
+
+
+def reconcile(binding, old, new, state):
+    """Apply saved edits only to cells unchanged between source grids."""
+    try:
+        grid = source_grid(binding, new)
+    except TableError:
+        return None
+    return reconcile_grid(binding, old, grid, state)
+
+
+def reconcile_grid(binding, old, grid, state):
+    if not isinstance(state, dict):
+        return None
+    current, after = grid
+    try:
+        columns, before = source_grid(binding, old)
+        saved = _validate(binding, state.get("response"), columns, before)
+    except TableError:
+        return None
+
+    labels = {c["id"]: c for c in current}
+    cols = [labels.get(c["id"], c) for c in saved["columns"]]
+    rows = saved["rows"]
+    if before != after:
+        ids = [c["id"] for c in columns]
+        policy = binding["edit"] or {}
+        editable = policy.get("cells", False)
+        # Locked cells identify a row even when the source has reordered it.
+        # With all cells editable, use the first source field as the key.
+        locked = [
+            i
+            for i, cid in enumerate(ids)
+            if editable is not True and cid not in (editable or [])
+        ]
+        key = locked or [0]
+
+        def unique(rows, fields):
+            keys = [tuple(row[i] for i in fields) for row in rows]
+            counts = Counter(keys)
+            return counts, {
+                k: row
+                for k, row in zip(keys, rows, strict=True)
+                if counts[k] == 1 and any(k)
+            }
+
+        positions = [ids.index(c["id"]) if c["id"] in ids else None for c in cols]
+        old_keys, old_rows = unique(before, key)
+        new_keys, new_rows = unique(after, key)
+        removed = set()
+        added = []
+        # Without row removal the original rows retain their positions in
+        # the saved response, even if a key was edited or hidden.
+        if not policy.get("remove_rows") or (
+            len(rows) == len(before) and not policy.get("add_rows")
+        ):
+            saved_rows = {
+                tuple(base[i] for i in key): row
+                for base, row in zip(before, rows, strict=False)
+            }
+            if policy.get("add_rows"):
+                added = rows[len(before) :]
+        elif locked and all(i in positions for i in key):
+            saved_keys, saved_rows = unique(rows, [positions.index(i) for i in key])
+            # A duplicate key is ambiguous, not evidence of deletion.
+            removed = old_rows.keys() - saved_keys.keys()
+            if policy.get("add_rows"):
+                added = [
+                    row
+                    for k, row in saved_rows.items()
+                    if k not in old_keys and k not in new_keys
+                ]
+        else:
+            saved_rows = {}
+        merged = []
+        for row in after:
+            k = tuple(row[i] for i in key)
+            if k in removed and k in new_rows and old_rows[k] == row:
+                continue
+            cells = [row[i] if i is not None else "" for i in positions]
+            if k in old_rows and k in new_rows and k in saved_rows:
+                for j, pos in enumerate(positions):
+                    if pos is None or old_rows[k][pos] == row[pos]:
+                        cells[j] = saved_rows[k][j]
+            merged.append(cells)
+        rows = merged + added
+    response = dict(columns=cols, rows=rows)
+    try:
+        _validate(binding, response, current, after)
+    except TableError:
+        return None
+    result = state | dict(response=response)
+    if artifacts.json_size(result) > artifacts.MAX_STATE_BYTES:
+        return None
+    return result

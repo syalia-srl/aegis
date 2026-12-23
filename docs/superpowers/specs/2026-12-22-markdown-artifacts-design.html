@@ -78,7 +78,7 @@ nav.toc a{padding:10px 8px}main{max-width:825px}h2{margin-top:30px}h3{margin-top
 li{margin:8px 0}ol{padding-left:22px}
 @media(pointer:coarse){nav.toc a{min-height:44px}}
 </style><body>
-<div class="chrome"><span class="tab">Aegis / Markdown artifacts</span><div class="st"><span class="pill">#1258</span><span class="pill">2026-12-22</span><span class="pill acc">Standalone prototype</span></div></div><div class="wrap"><nav class="toc">
+<div class="chrome"><span class="tab">Aegis / Markdown artifacts</span><div class="st"><span class="pill">#1258</span><span class="pill">2026-12-22</span><span class="pill acc">Integration preview</span></div></div><div class="wrap"><nav class="toc">
 <a href="#s1">01 · Modes</a>
 <a href="#s2">02 · Rich Edit</a>
 <a href="#s3">03 · Architecture</a>
@@ -88,7 +88,7 @@ li{margin:8px 0}ol{padding-left:22px}
 <a href="#s7">07 · Interaction API</a>
 </nav><main>
 <small>AEGIS / SPEC</small><h1>Markdown artifacts</h1>
-<p class="lede">An artifact is an arbitrary Markdown document with HTML rendered in place, one stylesheet and one script. This format replaces the existing Artifacts system entirely.</p>
+<p class="lede">An artifact is an arbitrary Markdown document with HTML rendered in place, one stylesheet and one script. New documents use this format. Historical HTML and Canvas records retain their original readers. Physical phone verification is pending.</p>
 <p>The person and the agent work on the same three files, <code>artifact.md</code>, <code>artifact.css</code> and <code>artifact.js</code>.</p>
 <h2 id="s1"><span class="n">01</span>Modes</h2>
 <h3>Interactive · default</h3>
@@ -154,14 +154,14 @@ li{margin:8px 0}ol{padding-left:22px}
 <p>If the table allows changing a quantity from 2 to 4 in Interactive, the 4 becomes saved interaction data that can be sent to the agent. The initial HTML keeps the 2. Editing the 2 in Rich Edit or Source changes the document. Table controls belong to the generated JavaScript.</p>
 <h2 id="s7"><span class="n">07</span>Interaction API</h2>
 <h3>Proposed window.aegis contract</h3>
-<p>The host stores interaction state separately from the three files. Only the Interactive page uses this API. Saved state identifies the artifact and its source revision. If the revision changes, retain the previous state without automatically applying it to a different structure.</p>
+<p>The host stores interaction state separately from the three files. Only the Interactive page uses this API. Saved state identifies the artifact and its source revision. Keep previous versions. On publication preserve answers across ordinary prose and CSS edits, and clear them for incompatible forms or changed scripts. In generated grids, changed source cells win. Preserve other edits by column id and unambiguous row identity, including permitted additions and removals. During invalid autosaves keep the last compatible interaction private until repair, including across reload. A changed script clears it. Switching to Interactive waits for the save and shows the result without a prompt. Concurrent writes still require explicit conflict resolution.</p>
 <ul>
 <li><code>aegis.ready(fn)</code> · Provides saved state and theme on startup.</li>
 <li><code>aegis.state(value)</code> · Saves a JSON value without waking the agent or modifying files.</li>
 <li><code>aegis.onState(fn)</code> · Receives state changes published by the host.</li>
 </ul>
 <h3>Send to agent</h3>
-<p>The person presses Send or Alt+Enter. Aegis waits for pending saves and delivers the id, revision, response data and authorized attachments to the agent. A form can return selected options. A table returns columns and rows. The host controls delivery and reuses the request id on retry.</p>
+<p>The person presses Send or Alt+Enter. Aegis waits for pending saves and delivers the id, revision, response data and authorized attachments to the agent. A form can return selected options. A table returns columns and rows. A send queued behind local grid saves follows the server reconciliation of the captured files and answers. Later edits stay out of the request. After a conflict the confirmed snapshot must match the gesture exactly. The host controls delivery and reuses the request id on retry.</p>
 <h3>Cutover test</h3>
 <p>Create a table with table_send, edit a quantity in Interactive and reopen it. Verify that the quantity persists, all three files are unchanged and the agent has received no message. Send, simulate a lost network response and retry. The agent must receive the data exactly once. Before retiring Canvas, also verify forms, annotations, attachments and historical artifact access.</p>
 </main></div><script>

@@ -24,12 +24,17 @@ def test_only_keys_js_listens_for_keys_on_the_page():
     list and the command palette show it (#248). A widget may answer keys in
     its own field, as the command menu and the palette do, but a listener on
     the document or the window anywhere else is a key nobody can find.
-    pagepoint.js and canvas-shortcut.js run inside sandboxed pages. Canvas
-    captures Alt+Enter there because a frame's keys do not reach the host."""
+    The sandbox scripts run inside frames whose keys do not reach the host.
+    Canvas and Interactive Markdown capture Alt+Enter in the frame."""
+    sandbox = {
+        JS / "pagepoint.js",
+        JS / "canvas-shortcut.js",
+        JS / "markdown-bootstrap.js",
+    }
     found = [
         f"{p.name}:{n}"
         for p in JS.rglob("*.js")
-        if p.name not in ("keys.js", "pagepoint.js", "canvas-shortcut.js")
+        if p != JS / "keys.js" and p not in sandbox
         for n, line in enumerate(p.read_text().splitlines(), 1)
         if re.search(
             r"""(document|window|self)\.addEventListener\(\s*["']key(down|up|press)""",

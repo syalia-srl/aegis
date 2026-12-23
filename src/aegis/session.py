@@ -1659,6 +1659,7 @@ class Session:
             "peek",
             "artifact_state",
             "artifact_canvas",
+            "artifact_markdown",
             "artifact_event",
             "secret_gone",
             "name",
