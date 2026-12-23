@@ -52,7 +52,7 @@ Each one has:
   OpenCode 2 (`npm install -g @opencode/cli`), for pi
   `npm install -g @earendil-works/pi-coding-agent` (the older
   `@mariozechner/pi-coding-agent` is the stale old name), and for Devin
-  `curl -fsSL https://cli.devin.ai/install.sh` (documented at
+  `curl -fsSL https://cli.devin.ai/install.sh | sh` (documented at
   https://docs.devin.ai/cli). A version outside
   the range is named, with the command that installs a tested one (below);
 - `model:` the model to run, such as opus or haiku for Claude Code. OpenCode

@@ -37,6 +37,8 @@ Quirks, set through environment variables before the fake starts:
                         start (default "true").
 ``FAKE_ACP_AUTH``       ``"1`` makes session/new answer an ``auth_required``
                         error, so aegis ends the start with the login line.
+``FAKE_ACP_CANCEL``     ``"ignore"`` makes session/cancel do nothing, so aegis ends the
+                        child after its grace (default "answer").
 ``FAKE_ACP_LOGIN``      the login line aegis reports (default the Devin one).
 ``FAKE_ACP_LOG=<file>`` gets ``START <pid>`` and one line per request method.
 
@@ -76,6 +78,7 @@ HOME = os.environ.get("FAKE_ACP_HOME") or "/tmp/fake-acp-home"
 LOG = os.environ.get("FAKE_ACP_LOG")
 HTTP = os.environ.get("FAKE_ACP_HTTP", "true") == "true"
 AUTH = os.environ.get("FAKE_ACP_AUTH") == "1"
+CANCEL = os.environ.get("FAKE_ACP_CANCEL", "answer") != "ignore"
 LOGIN = os.environ.get("FAKE_ACP_LOGIN", "Run 'devin auth login' first")
 MODELS = [
     {"value": "swe-2-flash-medium", "name": "SWE-2 Flash Medium"},
@@ -307,7 +310,7 @@ def turn(rid: int, p: dict, cancel_event: threading.Event) -> None:
             {"command": f"sleep {args or 1}"},
             status="in_progress",
         )
-        time.sleep(float(args or 1))
+        cancel_event.wait(float(args or 1))  # a real agent stops at once on cancel
         if not cancel_event.is_set():
             update(
                 sid,
@@ -445,7 +448,7 @@ def handle(msg: dict, cancel_events: dict[str, threading.Event]) -> dict | None:
         # A notification: cancel the pending prompt of its session.
         sid = str(p.get("sessionId") or "")
         ev = cancel_events.get(sid)
-        if ev is not None:
+        if ev is not None and CANCEL:
             ev.set()
         return None
     raise RpcError(f"the fake does not know {method}", code=-32601)
@@ -467,7 +470,7 @@ def main() -> None:
             if msg.get("method") == "session/cancel":
                 sid = str((msg.get("params") or {}).get("sessionId") or "")
                 ev = cancel_events.get(sid)
-                if ev is not None:
+                if ev is not None and CANCEL:
                     ev.set()
             continue  # notifications/initialized
         try:

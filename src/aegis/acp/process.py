@@ -49,6 +49,8 @@ from .profile import Profile
 
 # initialize measured at about 1 s; a first start on a cold network may drag.
 START_S = 60.0
+# How long an agent gets to answer session/cancel before it is ended.
+CANCEL_S = 5.0
 # Answers to everything but a turn: session/new, set_config_option.
 REQUEST_S = 30.0
 TERM_GRACE_S = 5.0
@@ -566,23 +568,26 @@ class AcpProcess:
             return
         self._queued.clear()
         if self._profile.cancel == "rpc":
-            # Send session/cancel (a notification, no id) and wait for the
-            # pending session/prompt to answer stopReason "cancelled". Do not
-            # drop stdout yet: the answer must reach the pending turn.
+            # session/cancel is a notification (no id) that names its session;
+            # the pending session/prompt then answers stopReason "cancelled".
+            # The child keeps running and its stdout stays open: the answer
+            # must reach the turn, and the next turn needs it too.
             try:
-                self._write({"method": "session/cancel"})
+                self._write(
+                    {"method": "session/cancel", "params": {"sessionId": self._session}}
+                )
             except ConnectionResetError:
                 pass
             if self._turn_task is not None:
-                await asyncio.gather(self._turn_task, return_exceptions=True)
-            # The turn is over: a late line must not reopen it.
-            self._halted = True
-        else:
-            self._halted = True
-            self._emit("aegis/turn_done", {"stop_reason": "interrupted"})
-            if self._turn_task is not None:
-                self._turn_task.cancel()
-            await self._end_child(fast=True)
+                _, pending = await asyncio.wait({self._turn_task}, timeout=CANCEL_S)
+                if not pending:
+                    return
+            # An agent that never answers cancel is ended like a "kill" one.
+        self._halted = True
+        self._emit("aegis/turn_done", {"stop_reason": "interrupted"})
+        if self._turn_task is not None:
+            self._turn_task.cancel()
+        await self._end_child(fast=True)
 
     # -- settings ------------------------------------------------------
     async def set(self, kind: str, value: str) -> None:

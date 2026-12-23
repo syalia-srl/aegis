@@ -6,6 +6,7 @@ Mirror of tests/test_session_cursor.py for the Devin profile. Cursor's tests
 and the fake_cursor binary are untouched.
 """
 
+import asyncio
 import os
 from pathlib import Path
 
@@ -171,16 +172,40 @@ async def test_model_and_mode_apply_to_the_live_child(dx):
 
 
 async def test_interrupt_via_cancel_ends_the_turn_and_keeps_the_child(dx):
-    await dx.session.send("/sleep 0.5")
+    # A 30 s call: only a session/cancel that names its session ends it early.
+    await dx.session.send("/sleep 30")
     await until(
         lambda: any(e["kind"] == "tool" for e in dx.session.entries()), what="the call"
     )
     pid = dx.session.pid
-    await dx.session.interrupt()
-    await until(lambda: dx.session.status == "idle", timeout=8, what="idle")
-    # cancel (session/cancel) ends the turn; the Devin child stays alive.
+    await asyncio.wait_for(dx.session.interrupt(), timeout=5)
+    await until(lambda: dx.session.status == "idle", timeout=5, what="idle")
     assert alive(pid), "cancel must not kill the Devin child"
     assert dx.done_lines() == 1  # the cancelled turn still gets its done line
+    # The same child answers the next turn: an interrupt must not mute it.
+    await dx.turn("/model")
+    assert dx.session.pid == pid
+    assert dx.prose()[-1].startswith("model:")
+
+
+async def test_a_cancel_that_is_never_answered_ends_the_child(
+    tmp_path, fake_acp, monkeypatch
+):
+    monkeypatch.setenv("FAKE_ACP_CANCEL", "ignore")
+    monkeypatch.setattr("aegis.acp.process.CANCEL_S", 0.5)
+    dx = DX(tmp_path, fake_acp)
+    await dx.session.start()
+    try:
+        await dx.session.send("/sleep 30")
+        await until(
+            lambda: any(e["kind"] == "tool" for e in dx.session.entries()),
+            what="the call",
+        )
+        pid = dx.session.pid
+        await asyncio.wait_for(dx.session.interrupt(), timeout=8)
+        await until(lambda: not alive(pid), timeout=8, what="the child gone")
+    finally:
+        await dx.session.stop()
 
 
 async def test_permission_requests_are_answered_by_the_level(dx):
