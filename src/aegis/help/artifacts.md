@@ -41,10 +41,20 @@ In Interactive, use `aegis.ready(({state, theme}) => { … })` for startup,
 (up to 64 KiB), and `aegis.onState(fn)` for confirmed values. Ordinary prose
 and CSS edits keep form answers. Changing a field, its label or the script
 starts the form with fresh state. Older versions stay in history.
-**Send to Agent** or Alt+Enter sends the revision,
-change summary, only the response from state, and any file selected in
-the host toolbar. Retry a failed send with **Retry**. Each new Send is a
-separate message.
+**Send to Agent** or Alt+Enter sends changes since the last accepted
+send for this artifact. The first send compares against the initial files,
+supplied answers and generated table. New form answers are included.
+Unchanged values, search, filters and other view settings stay out of the
+message. A selected attachment still goes with it. Sending again without
+edits reports no changes. **Retry** repeats the original request.
+
+Source edits give the character offset, number of characters to remove
+and text to insert. Offsets and response paths count from zero in the
+previous version. For example, the path `["rows", 0, 1]` means the first
+row and second column. A splice gives a start index, count to delete and
+items to insert. Apply multiple edits from the end backwards. When source
+edits exceed 4 KiB, the message flags omissions. Use `artifact_read` with
+the specified revision if you need the exact files.
 
 Use `artifact_close` with the id to end editing. Show on the closed card
 reveals the saved document and links to download each source file.
@@ -81,7 +91,7 @@ A column takes text, number or select (with options). Omit edit for a
 read-only grid. Use true for all cells, or specify cells by column id
 and enable add_rows, remove_rows, add_columns or remove_columns as needed.
 Search, filters, sort and hidden columns persist in view. Copy exports
-visible data. Send returns columns and rows. Changing 2 to 4 in Interactive
+visible data. Send reports grid changes. Changing 2 to 4 in Interactive
 preserves the original HTML. To change the initial value edit artifact.md
 in Rich Edit or Source. Switch to Interactive to see saved changes.
 If you changed the same cell in both places, the new source value wins.

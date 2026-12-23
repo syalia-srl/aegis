@@ -124,8 +124,7 @@ class TableSend(_Strict):
     edit: TableEdit | bool | None = Field(
         None,
         description="Omit or false for view-only (filter/search/sort). "
-        "true or an object enables edits. Send to Agent delivers "
-        "{columns, rows}.",
+        "true or an object enables edits. Send to Agent delivers changes to the grid.",
     )
     caption: str | None = Field(
         None, description="One line of Markdown shown above the card."
@@ -285,7 +284,7 @@ def register_artifact_ops(app: App) -> None:
     async def table_send(p: TableSend, caller):
         """Create and publish a Markdown table artifact from columns and rows, Markdown
         or HTML. Interactive supports search, filtering, sorting, copying
-        and the edit policy. The person sends columns and rows. Returns id,
+        and the edit policy. Send reports changed cells and structure. Returns id,
         revision and paths for artifact_read, artifact_update and
         artifact_close. Pass dock for a pane.
         """
