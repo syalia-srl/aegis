@@ -137,7 +137,7 @@ def test_files_and_chat(server, page):
     }""")
 
 
-@pytest.mark.parametrize("action,target", [(".view", "#viewer"), (".dock", "#canvas")])
+@pytest.mark.parametrize("action,target", [(".view", "#viewer"), (".dock", ".docked")])
 def test_publication_reaches_focused_editor(server, page, action, target):
     aid = create(page, server)
     other = page.context.browser.new_page(storage_state=page.context.storage_state())
@@ -145,12 +145,14 @@ def test_publication_reaches_focused_editor(server, page, action, target):
     expect(other.locator(".markdown-stage [role=status]")).to_have_text("Saved r1")
     page.bring_to_front()
     page.click(".acard " + action)
-    click(page, "Source")
-    field = page.locator(target + " .cm-content:visible")
+    # The transcript is also inside #canvas. Wait for the destination
+    # before focusing so the inline editor cannot receive the click.
+    stage = page.locator(target + " .markdown-stage")
+    stage.get_by_role("button", name="Source", exact=True).click()
+    field = stage.locator(".cm-content:visible")
     field.focus()
+    expect(field).to_be_focused()
     tool(other, "update", 3, id=aid, revision=1)
-    expect(
-        page.locator(target + " .markdown-stage [role=status]").first
-    ).to_contain_text("Published r2")
+    expect(stage.locator("[role=status]")).to_contain_text("Published r2")
     expect(field).to_be_focused()
     other.close()
