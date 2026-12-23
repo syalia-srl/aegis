@@ -65,10 +65,10 @@ ASSESSMENTS = {
         status="blocked",
         instrument="Qwen Service Agreement",
         url="https://qwen.ai/termsservice",
-        effective="September 10, 2026",
+        effective="February 6, 2026",
         prohibits=(
-            "prohibits automated or programmatic extraction of data or output of "
-            "content (Section II, Service Usage Rules)"
+            "prohibits extracting data or outputting content through automated or "
+            "programmatic means, and using bots to access the Service (Section II.2)"
         ),
         guidance="Use an official Qwen API client or another supported harness.",
     ),

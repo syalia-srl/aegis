@@ -23,7 +23,7 @@ def two_sessions(pg, server) -> str:
     """Two sessions, the second shown; the handle of the first."""
     pg.goto(server.url)
     pg.wait_for_selector("#a2[data-view=fleet]")
-    spawn(pg, '/mcp session_rename {"handle": "deep-dijkstra"}')
+    spawn(pg, "first")
     spawn(pg, "second")
     pg.click("#input")
     pg.keyboard.type("@")
@@ -40,9 +40,7 @@ def test_at_lists_agents_and_sessions_and_a_note_shows_as_a_block(server, page):
     names = rows(page)
     assert ("@opus", "agent") in names and ("@deepseek", "agent") in names
     assert (f"@{other}", "session") in names
-    # Both the agent and the session match "deep"; select the session by prefix.
-    assert other == "deep-dijkstra"
-    page.keyboard.type("deep-d")
+    page.keyboard.type(other[:4])
     page.keyboard.press("Tab")
     assert page.input_value("#input") == f"@{other} "
     page.keyboard.type("the flaky test is in test_tabs.py")

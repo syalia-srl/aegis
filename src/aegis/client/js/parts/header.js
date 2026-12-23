@@ -28,7 +28,7 @@ import { Switcher } from "../switcher.js";
 // scoped to the part's own element.
 const HEADER_HTML = `
 <button class="hdr-burger" id="hdr-burger" data-t-title="header.menu" data-t-aria="header.menu" aria-expanded="false" aria-controls="hdr-menu"></button>
-<button class="sessions-toggle" id="sessions-toggle" type="button" aria-controls="tablist" aria-expanded="false" hidden><span data-t="header.sessions"></span></button>
+<button class="sessions-toggle keys-btn" id="sessions-toggle" type="button" aria-controls="tablist" aria-expanded="false" hidden><span data-t="header.sessions"></span></button>
 <button class="tab home" id="tab-fleet" type="button" data-t-title="header.fleetTitle" data-t="header.fleet"></button>
 <div class="tablist" id="tablist"></div>
 <button class="tab-more" id="tab-more" data-t-title="header.moreTitle" data-t-aria="header.more" aria-haspopup="menu" hidden></button>

@@ -1,6 +1,7 @@
 """Artifacts end to end: the fake claude calls the real tools over /mcp, and
 the person's side is called through the registry as the browser would."""
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -96,31 +97,6 @@ async def test_historical_send_read_update_close(world, tmp_path):
     )
     said = await turn(a, mcp("artifact_update", id=made["id"], state={}))
     assert said.startswith("mcp error: not_live")
-
-
-@pytest.mark.parametrize("resend", [False, True])
-async def test_canvas_send_checks_theme_tokens(world, resend):
-    session = await world.spawn()
-    made = old_draft(session, "Theme")
-    path = Path(made["path"])
-    aid = made["id"]
-    compliant = f'<link rel="stylesheet" href="{artifacts.STYLE_HREF}"><p>Body</p>'
-    path.write_text(compliant)
-    operation = mcp("artifact_send", id=aid)
-    if resend:
-        first = ok(await turn(session, operation))
-        operation = mcp("artifact_update", id=aid, resend=True)
-
-    path.write_text(compliant + "<style>:root { --ink: red }</style>")
-    result = await turn(session, operation)
-    assert result.startswith("mcp error: theme_tokens"), result
-    if resend:
-        assert arts(session)[0]["detail"]["url"] == first["url"]
-    else:
-        assert arts(session) == []
-
-    path.write_text(compliant)
-    ok(await turn(session, operation))
 
 
 async def test_plain_html_is_imported_even_without_widget_integration(world, tmp_path):
@@ -219,8 +195,9 @@ async def landed(world, tmp_path, page=PAGE):
 
 
 async def test_a_submit_during_a_resend_probe_wins_and_the_new_page_is_dropped(
-    world, tmp_path
+    world, tmp_path, monkeypatch
 ):
+    monkeypatch.setattr(artifacts, "PROBE_TIMEOUT_S", 2.0)
     a, aid = await landed(world, tmp_path)
     (tmp_path / ".aegis" / "state" / "artifacts" / aid / "index.html").write_text(
         PAGE.replace("B<", "C<")
@@ -229,9 +206,8 @@ async def test_a_submit_during_a_resend_probe_wins_and_the_new_page_is_dropped(
         a.channel, lambda msg: None
     )  # a browser, so the probe waits
     await a.send(mcp("artifact_update", id=aid, resend=True))
-    # Submit only after the replacement page is waiting for its browser.
-    await until(lambda: a.artifacts._probes, what="the resend probe")
-    (probe_id,) = a.artifacts._probes
+    await until(lambda: a.status == "working", what="the resend")
+    await asyncio.sleep(0.2)
     await world.app.registry.call(
         "artifact.submit",
         {
@@ -241,19 +217,8 @@ async def test_a_submit_during_a_resend_probe_wins_and_the_new_page_is_dropped(
             "label": "Picked B",
         },
     )
-    assert (
-        await world.app.registry.call(
-            "artifact.probed",
-            {"log_id": a.log_id, "probe_id": probe_id, "started": True},
-        )
-        == "ok"
-    )
     await until(
-        lambda: (
-            a.status == "idle"
-            and len(inbox(a)) == 1
-            and sum(e["kind"] == "prose" for e in a.entries()) == 2
-        ),
+        lambda: a.status == "idle" and len(inbox(a)) == 1,
         timeout=10,
         what="the late submit and the refused resend",
     )

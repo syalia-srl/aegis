@@ -958,9 +958,6 @@ def _file_lock_cli(action: str, selector: str, token_file: Path, port: int) -> N
         result = asyncio.run(
             _lock_request(port, token, {"action": action, "path": selector, "cwd": cwd})
         )
-    except TimeoutError as e:
-        typer.echo(f"The local Aegis server timed out during {action}.", err=True)
-        raise typer.Exit(1) from e
     except (OSError, ValueError, OpError, WebSocketException) as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(1) from e

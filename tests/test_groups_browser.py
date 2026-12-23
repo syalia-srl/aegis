@@ -782,13 +782,8 @@ def test_vertical_pointer_drags_keep_group_actions_and_cancel_on_layout_change(
     )
     page.wait_for_function(BAR_JS, arg=[[key, [a, b, c]], [d, []]])
 
-    def selector(sid):
-        if sid == key:
-            return "#tablist .tab.named"
-        return f'#tablist [data-id="{sid}"]'
-
     def row(sid):
-        return page.locator(selector(sid))
+        return page.locator(f'#tablist [data-id="{sid}"]')
 
     row(a).hover()
     hover_card = page.locator(".tabcard:not([hidden])")
@@ -800,30 +795,22 @@ def test_vertical_pointer_drags_keep_group_actions_and_cancel_on_layout_change(
         # A session patch can redraw the list between finding a node and
         # measuring it. Start the native gesture after the rows have settled.
         page.evaluate("window.dragRows = null")
-        source_box, dest = page.wait_for_function(
-            """selectors => {
-              const rows = [...document.querySelectorAll('#tablist .tab')];
-              const sample = window.dragRows;
-              const now = performance.now();
-              if (!sample || rows.length !== sample.rows.length ||
-                  rows.some((row, i) => row !== sample.rows[i])) {
-                window.dragRows = {rows, since: now};
-                return false;
-              }
-              if (now - sample.since < 350) return false;
-              // Resolve both rows and measure them in the same frame. A session
-              // update can replace every tab between two bounding_box calls.
-              const boxes = selectors.map(s => {
-                const matches = document.querySelectorAll(s);
-                if (matches.length !== 1) return false;
-                const row = matches[0];
-                return row.checkVisibility({visibilityProperty: true}) &&
-                  row.getBoundingClientRect().toJSON();
-              });
-              return boxes.every(b => b && b.width && b.height) && boxes;
-            }""",
-            arg=[selector(src), selector(target)],
-        ).json_value()
+        page.wait_for_function("""() => {
+          const rows = [...document.querySelectorAll('#tablist .tab')];
+          const sample = window.dragRows;
+          const now = performance.now();
+          if (!sample || rows.length !== sample.rows.length ||
+              rows.some((row, i) => row !== sample.rows[i])) {
+            window.dragRows = {rows, since: now};
+            return false;
+          }
+          return now - sample.since >= 350;
+        }""")
+        src.wait_for()
+        target.wait_for()
+        source_box = src.bounding_box()
+        dest = target.bounding_box()
+        assert source_box and dest, "drag source and target must both have a box"
         page.mouse.move(
             source_box["x"] + 15, source_box["y"] + source_box["height"] / 2
         )
@@ -838,17 +825,17 @@ def test_vertical_pointer_drags_keep_group_actions_and_cancel_on_layout_change(
     def move(src, target, side, expected):
         over(src, target, side)
         indicator = ".drop.drop-after" if side == "below" else ".drop:not(.drop-after)"
-        row(target).and_(page.locator(indicator)).wait_for(timeout=3000)
+        target.and_(page.locator(indicator)).wait_for(timeout=3000)
         page.mouse.up()
         page.wait_for_function(BAR_JS, arg=expected)
 
-    move(c, b, "above", [[key, [a, c, b]], [d, []]])
-    move(c, b, "below", [[key, [a, b, c]], [d, []]])
-    head = row(key)
-    move(key, d, "below", [[d, []], [key, [a, b, c]]])
-    move(key, d, "above", [[key, [a, b, c]], [d, []]])
+    move(row(c), row(b), "above", [[key, [a, c, b]], [d, []]])
+    move(row(c), row(b), "below", [[key, [a, b, c]], [d, []]])
+    head = page.locator("#tablist .tab.named")
+    move(head, row(d), "below", [[d, []], [key, [a, b, c]]])
+    move(head, row(d), "above", [[key, [a, b, c]], [d, []]])
 
-    over(d, a, "above")
+    over(row(d), row(a), "above")
     row(a).and_(page.locator(".drop")).wait_for(timeout=3000)
     page.evaluate(
         """async (group) => {
@@ -886,12 +873,12 @@ def test_vertical_pointer_drags_keep_group_actions_and_cancel_on_layout_change(
     page.mouse.up()
     page.wait_for_function(BAR_JS, arg=[[key, [a, c, d]], [b, []], [e, []]])
 
-    over(c, c, "above")
+    over(row(c), row(c), "above")
     row(c).and_(page.locator(".nodrop")).wait_for(timeout=3000)
     page.mouse.up()
     expected = [[key, [a, c, d]], [b, []], [e, []]]
     assert bar(page) == expected
-    over(d, c, "above")
+    over(row(d), row(c), "above")
     row(c).and_(page.locator(".drop")).wait_for(timeout=3000)
     page.locator("#sessions-toggle").evaluate("button => button.click()")
     assert page.locator("#tablist :is(.drop,.dragging,.nodrop)").count() == 0

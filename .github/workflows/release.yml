@@ -22,7 +22,7 @@ jobs:
       revision: ${{ steps.tag.outputs.revision }}
     name: Build wheel and sdist
     runs-on: ubuntu-latest
-    timeout-minutes: 60  # v2.22.0 took 21 minutes for the serial suite alone.
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -50,9 +50,6 @@ jobs:
           version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
           test "$GITHUB_REF_NAME" = "v$version"
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
-
-      # The annotation.view tests launch Chromium through the server.
-      - uses: ./.github/actions/chromium
 
       - name: Run hermetic tests
         run: uv run pytest -q -m "not live and not browser and not quarantine"

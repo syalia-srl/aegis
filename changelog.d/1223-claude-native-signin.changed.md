@@ -1,0 +1,2 @@
+- **Claude Code signs in through the official CLI, and aegis keeps no Claude credential.** The sign-in card now runs `claude auth login`; approve in the browser and type any code into the sign-in terminal. aegis no longer collects, stores, reads or injects Claude.ai credentials or session tokens: the old `~/.config/aegis/claude-oauth-token` file is neither read nor written, and the paste-a-token field is gone. An `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` already in the server's environment is inherited by sessions unchanged.
+help: sign-in#official-claude-code-sign-in
