@@ -212,14 +212,35 @@ def test_grid_uses_column_ids_and_original_row_numbers():
         columns=[qty, product], rows=[["1", "Tea"], ["2", "Coffee"], ["3", "Juice"]]
     )
     other = dict(columns=[product, note], rows=[["Tea", "hot"], ["Juice", ""]])
-    assert list(grid_answers(original, other)) == [
+    assert list(grid_answers(original, other, dict(cells=True, remove_rows=True))) == [
         dict(path=("columns",), splice=[0, 1, []]),
         dict(path=("columns",), splice=[2, 0, [note]]),
         dict(path=("rows",), splice=[1, 1, []]),
         dict(path=("rows", 0, 1), value="hot"),
     ]
     edited = dict(columns=[qty, product], rows=[["4", "Coffee"], ["3", "Juice"]])
-    assert list(grid_answers(original, edited)) == [
+    assert list(grid_answers(original, edited, dict(cells=True, remove_rows=True))) == [
         dict(path=("rows",), splice=[0, 1, []]),
         dict(path=("rows", 1, 0), value="4"),
+    ]
+
+
+@pytest.mark.parametrize("editable", [True, ["qty"]])
+def test_row_alignment_uses_all_surviving_cells(editable):
+    from aegis.artifact_changes import grid_answers
+
+    columns = [dict(id="qty"), dict(id="name")]
+    policy = dict(add_rows=True, remove_rows=True, cells=editable)
+    old = dict(columns=columns, rows=[["2", "Tea"], ["8", "Coffee"], ["5", "Milk"]])
+    swap = dict(columns=columns, rows=[["8", "Tea"], ["5", "Coffee"], ["2", "Milk"]])
+    assert list(grid_answers(old, swap, policy)) == [
+        dict(path=("rows", i, 0), value=value)
+        for i, value in enumerate(["8", "5", "2"])
+    ]
+    shifted = dict(
+        columns=columns, rows=[["8", "Coffee"], ["5", "Milk"], ["2", "Juice"]]
+    )
+    assert list(grid_answers(old, shifted, policy)) == [
+        dict(path=("rows",), splice=[0, 1, []]),
+        dict(path=("rows",), splice=[3, 0, [["2", "Juice"]]]),
     ]
