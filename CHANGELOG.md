@@ -17,7 +17,7 @@ host policy and embed the client.
   Claude Code for a Claude subscription. See `config` in the help.
 
 - The release candidate targets Claude Code 2.1.296–2.1.357, Codex 0.163.0–0.180.0,
-  OpenCode 2.4.2–2.6.7, Cursor 2026.10.14-0f9edde–2026.12.15-99da7c2,
+  OpenCode 2.4.2–2.6.7, Cursor 2026.10.14-0f9edde–2026.12.23-045d656,
   and Pi 1.5.0–1.11.0.
 - The Claude Code sign-in card recognizes both authorization URLs from
   `claude auth login`. OpenCode's prompt startup reconciles the MCP tool registry
