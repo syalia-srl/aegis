@@ -43,6 +43,7 @@ class ModelCatalog:
                     "opencode": self.app.opencode_bin,
                     "codex": self.app.codex_bin,
                     "cursor": self.app.cursor_bin,
+                    "devin": self.app.devin_bin,
                 },
                 ("opencode",),
             )

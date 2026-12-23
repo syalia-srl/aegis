@@ -42,21 +42,25 @@ park: {claude-code: 1200}
 To add an agent to `.aegis.yaml`, map its name under `agents:` to a preset.
 Each one has:
 
-- `harness:` one of claude-code, opencode, codex, cursor, pi, web-gemini,
+- `harness:` one of claude-code, opencode, codex, cursor, devin, pi, web-gemini,
   web-deepseek, web-qwen or web-chatgpt. The four web adapters are recognized
   for old sessions but disabled: their providers' terms prohibit automated
   extraction, so starting or resuming one is refused (web-harnesses). Use
-  `codex`, `opencode`, `claude-code`, `cursor` or `pi`, or a provider's official
+  `codex`, `opencode`, `claude-code`, `cursor`, `devin` or `pi`, or a provider's official
   API. Each aegis release
   is tested with a range of versions of each harness; for OpenCode that is
-  OpenCode 2 (`npm install -g @opencode/cli`), and for pi
+  OpenCode 2 (`npm install -g @opencode/cli`), for pi
   `npm install -g @earendil-works/pi-coding-agent` (the older
-  `@mariozechner/pi-coding-agent` is the stale old name). A version outside
+  `@mariozechner/pi-coding-agent` is the stale old name), and for Devin
+  `curl -fsSL https://cli.devin.ai/install.sh | sh` (documented at
+  https://docs.devin.ai/cli). A version outside
   the range is named, with the command that installs a tested one (below);
 - `model:` the model to run, such as opus or haiku for Claude Code. OpenCode
   Codex and pi models are written provider/model, Cursor models by their
   catalog's plain id (an id's own bracketed overrides — effort, context,
-  flags — come with it when it is set). `models:` instead names an
+  flags — come with it when it is set). Devin models come from the account's
+  configOptions (the `session/new` answer carries them under `configOptions`
+  id `"model"`); `models:` instead names an
   ordered list, a cascade (below);
 - `description:` (optional) explains when another agent or a person should choose
   this agent. It appears in `agents_list` and the agent picker. It is separate
@@ -80,6 +84,14 @@ Each one has:
 The harness can also be written as `provider:` with the harness's name, or as
 a nested `provider:` map whose `name` is the harness and whose other keys are
 the fields. aegis keeps whichever form the file uses.
+
+Devin authenticates through its own login: a session whose Devin CLI is not
+logged in fails to start with the line `Run 'devin auth login' first`, and
+aegis never implements the login flow itself (constitution HARNESS-2). Sign in
+with `devin auth login` in a terminal, then Devin sessions run as usual.
+Models and modes come from the Devin account: the `session/new` answer carries
+them under `configOptions` (ids `"model"` and `"mode"`), and aegis sets both
+with `session/set_config_option`. There is no `session/set_model` on Devin.
 
 A session starts from one agent and can override its harness, model, effort
 and permission, from the chips on the new-tab page or in `session_spawn`, but

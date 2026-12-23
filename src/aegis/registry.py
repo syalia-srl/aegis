@@ -99,6 +99,7 @@ def _public(meta: dict) -> dict:
         "opencode",
         "codex",
         "cursor-agent",
+        devin_bin="devin",
     )
     out["harness_label"] = harness.label
     return out
@@ -118,6 +119,7 @@ class Registry(Host):
         opencode_bin: str = "opencode",
         codex_bin: str = "codex",
         cursor_bin: str = "cursor-agent",
+        devin_bin: str = "devin",
     ) -> None:
         self.roots = roots
         self._publish = publish
@@ -125,6 +127,7 @@ class Registry(Host):
         self._opencode_bin = opencode_bin
         self._codex_bin = codex_bin
         self._cursor_bin = cursor_bin
+        self._devin_bin = devin_bin
         self._interrupt_timeout = interrupt_timeout
         self.metas = MetaStore(roots.state_root / "sessions")
         # The records of named groups (#1039), beside the metas store.
@@ -940,6 +943,7 @@ class Registry(Host):
             opencode_bin=self._opencode_bin,
             codex_bin=self._codex_bin,
             cursor_bin=self._cursor_bin,
+            devin_bin=self._devin_bin,
             publish=self._publish,
             metas=self.metas,
             title=meta.get("title") or "",

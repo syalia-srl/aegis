@@ -450,6 +450,7 @@ class Session:
         opencode_bin: str = "opencode",
         codex_bin: str = "codex",
         cursor_bin: str = "cursor-agent",
+        devin_bin: str = "devin",
         title_set: bool = False,
         handle_set: bool = True,
         standing: dict | None = None,
@@ -504,7 +505,12 @@ class Session:
         self.status, self.asleep_why = asleep_from(last_status, asleep_why)
         self._stderr_path = stderr_path
         self.harness = harness_for(
-            spec.harness, claude_bin, opencode_bin, codex_bin, cursor_bin
+            spec.harness,
+            claude_bin,
+            opencode_bin,
+            codex_bin,
+            cursor_bin,
+            devin_bin=devin_bin,
         )
         if self.harness.src == "web":
             self.spec = dataclasses.replace(spec, notices=False)

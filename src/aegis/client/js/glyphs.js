@@ -109,6 +109,7 @@ const SPRITE = `<defs>
 <symbol id="g-h-opencode" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 2.5H5A1.5 1.5 0 0 0 3.5 4v2.5L2 8l1.5 1.5V12A1.5 1.5 0 0 0 5 13.5h.5M10.5 2.5h.5A1.5 1.5 0 0 1 12.5 4v2.5L14 8l-1.5 1.5V12a1.5 1.5 0 0 1-1.5 1.5h-.5"/></symbol>
 <symbol id="g-h-codex" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8l5.4 3.1v6.2L8 14.2l-5.4-3.1V4.9z"/><circle cx="8" cy="8" r="2"/></symbol>
 <symbol id="g-h-cursor" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3.5 2.5l9 5.2-4 1-1.8 3.8z"/></symbol>
+<symbol id="g-h-devin" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v12M2 8h12M4.5 8l3 3 5-5"/></symbol>
 <symbol id="g-h-pi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4.5h11M6 4.5v8M10.5 4.5v6.5c0 1 .5 1.5 1.5 1.5"/></symbol>
 <symbol id="g-h-web-gemini" viewBox="0 0 16 16"><use href="#g-globe"/></symbol>
 <symbol id="g-h-web-deepseek" viewBox="0 0 16 16"><use href="#g-globe"/></symbol>

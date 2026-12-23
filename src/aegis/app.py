@@ -535,6 +535,7 @@ class App:
         opencode_bin: str = "opencode",
         codex_bin: str = "codex",
         cursor_bin: str = "cursor-agent",
+        devin_bin: str = "devin",
         dictation_dir: Path | None = None,
         user: str | None = None,
         policy: HostPolicy | None = None,
@@ -549,6 +550,7 @@ class App:
         self.opencode_bin = opencode_bin
         self.codex_bin = codex_bin
         self.cursor_bin = cursor_bin
+        self.devin_bin = devin_bin
         self.dictation = dictation.Store(dictation_dir or dictation.default_dir())
         self.speech = speech.SpeechStore(speech.default_dir())
         self.channels = Channels(self._resolve)
@@ -568,6 +570,7 @@ class App:
             opencode_bin=opencode_bin,
             codex_bin=codex_bin,
             cursor_bin=cursor_bin,
+            devin_bin=devin_bin,
         )
         self.terminal_cgroups = None
         self.terminals = Terminals(
@@ -1986,6 +1989,7 @@ class App:
             "opencode": self.opencode_bin,
             "codex": self.codex_bin,
             "cursor": self.cursor_bin,
+            "devin": self.devin_bin,
             "pi": "pi",
         }.get(harness, self.claude_bin)
 
@@ -2084,7 +2088,12 @@ class App:
         # too, not raised past return_exceptions (#455).
         async def one(n: str) -> harness_versions.Verdict:
             h = harness_for(
-                n, self.claude_bin, self.opencode_bin, self.codex_bin, self.cursor_bin
+                n,
+                self.claude_bin,
+                self.opencode_bin,
+                self.codex_bin,
+                self.cursor_bin,
+                devin_bin=self.devin_bin,
             )
             return await harness_versions.check(h, hv["accepted"])
 
@@ -2792,6 +2801,7 @@ class App:
                 self.opencode_bin,
                 self.codex_bin,
                 self.cursor_bin,
+                devin_bin=self.devin_bin,
             )
         )
         v = await harness_versions.check(h, cfg["accepted"])

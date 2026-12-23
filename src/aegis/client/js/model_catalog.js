@@ -56,7 +56,7 @@ export class Models {
     this.search.setAttribute("aria-label", "Search models");
     this.price = picker([["free", "Free only"], ["all", "Any price"], ["paid", "Paid"], ["unknown", "Unknown price"]]);
     this.price.setAttribute("aria-label", "Price filter");
-    this.harness = picker([["opencode", "OpenCode"], ["claude-code", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"], ["pi", "pi"]]);
+    this.harness = picker([["opencode", "OpenCode"], ["claude-code", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"], ["devin", "Devin"], ["pi", "pi"]]);
     this.harness.setAttribute("aria-label", "Run with");
     this.providers = el("div", "mdl-providers");
     this.providers.setAttribute("aria-label", "Providers");

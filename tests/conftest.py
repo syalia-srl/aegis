@@ -68,6 +68,25 @@ def fake_codex(tmp_path: Path) -> str:
     return str(path)
 
 
+FAKE_ACP = Path(__file__).parent / "fake_acp.py"
+
+
+@pytest.fixture
+def fake_acp(tmp_path: Path) -> str:
+    """An executable that runs the fake devin ACP server."""
+    path = tmp_path / "bin-devin" / "devin"
+    path.parent.mkdir()
+    home = tmp_path / "fake-devin-home"
+    home.mkdir()
+    path.write_text(
+        f'#!/bin/sh\nexport FAKE_ACP_HOME="{home}"\n'
+        f'export FAKE_ACP_LOG="{tmp_path / "fake-acp.log"}"\n'
+        f'exec "{sys.executable}" "{FAKE_ACP}" "$@"\n'
+    )
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return str(path)
+
+
 FAKE_CURSOR = Path(__file__).parent / "fake_cursor.py"
 
 

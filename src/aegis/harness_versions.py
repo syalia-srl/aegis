@@ -185,6 +185,10 @@ def install_command(
             "Cursor's own installer, which always installs its latest build;"
             " `npm install -g cursor-agent` is a different, unrelated package.",
         )
+    if r.harness == "devin":
+        return "curl -fsSL https://cli.devin.ai/install.sh | sh", (
+            "Devin's own installer, as documented at https://docs.devin.ai/cli.",
+        )
     p = path or ""
     if "/.local/share/claude/versions/" in p:
         return f"claude install {r.max_s}", (

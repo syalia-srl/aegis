@@ -44,6 +44,7 @@ composer's chips and the Fleet card.
 | `g-h-opencode` | The harness is OpenCode | session panel, model chip, Fleet cards |
 | `g-h-codex` | The harness is Codex | session panel, model chip, Fleet cards |
 | `g-h-cursor` | The harness is Cursor | session panel, model chip, Fleet cards |
+| `g-h-devin` | The harness is Devin | session panel, model chip, Fleet cards |
 | `g-h-pi` | The harness is pi | session panel, model chip, Fleet cards |
 | `g-h-web-gemini` | The session uses Gemini in Chrome | session panel, model chip, Fleet cards |
 | `g-h-web-deepseek` | The session uses DeepSeek in Chrome | session panel, model chip, Fleet cards |

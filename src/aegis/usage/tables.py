@@ -86,8 +86,8 @@ CREATE INDEX usage_import_ids_path ON usage_import_ids(path);
 COMPLETE = "complete"
 
 
-def _money(x: Decimal) -> float:
-    return round(float(x), 9)
+def _money(x: Decimal | None) -> float:
+    return round(float(x), 9) if x is not None else 0.0
 
 
 def _get(con: sqlite3.Connection, key: str) -> str | None:

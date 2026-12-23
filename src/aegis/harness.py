@@ -209,6 +209,7 @@ def harness_for(
     codex_bin: str = "codex",
     cursor_bin: str = "cursor-agent",
     pi_bin: str = "pi",
+    devin_bin: str = "devin",
 ) -> Harness:
     if name == "claude-code":
         from .claude.harness import ClaudeCode
@@ -226,6 +227,11 @@ def harness_for(
         from .cursor.harness import Cursor
 
         return Cursor(cursor_bin)
+    if name == "devin":
+        from .acp.harness import AcpHarness
+        from .acp.profile import DEVIN
+
+        return AcpHarness(DEVIN, devin_bin)
     if name == "pi":
         from .pi.harness import Pi
 

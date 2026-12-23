@@ -320,6 +320,7 @@ pre .c{color:var(--faint)} pre .k{color:var(--accent)} pre .s{color:var(--ok)}
 
 <h2 id="delivery"><span class="n">08</span>Delivery</h2>
 <div class="steps">
+  <div class="step"><div class="n"></div><div><h4>Devin as the first profile (#939, PR #1289)</h4><p>Scope note on #939, option B: the generic driver lands in <code>src/aegis/acp/</code> with Devin as its only built-in profile and Cursor untouched, so the first PR adds no risk to Cursor sessions. Measured on devin 3000.14.30821: cancel by RPC, <code>session/set_config_option</code> for model and mode, real token usage on every turn. The Cursor move below follows in its own PR.</p></div></div>
   <div class="step"><div class="n"></div><div><h4>Move Cursor into acp/ (#939)</h4><p>No behaviour change. Cursor's tests pass unchanged, and folding a stored Cursor transcript gives the same entries before and after.</p></div></div>
   <div class="step"><div class="n"></div><div><h4>Declared profiles (#939)</h4><p><code>acp_harnesses:</code>, the name map, the doctor rows and version ranges. A fake ACP agent declared in a test config starts with aegis's tools.</p></div></div>
   <div class="step"><div class="n"></div><div><h4>Kiro (#940)</h4><p>Measure first: HTTP MCP, cancel, modes, credits per turn. Then a profile and its fixture.</p></div></div>
@@ -351,6 +352,7 @@ const $ = (id) => document.getElementById(id);
 // Sample profiles for the picker; the facts are in section 04 and 06.
 const P = {
   cursor: {cmd: "cursor-agent acp --trust", cancel: "kill the child; the next send runs session/load", modes: "read → plan, write/auto/full → agent", status: "built-in, measured on 2026.10.14"},
+  devin: {cmd: "devin acp --process-model in-process", cancel: "rpc (session/cancel names its session)", modes: "read → ask, write → accept-edits, auto/full → bypass", status: "built-in, measured on 3000.14.30821"},
   kiro: {cmd: "kiro-cli acp --agent-engine=v3", cancel: "rpc (to measure)", modes: "to measure", status: "built-in once measured (#940)"},
   kimi: {cmd: "kimi acp", cancel: "rpc (to measure)", modes: "to measure", status: "built-in after its value check (#941)"},
   copilot: {cmd: "copilot --acp", cancel: "rpc (to measure)", modes: "to measure", status: "built-in after its value check (#59)"},
