@@ -41,3 +41,25 @@ The diff adds no user identity, quota allocation or account switching.
 
 CI, benchmarks and the separate Chromium startup failure tracked in #1270
 remain with the release coordinator. This verdict covers the PR diff only.
+
+## Independent incremental review at `13bd0e8171a2421959f5feaa3becbb2fe10e6a7c`
+
+**Approved.** I compared the final tree with `e78b1ed2` and rechecked the
+reviews of `3356ce1d` and `41350470`. Since `38fe44f5` the only change is
+in `tests/test_artifact_history_browser.py`.
+
+The [nightly failure](https://github.com/syalia-srl/aegis/actions/runs/51426435563/job/158907869653)
+showed `Saved r2` where the focused editor should show `Published r2`.
+The original probe delayed `layout.dock` by 700 ms and recorded focus
+outside the dock even after it mounted. The inline editor was already
+reachable under `#canvas`. The test now waits for Source in the viewer or
+dock, checks focus before the second page publishes and checks the status
+and retained focus in that same stage. This exercises the focused branch
+in `markdown-card.js`. I reran both cases with `dockprobe`. Both passed
+in 26.22 seconds and both dock focus readings were true.
+
+HARNESS-1 through HARNESS-3 and SCOPE-1 and SCOPE-2 remain satisfied.
+The test changes no provider data access, authentication, provider use,
+identity or quota handling. HARNESS-4 evidence carries forward unchanged.
+Both offline wheel jobs [passed on `38fe44f5`](https://github.com/syalia-srl/aegis/actions/runs/51428009563).
+Final CI and the stable version check at tagging remain separate.

@@ -53,3 +53,26 @@ I ran 100 focused tests against this checkout covering quota sources, cascade an
 The earlier offline log at `a39405c8` verifies 82 wheels and a Chromium Fleet and Help smoke test. The local benchmark passed. The fast run recorded 4,636 passes but failed the duration rule (#1169). The maintainer accepted that timing exception. The rule remains in place.
 
 At review time the [Current wheel job](https://github.com/syalia-srl/aegis/actions/runs/51426456937/job/158907930651) on #1297 had failed waiting for Chromium's debug port in `scripts/wheelhouse/verify.py`. The earlier offline pass does not resolve that failure. The [nightly run](https://github.com/syalia-srl/aegis/actions/runs/51426435563) and remaining CI checks were still outstanding. The release coordinator must resolve the wheel failure and verify final results before publication. This review claims no new physical-device or guided smoke test. #1165 tracks the landing film.
+
+## Independent incremental review at `13bd0e8171a2421959f5feaa3becbb2fe10e6a7c`
+
+**Approved for all six articles.** I rechecked the release verdict at
+`41350470`, the PR verdict at `3356ce1d` and the tree against `e78b1ed2`.
+Since the release verdict only the two reviews and the focused editor test
+have changed. HARNESS-1 through HARNESS-3 retain the same provider sources,
+authentication and permitted uses. SCOPE-1 and SCOPE-2 retain the same
+identity and quota behavior.
+
+For HARNESS-4, the entire difference from the canary head `ef5b3a97`
+consists of two browser test files and two reviews. I matched all five
+version ranges to `tested-harnesses.toml`. The prior compatibility evidence
+and its limits still apply. Recheck stable versions at tagging.
+
+Both offline wheel jobs [passed on `38fe44f5`](https://github.com/syalia-srl/aegis/actions/runs/51428009563)
+after the earlier Chromium timeout. The [nightly dock failure](https://github.com/syalia-srl/aegis/actions/runs/51426435563/job/158907869653)
+matched the original 700 ms delay probe. Focus stayed outside the dock and
+the idle editor loaded revision 2. The revised test waits for the destination
+stage and checks focus on both sides of publication. I reran the viewer
+and dock cases with the delay probe. Both passed in 26.22 seconds, with
+focus inside the dock at both probe readings. This verifies the specific
+regression. Final CI and publication remain with the release coordinator.
