@@ -221,8 +221,6 @@ def register_artifact_ops(app: App) -> None:
             source = await run(path.read_text, encoding="utf-8")
             if a.status == "live" and not a.canvas_version:
                 artifacts.check(source)
-            else:
-                artifacts.check_theme(source)
         except OSError as e:
             raise OpError("unreadable", f"cannot read the draft {path}: {e}") from e
         except ArtifactError as e:

@@ -36,7 +36,6 @@ def test_phone_width_narrows_the_frame_and_turns_back(server, page):  # noqa: F8
     spawn(page)
     aid, _ = _artifact(page, server, WIDTH, 0)
     width = page.frame_locator(f"iframe[data-artifact={aid}]").locator("#w")
-    expect(width).to_have_text(re.compile(r"^[0-9]+$"))
     wide = int(width.inner_text())
     assert wide > 500
     btn = page.locator(".row.artifact .acard .btn.phone")

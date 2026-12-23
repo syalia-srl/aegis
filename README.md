@@ -1,7 +1,7 @@
 # aegis
 
 aegis is the programmable meta-harness that grows with you. It runs the coding
-agents you use, including Claude Code, OpenCode, Codex, Cursor and Pi, in one
+agents you already pay for, Claude Code, OpenCode and Codex, side by side in one
 browser workplace. You start with one agent in a tab. As you need more, you shape
 the workplace with what is already there: agent presets and queues in one file,
 agents that hand work to each other and wait on each other, and pages they write
@@ -52,20 +52,22 @@ code. The vision behind this is in
 
 ## Bring your own subscriptions
 
-Each session runs a command-line agent under the account you configure
-for it. Aegis supports Claude Code, OpenCode, Codex, Cursor and Pi.
-For Anthropic models in Pi, use a Claude Console developer API key.
-For a Claude subscription, use Claude Code. The Gemini, DeepSeek, Qwen
-and ChatGPT consumer web adapters are disabled. Existing transcripts
-remain readable.
+aegis calls no model. Each session is the vendor's own command-line agent,
+`claude`, `opencode` or `codex`, started by aegis under the account you already
+use: a Claude Pro or Max plan, OpenCode Go, OpenCode Zen, a ChatGPT plan, or any
+provider OpenCode or Codex reaches. aegis holds no API key and charges nothing per token, and your prompts go
+from the CLI to the vendor as they would from a terminal.
+
+On top of the three CLIs, aegis adds what none has on its own:
 
 - Sessions of every harness in one tab bar, each with its own model, effort and
   permission. `/model`, `/effort` and `/permission` change them on a running
   session.
-- Claude Code, Codex and OpenCode Go can report subscription usage. Each
-  gauge shows the share spent and projects usage at reset. Readings stay
-  unknown when the client or a supported quota source supplies no value,
-  including for Cursor.
+- The quota of each subscription: Claude's 5-hour and weekly windows, OpenCode
+  Go's 5-hour, weekly and monthly ones, and Cursor's two monthly pools, Auto and
+  API. Each gauge shows how much of the window
+  is spent, how much of its time has gone, and where it will land at the reset,
+  from its rate so far and what your finished windows usually spend. A session's panel shows the windows that session spends.
 - The Usage page shows what the agents' work cost, live: spend per week by
   purpose, repo, owner, mode or model, agent hours against time waiting on you,
   the cost per merged pull request, and each subscription's fee shared over
@@ -73,8 +75,8 @@ remain readable.
   `usage_read` tool answer the same questions from the shell and from agents.
 - Cascades: an agent can name an ordered list of models (`models:`). A session
   starts on the first one that is not cooling and whose quota is open, and a
-  quota or rate-limit failure keeps that turn within the same quota pool.
-  A provider outage can move it to another provider. Every model pick shows the model's rank, its
+  turn that fails on quota, a rate limit or an overload falls to the next
+  model and continues. Every model pick shows the model's rank, its
   Intelligence Index from Artificial Analysis and its price, or "free".
 - Each release names the harness versions it was tested with. On a version
   outside them, a session you start asks first, and every message names the
@@ -137,7 +139,7 @@ server's sessions appear in the other's Fleet and tab bar with a server tag,
 and take prompts, interrupts and closes from there. Agents on either side
 spawn, read, hand off to, enqueue on and wait on the other's sessions as at
 home, as in `peer_handoff(target="knuth@vps")`. Linking servers federates them,
-so link only servers you use. Both servers need aegis 2.23.0 or newer.
+so link only servers you use. Both servers need aegis 3.0.0 or newer.
 
 ## Skills and memories every session finds
 
@@ -187,11 +189,8 @@ publishes revision 1 from base revision 0.
 
 Interactive runs the program in a sandbox. In Rich Edit you can type
 around a table and tap the table to edit its HTML. Source exposes all
-three files. Edits save silently and appear in Interactive automatically.
-**Send to Agent** or Alt+Enter reports changes since the last accepted
-send, along with selected attachments. The first send compares against
-the original document and answers. Older HTML and Canvas cards remain
-accessible in their original format. Use `artifact_read` for an exact
+three files. Edits save silently. **Send to Agent** or Alt+Enter delivers
+the revision, response and attachments. Use `artifact_read` for an exact
 revision, `artifact_update` to publish a change against a known revision
 and `artifact_close` to finish editing.
 
@@ -361,7 +360,7 @@ the URL, for systemd and remote hosts.
 
 The defaults are `--port 8742 --host 127.0.0.1`. Anything but loopback has to be
 asked for with `--host`. The printed token is the server's only one: aegis is one
-person's workplace, and from 2.23 it has no multi-user mode. The token lives in
+person's workplace, and from 3.0 it has no multi-user mode. The token lives in
 `.aegis/state/token` and survives restarts; `aegis token revoke $USER` replaces
 it and prints the new one, which signs every browser out. Opening
 the printed URL once signs that browser in: the server moves the token into an
