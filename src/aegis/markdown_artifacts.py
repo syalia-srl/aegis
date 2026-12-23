@@ -352,6 +352,9 @@ def accept(store, nonce):
 def reserve(session, a, p):
     # The ordinary message lane scopes nonces to the session, not the card.
     with receipts(session) as store:
+        # Reservations now run in worker threads. A concurrent retry must
+        # observe the first receipt before deciding whether to insert.
+        store.execute("BEGIN IMMEDIATE")
         row = store.execute(
             "SELECT receipt,accepted FROM sends WHERE nonce=?", (p.nonce,)
         ).fetchone()
@@ -375,6 +378,11 @@ def reserve(session, a, p):
             (p.nonce, a.id, p.revision, json.dumps(receipt)),
         )
         return receipt
+
+
+def confirm(session, nonce):
+    with receipts(session) as db:
+        accept(db, nonce)
 
 
 def register(app):
@@ -414,7 +422,7 @@ def register(app):
     @app.registry.op("markdown.send", Send, names=(("log_id", "session"),))
     async def send(p: Send, caller):
         session, a = resolve(app, p)
-        receipt = reserve(session, a, p)
+        receipt = await asyncio.to_thread(reserve, session, a, p)
         if receipt["accepted"]:
             return receipt
 
@@ -430,8 +438,7 @@ def register(app):
                 ),
                 caller,
             )
-            with receipts(session) as db:
-                accept(db, p.nonce)
+            await asyncio.to_thread(confirm, session, p.nonce)
             return receipt | dict(accepted=True)
 
         key = (p.log_id, p.nonce)
