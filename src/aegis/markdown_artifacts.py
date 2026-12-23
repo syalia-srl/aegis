@@ -320,6 +320,7 @@ def freeze(db, a, p, previous):
         response,
         baseline,
         changes,
+        grid=bool(binding),
     )
     return dict(
         **p.model_dump(exclude={"log_id"}),

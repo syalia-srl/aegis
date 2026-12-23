@@ -52,7 +52,10 @@ Source edits give the character offset, number of characters to remove
 and text to insert. Offsets and response paths count from zero in the
 previous version. For example, the path `["rows", 0, 1]` means the first
 row and second column. A splice gives a start index, count to delete and
-items to insert. Apply multiple edits from the end backwards. When source
+items to insert. Apply multiple edits from the end backwards. For tables,
+apply column changes first, keeping cells by column id and starting new
+columns blank. Then apply cell changes at the original row numbers, followed
+by row insertions and deletions. When source
 edits exceed 4 KiB, the message flags omissions. Use `artifact_read` with
 the specified revision if you need the exact files.
 

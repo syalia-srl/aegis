@@ -1890,7 +1890,10 @@ the validated response. Only the changes in the three sources and submitted
 answers enter the agent prompt. The baseline is the most recent accepted
 send for that artifact, including sends on the same revision, or the
 initial sources and supplied answers. Generated tables use the initial
-grid as their first answer baseline. Source excerpts are bounded and
+grid as their first answer baseline. On structural edits, align the old
+cells by column id, match surviving rows, then compare individual values.
+Row offsets refer to the prior grid and cell paths use the new columns.
+Source excerpts are bounded and
 identify the immutable revision on overflow. A retry reuses the saved
 message even if another send has since succeeded. Diffing and receipt
 writes run off the event loop. An immediate SQLite transaction serializes

@@ -202,3 +202,24 @@ def test_simultaneous_reservations(document):
     with ThreadPoolExecutor(max_workers=4) as executor:
         results = list(executor.map(reserve, range(4)))
     assert results == [results[0]] * 4
+
+
+def test_grid_uses_column_ids_and_original_row_numbers():
+    from aegis.artifact_changes import grid_answers
+
+    product, qty, note = [dict(id=key, label=key) for key in ("product", "qty", "note")]
+    original = dict(
+        columns=[qty, product], rows=[["1", "Tea"], ["2", "Coffee"], ["3", "Juice"]]
+    )
+    other = dict(columns=[product, note], rows=[["Tea", "hot"], ["Juice", ""]])
+    assert list(grid_answers(original, other)) == [
+        dict(path=("columns",), splice=[0, 1, []]),
+        dict(path=("columns",), splice=[2, 0, [note]]),
+        dict(path=("rows",), splice=[1, 1, []]),
+        dict(path=("rows", 0, 1), value="hot"),
+    ]
+    edited = dict(columns=[qty, product], rows=[["4", "Coffee"], ["3", "Juice"]])
+    assert list(grid_answers(original, edited)) == [
+        dict(path=("rows",), splice=[0, 1, []]),
+        dict(path=("rows", 1, 0), value="4"),
+    ]
