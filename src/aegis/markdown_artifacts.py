@@ -12,7 +12,7 @@ from contextlib import contextmanager, closing
 from pathlib import Path
 from pydantic import BaseModel, Field
 
-from . import artifacts, attachments, tables
+from . import artifact_changes, artifacts, attachments, tables
 from .ops import OpError
 
 FILES = ("md", "css", "js")
@@ -303,14 +303,24 @@ def freeze(db, a, p, previous):
             )
         except tables.TableError as error:
             raise OpError(error.code, error.message) from error
-    before = snapshot(db, a, previous)
+    before = snapshot(db, a, previous["revision"] if previous else 1)
+    if previous:
+        baseline = previous["response"]
+    elif binding:
+        columns, rows = tables.source_grid(binding, before["md"])
+        baseline = dict(columns=columns, rows=rows)
+    else:
+        baseline = a.state.get("response") if isinstance(a.state, dict) else None
     changes = ["artifact." + key for key in FILES if sources[key] != before[key]]
-    text = f"Markdown {a.id}, revision {p.revision}, state {p.version}\n"
-    text += f"Read with artifact_read(id={a.id!r}, revision={p.revision})."
-    if changes:
-        text += "\nFiles changed since r" + str(previous) + ": " + ", ".join(changes)
-    if response is not None:
-        text += "\nResponse: " + json.dumps(response, ensure_ascii=False)
+    text = artifact_changes.message(
+        sources,
+        before,
+        p.version,
+        previous["version"] if previous else 0,
+        response,
+        baseline,
+        changes,
+    )
     return dict(
         **p.model_dump(exclude={"log_id"}),
         accepted=False,
@@ -329,6 +339,16 @@ def receipts(session):
         yield db
 
 
+def accept(store, nonce):
+    # A retry may be accepted after a newer reservation. Keep accepted
+    # receipts in delivery order, including databases from older builds.
+    store.execute(
+        "UPDATE sends SET accepted=1, rowid=(SELECT max(rowid)+1 FROM sends) "
+        "WHERE nonce=? AND NOT accepted",
+        (nonce,),
+    )
+
+
 def reserve(session, a, p):
     # The ordinary message lane scopes nonces to the session, not the card.
     with receipts(session) as store:
@@ -345,11 +365,11 @@ def reserve(session, a, p):
                 )
             return receipt | dict(accepted=bool(row[1]))
         previous = store.execute(
-            "SELECT coalesce(max(revision),1) FROM sends WHERE accepted AND artifact=? AND revision<=?",
-            (a.id, p.revision),
-        ).fetchone()[0]
+            "SELECT receipt FROM sends WHERE accepted AND artifact=? ORDER BY rowid DESC LIMIT 1",
+            (a.id,),
+        ).fetchone()
         with database(path_for(session, a)) as db:
-            receipt = freeze(db, a, p, previous)
+            receipt = freeze(db, a, p, json.loads(previous[0]) if previous else None)
         store.execute(
             "INSERT INTO sends VALUES(?,?,?,?,0)",
             (p.nonce, a.id, p.revision, json.dumps(receipt)),
@@ -411,7 +431,7 @@ def register(app):
                 caller,
             )
             with receipts(session) as db:
-                db.execute("UPDATE sends SET accepted=1 WHERE nonce=?", (p.nonce,))
+                accept(db, p.nonce)
             return receipt | dict(accepted=True)
 
         key = (p.log_id, p.nonce)
