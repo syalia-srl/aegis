@@ -465,13 +465,7 @@ export function follow(scroller, ownScroll) {
   // An anchor the scroll took out of the scroller's view closes what it
   // anchors: a bar pinned over the tabs would point at nothing.
   scroller.addEventListener("scroll", () => {
-    if (!ownScroll()) {
-      unbar();
-      // A scroll queued before the menu opened can arrive after it. Only a
-      // scroll that moved the menu's anchor takes the menu away.
-      if (cur && scroller.contains(cur.target) && cur.target.getBoundingClientRect().top !== cur.top) close();
-      return;
-    }
+    if (!ownScroll()) return away();
     const box = scroller.getBoundingClientRect();
     const out = (r) => !r || r.bottom <= box.top || r.top >= box.bottom;
     if (bar_ && scroller.contains(bar_.row)) {

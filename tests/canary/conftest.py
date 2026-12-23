@@ -33,7 +33,7 @@ import uvicorn
 
 from .fakemodel import MODEL, FakeModel
 
-BIN = {"claude-code": "claude", "codex": "codex", "opencode": "opencode", "pi": "pi"}
+BIN = {"claude-code": "claude", "codex": "codex", "opencode": "opencode"}
 # Each setup a person runs: the harness, and the model its agent names. Codex
 # twice, because its built-in OpenAI provider (a ChatGPT or API-key login) and
 # a provider of the person's own (OpenRouter, a gateway) take different paths.
@@ -41,7 +41,6 @@ SETUPS = {
     "claude-code": ("claude-code", MODEL),
     "codex": ("codex", f"canary/{MODEL}"),
     "codex-openai": ("codex", "openai/gpt-5.5"),
-    "pi": ("pi", f"canary/{MODEL}"),
     "opencode": ("opencode", f"canary/{MODEL}"),
 }
 
@@ -84,7 +83,7 @@ async def _serve(app, port: int) -> tuple[uvicorn.Server, asyncio.Task]:
     return server, task
 
 
-@pytest.fixture(params=["claude-code", "codex", "codex-openai", "opencode"])
+@pytest.fixture(params=list(SETUPS))
 def setup(request) -> str:
     return request.param
 
@@ -243,28 +242,6 @@ async def canary(setup, fake_model, tmp_path, monkeypatch, request):
     harness, model = SETUPS[setup]
     fm, base = fake_model
     _isolate(tmp_path / "homes", base, monkeypatch)
-    if harness == "pi":
-        home = tmp_path / "homes"
-        monkeypatch.setenv("HOME", str(home))
-        monkeypatch.setenv(
-            "PATH", str(Path(bin_of("pi")).parent) + os.pathsep + os.environ["PATH"]
-        )
-        agent = home / ".pi" / "agent"
-        agent.mkdir(parents=True)
-        (agent / "models.json").write_text(
-            json.dumps(
-                {
-                    "providers": {
-                        "canary": {
-                            "baseUrl": f"{base}/v1",
-                            "api": "openai-completions",
-                            "apiKey": "canary",
-                            "models": [{"id": MODEL}],
-                        }
-                    }
-                }
-            )
-        )
     root = tmp_path / "root"
     root.mkdir()
     (root / ".aegis.yaml").write_text(

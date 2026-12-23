@@ -10,7 +10,7 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -76,7 +76,6 @@ class Server:
         self.root, self.claude, self.port = root, claude, _free_port()
         self.opencode = opencode
         self.historical = historical
-        self.module = "aegis"
         self.releases = root / "pypi.json"
         self.env: dict[str, str] = {}
         self.args: list[str] = []
@@ -112,7 +111,7 @@ class Server:
                         + 'runpy.run_module("aegis", run_name="__main__")',
                     ]
                     if self.canvas
-                    else ["-m", self.module]
+                    else ["-m", "aegis"]
                 ),
                 "serve",
                 "--root",
@@ -271,14 +270,60 @@ def btw_server(tmp_path: Path, fake_claude: str, fake_opencode: str):
     s.stop()
 
 
+def seed_quota() -> None:
+    """A Claude reading fresh enough that the server adopts it without asking,
+    and an OpenCode Go reading 14 minutes old behind a live 429 backoff. The
+    paths are conftest's temp ones, inherited by `aegis serve`."""
+    now = time.time()
+
+    def at(s):
+        return datetime.fromtimestamp(now + s, timezone.utc).isoformat()
+
+    cache = Path(os.environ["AEGIS_QUOTA_CACHE"])
+    cache.mkdir(parents=True, exist_ok=True)
+    Path(os.environ["CLAUDE_CREDS"]).write_text(
+        json.dumps({"claudeAiOauth": {"accessToken": "test-token"}})
+    )
+    Path(os.environ["OPENCODE_AUTH"]).write_text(
+        json.dumps({"opencode-go": {"key": "test-key"}})
+    )
+    window = lambda kind, pct, s: {  # noqa: E731
+        "kind": kind,
+        "percent": pct,
+        "severity": "normal",
+        "resets_at": at(s),
+        "is_active": True,
+    }
+    (cache / "claude.json").write_text(
+        json.dumps(
+            {
+                "fetched_wall": now,
+                "backoff_until_wall": 0.0,
+                "windows": [
+                    window("session", 71.0, 3 * 3600 + 6 * 60),
+                    window("weekly_all", 47.0, 2 * 86400),
+                ],
+            }
+        )
+    )
+    (cache / "opencode-go.json").write_text(
+        json.dumps(
+            {
+                "fetched_wall": now - 840,
+                "backoff_until_wall": now + 240,
+                "windows": [window("rolling", 64.0, 3480)],
+            }
+        )
+    )
+
+
 @pytest.fixture
 def quota_server(tmp_path: Path, fake_claude: str):
     (tmp_path / ".aegis.yaml").write_text(
         "default_agent: opus\nagents:\n  opus: {harness: claude-code, model: opus, effort: high, permission: full}\n"
     )
-    s = Server(tmp_path, fake_claude)
-    s.module = "tests.quota_browser_server"
-    s.start()
+    seed_quota()
+    s = Server(tmp_path, fake_claude).start()
     yield s
     s.stop()
 
@@ -644,8 +689,6 @@ def ranked_server(tmp_path: Path, fake_claude: str, fake_opencode: str):
     (tmp_path / "models.json").write_text(json.dumps(RANKING))
     s = Server(tmp_path, fake_claude, fake_opencode)
     s.env["AEGIS_MODELS_FILE"] = str(tmp_path / "models.json")
-    # Both fake CLIs are passed explicitly. Hide any other locally installed CLIs.
-    s.env["PATH"] = str(tmp_path)
     s.start()
     yield s
     s.stop()
@@ -702,8 +745,7 @@ def test_model_options_show_rank_score_and_price(ranked_server, page):
 
 def model_view_rows(pg) -> list[str]:
     return pg.eval_on_selector_all(
-        "#set-models .set-mrow[data-model]",
-        "els => els.map(e => e.dataset.model === 'web' ? e.title : e.dataset.model)",
+        "#set-models .set-mrow[data-model]", "els => els.map(e => e.dataset.model)"
     )
 
 
@@ -712,7 +754,6 @@ def test_models_view_filters_and_sorts(ranked_server, page):
     page.wait_for_selector("#a2[data-view=fleet]")
     page.keyboard.press("Alt+KeyS")
     page.wait_for_selector("#set-models .set-mrow[data-model]")
-    web_models = ["Gemini web", "DeepSeek web", "Qwen web", "ChatGPT web"]
     # In use first, then by Intelligence Index; unranked ones last, in catalog
     # order, fake-plain too though it has a Coding Index.
     assert model_view_rows(page) == [
@@ -723,7 +764,6 @@ def test_models_view_filters_and_sorts(ranked_server, page):
         "haiku",
         "opencode-go/fake-video",
         "opencode-go/fake-plain",
-        *web_models,
     ]
     assert page.eval_on_selector_all(
         "#set-models .set-mrow.use", "els => els.map(e => e.dataset.model)"
@@ -737,11 +777,6 @@ def test_models_view_filters_and_sorts(ranked_server, page):
     assert page.inner_text(f"{plain} .ci") == "60.0"
     assert page.inner_text(f"{plain} .ii") == "unranked"
 
-    web_rows = page.locator('#set-models .set-mrow[data-model="web"]')
-    assert web_rows.locator(".h").all_text_contents() == web_models
-    assert web_rows.locator(".pr").all_text_contents() == ["—"] * 4
-    pick(page, "#set-models pick-chip[name=models-harness]", "Gemini web")
-    assert model_view_rows(page) == ["Gemini web"]
     pick(page, "#set-models pick-chip[name=models-harness]", "OpenCode")
     assert model_view_rows(page) == [
         "opencode-go/fake-pro",
@@ -770,7 +805,6 @@ def test_models_view_filters_and_sorts(ranked_server, page):
         "sonnet",
         "opus",
         "haiku",
-        *web_models,
     ]
 
     attr = page.locator("#set-models .set-attr")
@@ -921,8 +955,7 @@ def test_the_first_message_grows_until_the_form_fills_the_view(server, page):
     # Now it scrolls inside, and the form fills the view without overflowing it.
     assert page.evaluate(f"{box}.scrollHeight > {box}.clientHeight")
     view = "document.querySelector('.v-spawn')"
-    # Hint rows arrive asynchronously; ResizeObserver updates the available room.
-    page.wait_for_function(f"{view}.scrollHeight <= {view}.clientHeight")
+    assert page.evaluate(f"{view}.scrollHeight <= {view}.clientHeight")
     wide = page.viewport_size
     # The text and, under it, its buttons (#575).
     assert page.evaluate(f"{box}.closest('.box').clientHeight") > wide["height"] * 0.6
@@ -1982,9 +2015,8 @@ ROUTER = "  router: {provider: opencode, model: openrouter/fake-qwen, effort: hi
 @pytest.fixture
 def harness_quota_server(tmp_path: Path, fake_claude: str, fake_opencode: str):
     (tmp_path / ".aegis.yaml").write_text(CONFIG + ROUTER)
-    s = Server(tmp_path, fake_claude, fake_opencode)
-    s.module = "tests.quota_browser_server"
-    s.start()
+    seed_quota()
+    s = Server(tmp_path, fake_claude, fake_opencode).start()
     yield s
     s.stop()
 
@@ -6846,17 +6878,14 @@ def test_a_long_tip_does_not_widen_the_new_tab_on_a_phone(server, browser):
     page.wait_for_selector("#a2[data-view=fleet]")
     page.tap("#tab-add")
     page.wait_for_function("document.querySelector('#sp-agent').value !== ''")
-    page.wait_for_selector("#sp-hints[data-ready]", state="attached")
-    # A help repaint can replace the injected text between browser calls.
-    layout = page.evaluate(
-        f"""() => {{
-          document.getElementById('hint-tip').hidden = false;
-          const go = document.getElementById('hint-tip-go');
-          go.textContent = 'Coordinate several agents with a workflow you approve as a plan, and the server runs it';
-          return {{ wider: {WIDER}, clipped: go.scrollWidth > go.clientWidth }};
-        }}"""
+    page.evaluate(
+        """(() => { const t = document.getElementById('hint-tip'); t.hidden = false;
+        document.getElementById('hint-tip-go').textContent =
+          'Coordinate several agents with a workflow you approve as a plan, and the server runs it'; })()"""
     )
-    assert layout == {"wider": [], "clipped": True}, layout
+    assert page.evaluate(WIDER) == []
+    go = page.locator("#hint-tip-go")
+    assert go.evaluate("e => e.scrollWidth > e.clientWidth")
     assert errs == []
 
 
@@ -7174,9 +7203,8 @@ def test_returning_to_a_tab_receives_only_what_changed(server, page):
 # checked without the 17.8 MB model.
 
 
-def _dict_server(
-    tmp_path: Path, fake_claude: str, fake_opencode: str, *, historical: bool
-):
+@pytest.fixture
+def dict_server(tmp_path: Path, fake_claude: str, fake_opencode: str):
     from aegis.dictation import PINS, pin_id
 
     d = tmp_path / "dictation" / pin_id()
@@ -7185,22 +7213,12 @@ def _dict_server(
     for p in PINS:
         (d / p.name).write_bytes(stub if p.name == "needle.js" else b"stub")
     (tmp_path / ".aegis.yaml").write_text(CONFIG)
-    s = Server(tmp_path, fake_claude, fake_opencode, historical=historical)
+    s = Server(tmp_path, fake_claude, fake_opencode)
     s.env["AEGIS_DICTATION_DIR"] = str(d.parent)
     s.args = ["--name", "demo"]
     s.start()
     yield s
     s.stop()
-
-
-@pytest.fixture
-def dict_server(tmp_path: Path, fake_claude: str, fake_opencode: str):
-    yield from _dict_server(tmp_path, fake_claude, fake_opencode, historical=False)
-
-
-@pytest.fixture
-def historical_dict_server(tmp_path: Path, fake_claude: str, fake_opencode: str):
-    yield from _dict_server(tmp_path, fake_claude, fake_opencode, historical=True)
 
 
 def run_dictation(pg, body: str):
@@ -9690,7 +9708,7 @@ def test_folding_a_side_note_leaves_another_sessions_alone(btw_server, page):
 
 CASCADE = (
     "default_agent: free\nagents:\n"
-    "  free: {harness: opencode, models: [opencode-go/a, opencode-go/b, opencode-go/c], effort: high, permission: full}\n"
+    "  free: {harness: opencode, models: [opencode/a, opencode/b, opencode/c], effort: high, permission: full}\n"
 )
 
 
@@ -9698,7 +9716,7 @@ CASCADE = (
 def cascade_server(tmp_path: Path, fake_claude: str, fake_opencode: str):
     (tmp_path / ".aegis.yaml").write_text(CASCADE)
     s = Server(tmp_path, fake_claude, fake_opencode)
-    s.env["FAKE_OPENCODE_EXHAUSTED"] = "opencode-go/a"
+    s.env["FAKE_OPENCODE_EXHAUSTED"] = "opencode/a"
     yield s.start()
     s.stop()
 
@@ -9707,14 +9725,14 @@ def test_card_shows_the_cascade_position(cascade_server, page):
     page.goto(cascade_server.url)
     spawn(page, "hello")
     text = page.text_content("#entries")
-    assert "cascade: opencode-go/a failed (APIError: 429 FreeUsageLimitError" in text
-    assert "Continuing on opencode-go/b." in text
+    assert "cascade: opencode/a failed (APIError: 429 FreeUsageLimitError" in text
+    assert "Continuing on opencode/b." in text
     page.hover("#p-session")
     page.wait_for_selector("#p-session .pcard", state="visible")
-    assert page.inner_text("#s-model") == "opencode-go/b · 2 of 3"
+    assert page.inner_text("#s-model") == "opencode/b · 2 of 3"
     page.click("#tab-fleet")
     page.wait_for_selector("#a2[data-view=fleet]")
-    assert "opencode-go/b · 2 of 3" in page.inner_text(".card .ln")
+    assert "opencode/b · 2 of 3" in page.inner_text(".card .ln")
     assert page.errors == []
 
 
@@ -9791,31 +9809,6 @@ def test_sliding_to_audio_sends_the_draft_and_one_take(dict_server, mic_page, tm
     row = pg.locator(".row.user").last
     assert row.locator(".fcard").count() == 1 and "scene one" in row.inner_text()
     assert pg.input_value("#input") == ""
-    assert pg.errors == []
-
-
-def test_audio_chooser_reports_the_recorder_error(dict_server, mic_page):
-    pg = mic_page
-    pg.add_init_script("""window.MediaRecorder = class extends MediaRecorder {
-      start(...args) {
-        super.start(...args);
-        this.dispatchEvent(Object.assign(new Event("error"), {
-          error: new DOMException("Test encoder stopped", "EncodingError"),
-        }));
-      }
-    }""")
-    pg.goto(dict_server.url)
-    pg.wait_for_selector("#a2[data-view=fleet]")
-    lid = spawn(pg)
-    pg.fill("#input", "keep this draft")
-    press_mic(pg)
-    move_to_target(pg, "audio")
-    pg.mouse.up()
-    pg.get_by_text("Cannot record: Test encoder stopped", exact=True).wait_for(
-        timeout=5000
-    )
-    assert pg.input_value("#input") == "keep this draft"
-    assert sends_of(dict_server, lid) == []
     assert pg.errors == []
 
 
@@ -10422,25 +10415,16 @@ def test_the_working_row_types_its_verb_and_counts_the_turns_tokens(server, page
     counters show the turn's new input and output tokens; they start at zero
     on the next turn. The verb types while no tool runs (#1012)."""
     page.goto(server.url)
-    spawn(page)
-    # Observe the first turn before it starts. A completed verb stays on
-    # screen for several seconds, including across consecutive turns.
-    page.evaluate("""() => {
-      const row = document.getElementById("working");
-      const verb = document.getElementById("working-verb");
-      const prefixes = new Set();
-      window.workingPrefixes = prefixes;
-      new MutationObserver(() => {
-        const text = verb.textContent;
-        if (!row.hidden && text && text !== "Working…" && "Working…".startsWith(text)) {
-          prefixes.add(text);
-        }
-      }).observe(verb, {childList: true, subtree: true, characterData: true});
-    }""")
+    spawn(page, "hello")
     page.fill("#input", '/script [["sleep", 2]]')
     page.press("#input", "Enter")
-    page.wait_for_function("window.workingPrefixes.size >= 4", timeout=8000)
-    turns_done(page, 1)
+    page.wait_for_selector("#working", state="visible")
+    seen = set()
+    for _ in range(25):
+        seen.add(page.text_content("#working-verb"))
+        time.sleep(0.04)
+    assert len(seen) > 3, seen  # it types, not one word drawn at once
+    turns_done(page, 2)  # hello's, then the script's
     page.fill("#input", "/busy 4")
     page.press("#input", "Enter")
     page.wait_for_selector("#working", state="visible")

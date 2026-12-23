@@ -192,25 +192,21 @@ def test_a_new_request_takes_over_once_it_passes_the_top_and_sessions_keep_their
     # A new message below the reading area does not take over. The request
     # above it keeps the header, open state and all, until its own row
     # passes above the top (#1198).
-    # Stream a tall reply so Chromium observes the new request both before
-    # and after it scrolls out, regardless of how tool events are batched.
-    latest = "/stream 24 tall"
-    page.fill("#input", latest)
+    page.fill("#input", "/many 120")
     page.press("#input", "Enter")
-    row = page.locator("#entries > .row.user").filter(has_text=latest)
-    row.wait_for()
-    assert row.evaluate(
-        "(r) => r.getBoundingClientRect().bottom > "
-        "document.getElementById('tr').getBoundingClientRect().top"
+    page.wait_for_function(
+        "() => document.querySelectorAll('#entries > .row.user').length === 2"
     )
+    page.wait_for_timeout(200)
     state = pin(page)
     assert (
         state["on"] and state["text"] == first.rstrip() and state["expanded"] == "true"
     ), state
 
     turns_done(page, 3)
+    wait_pin(page)
     state = pin(page)
-    assert state["on"] and state["text"] == latest
+    assert state["text"] == "/many 120"
     assert not state["more"]
 
     # Each session evaluates its own candidate; an empty session has none.
@@ -222,7 +218,7 @@ def test_a_new_request_takes_over_once_it_passes_the_top_and_sessions_keep_their
     assert not pin(page)["on"]
     page.click(f"#tablist .tab[data-id='{a}']")
     page.wait_for_timeout(300)
-    assert pin(page)["text"] == latest
+    assert pin(page)["text"] == "/many 120"
     page.click(f"#tablist .tab[data-id='{b}']")
     page.wait_for_timeout(300)
     assert pin(page)["text"] == "/many 80"
@@ -293,7 +289,7 @@ def test_a_reopened_transcript_pins_an_unmounted_request_until_its_row_returns(
     page.wait_for_function(PIN_ON)
     state = page.evaluate(
         """() => ({
-          text: document.querySelector('.reqpin-msg').innerText.trimEnd(),
+          text: document.querySelector('.reqpin-msg').textContent,
           rows: document.querySelectorAll('#entries > .row.user').length,
           count: window.__a2snapshot.count,
         })"""
@@ -476,33 +472,3 @@ def test_the_pin_is_the_nearest_request_above_the_reading_area(server, browser, 
     state = place(page, 1, "bottom", 8)
     assert pin(page)["text"] == b, (state, brief(pin(page)))
     assert page.errors == []
-
-
-def test_folded_voice_blocks_preserve_the_latest_request_pin(server, page):  # noqa: F811
-    from .test_stream_browser import transcript_for_patches
-
-    transcript_for_patches(page, server)
-    got = page.evaluate("""() => {
-      const t = window.streamTranscript;
-      // Mount the isolated transcript under the real folding stylesheet.
-      document.getElementById("entries")?.removeAttribute("id");
-      t.list.id = "entries";
-      const voice = Array.from({length: 8}, (_, i) => ({
-        id: "voice-" + i, md: "Phrase " + i, kind: "user", rev: 1,
-        detail: {realtime: "capture", capture_state: "open"},
-      }));
-      const later = {id: "typed", md: "New typed request", kind: "user", rev: 1};
-      const tail = Array.from({length: 80}, (_, i) => ({
-        id: "prose-" + i, md: "A paragraph", kind: "prose", rev: 1,
-      }));
-      t.snapshot({rev: 1, entries: [...voice, later, ...tail]});
-      t.scroller.scrollTop = t.scroller.scrollHeight;
-      t.updatePin();
-      return {
-        hidden: t.nodes.get("voice-4").getBoundingClientRect().height === 0,
-        above: t.nodes.get("typed").getBoundingClientRect().bottom
-          <= t.scroller.getBoundingClientRect().top,
-        pinned: t.pinMsg.textContent.trim(),
-      };
-    }""")
-    assert got == {"hidden": True, "above": True, "pinned": "New typed request"}

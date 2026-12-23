@@ -58,16 +58,15 @@ the contract is visible.
 | code | meaning |
 |---|---|
 | 0 | a non-empty final message, and a valid value when a schema was given |
-| 2 | the CLI rejected its arguments or schema, or could not write the requested metadata file |
 | 10 | the session ended with no final message |
 | 11 | the final message is not JSON |
 | 12 | the value does not match the schema, after retries |
 | 13 | the run timed out |
 | 14 | the harness or the session failed |
-| 15 | the CLI could not connect, or the server refused the request (for example, an invalid parameter, an agent outside the caller's scope, or a closed quota) |
+| 15 | the run was refused before it started: a bad parameter, an agent outside the caller's scope, a closed quota or no connection |
 
-A server refusal before startup leaves no session transcript. If the connection
-was lost, check the session list to see whether the run started.
+A refusal (15) never started a session, so its transcript is not there to read;
+a harness failure (14) did, and the session it left is in the archive.
 
 ## Runs inside runs
 

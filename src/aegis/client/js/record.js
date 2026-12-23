@@ -215,19 +215,17 @@ export function attachmentTake(stream) {
   const started = performance.now();
   const done = new Promise((resolve) => {
     recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    recorder.onstop = () => resolve(null);
-    recorder.onerror = (event) => resolve(event.error || new Error("MediaRecorder error"));
+    recorder.onstop = () => resolve(chunks);
+    recorder.onerror = () => resolve([]);
   });
   recorder.start();
-  return async (keep = true) => {
+  return async () => {
     const ms = Math.round(performance.now() - started);
     if (recorder.state !== "inactive") recorder.stop();
-    const error = await done;
-    if (!keep) return null;
-    if (error) throw error;
-    if (ms < MIN_MS || !chunks.length) return null;
+    const audio = await done;
+    if (ms < MIN_MS || !audio.length) return null;
     const type = (recorder.mimeType || mime || "audio/webm").split(";")[0];
-    const file = new File(chunks, `recording.${ext}`, { type });
+    const file = new File(audio, `recording.${ext}`, { type });
     file.recordedMs = ms;
     return file;
   };

@@ -38,7 +38,7 @@ class PressCapture {
   choose(mode) {
     this.mode = mode;
     if (mode !== "audio") {
-      this.take?.(false);
+      this.take?.();
       this.take = null;
     }
   }

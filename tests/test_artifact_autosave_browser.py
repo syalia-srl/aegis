@@ -55,36 +55,21 @@ def replace(pg, key, text):
     pg.keyboard.insert_text(text)
 
 
-@pytest.mark.parametrize("coalesce", [False, True])
-def test_autosave(server, page, coalesce):  # noqa: F811
-    from .test_markdown_conflicts_browser import Hold
-
-    wire = Hold(page) if coalesce else None
+def test_autosave(server, page):  # noqa: F811
     aid = create(page, server)
     click(page, "Source")
-    status = page.locator(".markdown-stage [role=status]")
-    if wire:
-        # Keep the first save in flight so the two unsent drafts combine.
-        wire.op = "markdown.save"
-    for revision, (k, v) in enumerate(
-        dict(md="Report", css="p{}", js="void 0").items(), start=2
-    ):
+    for k, v in dict(md="Report", css="p{}", js="void 0").items():
         replace(page, k, v)
-        if not wire:
-            expect(status).to_have_text(f"Saved r{revision}")
-    if wire:
-        wire.resume()
-    expected = 3 if coalesce else 4
-    expect(status).to_have_text(f"Saved r{expected}")
+    expect(page.locator(".markdown-stage [role=status]")).to_have_text("Saved r4")
     page.reload()
-    expect(status).to_have_text(f"Saved r{expected}")
+    expect(page.locator(".markdown-stage [role=status]")).to_have_text("Saved r4")
     expect(page.locator(".row.user")).to_have_count(2)
     result = json.loads(tool(page, "read", 3, id=aid).split("mcp ok: ")[1])
     assert result == dict(
         id=aid,
         title="Report",
         closed=False,
-        revision=expected,
+        revision=4,
         md="Report",
         css="p{}",
         js="void 0",

@@ -19,8 +19,6 @@
     prevent(event);
     stop(event);
     if (!repeat(event)) {
-      // A component may still have a state update queued for its next paint.
-      window.dispatchEvent(new Event("aegis:flush-state"));
       post({ jsonrpc: "2.0", method: "canvas/keyboard", capability }, "*");
     }
   }, true);

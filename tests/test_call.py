@@ -9,7 +9,6 @@ import sys
 
 import pytest
 
-from aegis.call_auth import AUTH_VAR
 from aegis.transcript.entries import NOTICE_HEADER
 
 from .test_agents import CONFIG, World, mcp, turn
@@ -80,7 +79,7 @@ def test_outside_a_session_it_says_so_and_exits_2():
     env = {
         k: v
         for k, v in os.environ.items()
-        if k not in ("AEGIS_MCP_URL", "AEGIS_SESSION_TOKEN", AUTH_VAR)
+        if k not in ("AEGIS_MCP_URL", "AEGIS_SESSION_TOKEN")
     }
     r = subprocess.run(
         [sys.executable, "-m", "aegis", "call", "session_list"],
@@ -121,12 +120,10 @@ async def test_aegis_call_output_carries_no_notice(noticed, tmp_path):
 
 
 async def test_codex_shell_calls_authenticate_without_a_token_in_its_environment(
-    tmp_path, fake_codex, monkeypatch
+    tmp_path, fake_codex
 ):
+    from aegis.call_auth import AUTH_VAR
     from .conftest import until
-
-    # Start outside the parent session, including when pytest runs under Codex.
-    monkeypatch.delenv(AUTH_VAR, raising=False)
 
     (tmp_path / ".aegis.yaml").write_text(
         "agents:\n  cx: {harness: codex, model: openai/fake-pro, effort: high, permission: full}\n"

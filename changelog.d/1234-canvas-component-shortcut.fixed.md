@@ -1,0 +1,1 @@
+- Alt+Enter sends the current Canvas revision while keyboard focus is inside the HTML component. The component retains focus for continued editing.
