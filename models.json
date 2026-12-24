@@ -1,8 +1,8 @@
 {
   "source": "Artificial Analysis",
   "url": "https://artificialanalysis.ai",
-  "refreshed": "2026-12-23",
-  "catalog_refreshed": "2026-12-24T08:48:32.731416+00:00",
+  "refreshed": "2026-12-24",
+  "catalog_refreshed": "2026-12-24T11:29:15.524398+00:00",
   "catalog_source_url": "https://models.dev/api.json",
   "offers": {
     "engy/deepseek-v4.1-flash-1017": {
@@ -191179,6 +191179,16 @@
       "price_in": 8,
       "price_out": 40
     },
+    "gpt-6-3-astra-persistent": {
+      "aa": "gpt-6-3-astra-persistent",
+      "sources": {
+        "aa": "Artificial Analysis"
+      },
+      "coding": null,
+      "intelligence": 61,
+      "price_in": 8,
+      "price_out": 40
+    },
     "claude-fable-5-2-xhigh": {
       "aa": "claude-fable-5-2-xhigh",
       "sources": {
@@ -195079,6 +195089,456 @@
       "price_in": 8,
       "price_out": 40
     },
+    "gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Artificial Analysis"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "aihubmix/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "merge-gateway/google/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "requesty/gemini-4-hydrogen@us": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "requesty/gemini-4-hydrogen@eu": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "requesty/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "github-copilot/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "llmgateway-providers/google-vertex/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "llmgateway-providers/google-ai-studio/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "google/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "llmgateway/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "saygm/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "tokenharbor/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "edenai/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "edenai/~gemini-flash-latest": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "openrouter/google/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "cloudflare-ai-gateway/google/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "vercel/google/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "google-vertex/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "cortecs/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "concentrate/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "nearai/google/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "nano-gpt/google/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "prime/google/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "databricks/system.ai.gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "crossmodel/gemini/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "opencode/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "aigrow/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "perplexity-agent/google/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "orcarouter/google/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "ofox/google/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "venice/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "vivgrid/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "kilo/google/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "kenari/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "steadyrouter/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "lowrouter/auto/google/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "edenai/~gemini-hydrogen-latest": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "aixy/gemini/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "abacus/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "ezkielyna/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "302ai/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "infer/infer/gemini-4-hydrogen:low-cost": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "trustedrouter/google/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
+    "fastrouter/google/gemini-4-hydrogen": {
+      "aa": "gemini-4-hydrogen",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 51,
+      "price_in": 1.5,
+      "price_out": 7.5
+    },
     "gemini-4-carbon-low": {
       "aa": "gemini-4-carbon-low",
       "sources": {
@@ -195089,460 +195549,10 @@
       "price_in": 4,
       "price_out": 20
     },
-    "gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Artificial Analysis"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "aihubmix/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "merge-gateway/google/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "requesty/gemini-4-hydrogen@us": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "requesty/gemini-4-hydrogen@eu": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "requesty/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "github-copilot/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "llmgateway-providers/google-vertex/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "llmgateway-providers/google-ai-studio/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "google/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "llmgateway/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "saygm/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "tokenharbor/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "edenai/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "edenai/~gemini-flash-latest": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "openrouter/google/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "cloudflare-ai-gateway/google/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "vercel/google/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "google-vertex/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "cortecs/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "concentrate/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "nearai/google/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "nano-gpt/google/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "prime/google/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "databricks/system.ai.gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "crossmodel/gemini/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "opencode/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "aigrow/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "perplexity-agent/google/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "orcarouter/google/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "ofox/google/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "venice/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "vivgrid/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "kilo/google/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "kenari/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "steadyrouter/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "lowrouter/auto/google/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "edenai/~gemini-hydrogen-latest": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "aixy/gemini/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "abacus/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "ezkielyna/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "302ai/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
     "gemini-helium-high": {
       "aa": "gemini-helium-high",
       "sources": {
         "aa": "Artificial Analysis"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "infer/infer/gemini-4-hydrogen:low-cost": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "trustedrouter/google/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 50,
-      "price_in": 1.5,
-      "price_out": 7.5
-    },
-    "fastrouter/google/gemini-4-hydrogen": {
-      "aa": "gemini-4-hydrogen",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
       },
       "coding": null,
       "intelligence": 50,
@@ -196218,6 +196228,56 @@
       "intelligence": 45,
       "price_in": 4,
       "price_out": 20
+    },
+    "kimi-k3-2-flash": {
+      "aa": "kimi-k3-2-flash",
+      "sources": {
+        "aa": "Artificial Analysis"
+      },
+      "coding": null,
+      "intelligence": 44,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "kimi-code-plan-global/k3.2-flash": {
+      "aa": "kimi-k3-2-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 44,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "kimi-code-plan-cn/k3.2-flash": {
+      "aa": "kimi-k3-2-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 44,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "opencode-go/kimi-k3.2-flash": {
+      "aa": "kimi-k3-2-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 44,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "volcengine-coding-plan/kimi-k3.2-flash": {
+      "aa": "kimi-k3-2-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 44,
+      "price_in": 0.3,
+      "price_out": 1.2
     },
     "kimi-k3-1-pro": {
       "aa": "kimi-k3-1-pro",
@@ -197859,36 +197919,6 @@
       "price_in": 2,
       "price_out": 10
     },
-    "kimi-k3-2-flash": {
-      "aa": "kimi-k3-2-flash",
-      "sources": {
-        "aa": "Artificial Analysis"
-      },
-      "coding": null,
-      "intelligence": 43,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "kimi-code-plan-global/k3.2-flash": {
-      "aa": "kimi-k3-2-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 43,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "kimi-code-plan-cn/k3.2-flash": {
-      "aa": "kimi-k3-2-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 43,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
     "302ai/MiniMax-M4": {
       "aa": "minimax-m4",
       "sources": {
@@ -197908,26 +197938,6 @@
       "intelligence": 43,
       "price_in": 2,
       "price_out": 10
-    },
-    "opencode-go/kimi-k3.2-flash": {
-      "aa": "kimi-k3-2-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 43,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "volcengine-coding-plan/kimi-k3.2-flash": {
-      "aa": "kimi-k3-2-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 43,
-      "price_in": 0.3,
-      "price_out": 1.2
     },
     "gpt-6-1-terra-xhigh": {
       "aa": "gpt-6-1-terra-xhigh",
@@ -198138,6 +198148,1396 @@
       "intelligence": 40,
       "price_in": 4,
       "price_out": 20
+    },
+    "deepseek-v4-1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Artificial Analysis"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "zerogpu/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "aihubmix/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "tinfoil/deepseek-v4-1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "merge-gateway/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "watt/DeepSeek-V4.1-Flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "wandb/deepseek-ai/DeepSeek-V4.1-Flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "requesty/deepseek-v4.1-flash@eu": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "requesty/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "pareto/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "above/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "novita-ai/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "engy/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "ezkielyna/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "llmgateway-providers/alibaba/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "llmgateway-providers/fireworks/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "llmgateway-providers/morph/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "llmgateway-providers/runware/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "llmgateway-providers/scx-ai-gp/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "llmgateway-providers/consensusprotocol/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "llmgateway-providers/baidu/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "llmgateway-providers/luminal/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "llmgateway-providers/novita/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "llmgateway-providers/together-ai/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "llmgateway-providers/reka-ai/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "llmgateway-providers/deepinfra/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "llmgateway-providers/tencent/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "llmgateway-providers/inference.net/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "inference-coop/tinfoil/deepseek-v4-1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "inference-coop/greenpt/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "digitalocean/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "alibaba-token-plan/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "azure-cognitive-services/fw-deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "llmgateway/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "vancine/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "saygm/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "wafer.ai/DeepSeek-V4.1-Flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "morph/morph-dsv41flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "inco/deepseek-v4.1-flash:fast": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "ollama-cloud/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "tokenharbor/deepseek-v4.1-flash:free": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "tokenharbor/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "edenai/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "openrouter/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "vercel/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "vercel/deepseek/deepseek-v4.1-flash-fast": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "volcengine-coding-plan/deepseek-v4.1-flash-economy": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "volcengine-coding-plan/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "google-vertex/deepseek-ai/deepseek-v4.1-flash-maas": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "cloudcode/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "cortecs/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "concentrate/deepseek-v4-1-flash-fast": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "concentrate/deepseek-v4-1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "nano-gpt/TEE/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "nano-gpt/deepseek/deepseek-v4.1-flash:thinking": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "nano-gpt/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "klavo/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "doubleword/deepseek-ai/DeepSeek-V4.1-Flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "liquid/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "cline-pass/cline-pass/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "alibaba-token-plan-cn/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "vultr/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "commandcode/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "commandcode/deepseek/deepseek-v4.1-flash-fast": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "coralbricks/deepseek-v4.1-flash-value": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "coralbricks/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "coralbricks/deepseek-v4.1-flash-fast": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "volcengine/deepseek-v4-1-flash-260910": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "boundless/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "runcrate/deepseek-ai/DeepSeek-V4.1-Flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "crossmodel/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-us-spot": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-us": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-spot": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "zro/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "huawei-maas/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "korouter/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "powerspring/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "modal/deepseek-ai/DeepSeek-V4.1-Flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "aimlapi/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "inferenceapis/deepseek-ai/DeepSeek-V4.1-Flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "superbot-gg/superbot": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "superbot-gg/superbot-fast": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "subconscious/subconscious/deepseek-v4.1-flash-marathon": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "scx-ai/DeepSeek-V4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "adzuki/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "tensorx/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "zenmux/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "azure/fw-deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "standardcompute/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "sparrowcodes/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "respan/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "tokenify/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "keln/deepseek-ai/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "orcarouter/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "wally/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "wally/deepseek-v4.1-flash-fast": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "302ai/deepseek-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "ofox/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "synthorai/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "sensenova/deepseek-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "scnet-token-plan/DeepSeek-V4.1-Flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "thinkingmachines/deepseek-ai/DeepSeek-V4.1-Flash:peft:262144": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "logits/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "huggingface/deepseek-ai/DeepSeek-V4.1-Flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "alibaba-cn/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "alibaba-cn/vanchin/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "claudinio/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "aki-io/deepseek-v4.1-flash-552b": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "arcee/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "siliconflow-cn/deepseek-ai/DeepSeek-V4.1-Flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "iteracompute/deepseek/deepseek-v4-flash-0731": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "iteracompute/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "deepinfra/deepseek-ai/DeepSeek-V4.1-Flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "cheapaimodel/deepseek-v4-1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "togetherai/deepseek-ai/DeepSeek-V4.1-Flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "tencent-tokenhub/deepseek-v4.1-flash-economy": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "tencent-tokenhub/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "hostinger-router/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "melious/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "abliteratedllm/deepseek-v4.1-flash-original": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "vivgrid/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "greenpt/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "kilo/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "kilo/deepseek/deepseek-v4.1-flash-fast": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "kenari/deepseek-v4-1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "steadyrouter/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "byteplus/deepseek-v4-1-flash-260910": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "azure/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "azure-cognitive-services/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "opencode/deepseek-v4.1-flash-free": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "privatemode-ai/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "regolo-ai/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "trustedrouter/deepseek/deepseek-v4.1-flash-fast": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "trustedrouter/deepseek/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "edenai/~deepseek-v4-flash-latest": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "stepfun-step-plan/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "stepfun/deepseek-v4.1-flash": {
+      "aa": "deepseek-v4-1-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 40,
+      "price_in": 0.3,
+      "price_out": 1.2
     },
     "gemini-4-neon-low": {
       "aa": "gemini-4-neon-low",
@@ -198549,1395 +199949,75 @@
       "price_in": 2,
       "price_out": 10
     },
-    "deepseek-v4-1-flash": {
-      "aa": "deepseek-v4-1-flash",
+    "minimax-m4-low": {
+      "aa": "minimax-m4-low",
       "sources": {
         "aa": "Artificial Analysis"
       },
       "coding": null,
       "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
+      "price_in": 0.8,
+      "price_out": 3.1
     },
-    "zerogpu/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
+    "subq-savant-1-5": {
+      "aa": "subq-savant-1-5",
       "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "aihubmix/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "tinfoil/deepseek-v4-1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "merge-gateway/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "watt/DeepSeek-V4.1-Flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "wandb/deepseek-ai/DeepSeek-V4.1-Flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "requesty/deepseek-v4.1-flash@eu": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "requesty/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "pareto/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "above/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "novita-ai/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "engy/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "ezkielyna/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "llmgateway-providers/alibaba/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "llmgateway-providers/fireworks/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "llmgateway-providers/morph/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "llmgateway-providers/runware/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "llmgateway-providers/scx-ai-gp/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "llmgateway-providers/consensusprotocol/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "llmgateway-providers/baidu/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "llmgateway-providers/luminal/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "llmgateway-providers/novita/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "llmgateway-providers/together-ai/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "llmgateway-providers/reka-ai/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "llmgateway-providers/deepinfra/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "llmgateway-providers/tencent/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "llmgateway-providers/inference.net/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "inference-coop/tinfoil/deepseek-v4-1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "inference-coop/greenpt/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "digitalocean/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "alibaba-token-plan/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "azure-cognitive-services/fw-deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "llmgateway/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "vancine/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "saygm/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "wafer.ai/DeepSeek-V4.1-Flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "morph/morph-dsv41flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "inco/deepseek-v4.1-flash:fast": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "ollama-cloud/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "tokenharbor/deepseek-v4.1-flash:free": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "tokenharbor/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "edenai/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "openrouter/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "vercel/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "vercel/deepseek/deepseek-v4.1-flash-fast": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "volcengine-coding-plan/deepseek-v4.1-flash-economy": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "volcengine-coding-plan/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "google-vertex/deepseek-ai/deepseek-v4.1-flash-maas": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "cloudcode/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "cortecs/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "concentrate/deepseek-v4-1-flash-fast": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "concentrate/deepseek-v4-1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "nano-gpt/TEE/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "nano-gpt/deepseek/deepseek-v4.1-flash:thinking": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "nano-gpt/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "klavo/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "doubleword/deepseek-ai/DeepSeek-V4.1-Flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "liquid/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "cline-pass/cline-pass/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "alibaba-token-plan-cn/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "vultr/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "commandcode/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "commandcode/deepseek/deepseek-v4.1-flash-fast": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "coralbricks/deepseek-v4.1-flash-value": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "coralbricks/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "coralbricks/deepseek-v4.1-flash-fast": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "volcengine/deepseek-v4-1-flash-260910": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "boundless/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "runcrate/deepseek-ai/DeepSeek-V4.1-Flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "crossmodel/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-us-spot": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-us": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "fireworks-ai/accounts/fireworks/routers/deepseek-v4p1-flash-spot": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "zro/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "huawei-maas/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "korouter/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "powerspring/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "modal/deepseek-ai/DeepSeek-V4.1-Flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "aimlapi/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "inferenceapis/deepseek-ai/DeepSeek-V4.1-Flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "superbot-gg/superbot": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "superbot-gg/superbot-fast": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "subconscious/subconscious/deepseek-v4.1-flash-marathon": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "scx-ai/DeepSeek-V4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "adzuki/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "tensorx/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "zenmux/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "azure/fw-deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "standardcompute/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "sparrowcodes/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "respan/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "tokenify/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "keln/deepseek-ai/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "orcarouter/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "wally/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "wally/deepseek-v4.1-flash-fast": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "302ai/deepseek-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "ofox/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "synthorai/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "sensenova/deepseek-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "scnet-token-plan/DeepSeek-V4.1-Flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "thinkingmachines/deepseek-ai/DeepSeek-V4.1-Flash:peft:262144": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "logits/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "huggingface/deepseek-ai/DeepSeek-V4.1-Flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "alibaba-cn/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "alibaba-cn/vanchin/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "claudinio/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "aki-io/deepseek-v4.1-flash-552b": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "arcee/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "siliconflow-cn/deepseek-ai/DeepSeek-V4.1-Flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "iteracompute/deepseek/deepseek-v4-flash-0731": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "iteracompute/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "deepinfra/deepseek-ai/DeepSeek-V4.1-Flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "cheapaimodel/deepseek-v4-1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "togetherai/deepseek-ai/DeepSeek-V4.1-Flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "tencent-tokenhub/deepseek-v4.1-flash-economy": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "tencent-tokenhub/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "hostinger-router/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "melious/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "abliteratedllm/deepseek-v4.1-flash-original": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "vivgrid/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "greenpt/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "kilo/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "kilo/deepseek/deepseek-v4.1-flash-fast": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "kenari/deepseek-v4-1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "steadyrouter/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "byteplus/deepseek-v4-1-flash-260910": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "azure/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "azure-cognitive-services/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "opencode/deepseek-v4.1-flash-free": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "privatemode-ai/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "regolo-ai/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
+        "aa": "Artificial Analysis"
       },
       "coding": null,
       "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
+      "price_in": 0.1,
+      "price_out": 0.5
     },
-    "trustedrouter/deepseek/deepseek-v4.1-flash-fast": {
-      "aa": "deepseek-v4-1-flash",
+    "vercel/subquadratic/subq-savant-1.5": {
+      "aa": "subq-savant-1-5",
       "sources": {
         "aa": "Aegis model catalogue mapping"
       },
       "coding": null,
       "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
+      "price_in": 0.1,
+      "price_out": 0.5
     },
-    "trustedrouter/deepseek/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
+    "openrouter/subquadratic/subq-savant-1.5": {
+      "aa": "subq-savant-1-5",
       "sources": {
         "aa": "Aegis model catalogue mapping"
       },
       "coding": null,
       "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
+      "price_in": 0.1,
+      "price_out": 0.5
     },
-    "edenai/~deepseek-v4-flash-latest": {
-      "aa": "deepseek-v4-1-flash",
+    "kilo/subquadratic/subq-savant-1.5": {
+      "aa": "subq-savant-1-5",
       "sources": {
         "aa": "Aegis model catalogue mapping"
       },
       "coding": null,
       "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
+      "price_in": 0.1,
+      "price_out": 0.5
     },
-    "stepfun-step-plan/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
+    "subq/subq-savant-1.5": {
+      "aa": "subq-savant-1-5",
       "sources": {
         "aa": "Aegis model catalogue mapping"
       },
       "coding": null,
       "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
+      "price_in": 0.1,
+      "price_out": 0.5
     },
-    "stepfun/deepseek-v4.1-flash": {
-      "aa": "deepseek-v4-1-flash",
+    "opencode-go/subq-savant-1.5": {
+      "aa": "subq-savant-1-5",
       "sources": {
         "aa": "Aegis model catalogue mapping"
       },
       "coding": null,
       "intelligence": 38,
-      "price_in": 0.3,
-      "price_out": 1.2
+      "price_in": 0.1,
+      "price_out": 0.5
     },
     "glm-5-4": {
       "aa": "glm-5-4",
@@ -200679,16 +200759,6 @@
       "price_in": 0.07,
       "price_out": 0.35
     },
-    "minimax-m4-low": {
-      "aa": "minimax-m4-low",
-      "sources": {
-        "aa": "Artificial Analysis"
-      },
-      "coding": null,
-      "intelligence": 37,
-      "price_in": 0.8,
-      "price_out": 3.1
-    },
     "mistral-5-0-flash": {
       "aa": "mistral-5-0-flash",
       "sources": {
@@ -200769,46 +200839,6 @@
       "price_in": 1.4,
       "price_out": 4.4
     },
-    "subq-savant-1-5": {
-      "aa": "subq-savant-1-5",
-      "sources": {
-        "aa": "Artificial Analysis"
-      },
-      "coding": null,
-      "intelligence": 37,
-      "price_in": 0.1,
-      "price_out": 0.5
-    },
-    "vercel/subquadratic/subq-savant-1.5": {
-      "aa": "subq-savant-1-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 37,
-      "price_in": 0.1,
-      "price_out": 0.5
-    },
-    "openrouter/subquadratic/subq-savant-1.5": {
-      "aa": "subq-savant-1-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 37,
-      "price_in": 0.1,
-      "price_out": 0.5
-    },
-    "kilo/subquadratic/subq-savant-1.5": {
-      "aa": "subq-savant-1-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 37,
-      "price_in": 0.1,
-      "price_out": 0.5
-    },
     "302ai/glm-5.4": {
       "aa": "glm-5-4",
       "sources": {
@@ -200818,26 +200848,6 @@
       "intelligence": 37,
       "price_in": 1.4,
       "price_out": 4.4
-    },
-    "subq/subq-savant-1.5": {
-      "aa": "subq-savant-1-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 37,
-      "price_in": 0.1,
-      "price_out": 0.5
-    },
-    "opencode-go/subq-savant-1.5": {
-      "aa": "subq-savant-1-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 37,
-      "price_in": 0.1,
-      "price_out": 0.5
     },
     "huggingface/zai-org/GLM-5.4": {
       "aa": "glm-5-4",
@@ -200869,6 +200879,236 @@
       "price_in": 1.4,
       "price_out": 4.4
     },
+    "muse-wonder-high": {
+      "aa": "muse-wonder-high",
+      "sources": {
+        "aa": "Artificial Analysis"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 4,
+      "price_out": 20
+    },
+    "step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Artificial Analysis"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "stepfun-ai/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "novita-ai/stepfun/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "llmgateway-providers/together-ai/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "empiriolabs/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "llmgateway/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "edenai/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "openrouter/stepfun/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "vercel/stepfun/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "tencent-token-plan/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "nano-gpt/stepfun/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "stepfun-ai-step-plan/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "opencode-go/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "stepfun-step-plan/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "stepfun/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "alibaba-cn/stepfun/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "togetherai/stepfun-ai/Step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "tencent-tokenhub/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "kilo/stepfun/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "tencent-token-plan-intl/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
+    "deepseek-v4-1-flash-1214-high": {
+      "aa": "deepseek-v4-1-flash-1214-high",
+      "sources": {
+        "aa": "Artificial Analysis"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
+    "trustedrouter/stepfun/step-5": {
+      "aa": "step-5",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 37,
+      "price_in": 1,
+      "price_out": 2.7
+    },
     "gemini-4-hydrogen-medium": {
       "aa": "gemini-4-hydrogen-medium",
       "sources": {
@@ -200889,235 +201129,15 @@
       "price_in": 2,
       "price_out": 10
     },
-    "muse-wonder-high": {
-      "aa": "muse-wonder-high",
+    "muse-ember-1-1-xhigh": {
+      "aa": "muse-ember-1-1-xhigh",
       "sources": {
         "aa": "Artificial Analysis"
       },
       "coding": null,
       "intelligence": 36,
-      "price_in": 4,
-      "price_out": 20
-    },
-    "step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Artificial Analysis"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "stepfun-ai/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "novita-ai/stepfun/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "llmgateway-providers/together-ai/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "empiriolabs/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "llmgateway/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "edenai/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "openrouter/stepfun/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "vercel/stepfun/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "tencent-token-plan/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "nano-gpt/stepfun/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "stepfun-ai-step-plan/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "opencode-go/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "stepfun-step-plan/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "stepfun/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "alibaba-cn/stepfun/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "togetherai/stepfun-ai/Step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "tencent-tokenhub/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "kilo/stepfun/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "tencent-token-plan-intl/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
-    },
-    "deepseek-v4-1-flash-1214-high": {
-      "aa": "deepseek-v4-1-flash-1214-high",
-      "sources": {
-        "aa": "Artificial Analysis"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
-    "trustedrouter/stepfun/step-5": {
-      "aa": "step-5",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 36,
-      "price_in": 1,
-      "price_out": 2.7
+      "price_in": 0.07,
+      "price_out": 0.35
     },
     "amazon-ergo": {
       "aa": "amazon-ergo",
@@ -201148,16 +201168,6 @@
       "intelligence": 35,
       "price_in": 1,
       "price_out": 3
-    },
-    "muse-ember-1-1-xhigh": {
-      "aa": "muse-ember-1-1-xhigh",
-      "sources": {
-        "aa": "Artificial Analysis"
-      },
-      "coding": null,
-      "intelligence": 35,
-      "price_in": 0.07,
-      "price_out": 0.35
     },
     "gpt-6-1-terra-medium": {
       "aa": "gpt-6-1-terra-medium",
@@ -202425,7 +202435,7 @@
         "aa": "Artificial Analysis"
       },
       "coding": null,
-      "intelligence": 33,
+      "intelligence": 34,
       "price_in": 0.1,
       "price_out": 0.3
     },
@@ -202435,7 +202445,7 @@
         "aa": "Artificial Analysis"
       },
       "coding": null,
-      "intelligence": 33,
+      "intelligence": 34,
       "price_in": 2,
       "price_out": 6
     },
@@ -204595,7 +204605,7 @@
         "aa": "Artificial Analysis"
       },
       "coding": null,
-      "intelligence": 29,
+      "intelligence": 30,
       "price_in": 0.3,
       "price_out": 0.9
     },
@@ -204605,7 +204615,7 @@
         "aa": "Aegis model catalogue mapping"
       },
       "coding": null,
-      "intelligence": 29,
+      "intelligence": 30,
       "price_in": 0.3,
       "price_out": 0.9
     },
@@ -204615,7 +204625,7 @@
         "aa": "Aegis model catalogue mapping"
       },
       "coding": null,
-      "intelligence": 29,
+      "intelligence": 30,
       "price_in": 0.3,
       "price_out": 0.9
     },
@@ -204625,7 +204635,7 @@
         "aa": "Aegis model catalogue mapping"
       },
       "coding": null,
-      "intelligence": 29,
+      "intelligence": 30,
       "price_in": 0.3,
       "price_out": 0.9
     },
@@ -204635,7 +204645,7 @@
         "aa": "Aegis model catalogue mapping"
       },
       "coding": null,
-      "intelligence": 29,
+      "intelligence": 30,
       "price_in": 0.3,
       "price_out": 0.9
     },
@@ -204645,7 +204655,7 @@
         "aa": "Aegis model catalogue mapping"
       },
       "coding": null,
-      "intelligence": 29,
+      "intelligence": 30,
       "price_in": 0.3,
       "price_out": 0.9
     },
@@ -204655,7 +204665,7 @@
         "aa": "Aegis model catalogue mapping"
       },
       "coding": null,
-      "intelligence": 29,
+      "intelligence": 30,
       "price_in": 0.3,
       "price_out": 0.9
     },
@@ -204665,7 +204675,7 @@
         "aa": "Aegis model catalogue mapping"
       },
       "coding": null,
-      "intelligence": 29,
+      "intelligence": 30,
       "price_in": 0.3,
       "price_out": 0.9
     },
@@ -204675,7 +204685,17 @@
         "aa": "Aegis model catalogue mapping"
       },
       "coding": null,
-      "intelligence": 29,
+      "intelligence": 30,
+      "price_in": 0.3,
+      "price_out": 0.9
+    },
+    "trustedrouter/inclusionai/ling-3.2-flash": {
+      "aa": "ling-3-2-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 30,
       "price_in": 0.3,
       "price_out": 0.9
     },
@@ -204688,16 +204708,6 @@
       "intelligence": 29,
       "price_in": 0.28,
       "price_out": 1.13
-    },
-    "trustedrouter/inclusionai/ling-3.2-flash": {
-      "aa": "ling-3-2-flash",
-      "sources": {
-        "aa": "Aegis model catalogue mapping"
-      },
-      "coding": null,
-      "intelligence": 29,
-      "price_in": 0.3,
-      "price_out": 0.9
     },
     "grok-4-7-low": {
       "aa": "grok-4-7-low",
@@ -209978,16 +209988,6 @@
       "intelligence": 3,
       "price_in": 0,
       "price_out": 0
-    },
-    "gpt-6-3-astra-persistent": {
-      "aa": "gpt-6-3-astra-persistent",
-      "sources": {
-        "aa": "Artificial Analysis"
-      },
-      "coding": null,
-      "intelligence": null,
-      "price_in": 8,
-      "price_out": 40
     },
     "gpt-6-2-astra": {
       "aa": "gpt-6-2-astra",
@@ -224736,8 +224736,8 @@
       },
       "coding": null,
       "intelligence": null,
-      "price_in": 0.55,
-      "price_out": 2.3
+      "price_in": 0.6,
+      "price_out": 2.4
     },
     "gemini-3-5-flash-lite": {
       "aa": "gemini-3-5-flash-lite",
@@ -224776,8 +224776,8 @@
       },
       "coding": null,
       "intelligence": null,
-      "price_in": 0.55,
-      "price_out": 2.3
+      "price_in": 0.6,
+      "price_out": 2.4
     },
     "requesty/gemini-3.5-flash-lite@eu": {
       "aa": "gemini-3-5-flash-lite",
@@ -225156,8 +225156,8 @@
       },
       "coding": null,
       "intelligence": null,
-      "price_in": 0.55,
-      "price_out": 2.3
+      "price_in": 0.6,
+      "price_out": 2.4
     },
     "venice/gemini-3-5-flash-lite": {
       "aa": "gemini-3-5-flash-lite",
@@ -225216,8 +225216,8 @@
       },
       "coding": null,
       "intelligence": null,
-      "price_in": 0.55,
-      "price_out": 2.3
+      "price_in": 0.6,
+      "price_out": 2.4
     },
     "minicpm5-15b-a2-5b": {
       "aa": "minicpm5-15b-a2-5b",
