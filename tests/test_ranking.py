@@ -484,7 +484,7 @@ def test_packaged_associations_and_numbers_keep_their_own_sources():
         rk.use(None)
         loaded = rk.ranking()
         models = rk.annotate([bare(key) for key in records])
-        assert loaded.score("default").aa == "claude-opus-5-5"
+        assert loaded.score("default").aa == "claude-opus-5-6"
         assert loaded.score("default").sources["aa"] == "Aegis model catalogue mapping"
         for model in models:
             record = records[model.value]
@@ -507,7 +507,7 @@ def test_legacy_feed_keeps_canonical_values_and_uses_packaged_aliases(
         "url": rk.AA_URL,
         "catalog_source_url": rk.MODELS_DEV_URL,
         "models": {
-            "default": {"aa": "claude-opus-5-5", "intelligence": 99, "price_in": 42},
+            "default": {"aa": "claude-opus-5-6", "intelligence": 99, "price_in": 42},
             "other-model": {"aa": "canonical", "intelligence": 90},
             "opus": {"aa": "a-new-slug", "intelligence": 89},
             "canonical": {"aa": "canonical", "intelligence": 88},
