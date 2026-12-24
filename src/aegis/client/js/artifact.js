@@ -134,6 +134,8 @@
     if (status === "live") request("aegis/state", { state: pending });
   }
 
+  window.addEventListener("aegis:flush-state", flushState);
+
   window.aegis = {
     ready(fn) {
       if (init) fn(init.state, init.theme);

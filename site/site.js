@@ -10,7 +10,7 @@
 
 const FLEET = new Set(["fleet", "quota", "links"]);
 const OPEN_CARD = { subs: "usage-go", panel: "plan", plan: "plan" }; // the card a step opens by itself
-const THEMES = ["ink", "logbook", "electric", "phosphor", "blueprint", "amphora", "riso", "solari", "aizome", "poster"];
+const THEMES = ["ink", "logbook", "electric", "phosphor", "blueprint", "amphora", "riso", "solari", "aizome", "poster", "cobalt"];
 const LAYOUTS = {
   sidebar: ["Sidebar sections", "Sidebar sections it is."],
   tabs: ["Tabs", "Tabs it is, one per section."],
@@ -178,6 +178,7 @@ function act(el, ev) {
     case "theme": {
       const next = THEMES[(THEMES.indexOf(stage.dataset.theme) + 1) % THEMES.length];
       stage.dataset.theme = next;
+      a2.dataset.theme = next;
       el.textContent = next[0].toUpperCase() + next.slice(1);
       if (current !== "themes") go("themes");
       return;

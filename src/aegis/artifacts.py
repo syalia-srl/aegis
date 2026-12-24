@@ -128,6 +128,11 @@ def check(text: str) -> None:
             "aegis.emit(name, data), aegis.state(data) or aegis.upload(file) "
             "somewhere",
         )
+    check_theme(text)
+
+
+def check_theme(text: str) -> None:
+    """Preserve the host colors on pages using the artifact stylesheet."""
     if STYLE_HREF not in text:
         return
     if "var(--fg" in text:

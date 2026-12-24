@@ -55,6 +55,15 @@ model = {
 }
 steers = []
 open_turn = False
+if "--extension" in sys.argv and not os.getenv("FAKE_PI_SKIP_POLICY"):
+    out(
+        {
+            "type": "extension_ui_request",
+            "method": "notify",
+            "message": "Aegis Pi Anthropic API-key policy active",
+        }
+    )
+
 for raw in sys.stdin:
     cmd = json.loads(raw)
     t = cmd["type"]

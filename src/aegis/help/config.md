@@ -58,6 +58,12 @@ Each one has:
   catalog's plain id (an id's own bracketed overrides — effort, context,
   flags — come with it when it is set). `models:` instead names an
   ordered list, a cascade (below);
+  For Pi's `anthropic/` models, use a Claude Console developer API key
+  (`sk-ant-api03-…`) saved as an API key in Pi or supplied through
+  `ANTHROPIC_API_KEY`. Pi verifies the credential type locally and Anthropic
+  authenticates the key on the request. A Claude Pro or Max subscription
+  works through the Claude Code harness. Pi bearer tokens and authentication
+  header overrides are refused for the Anthropic provider.
 - `description:` (optional) explains when another agent or a person should choose
   this agent. It appears in `agents_list` and the agent picker. It is separate
   from `priming:`, which instructs the agent itself;
