@@ -14,7 +14,9 @@ version is read as the evidence for moving the range.
 
 from __future__ import annotations
 
+import re
 import sys
+import urllib.request
 
 from aegis.harness_versions import judge, ranges
 
@@ -40,9 +42,17 @@ def main(argv: list[str]) -> None:
         print("\n".join(specs(argv[1])))
     elif len(argv) == 2 and argv[0] == "cursor-build" and argv[1] in MODES:
         if argv[1] == "latest":
-            from constitution.checks import stable_harness_version
-
-            print(stable_harness_version("cursor")[0])
+            with urllib.request.urlopen(
+                "https://cursor.com/install", timeout=15
+            ) as response:
+                installer = response.read().decode()
+            build = re.search(
+                r"https://downloads\.cursor\.com/lab/([0-9]{4}\.[0-9]{2}\.[0-9]{2}-[a-f0-9]{7,40})/",
+                installer,
+            )
+            if build is None:
+                raise ValueError("the official Cursor installer names no valid build")
+            print(build[1])
         else:
             print(getattr(ranges()["cursor"], argv[1] + "_s"))
     elif argv[:1] == ["judge"] and len(argv) == 3:

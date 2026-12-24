@@ -7,11 +7,14 @@ for ``.canary/junit.xml`` while canary.sh writes ``junit-1.xml`` and
 
 from __future__ import annotations
 
+import io
 import re
 import sys
+import urllib.request
 from fnmatch import fnmatch
 from pathlib import Path
 
+import pytest
 from ruamel.yaml import YAML
 
 REPO = Path(__file__).resolve().parents[1]
@@ -52,3 +55,32 @@ def test_specs_install_latest_or_an_end_of_the_tested_range():
     assert canary_versions.specs("latest") == [f"{r.package}@latest" for r in rs]
     assert canary_versions.specs("max") == [f"{r.package}@{r.max_s}" for r in rs]
     assert canary_versions.specs("min") == [f"{r.package}@{r.min_s}" for r in rs]
+
+
+def test_cursor_latest_uses_the_official_installer(monkeypatch, capsys):
+    def installer(url, *, timeout):
+        assert url == "https://cursor.com/install"
+        return io.BytesIO(
+            b'DOWNLOAD_URL="https://downloads.cursor.com/lab/2026.12.23-045d656/${OS}/${ARCH}/agent-cli-package.tar.gz"'
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", installer)
+    canary_versions.main(["cursor-build", "latest"])
+    assert capsys.readouterr().out == "2026.12.23-045d656\n"
+
+
+def test_cursor_bounds_work_offline_but_latest_requires_a_build(monkeypatch, capsys):
+    def unexpected(*args, **kwargs):
+        pytest.fail("a pinned build must not fetch the installer")
+
+    monkeypatch.setattr(urllib.request, "urlopen", unexpected)
+    cursor = ranges()["cursor"]
+    for mode, build in (("min", cursor.min_s), ("max", cursor.max_s)):
+        canary_versions.main(["cursor-build", mode])
+        assert capsys.readouterr().out == build + "\n"
+
+    monkeypatch.setattr(
+        urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(b"no build")
+    )
+    with pytest.raises(ValueError, match="Cursor installer"):
+        canary_versions.main(["cursor-build", "latest"])
