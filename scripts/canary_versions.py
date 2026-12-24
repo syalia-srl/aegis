@@ -14,7 +14,9 @@ version is read as the evidence for moving the range.
 
 from __future__ import annotations
 
+import re
 import sys
+import urllib.request
 
 from aegis.harness_versions import judge, ranges
 
@@ -22,7 +24,7 @@ MODES = ("latest", "min", "max")
 # The harnesses the canary installs from npm. Cursor has a range too, but its
 # cursor-agent comes from Cursor's installer, and the npm package of that name
 # is unrelated: asking npm for the range's version is a 404.
-CANARY = ("claude-code", "codex", "opencode")
+CANARY = ("claude-code", "codex", "opencode", "pi")
 
 
 def specs(mode: str) -> list[str]:
@@ -38,6 +40,21 @@ def specs(mode: str) -> list[str]:
 def main(argv: list[str]) -> None:
     if argv[:1] == ["specs"] and len(argv) == 2:
         print("\n".join(specs(argv[1])))
+    elif len(argv) == 2 and argv[0] == "cursor-build" and argv[1] in MODES:
+        if argv[1] == "latest":
+            with urllib.request.urlopen(
+                "https://cursor.com/install", timeout=15
+            ) as response:
+                installer = response.read().decode()
+            build = re.search(
+                r"https://downloads\.cursor\.com/lab/([0-9]{4}\.[0-9]{2}\.[0-9]{2}-[a-f0-9]{7,40})/",
+                installer,
+            )
+            if build is None:
+                raise ValueError("the official Cursor installer names no valid build")
+            print(build[1])
+        else:
+            print(getattr(ranges()["cursor"], argv[1] + "_s"))
     elif argv[:1] == ["judge"] and len(argv) == 3:
         print(judge(argv[1], argv[1], argv[2], None, {}).state)
     else:

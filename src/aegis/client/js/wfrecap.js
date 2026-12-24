@@ -52,14 +52,17 @@ function sync(card) {
       s.opening = true;
       s.call("workflow.recap.open", { run }).then((r) => {
         s.opening = false;
-        if (r?.view && !card.isConnected) {
-          // It left the page while the call was out: close what just opened.
-          s.call("workflow.recap.close", { run, view: r.view }).catch(() => {});
-        } else {
-          if (r?.view) s.view = r.view;
-          // It may have left the viewport while the call was out.
-          sync(card);
+        if (r?.view) {
+          if (!card.isConnected || seen.get(card) !== s || runOf(card) !== run) {
+            s.call("workflow.recap.close", { run, view: r.view }).catch(() => {});
+          } else {
+            s.view = r.view;
+          }
+        } else if (runOf(card) === run) {
+          // A disabled run waits for a new draw. A different run already had its draw.
+          return;
         }
+        if (card.isConnected && seen.get(card) === s) sync(card);
       }).catch(() => {
         s.opening = false;
       });

@@ -356,7 +356,10 @@ def test_agent_reads_live_knowledge_source(server, page):
     neighbor = catalog(5, entry_id=target)
     backlink = neighbor["backlinks"][0]["id"]
     assert backlink == entry["id"]
-    assert catalog(6, entry_id=backlink) == got
+    reread = catalog(6, entry_id=backlink)
+    assert reread["reads"] == got["reads"] + 1
+    assert reread["last_used"] >= got["last_used"]
+    assert reread == {**got, "reads": reread["reads"], "last_used": reread["last_used"]}
 
     server.stop()
     guide.write_text("Edited while the server was stopped. [[Added]]\n")
