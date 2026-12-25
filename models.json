@@ -1,8 +1,8 @@
 {
   "source": "Artificial Analysis",
   "url": "https://artificialanalysis.ai",
-  "refreshed": "2026-12-24",
-  "catalog_refreshed": "2026-12-25T10:25:14.517865+00:00",
+  "refreshed": "2026-12-25",
+  "catalog_refreshed": "2026-12-25T11:31:57.683175+00:00",
   "catalog_source_url": "https://models.dev/api.json",
   "offers": {
     "lucidquery/lucidquery-agi-01-swift": {
@@ -269325,6 +269325,16 @@
       "intelligence": null,
       "price_in": 0.3,
       "price_out": 1.2
+    },
+    "dfs-flash1": {
+      "aa": "dfs-flash1",
+      "sources": {
+        "aa": "Artificial Analysis"
+      },
+      "coding": null,
+      "intelligence": null,
+      "price_in": null,
+      "price_out": null
     }
   }
 }
