@@ -1,8 +1,8 @@
 {
   "source": "Artificial Analysis",
   "url": "https://artificialanalysis.ai",
-  "refreshed": "2026-12-25",
-  "catalog_refreshed": "2026-12-26T09:52:12.159000+00:00",
+  "refreshed": "2026-12-26",
+  "catalog_refreshed": "2026-12-26T10:58:59.829600+00:00",
   "catalog_source_url": "https://models.dev/api.json",
   "offers": {
     "modal/Qwen/Qwen3.8-Max-VL-Thinking": {
@@ -188349,9 +188349,10 @@
       "source_url": "https://models.dev/api.json",
       "sources": {
         "free": "Aegis (derived from models.dev list prices)",
-        "tool_call": "models.dev"
+        "tool_call": "models.dev",
+        "aa": "Aegis model catalogue mapping"
       },
-      "aa": null
+      "aa": "ling-3-3-flash"
     },
     "nano-gpt/inclusionai/ling-3.2-flash": {
       "provider": "nano-gpt",
@@ -199167,6 +199168,26 @@
       "intelligence": 41,
       "price_in": 1,
       "price_out": 5
+    },
+    "ling-3-3-flash": {
+      "aa": "ling-3-3-flash",
+      "sources": {
+        "aa": "Artificial Analysis"
+      },
+      "coding": null,
+      "intelligence": 41,
+      "price_in": null,
+      "price_out": null
+    },
+    "nano-gpt/inclusionai/ling-3.3-flash": {
+      "aa": "ling-3-3-flash",
+      "sources": {
+        "aa": "Aegis model catalogue mapping"
+      },
+      "coding": null,
+      "intelligence": 41,
+      "price_in": null,
+      "price_out": null
     },
     "muse-wonder": {
       "aa": "muse-wonder",
