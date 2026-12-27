@@ -1831,6 +1831,17 @@ per-tab set of artifact ids, so every frame of one page agrees and a redrawn
 stage keeps it. It is client-only; agents are told to lay pages out for both
 widths because the person will look at both.
 
+**A page's state outlives the connection.** `aegis.state` returns nothing, so
+the host (`artifacts.js`) owns delivery: before each `artifact.state` call it
+keeps the page's latest state in memory and in the device store's `pages`
+store (`devicestore.js`), and drops it when the server answers. A call that
+fails as unreachable (`offline`, `server_offline`, `timeout`) leaves it
+"kept": the card says so, the page hears `aegis/sync` and `status.sync`, a
+frame mounted meanwhile starts from it instead of the server's state, and
+`flushPages` sends it when a server's sessions arrive. A refusal other than
+unreachable drops it, since sending again cannot help. Only historical pages;
+a Canvas document has its own queue.
+
 **New tables are ordinary Markdown documents.** `tables.py` generates an
 HTML table in the source, copies the packaged stylesheet and embeds the
 grid program from `client/js/table-artifact.js`. A separate SQLite row

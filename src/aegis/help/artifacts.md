@@ -123,6 +123,22 @@ their blocks, annotations, attachments in sent messages and editing controls.
 Open or show a closed card to inspect it. Use the original HTML link with
 `?download=1` for the stored source. Reading preserves its format.
 
+## Pages written with no connection
+
+A page's `aegis.state(...)` save that the connection cannot carry is not lost.
+The device keeps the latest one for each page, the card shows "No connection:
+your changes are saved on this device and will be sent when it returns", and
+the page hears it as `sync: "device"` in `aegis.onStatus(fn)` (also
+`data-sync="device"` on its root element). If the page reloads meanwhile, or
+the tab is closed and opened again, it starts from what the person did, not
+from the server's older state. When the server answers again the saved state
+goes out by itself and the note goes away (`sync` is null). Only the latest
+state is kept, as for any save, and a page that has been answered or closed
+drops it. Submitting, emitting and uploading still need the connection: they
+say so on the card and the person tries again. A page can ignore all this and
+still keep its work. The same holds for a page open in the viewer or a pane,
+and Canvas documents keep their own queue (see Edit and send).
+
 ## Send a file instead
 
 To send the person a screenshot, rendered PDF, draft or final interactive
