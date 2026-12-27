@@ -1072,6 +1072,8 @@ function sessionHandlers(server) {
       onSessions();
       // The server is reachable again: what was written meanwhile goes out.
       outbox.flushNow((key) => app.forKey(key).server === server);
+      // And so does what a page saved with aegis.state while it was out of reach.
+      artifacts.flushPages((key) => app.forKey(key).server === server);
     },
     (ops) => {
       for (const op of ops) {

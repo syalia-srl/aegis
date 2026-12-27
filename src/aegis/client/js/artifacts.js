@@ -2,6 +2,12 @@
 // frame in the transcript and every hidden probe frame. A message is taken
 // only from a window this page mounted, so a page can never name another
 // artifact; the operations are called with the id the frame's row carries.
+// What a page saves with aegis.state is kept here until the server has it: in
+// memory, and in the device store (devicestore.js) so a reload or a closed tab
+// does not lose it. A save the connection could not carry stays "kept", the
+// card says so, the page hears it as status.sync, and it is sent when the
+// session's server answers again. A frame mounted meanwhile starts from it
+// rather than from the server's older state.
 // The theme reaches a frame as CSS variables, read from #a2, where the themes
 // declare them.
 //
@@ -18,6 +24,7 @@
 
 import { canvasOf, setupCanvas } from "./canvas-doc.js";
 import { stageFile } from "./attach.js";
+import { pageStateAll, pageStateDrop, pageStatePut } from "./devicestore.js";
 import { icon } from "./glyphs.js";
 
 const VARS = ["--bg", "--ink", "--accent", "--accent-soft", "--on-accent", "--surface", "--raised",
@@ -42,6 +49,51 @@ function inOrder(id, fn) {
   const settle = () => { if (chains.get(id) === next) chains.delete(id); }; // the map never outgrows the calls in flight
   next.then(settle, settle);
   return next;
+}
+
+// Codes that mean the server was out of reach, not that it refused the state.
+const UNREACHED = new Set(["offline", "server_offline", "timeout"]);
+const unsent = new Map(); // artifact id -> {key, state, n, kept}: the page's latest state the server lacks
+let saves = 0;
+// The records an earlier page left on the device, kept until they are sent.
+const restored = pageStateAll().then((all) => {
+  for (const r of all) if (!unsent.has(r.id)) unsent.set(r.id, { key: r.key, state: r.state, n: ++saves, kept: true });
+});
+
+// The server has save `n`, or refused it: nothing is owed for it any more.
+function settled(id, n) {
+  const u = unsent.get(id);
+  if (!u || u.n !== n) return; // a newer save is still owed
+  unsent.delete(id);
+  pageStateDrop(u.key, id);
+  if (u.kept) syncFrames(id, null);
+}
+
+// Tell every frame of `id` (card, viewer or pane) and its card, whether its
+// state is only on this device.
+function syncFrames(id, sync) {
+  for (const f of document.querySelectorAll(`iframe[data-artifact="${CSS.escape(id)}"]`)) {
+    showSync(f, sync);
+    notify(f, "aegis/sync", { sync });
+  }
+}
+
+// The saves the connection could not carry go out, for the sessions `own`
+// accepts: called when a server's sessions arrive, which is when it is reachable.
+export async function flushPages(own = () => true) {
+  await restored;
+  for (const [id, u] of [...unsent]) {
+    if (!u.kept || u.flushing || !own(u.key)) continue;
+    u.flushing = true;
+    try {
+      await inOrder(id, () => call("artifact.state", { state: u.state, artifact_id: id }, u.key));
+      settled(id, u.n);
+    } catch (err) {
+      if (!UNREACHED.has(err.code)) settled(id, u.n); // not_live, too_large: sending again cannot help
+    } finally {
+      u.flushing = false;
+    }
+  }
 }
 
 let keyNow = () => null; // the session on screen, read when a message arrives
@@ -245,7 +297,13 @@ window.addEventListener("message", async (ev) => {
   const status = frame.dataset.status || e?.status || "live";
   if (m.method === "ui/initialize") {
     stopFor(frame); // the page reloaded, so the field it was dictating into is gone
-    send(frame, { jsonrpc: "2.0", id: m.id, result: { artifact: id, state: editor?.state() ?? e?.detail?.state ?? {}, theme: themeVars(), status, canvas: Boolean(editor) } });
+    await restored;
+    // What the person did in the page and the server never got comes before the
+    // server's older state; a page that is no longer live has no use for it.
+    const owed = status === "live" && !editor ? unsent.get(id) : null;
+    const sync = owed?.kept ? "device" : null;
+    send(frame, { jsonrpc: "2.0", id: m.id, result: { artifact: id, state: editor?.state() ?? (owed ? owed.state : e?.detail?.state) ?? {}, theme: themeVars(), status, canvas: Boolean(editor), sync } });
+    if (sync) showSync(frame, sync);
     return;
   }
   if (m.method === "aegis/dictate") {
@@ -291,10 +349,16 @@ window.addEventListener("message", async (ev) => {
     if (frame.dataset.errored) return;
     frame.dataset.errored = "1";
   }
+  let n = 0; // this save's number, for a state the server may not get
   try {
     const said = (m.method === "aegis/emit" || m.method === "aegis/submit") && spoken.has(id);
     // The frame's id last, so a page that sends its own artifact_id cannot name another.
     const params = { ...(m.params || {}), artifact_id: id };
+    if (m.method === "aegis/state") {
+      n = ++saves;
+      unsent.set(id, { key, state: params.state, n, kept: unsent.get(id)?.kept ?? false });
+      pageStatePut(key, id, params.state);
+    }
     await inOrder(id, () =>
       call(op, said ? { ...params, dictated: true } : params, key).catch((err) => {
         // A linked server older than the mark refuses it: the answer matters more.
@@ -303,12 +367,24 @@ window.addEventListener("message", async (ev) => {
       }),
     );
     if (said) spoken.delete(id);
+    if (n) settled(id, n);
     if (m.id !== undefined) send(frame, { jsonrpc: "2.0", id: m.id, result: "ok" });
     if (m.method === "aegis/submit") {
       showRefused(frame, null);
       notify(frame, "aegis/status", { status: "submitted", refused: null });
     }
   } catch (err) {
+    if (n && UNREACHED.has(err.code)) {
+      // Kept on this device and sent on reconnect: the page is told, not failed.
+      const u = unsent.get(id);
+      if (u?.n === n && !u.kept) {
+        u.kept = true;
+        syncFrames(id, "device");
+      }
+      if (m.id !== undefined) send(frame, { jsonrpc: "2.0", id: m.id, result: "device" });
+      return;
+    }
+    if (n) settled(id, n);
     if (m.id !== undefined) send(frame, { jsonrpc: "2.0", id: m.id, error: { code: err.code || "error", message: err.message } });
     let now = "live";
     if (err.code === "not_live") {
@@ -324,6 +400,26 @@ window.addEventListener("message", async (ev) => {
     } else if (now !== "live") notify(frame, "aegis/status", { status: now });
   }
 });
+
+// The note under a card's frame while the page's state is only on this device.
+// It sits where the refused note does, and is not an alert: nothing is wrong
+// with the page, the connection is out.
+function showSync(frame, sync) {
+  const card = frame.closest(".acard, #viewer .vbody, #canvas .pane.docked .pbody");
+  if (!card) return;
+  let note = card.querySelector(":scope > .unsynced");
+  if (!sync) {
+    note?.remove();
+    return;
+  }
+  if (!note) {
+    note = document.createElement("div");
+    note.className = "unsynced";
+    note.setAttribute("role", "status");
+    card.append(note);
+  }
+  note.textContent = "No connection: your changes are saved on this device and will be sent when it returns.";
+}
 
 // The server's refusal as {code, message}. OpError prefixes its message with
 // the code, which the card would otherwise show twice.

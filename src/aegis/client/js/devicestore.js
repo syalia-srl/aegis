@@ -1,13 +1,14 @@
 // What this device keeps of what it has seen, for reading with no connection
 // and for a cold start that asks the server only for what changed: the last
 // Fleet, the KEEP transcripts saved most recently (as the wire carried them,
-// without collapsed detail), and the outbox of messages written offline
-// (outbox.js). One IndexedDB database per origin. Every call resolves, never
+// without collapsed detail), the outbox of messages written offline
+// (outbox.js), and the state an artifact's page saved that the server has not
+// acknowledged (artifacts.js). One IndexedDB database per origin. Every call resolves, never
 // rejects: a browser without IndexedDB, or with storage blocked, keeps
 // nothing and aegis works online as before.
 
 const DB = "aegis";
-const VERSION = 1;
+const VERSION = 2;
 const KEEP = 20;
 let opening = null;
 
@@ -23,7 +24,7 @@ function open() {
       }
       req.onupgradeneeded = () => {
         const db = req.result;
-        for (const name of ["fleet", "transcripts", "outbox"]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
+        for (const name of ["fleet", "transcripts", "outbox", "pages"]) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
         const tr = req.transaction.objectStore("transcripts");
         if (!tr.indexNames.contains("seq")) tr.createIndex("seq", "seq");
       };
@@ -82,7 +83,7 @@ export const saveTranscript = (key, { entries, rev }) =>
   });
 
 export async function clearDevice() {
-  for (const name of ["fleet", "transcripts", "outbox"]) await run(name, "readwrite", (os) => os.clear());
+  for (const name of ["fleet", "transcripts", "outbox", "pages"]) await run(name, "readwrite", (os) => os.clear());
 }
 
 // The outbox store, for outbox.js: one draft per session key. Every change is
@@ -147,3 +148,14 @@ export async function outboxAll() {
   const keys = await run("outbox", "readonly", (os) => os.getAllKeys());
   return vals && keys ? keys.map((k, i) => [k, vals[i]]) : [];
 }
+
+// The pages store: the latest state an artifact's page saved that the server
+// has not acknowledged, one record per artifact and session, {key, id, state,
+// saved_at}. It is written before the save is sent and dropped once the server
+// answers, so a connection that dies mid-save, or a tab closed offline, loses
+// nothing the person did in the page.
+const pageKey = (key, id) => `${key}\n${id}`;
+export const pageStatePut = (key, id, state) =>
+  run("pages", "readwrite", (os) => os.put({ key, id, state, saved_at: Date.now() }, pageKey(key, id)));
+export const pageStateDrop = (key, id) => run("pages", "readwrite", (os) => os.delete(pageKey(key, id)));
+export const pageStateAll = async () => (await run("pages", "readonly", (os) => os.getAll())) || [];

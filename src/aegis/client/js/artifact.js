@@ -60,6 +60,14 @@
     if (refused) document.documentElement.dataset.refused = refused.message;
     else delete document.documentElement.dataset.refused;
   }
+  // "device" while the state the page saved is only on this device, because
+  // the connection is out; null once the server has it.
+  let sync = null;
+  function setSync(v) {
+    sync = v || null;
+    if (sync) document.documentElement.dataset.sync = sync;
+    else delete document.documentElement.dataset.sync;
+  }
   function fire(state, theme) {
     if (init) return;
     init = { state, theme };
@@ -93,6 +101,7 @@
       d.fn?.(d.state);
     } else if (m.id !== undefined && m.result && m.result.artifact !== undefined) {
       setStatus(m.result.status === "probe" ? "live" : m.result.status);
+      setSync(m.result.sync);
       document.documentElement.toggleAttribute("data-canvas", Boolean(m.result.canvas));
       fire(m.result.state ?? {}, m.result.theme || {});
     } else if (m.id !== undefined && m.error) {
@@ -105,7 +114,10 @@
     } else if (m.method === "aegis/status") {
       setStatus(m.params?.status || "closed");
       setRefused(m.params?.refused);
-      for (const fn of statusFns) fn({ status, refused });
+      for (const fn of statusFns) fn({ status, refused, sync });
+    } else if (m.method === "aegis/sync") {
+      setSync(m.params?.sync);
+      for (const fn of statusFns) fn({ status, refused, sync });
     }
   });
 
