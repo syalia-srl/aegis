@@ -1,8 +1,8 @@
 {
   "source": "Artificial Analysis",
   "url": "https://artificialanalysis.ai",
-  "refreshed": "2026-12-26",
-  "catalog_refreshed": "2026-12-27T07:09:27.038454+00:00",
+  "refreshed": "2026-12-27",
+  "catalog_refreshed": "2026-12-27T11:10:35.488112+00:00",
   "catalog_source_url": "https://models.dev/api.json",
   "offers": {
     "evroc/evroc/roc": {
