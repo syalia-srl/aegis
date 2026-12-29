@@ -1,8 +1,8 @@
 {
   "source": "Artificial Analysis",
   "url": "https://artificialanalysis.ai",
-  "refreshed": "2026-12-28",
-  "catalog_refreshed": "2026-12-29T09:29:39.780812+00:00",
+  "refreshed": "2026-12-29",
+  "catalog_refreshed": "2026-12-29T12:33:57.954333+00:00",
   "catalog_source_url": "https://models.dev/api.json",
   "offers": {
     "qvac/qwen3.5-0.8b": {
@@ -199594,8 +199594,8 @@
       },
       "coding": null,
       "intelligence": 41,
-      "price_in": null,
-      "price_out": null
+      "price_in": 0.35,
+      "price_out": 1.4
     },
     "nano-gpt/inclusionai/ling-3.3-flash": {
       "aa": "ling-3-3-flash",
@@ -199604,8 +199604,8 @@
       },
       "coding": null,
       "intelligence": 41,
-      "price_in": null,
-      "price_out": null
+      "price_in": 0.35,
+      "price_out": 1.4
     },
     "deepinfra/inclusionAI/Ling-3.3-flash": {
       "aa": "ling-3-3-flash",
@@ -199614,8 +199614,8 @@
       },
       "coding": null,
       "intelligence": 41,
-      "price_in": null,
-      "price_out": null
+      "price_in": 0.35,
+      "price_out": 1.4
     },
     "trustedrouter/inclusionai/ling-3.3-flash": {
       "aa": "ling-3-3-flash",
@@ -199624,8 +199624,8 @@
       },
       "coding": null,
       "intelligence": 41,
-      "price_in": null,
-      "price_out": null
+      "price_in": 0.35,
+      "price_out": 1.4
     },
     "llmgateway-providers/deepinfra/ling-3.3-flash": {
       "aa": "ling-3-3-flash",
@@ -199634,8 +199634,8 @@
       },
       "coding": null,
       "intelligence": 41,
-      "price_in": null,
-      "price_out": null
+      "price_in": 0.35,
+      "price_out": 1.4
     },
     "llmgateway/ling-3.3-flash": {
       "aa": "ling-3-3-flash",
@@ -199644,8 +199644,8 @@
       },
       "coding": null,
       "intelligence": 41,
-      "price_in": null,
-      "price_out": null
+      "price_in": 0.35,
+      "price_out": 1.4
     },
     "novita-ai/inclusionai/ling-3.3-flash": {
       "aa": "ling-3-3-flash",
@@ -199654,8 +199654,18 @@
       },
       "coding": null,
       "intelligence": 41,
-      "price_in": null,
-      "price_out": null
+      "price_in": 0.35,
+      "price_out": 1.4
+    },
+    "kimi-k3-2-flash-xhigh": {
+      "aa": "kimi-k3-2-flash-xhigh",
+      "sources": {
+        "aa": "Artificial Analysis"
+      },
+      "coding": null,
+      "intelligence": 41,
+      "price_in": 0.3,
+      "price_out": 1.2
     },
     "muse-wonder": {
       "aa": "muse-wonder",
@@ -201667,6 +201677,16 @@
       "price_in": 1.5,
       "price_out": 4.5
     },
+    "kimi-k3-2-flash-high": {
+      "aa": "kimi-k3-2-flash-high",
+      "sources": {
+        "aa": "Artificial Analysis"
+      },
+      "coding": null,
+      "intelligence": 39,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
     "gpt-6-1-terra-high": {
       "aa": "gpt-6-1-terra-high",
       "sources": {
@@ -203127,6 +203147,16 @@
       "price_in": 1,
       "price_out": 3
     },
+    "deepseek-v4-1-flash-low": {
+      "aa": "deepseek-v4-1-flash-low",
+      "sources": {
+        "aa": "Artificial Analysis"
+      },
+      "coding": null,
+      "intelligence": 35,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
     "gpt-6-1-terra-medium": {
       "aa": "gpt-6-1-terra-medium",
       "sources": {
@@ -204406,6 +204436,16 @@
       "intelligence": 34,
       "price_in": 2,
       "price_out": 6
+    },
+    "kimi-k3-2-flash-medium": {
+      "aa": "kimi-k3-2-flash-medium",
+      "sources": {
+        "aa": "Artificial Analysis"
+      },
+      "coding": null,
+      "intelligence": 33,
+      "price_in": 0.3,
+      "price_out": 1.2
     },
     "claude-opus-5-5-low": {
       "aa": "claude-opus-5-5-low",
@@ -207177,6 +207217,16 @@
       "price_in": 0.3,
       "price_out": 1
     },
+    "kimi-k3-2-flash-low": {
+      "aa": "kimi-k3-2-flash-low",
+      "sources": {
+        "aa": "Artificial Analysis"
+      },
+      "coding": null,
+      "intelligence": 28,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
     "glm-5-4-low": {
       "aa": "glm-5-4-low",
       "sources": {
@@ -209577,6 +209627,16 @@
       "price_in": 1.5,
       "price_out": 7.5
     },
+    "deepseek-v4-1-flash-non-reasoning": {
+      "aa": "deepseek-v4-1-flash-non-reasoning",
+      "sources": {
+        "aa": "Artificial Analysis"
+      },
+      "coding": null,
+      "intelligence": 25,
+      "price_in": 0.3,
+      "price_out": 1.2
+    },
     "gpt-6-luna": {
       "aa": "gpt-6-luna",
       "sources": {
@@ -211724,7 +211784,7 @@
       },
       "coding": null,
       "intelligence": 15,
-      "price_in": 0.35,
+      "price_in": 0.33,
       "price_out": 1.1
     },
     "digitalocean/reflection-beam": {
@@ -211734,7 +211794,7 @@
       },
       "coding": null,
       "intelligence": 15,
-      "price_in": 0.35,
+      "price_in": 0.33,
       "price_out": 1.1
     },
     "qwen4-35b-a3b-non-reasoning": {
@@ -226824,8 +226884,8 @@
       },
       "coding": null,
       "intelligence": null,
-      "price_in": 0.6,
-      "price_out": 2.4
+      "price_in": 0.55,
+      "price_out": 2.3
     },
     "gemini-3-5-flash-lite": {
       "aa": "gemini-3-5-flash-lite",
@@ -226864,8 +226924,8 @@
       },
       "coding": null,
       "intelligence": null,
-      "price_in": 0.6,
-      "price_out": 2.4
+      "price_in": 0.55,
+      "price_out": 2.3
     },
     "requesty/gemini-3.5-flash-lite@eu": {
       "aa": "gemini-3-5-flash-lite",
@@ -227244,8 +227304,8 @@
       },
       "coding": null,
       "intelligence": null,
-      "price_in": 0.6,
-      "price_out": 2.4
+      "price_in": 0.55,
+      "price_out": 2.3
     },
     "venice/gemini-3-5-flash-lite": {
       "aa": "gemini-3-5-flash-lite",
@@ -227304,8 +227364,8 @@
       },
       "coding": null,
       "intelligence": null,
-      "price_in": 0.6,
-      "price_out": 2.4
+      "price_in": 0.55,
+      "price_out": 2.3
     },
     "minicpm5-15b-a2-5b": {
       "aa": "minicpm5-15b-a2-5b",
@@ -230554,8 +230614,8 @@
       },
       "coding": null,
       "intelligence": null,
-      "price_in": 0.3,
-      "price_out": 0.9
+      "price_in": 0.19,
+      "price_out": 1.4
     },
     "grok-4-20-non-reasoning": {
       "aa": "grok-4-20-non-reasoning",
@@ -230797,16 +230857,6 @@
       "price_in": 0.14,
       "price_out": 0.15
     },
-    "deepseek-v4-1-flash-non-reasoning": {
-      "aa": "deepseek-v4-1-flash-non-reasoning",
-      "sources": {
-        "aa": "Artificial Analysis"
-      },
-      "coding": null,
-      "intelligence": null,
-      "price_in": 0.3,
-      "price_out": 1.2
-    },
     "mercury-2-5": {
       "aa": "mercury-2-5",
       "sources": {
@@ -230844,8 +230894,8 @@
       },
       "coding": null,
       "intelligence": null,
-      "price_in": 0.055,
-      "price_out": 0.22
+      "price_in": 0.05,
+      "price_out": 0.2
     },
     "deepseek-v4-flash-vision": {
       "aa": "deepseek-v4-flash-vision",
@@ -231014,8 +231064,8 @@
       },
       "coding": null,
       "intelligence": null,
-      "price_in": 1,
-      "price_out": 3
+      "price_in": null,
+      "price_out": null
     },
     "gemini-2-5-flash-lite-preview-09-2025-reasoning": {
       "aa": "gemini-2-5-flash-lite-preview-09-2025-reasoning",
@@ -231854,8 +231904,8 @@
       },
       "coding": null,
       "intelligence": null,
-      "price_in": 1,
-      "price_out": 3
+      "price_in": null,
+      "price_out": null
     },
     "gpt-6-sol-non-reasoning": {
       "aa": "gpt-6-sol-non-reasoning",
@@ -234704,8 +234754,8 @@
       },
       "coding": null,
       "intelligence": null,
-      "price_in": 0.3,
-      "price_out": 0.9
+      "price_in": 0.19,
+      "price_out": 1.4
     },
     "requesty/gemini-2.5-flash@eu": {
       "aa": "gemini-2-5-flash",
@@ -242904,8 +242954,8 @@
       },
       "coding": null,
       "intelligence": null,
-      "price_in": 0.3,
-      "price_out": 0.9
+      "price_in": 0.19,
+      "price_out": 1.4
     },
     "vercel/minimax/minimax-m2.1": {
       "aa": "minimax-m2-1",
@@ -253174,8 +253224,8 @@
       },
       "coding": null,
       "intelligence": null,
-      "price_in": 0.3,
-      "price_out": 0.9
+      "price_in": 0.19,
+      "price_out": 1.4
     },
     "stepping-stone/MiniMaxAI/MiniMax-M2.5": {
       "aa": "minimax-m2-5",
@@ -259104,8 +259154,8 @@
       },
       "coding": null,
       "intelligence": null,
-      "price_in": 0.3,
-      "price_out": 0.9
+      "price_in": 0.19,
+      "price_out": 1.4
     },
     "amazon-bedrock/zai.glm-5": {
       "aa": "glm-5",
@@ -259474,8 +259524,8 @@
       },
       "coding": null,
       "intelligence": null,
-      "price_in": 0.3,
-      "price_out": 0.9
+      "price_in": 0.19,
+      "price_out": 1.4
     },
     "deepinfra/deepseek-ai/DeepSeek-V4-Flash": {
       "aa": "deepseek-v4-flash",
@@ -270926,6 +270976,16 @@
       "intelligence": null,
       "price_in": 0.31,
       "price_out": 1
+    },
+    "deepseek-v4-1-flash-0910-non-reasoning": {
+      "aa": "deepseek-v4-1-flash-0910-non-reasoning",
+      "sources": {
+        "aa": "Artificial Analysis"
+      },
+      "coding": null,
+      "intelligence": null,
+      "price_in": 0.3,
+      "price_out": 1.2
     }
   }
 }
