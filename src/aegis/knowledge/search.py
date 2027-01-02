@@ -28,6 +28,7 @@ import math
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from fnmatch import fnmatch
@@ -182,10 +183,15 @@ class Index:
         hintable_only: bool = False,
         cwd: str | None = None,
         query_vector: Vector | None = None,
+        allowed: Callable[[str, str], bool] | None = None,
     ) -> list[Hit]:
         """The best items of ``kind`` for ``query``, best first. Without
         vectors, an item that shares no word with the query is never
-        returned; with them, BM25 and cosine ranks are fused."""
+        returned; with them, BM25 and cosine ranks are fused.
+
+        ``allowed(kind, name)``, when given, is evaluated before scoring and
+        before the cut to ``limit``: items it refuses never rank.
+        """
         ix = self._kinds[kind]
         q = set(terms(query[:QUERY_CHARS]))
         today = date.today()
@@ -194,6 +200,8 @@ class Index:
         near: dict[str, float] = {}
         held: dict[str, tuple[Item, bool, bool]] = {}
         for i, (item, bag) in enumerate(zip(ix.items, ix.bags)):
+            if allowed is not None and not allowed(kind, item.name):
+                continue
             expired = item.expired(today)
             if hintable_only and (expired or item.status != "approved"):
                 continue

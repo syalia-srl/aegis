@@ -36,6 +36,11 @@ from .ops import OpError
 from . import scopes
 from .roots import CONFIG_FILE
 from .scopes import Scope
+from .knowledge.scope import (
+    KnowledgeScope,
+    parse as _parse_knowledge,
+    form as _form_knowledge,
+)
 from .web_agent.providers import PROVIDERS as WEB_PROVIDERS
 from .session import SWITCHES, SpawnSpec
 
@@ -94,6 +99,10 @@ class Agent:
     # the file writes it; the scope that allows everything without one.
     scope: Scope = scopes.ANY
     tools: dict = field(default_factory=dict)
+    # What its sessions may know of their own skills and memories (knowledge/scope.py,
+    # v1); the block as the file writes it; no block means unrestricted.
+    knowledge: KnowledgeScope = KnowledgeScope()
+    knowledge_block: dict = field(default_factory=dict)
     # Its quota guard (guards.py, #1067); None: unguarded.
     guard: Guard | None = None
     # Its spending caps (budgets.py, #1068); (): no cap.
@@ -118,6 +127,7 @@ class Agent:
             "has_priming": bool(self.priming),
             **({"description": self.description} if self.description else {}),
             **({"tools": self.tools} if self.tools else {}),
+            **({"knowledge": self.knowledge_block} if self.knowledge_block else {}),
         }
 
 
@@ -182,6 +192,7 @@ def _agent(name: str, raw: Any) -> Agent:
     )
     mcp_error = None if mcp_ok else "mcp must be a list of MCP server names"
     scope, scope_error = scopes.parse(d.get("tools"))
+    knowledge, knowledge_error = _parse_knowledge(d.get("knowledge"))
     guard, guard_error = guards.parse(d.get("quota"), AGENT_ACTIONS)
     budget, budget_error = budgets.parse(d.get("budget"))
     switches = {k: d.get(k, default) for k, default in SWITCHES.items()}
@@ -204,6 +215,7 @@ def _agent(name: str, raw: Any) -> Agent:
         or mcp_error
         or switch_error
         or scope_error
+        or knowledge_error
         or guard_error
         or budget_error,
         models=models or ((values["model"],) if values["model"] else ()),
@@ -214,6 +226,8 @@ def _agent(name: str, raw: Any) -> Agent:
         notices=_flag(switches, "notices"),
         scope=scope,
         tools=scopes.form(d.get("tools")),
+        knowledge=knowledge,
+        knowledge_block=_form_knowledge(d.get("knowledge")),
         guard=guard,
         budget=budget,
     )
@@ -358,4 +372,5 @@ def resolve(
         group=group,
         owner=owner,
         scope=agent.scope.meet(within),
+        knowledge=agent.knowledge,
     )

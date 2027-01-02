@@ -576,10 +576,17 @@ class Registry(Host):
     def knowledge_hint(self, session: Session, text: str) -> str:
         if self.knowledge is None or not hint.wanted(text):
             return ""
+        scope = session.spec.knowledge
+        if not scope.hint:
+            return ""
         # A hint is an extra: whatever breaks in it, the send still goes out.
         try:
             return self.knowledge.hint_for(
-                self.principal_of(session), session.log_id, text, str(session.spec.cwd)
+                self.principal_of(session),
+                session.log_id,
+                text,
+                str(session.spec.cwd),
+                scope=scope,
             )
         except Exception as e:
             cause = f"{type(e).__name__}: {e}"

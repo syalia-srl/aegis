@@ -79,7 +79,7 @@ NOT_PER_HOST = ("hosts",)
 AGENT_KEYS = (
     "harness", "provider", "model", "models", "effort", "permission", "priming", "description",
     "keep_harness_tools", "exit", "mcp",
-    "harness_tools", "isolated", "primer", "notices", "tools", "quota", "budget",
+    "harness_tools", "isolated", "primer", "notices", "tools", "knowledge", "quota", "budget",
 )  # fmt: skip
 QUEUE_KEYS = ("agent", "priority", "quiet", "quota", "max_pending", "description")
 ATTEST_KEYS = ("server", "key", "commands")
@@ -857,6 +857,9 @@ class AgentDoc(BaseModel):
     # The budget: node as the file has it (budgets.py), whatever its shape:
     # a save writes it back unchanged, a wrong one too; None: no budget:.
     budget: Any = None
+    # The knowledge: block as the file has it (knowledge/scope.py), kept like
+    # tools so a save does not drop a block the reader refuses.
+    knowledge: dict = Field(default_factory=dict)
 
 
 class QueueDoc(BaseModel):
@@ -956,6 +959,7 @@ def doc_from(data: dict) -> ConfigDoc:
             mcp=_mcp_raw(data, a.name),
             **{k: getattr(a, k) for k in SWITCHES},
             tools=_tools_raw(data, a.name),
+            knowledge=_knowledge_raw((data.get("agents") or {}).get(a.name)),
             quota=_quota_raw((data.get("agents") or {}).get(a.name)),
             budget=_budget_raw((data.get("agents") or {}).get(a.name)),
         )
@@ -1021,6 +1025,13 @@ def _tools_raw(data: dict, name: str) -> dict[str, list[str]]:
     if not isinstance(raw, dict):
         return {}
     return {str(k): [str(n) for n in v] for k, v in raw.items() if isinstance(v, list)}
+
+
+def _knowledge_raw(node: object) -> dict:
+    """An agent's knowledge: block as the file has it, so a save writes it
+    back unchanged, a block the reader refuses too."""
+    raw = cast(dict, node).get("knowledge") if isinstance(node, dict) else None
+    return json.loads(json.dumps(raw)) if isinstance(raw, dict) else {}
 
 
 def _quota_raw(node: object) -> dict:
@@ -1626,6 +1637,10 @@ def _set_agent(node: CommentedMap, a: AgentDoc) -> None:
         _put(node, "tools", a.tools)
     else:
         node.pop("tools", None)
+    if a.knowledge:
+        _put(node, "knowledge", a.knowledge)
+    else:
+        node.pop("knowledge", None)
     if a.quota:
         _put(node, "quota", a.quota)
     else:

@@ -379,6 +379,32 @@ def test_knowledge_in_use_without_git_warns(tmp_path, monkeypatch):
     assert _knowledge(roots) == []
 
 
+async def test_doctor_reads_agent_knowledge_key(tmp_path, fake_claude, fake_opencode):
+    """knowledge: is a known agent key; no 'does not read' warning for it."""
+    text = GOOD.replace(
+        "  opus: {harness: claude-code, model: opus, effort: high, permission: full}",
+        "  opus: {harness: claude-code, model: opus, effort: high, permission: full, "
+        "knowledge: {skills: {allow: [x]}}}",
+    )
+    found = await run(tmp_path, text, fake_claude, fake_opencode)
+    assert [f for f in found if "does not read 'knowledge'" in f.message] == [], found
+
+
+async def test_doctor_rejects_unknown_knowledge_key(
+    tmp_path, fake_claude, fake_opencode
+):
+    """knowledge: {bogus: 1} still fails the agent parse from scope.py."""
+    text = GOOD.replace(
+        "  opus: {harness: claude-code, model: opus, effort: high, permission: full}",
+        "  opus: {harness: claude-code, model: opus, effort: high, permission: full, "
+        "knowledge: {bogus: 1}}",
+    )
+    found = await run(tmp_path, text, fake_claude, fake_opencode)
+    opus = at(found, "agents.opus")
+    assert opus and opus[0].level == "error", opus
+    assert "knowledge does not take 'bogus'" in opus[0].message, opus
+
+
 async def test_a_failing_version_read_warns_unknown_and_still_lists_models(
     tmp_path, fake_claude, fake_opencode, monkeypatch
 ):

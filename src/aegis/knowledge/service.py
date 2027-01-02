@@ -37,6 +37,7 @@ from . import checks, hint, know_how
 from .embed import Embedder, Loader, Vector, available, fastembed_loader
 from .items import Item
 from .links import LinkGraph, Neighbors
+from .scope import KnowledgeScope
 from .search import QUERY_CHARS, CatalogHit, CatalogIndex, Index, text_of
 from .store import Store
 from .sources import Source, Sources, Snapshot
@@ -249,10 +250,20 @@ class Knowledge:
         return None
 
     def hint_for(
-        self, principal: str, session_id: str, text: str, cwd: str | None
+        self,
+        principal: str,
+        session_id: str,
+        text: str,
+        cwd: str | None,
+        scope: KnowledgeScope | None = None,
     ) -> str:
         """The hint block for a send of ``text``, or "" when nothing matches.
-        Writes one ``hinted`` row per item shown, with its rank."""
+        Writes one ``hinted`` row per item shown, with its rank.
+
+        ``scope`` is the session's own agent's knowledge: block; its skills and
+        memories selectors filter the index before ranking and before the cut
+        to three, and a session without a block sees everything as before.
+        """
         now = time.time()
         if now - self._pruned > PRUNE_EVERY_S:
             self._pruned = now
@@ -260,8 +271,15 @@ class Knowledge:
         ix = self._now_index(principal)
         qv = self._query_vector_now(text) if ix.vectors is not None else None
         kw = {"hintable_only": True, "cwd": cwd, "query_vector": qv}
-        skills = ix.rank(text, "skill", HINT_ITEMS, **kw)
-        memories = ix.rank(text, "memory", HINT_ITEMS, **kw)
+
+        def allowed(kind: str, name: str) -> bool:
+            if scope is None or scope.any:
+                return True
+            sel = scope.skills if kind == "skill" else scope.memories
+            return sel is None or sel.matches(name)
+
+        skills = ix.rank(text, "skill", HINT_ITEMS, **kw, allowed=allowed)
+        memories = ix.rank(text, "memory", HINT_ITEMS, **kw, allowed=allowed)
         ranks: dict[str, int] = {}
         for hits in (skills, memories):
             for rank, h in enumerate(hits, 1):

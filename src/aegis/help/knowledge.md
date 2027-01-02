@@ -292,6 +292,15 @@ so it uses the model only for text the model already read, and BM25
 alone otherwise, while the model loads and on a message it has not seen.
 The Knowledge view's search stays BM25, since it filters the list.
 
+An agent's `knowledge:` block (help_read config scope an agent) can limit
+which of its own skills and memories appear under its messages, in
+`skill_search` and `memory_search`, and in `skill_read`, `skill_run`,
+`skill_tool` and `memory_read`. Each session uses its own agent's block:
+there is no inheritance or meet with the session that started it. This is
+a relevance filter, not a security boundary — an agent with shell access
+can still read the skill and memory files — and it does not cover aegis's
+native harness tools, workspace sources, or repository know-how.
+
 ## Skills
 
 A skill is a procedure for one kind of task, in the SKILL.md format other

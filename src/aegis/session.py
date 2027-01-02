@@ -76,6 +76,7 @@ from .ops import OpError
 from .policy import McpServer
 from .park import TIMER_TOOLS
 from .scopes import ANY as ANY_SCOPE, Scope
+from .knowledge.scope import KnowledgeScope
 from .transcript.entries import EMPTY_STANDING, Fold, fold_records
 from .transcript.store import Store, read_store
 from .transcript.wire import wire, wire_ops
@@ -336,6 +337,10 @@ class SpawnSpec:
     # What the session may use (scopes.py, #1066): its agent's scope met with
     # its starter's, fixed at spawn so editing the agent never widens it.
     scope: Scope = ANY_SCOPE
+    # Its agent's knowledge: block (knowledge/scope.py, v1): what skills and
+    # memories its sends, searches and reads may name. Fixed at spawn so
+    # editing the agent never widens a running session; no block is open.
+    knowledge: KnowledgeScope = KnowledgeScope()
     # The log id of the session that started this one without being its
     # parent: a queue worker's enqueuer. spawned_by would make the worker a
     # child in the tree.
@@ -383,6 +388,8 @@ class SpawnSpec:
                 d[k] = getattr(self, k)
         if not self.scope.any:
             d["scope"] = self.scope.record()
+        if not self.knowledge.any:
+            d["knowledge"] = self.knowledge.record()
         if self.started_by:
             d["started_by"] = self.started_by
         return d
@@ -413,6 +420,7 @@ class SpawnSpec:
             tags=dict(d.get("tags") or {}),
             **{k: bool(d.get(k, default)) for k, default in SWITCHES.items()},
             scope=Scope.from_record(d.get("scope")),
+            knowledge=KnowledgeScope.from_record(d.get("knowledge")),
             started_by=d.get("started_by"),
         )
 
